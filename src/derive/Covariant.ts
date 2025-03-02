@@ -11,7 +11,7 @@ export default function (
   inFilePath: string | undefined,
   forType: string,
   discriminator: string | undefined,
-  registries: Registries,
+  registries: Pick<Registries, 'covariant' | 'typeLambda'>,
   node: TypeAliasDeclaration
 ): OutFile {
   const outFile = new OutFile()

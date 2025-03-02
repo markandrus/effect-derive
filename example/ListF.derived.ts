@@ -51,4 +51,3 @@ export const Corecursive: <A>() => C<ListTypeLambda, ListFTypeLambda, never, nev
   F: Covariant,
   embed: t => t
 })
-

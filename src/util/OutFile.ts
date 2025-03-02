@@ -180,6 +180,8 @@ export class OutFile {
 
     if (this.localImports.size > 0) out += '\n'
 
-    return out + this.declarations
+    out += this.declarations
+
+    return out.replace(/\n\n$/, '\n')
   }
 }

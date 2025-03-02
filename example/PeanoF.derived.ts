@@ -110,4 +110,3 @@ export const Corecursive: C<PeanoTypeLambda, PeanoFTypeLambda, never, never, nev
   F: Covariant,
   embed: t => t
 }
-

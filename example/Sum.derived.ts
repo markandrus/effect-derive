@@ -87,4 +87,3 @@ export const traverse = <F extends TypeLambda>(
 export const Traversable: traversable.Traversable<SumTypeLambda> = {
   traverse
 }
-
