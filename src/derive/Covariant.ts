@@ -12,7 +12,8 @@ export default function (
   forType: string,
   discriminator: string | undefined,
   registries: Pick<Registries, 'covariant' | 'typeLambda'>,
-  node: TypeAliasDeclaration
+  node: TypeAliasDeclaration,
+  prefix?: string
 ): OutFile {
   const outFile = new OutFile()
 
@@ -28,7 +29,9 @@ export default function (
   // In Haskell-style, we take the rightmost type parameter to be the "hole".
   const holeIndex = tyParams.length - 1
   const tyParam = tyParams[holeIndex]
-  registries.covariant.set(forType, [holeIndex, 'map'])
+  if (!registries.covariant.has(forType)) {
+    registries.covariant.set(forType, [holeIndex, `${prefix ?? ''}map`])
+  }
 
   const matcher = createRegistryMatcher(registries.covariant)
 
@@ -63,7 +66,7 @@ export default function (
   if (inFilePath != null) outFile.addLocalImport(inFilePath, forType, true)
 
   return outFile.addDeclarations(`\
-export const map: {
+${prefix == null ? 'export ' : ''}const ${prefix ?? ''}map: {
   <A, B>(f: (a: A) => B): ${freeTyParams}(self: ${forType}<${freeTyParamsPrefix}A>) => ${forType}<${freeTyParamsPrefix}B>
   <${freeTyParamsPrefix}A, B>(self: ${forType}<${freeTyParamsPrefix}A>, f: (a: A) => B): ${forType}<${freeTyParamsPrefix}B>
 } = dual(
@@ -73,11 +76,11 @@ ${switchStmt}
   }
 )
 
-const imap = covariant.imap<${forType}TypeLambda>(map)
+const ${prefix ?? ''}imap = covariant.imap<${forType}TypeLambda>(${prefix ?? ''}map)
 
-export const Covariant: covariant.Covariant<${forType}TypeLambda> = {
-  imap,
-  map
+${prefix == null ? 'export ' : ''}const ${prefix ?? ''}Covariant: covariant.Covariant<${forType}TypeLambda> = {
+  imap${prefix == null ? '' : `: ${prefix}imap`},
+  map${prefix == null ? '' : `: ${prefix}map`}
 }
 
 `)

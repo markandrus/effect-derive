@@ -17,6 +17,7 @@
     "check": "biome check",
     "fix": "biome check --fix",
     "generate:Complex": "node src/index.ts Covariant Foldable Traversable --for-type Complex --discriminator type --in-file example/Complex.ts --out-file example/Complex.derived.ts --covariant './example/Sum.derived#Covariant#Sum<A, _>' --covariant './example/Product.derived#Covariant#Product<A, _>' --covariant '@effect/typeclass/data/Array#Covariant#ReadonlyArray<_>' --foldable './example/Sum.derived#Foldable#Sum<A, _>' --foldable './example/Product.derived#Foldable#Product<A, _>' --foldable '@effect/typeclass/data/Array#Foldable#ReadonlyArray<_>' --traversable './example/Sum.derived#Traversable#Sum<A, _>' --traversable './example/Product.derived#Traversable#Product<A, _>' --traversable '@effect/typeclass/data/Array#Traversable#ReadonlyArray<_>'",
+    "generate:Expanded": "node src/index.ts Covariant --for-type Expanded --discriminator case --in-file example/Expanded.ts --out-file example/Expanded.derived.ts",
     "generate:List": "node src/index.ts Covariant Foldable Traversable --for-type List --discriminator type --in-file example/List.ts --out-file example/List.derived.ts",
     "generate:ListF": "node src/index.ts BaseFunctor Recursive Corecursive --for-type List --discriminator type --in-file example/List.ts --out-file example/ListF.derived.ts --type-lambda './example/List.derived#ListTypeLambda#List'",
     "generate:Maybe": "node src/index.ts Covariant Foldable Traversable --for-type Maybe --discriminator type --in-file example/Maybe.ts --out-file example/Maybe.derived.ts",

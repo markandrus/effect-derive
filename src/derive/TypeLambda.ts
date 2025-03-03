@@ -7,7 +7,8 @@ export default function (
   inFilePath: string | undefined,
   forType: string,
   registry: Registry,
-  node: TypeAliasDeclaration
+  node: TypeAliasDeclaration,
+  unexported?: boolean
 ): OutFile {
   const outFile = new OutFile()
 
@@ -38,7 +39,7 @@ export default function (
   if (inFilePath != null) outFile.addLocalImport(inFilePath, forType, true)
 
   return outFile.addDeclarations(`\
-export interface ${forType}TypeLambda extends TypeLambda {
+${unexported ? '' : 'export '}interface ${forType}TypeLambda extends TypeLambda {
   readonly type: ${forType}${typeLambdaParams}
 }
 

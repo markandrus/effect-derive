@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import * as url from 'node:url'
 import * as util from 'node:util'
 
-import { Project } from 'ts-morph'
+import { Project, type TypeAliasDeclaration } from 'ts-morph'
 
 import deriveBaseFunctor from './derive/BaseFunctor.ts'
 import deriveCovariant from './derive/Covariant.ts'
@@ -83,22 +83,36 @@ export function main() {
   const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl)
   tyAliasDecls.delete(tyAliasDecl)
 
+  const extraCovariants = new Set<TypeAliasDeclaration>()
+  const extraFoldables = new Set<TypeAliasDeclaration>()
+  const extraTraversables = new Set<TypeAliasDeclaration>()
+  const extraTypeLambdas = new Set<TypeAliasDeclaration>()
+
+  registries.covariant.set(forType, [0, 'map'])
+  registries.foldable.set(forType, [0, 'reduce'])
+  registries.traversable.set(forType, [0, 'traverse'])
+  // registries.typeLambda.set(forType, [0, ''])
+
   for (const tyAliasDecl of tyAliasDecls) {
     const name = tyAliasDecl.getName()
 
     if (!registries.covariant.has(name)) {
+      extraCovariants.add(tyAliasDecl)
       registries.covariant.set(name, [0, `${name}Covariant.map`])
     }
 
     if (!registries.foldable.has(name)) {
+      extraFoldables.add(tyAliasDecl)
       registries.foldable.set(name, [0, `${name}Foldable.reduce`])
     }
 
     if (!registries.traversable.has(name)) {
+      extraTraversables.add(tyAliasDecl)
       registries.traversable.set(name, [0, `${name}Traversable.traverse`])
     }
 
     if (!registries.typeLambda.has(name)) {
+      extraTypeLambdas.add(tyAliasDecl)
       registries.typeLambda.set(name, [0, `${name}TypeLambda`])
     }
   }
@@ -106,6 +120,15 @@ export function main() {
   for (const derivation of derivations) {
     switch (derivation) {
       case 'Covariant':
+        for (const tyAliasDecl of extraCovariants) {
+          const forType = tyAliasDecl.getName()
+          if (extraTypeLambdas.has(tyAliasDecl)) {
+            outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, tyAliasDecl, true))
+            extraTypeLambdas.delete(tyAliasDecl)
+          }
+          outFile.merge(deriveCovariant(inFilePath, forType, undefined, registries, tyAliasDecl, forType))
+          extraCovariants.delete(tyAliasDecl)
+        }
         outFile.merge(deriveCovariant(inFilePath, forType, discriminator, registries, tyAliasDecl))
         break
       case 'BaseFunctor':
