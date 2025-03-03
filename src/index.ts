@@ -12,6 +12,7 @@ import deriveTraversable from './derive/Traversable.ts'
 import deriveTypeLambda from './derive/TypeLambda.ts'
 import { parseRegistryFlags } from './util/Registry.ts'
 import { expandTypeAliasDeclaration } from './util/expandTypeAliasDeclaration.ts'
+import { guessDiscriminator } from './util/guessDiscriminator.ts'
 
 export function main() {
   const { positionals, values: flags } = util.parseArgs({
@@ -59,8 +60,6 @@ export function main() {
   if (forType == null) {
     throw new Error('--for-type is required')
   }
-
-  const discriminator = flags.discriminator
 
   const outFilePath = flags['out-file']
   if (outFilePath == null) {
@@ -114,6 +113,18 @@ export function main() {
     if (!registries.typeLambda.has(name)) {
       extraTypeLambdas.add(tyAliasDecl)
       registries.typeLambda.set(name, [0, `${name}TypeLambda`])
+    }
+  }
+
+  let discriminator = flags.discriminator
+  if (discriminator == null) {
+    const result = guessDiscriminator(tyAliasDecl)
+    if (result.type === 'error') {
+      throw new Error('Failed to guess a discriminator; explicitly set one via --discriminator')
+    }
+
+    if (result.type === 'necessary') {
+      discriminator = result.chosen
     }
   }
 

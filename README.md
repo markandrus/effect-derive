@@ -38,7 +38,6 @@ follows:
 npx @markandrus/effect-derive \
   Covariant Foldable Traversable \
   --for-type List \
-  --discriminator type \
   --in-file example/List.ts \
   --out-file example/List.derived.ts
 ```
@@ -63,7 +62,6 @@ find its Covariant, Foldable, and Traversable instances:
 npx @markandrus/effect-derive \
   Covariant Foldable Traversable \
   --for-type RoseTree \
-  --discriminator type \
   --in-file example/RoseTree.ts \
   --out-file example/RoseTree.derived.ts \
   --covariant '@effect/typeclass/data/Array#Covariant#ReadonlyArray<_>' \
@@ -92,7 +90,6 @@ instances, as follows:
 npx @markandrus/effect-derive \
   BaseFunctor Recursive Corecursive \
   --for-type List \
-  --discriminator type \
   --in-file example/List.ts \
   --out-file example/ListF.derived.ts
 ```
