@@ -11,6 +11,7 @@ import deriveFoldable from './derive/Foldable.ts'
 import deriveTraversable from './derive/Traversable.ts'
 import deriveTypeLambda from './derive/TypeLambda.ts'
 import { parseRegistryFlags } from './util/Registry.ts'
+import { expandTypeAliasDeclaration } from './util/expandTypeAliasDeclaration.ts'
 
 export function main() {
   const { positionals, values: flags } = util.parseArgs({
@@ -79,6 +80,28 @@ export function main() {
   inFilePath = './' + path.relative(path.dirname(outFilePath), inFilePath)
 
   const tyAliasDecl = inFile.getTypeAliasOrThrow(forType)
+  const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl)
+  tyAliasDecls.delete(tyAliasDecl)
+
+  for (const tyAliasDecl of tyAliasDecls) {
+    const name = tyAliasDecl.getName()
+
+    if (!registries.covariant.has(name)) {
+      registries.covariant.set(name, [0, `${name}Covariant.map`])
+    }
+
+    if (!registries.foldable.has(name)) {
+      registries.foldable.set(name, [0, `${name}Foldable.reduce`])
+    }
+
+    if (!registries.traversable.has(name)) {
+      registries.traversable.set(name, [0, `${name}Traversable.traverse`])
+    }
+
+    if (!registries.typeLambda.has(name)) {
+      registries.typeLambda.set(name, [0, `${name}TypeLambda`])
+    }
+  }
 
   for (const derivation of derivations) {
     switch (derivation) {

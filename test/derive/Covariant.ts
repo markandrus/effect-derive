@@ -3,6 +3,7 @@ import { describe, test } from 'node:test'
 
 import { Project, type TypeAliasDeclaration } from 'ts-morph'
 
+import { expandTypeAliasDeclaration } from '../../lib/util/expandTypeAliasDeclaration.js'
 import deriveCovariant, { buildMapFunction } from '../../src/derive/Covariant.ts'
 import type { Registries } from '../../src/util/Registry.ts'
 
@@ -20,7 +21,68 @@ function createTypeAliasDeclaration(decl: string): TypeAliasDeclaration {
 
 describe('Covariant', () => {
   describe('deriveCovariant', () => {
-    describe('positive cases', () => {})
+    describe('positive cases', () => {
+      test('expansion works', () => {
+        const tyAliasDecl = createTypeAliasDeclaration(`\
+type Foo<A> = { key: 'bar'; value: Bar<A> } | { key: 'baz'; value: Baz<A> }
+type Bar<A> = { bar: A }
+type Baz<A> = { baz: A }
+`)
+
+        const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl, 0)
+        tyAliasDecls.delete(tyAliasDecl)
+
+        const registries: Pick<Registries, 'covariant' | 'typeLambda'> = {
+          covariant: new Map(),
+          typeLambda: new Map()
+        }
+
+        for (const tyAliasDecl of tyAliasDecls) {
+          const name = tyAliasDecl.getName()
+          registries.covariant.set(name, [0, `${name}Covariant.map`])
+        }
+
+        const actual = deriveCovariant(inFile, forType, 'key', registries, tyAliasDecl)
+        assert.equal(
+          actual.toString(),
+          `\
+import * as covariant from "@effect/typeclass/Covariant"
+import { dual } from "effect/Function"
+import { type TypeLambda } from "effect/HKT"
+
+import { type Foo } from "foo.ts"
+
+export interface FooTypeLambda extends TypeLambda {
+  readonly type: Foo<this["Target"]>
+}
+
+export const map: {
+  <A, B>(f: (a: A) => B): (self: Foo<A>) => Foo<B>
+  <A, B>(self: Foo<A>, f: (a: A) => B): Foo<B>
+} = dual(
+  2,
+  <A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> => {
+    switch (self["key"]) {
+      case 'bar':
+        return { ...self, "value": BarCovariant.map(self["value"], f) }
+      case 'baz':
+        return { ...self, "value": BazCovariant.map(self["value"], f) }
+      default:
+        throw new Error(\`Unknown tag "\${self["key"]}"\`)
+    }
+  }
+)
+
+const imap = covariant.imap<FooTypeLambda>(map)
+
+export const Covariant: covariant.Covariant<FooTypeLambda> = {
+  imap,
+  map
+}
+`
+        )
+      })
+    })
 
     describe('negative cases', () => {
       test('Foo', () => {
@@ -58,7 +120,7 @@ describe('Covariant', () => {
   describe('buildMapFunction', () => {
     test('[]', () => {
       const memberName = 'a'
-      const mapFunctions = []
+      const mapFunctions: string[] = []
 
       const expected = 'f(self["a"])'
       const actual = buildMapFunction(memberName, mapFunctions)
