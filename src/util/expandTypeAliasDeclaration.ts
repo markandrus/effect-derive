@@ -1,4 +1,5 @@
 import { Node, SyntaxKind, type TypeAliasDeclaration, type TypeNode, type TypeReferenceNode } from 'ts-morph'
+import { findHoleIndex } from './findHoleIndex.ts'
 
 /**
  * Given a type alias declaration (`tyAliasDecl`), expand its definition, returning all type alias declarations which
@@ -7,16 +8,19 @@ import { Node, SyntaxKind, type TypeAliasDeclaration, type TypeNode, type TypeRe
 export function expandTypeAliasDeclaration(
   tyAliasDecl: TypeAliasDeclaration,
   holeIndex?: number,
-  deps: Set<TypeAliasDeclaration> = new Set()
-): Set<TypeAliasDeclaration> {
-  if (deps.has(tyAliasDecl)) {
-    return deps
-  }
-
-  deps.add(tyAliasDecl)
-
+  deps: Map<TypeAliasDeclaration, number> = new Map()
+): Map<TypeAliasDeclaration, number> {
   // In Haskell-style, we take the rightmost type parameter to be the "hole".
   holeIndex ??= tyAliasDecl.getTypeParameters().length - 1
+
+  const existingHoleIndex = deps.get(tyAliasDecl)
+  if (existingHoleIndex != null) {
+    if (existingHoleIndex === holeIndex) {
+      return deps
+    }
+    throw new Error(`Hole appears at index ${existingHoleIndex} and ${holeIndex} for type ${tyAliasDecl.getName()}`)
+  }
+  deps.set(tyAliasDecl, holeIndex)
 
   const tyNode = tyAliasDecl.getTypeNodeOrThrow()
   let tyNodes = [tyNode]
@@ -40,105 +44,59 @@ export function expandTypeAliasDeclaration(
 }
 
 function expandTypeNode(tyParam: string) {
-  return function go(deps: Set<TypeAliasDeclaration>, tyNode: TypeNode): Set<TypeAliasDeclaration> {
-    if (Node.isLiteralTypeNode(tyNode)) {
-      return deps
-    }
+  return function go(deps: Map<TypeAliasDeclaration, number>, tyNode: TypeNode): Map<TypeAliasDeclaration, number> {
+    const tyNodes = [tyNode]
 
-    if (Node.isTypeLiteral(tyNode)) {
-      for (const member of tyNode.getMembers()) {
-        if (!Node.isPropertySignature(member)) {
-          throw new Error(`Expected a PropertySignature; got ${member.getKindName()}`)
+    for (const tyNode of tyNodes) {
+      if (Node.isLiteralTypeNode(tyNode)) {
+        // TODO
+      } else if (Node.isTypeLiteral(tyNode)) {
+        for (const prop of tyNode.getProperties()) {
+          tyNodes.push(prop.getTypeNodeOrThrow())
+        }
+      } else if (Node.isTypeReference(tyNode)) {
+        if (tyNode.getType().isTypeParameter()) {
+          continue
         }
 
-        const memberValue = member.getTypeNodeOrThrow()
-        go(deps, memberValue)
-      }
-
-      return deps
-    }
-
-    if (Node.isTypeReference(tyNode)) {
-      if (tyNode.getType().isTypeParameter()) {
-        return deps
-      }
-
-      const tyName = tyNode.getTypeName().getText()
-      if (tyName === 'Array' || tyName === 'ReadonlyArray') {
-        return tyNode.getTypeArguments().reduce(go, deps)
-      }
-
-      const decl = tyNode.getType().getAliasSymbol()?.getDeclarations()[0]
-      if (Node.isTypeAliasDeclaration(decl)) {
-        const holeIndex = findHoleIndex(tyNode, tyParam)
-        if (holeIndex !== -1) {
-          const tyArg = tyNode.getTypeArguments()[holeIndex]
-          deps = expandTypeAliasDeclaration(decl, holeIndex, deps)
-          return go(deps, tyArg)
+        const tyName = tyNode.getTypeName().getText()
+        if (tyName === 'Array' || tyName === 'ReadonlyArray') {
+          tyNodes.push(...tyNode.getTypeArguments())
+          continue
         }
 
-        return deps
+        const decl = tyNode.getType().getAliasSymbol()?.getDeclarations()[0]
+        if (Node.isTypeAliasDeclaration(decl)) {
+          const result = findHoleIndex(tyNode, tyParam)
+
+          if (result.type === 'many') {
+            throw new Error(`Type parameter appears too many times in ${tyNode.getText()}`)
+          }
+
+          if (result.type === 'one') {
+            expandTypeAliasDeclaration(decl, result.holeIndex, deps)
+
+            const tyArg = tyNode.getTypeArguments()[result.holeIndex]
+            tyNodes.push(tyArg)
+          }
+
+          continue
+        }
+
+        if (decl != null) {
+          throw new Error(`Expected a TypeAliasDeclaration; got ${decl?.getKindName()}`)
+        }
+
+        throw new Error(
+          `Expected a TypeAliasDeclaration; got ${tyNode.getType().getSymbol()?.getDeclarations()[0]?.getKindName()}`
+        )
+      } else if (Node.isUnionTypeNode(tyNode)) {
+        tyNodes.push(...tyNode.getTypeNodes())
+      } else {
+        throw new Error(`Unexpected ${tyNode.getKindName()}`)
       }
-
-      if (decl != null) {
-        throw new Error(`Expected a TypeAliasDeclaration; got ${decl?.getKindName()}`)
-      }
-
-      throw new Error(
-        `Expected a TypeAliasDeclaration; got ${tyNode.getType().getSymbol()?.getDeclarations()[0]?.getKindName()}`
-      )
     }
 
-    if (Node.isUnionTypeNode(tyNode)) {
-      return tyNode.getTypeNodes().reduce(go, deps)
-    }
-
-    throw new Error(`Unexpected ${tyNode.getKindName()}`)
+    return deps
   }
-}
-
-/**
- * Given a type argument, like "T" (`tyArg`), and a type, like "Foo<S, Bar<T>, U>" (`tyNode`), find the index of the
- * type parameter containing "T".
- *
- * @visibleForTesting
- */
-export function findHoleIndex(tyNode: TypeReferenceNode, tyArg: string): number {
-  let holeIndex = -1
-
-  const tyArgs = tyNode.getTypeArguments()
-  for (let i = 0; i < tyArgs.length; i++) {
-    if (checkTypeArgument(tyArgs[i], tyArg)) {
-      if (holeIndex !== -1) {
-        throw new Error(`Type parameter appears too many times in ${tyNode.getText()}`)
-      }
-      holeIndex = i
-    }
-  }
-
-  return holeIndex
-}
-
-function checkTypeArgument(tyNode: TypeNode, tyArg: string): boolean {
-  // TODO(mroberts): Handle more cases.
-
-  if (Node.isArrayTypeNode(tyNode)) {
-    return checkTypeArgument(tyNode.getElementTypeNode(), tyArg)
-  }
-
-  if (Node.isTypeOperatorTypeNode(tyNode)) {
-    if (tyNode.getOperator() === SyntaxKind.ReadonlyKeyword) {
-      return checkTypeArgument(tyNode.getTypeNode(), tyArg)
-    }
-  }
-
-  if (Node.isTypeReference(tyNode)) {
-    if (tyNode.getTypeName().getText() === tyArg) {
-      return true
-    }
-
-    return findHoleIndex(tyNode, tyArg) !== -1
-  }
-
-  return false
 }

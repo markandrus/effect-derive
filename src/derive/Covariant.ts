@@ -1,4 +1,4 @@
-import { Node, type TypeAliasDeclaration, type TypeNode } from 'ts-morph'
+import { Node, Type, type TypeAliasDeclaration, type TypeNode } from 'ts-morph'
 
 import { OutFile } from '../util/OutFile.ts'
 import type { Registries } from '../util/Registry.ts'
@@ -10,6 +10,7 @@ const tyParamPlaceholders = ['C', 'D']
 export default function (
   inFilePath: string | undefined,
   forType: string,
+  holeIndex: number,
   discriminator: string | undefined,
   registries: Pick<Registries, 'covariant' | 'typeLambda'>,
   node: TypeAliasDeclaration,
@@ -26,8 +27,6 @@ export default function (
     )
   }
 
-  // In Haskell-style, we take the rightmost type parameter to be the "hole".
-  const holeIndex = tyParams.length - 1
   const tyParam = tyParams[holeIndex]
   if (!registries.covariant.has(forType)) {
     registries.covariant.set(forType, [holeIndex, `${prefix ?? ''}map`])
@@ -35,13 +34,11 @@ export default function (
 
   const matcher = createRegistryMatcher(registries.covariant)
 
-  let freeTyParams = ''
-  for (let i = tyParams.length - 2; i >= 0; i--) {
-    freeTyParams += `${tyParamPlaceholders[i]}${i > 0 ? ', ' : ''}`
-  }
+  const freeTyParamArray = tyParams.flatMap((_, i) => (i === holeIndex ? [] : [`X${i}`]))
+  const freeTyParams = freeTyParamArray.length > 0 ? `<${freeTyParamArray.join(', ')}>` : ''
 
-  const freeTyParamsPrefix = freeTyParams === '' ? '' : `${freeTyParams}, `
-  freeTyParams = freeTyParams === '' ? '' : `<${freeTyParams}>`
+  const tyParamsA = tyParams.map((_, i) => (i === holeIndex ? 'A' : `X${i}`)).join(', ')
+  const tyParamsB = tyParams.map((_, i) => (i === holeIndex ? 'B' : `X${i}`)).join(', ')
 
   const tyNode = node.getTypeNodeOrThrow()
   let tyNodes = [tyNode]
@@ -60,18 +57,18 @@ export default function (
     .addPackageImport('effect/Function', 'dual')
 
   if (!registries.typeLambda.has(forType)) {
-    outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, node))
+    outFile.merge(deriveTypeLambda(inFilePath, forType, holeIndex, registries.typeLambda, node))
   }
 
   if (inFilePath != null) outFile.addLocalImport(inFilePath, forType, true)
 
   return outFile.addDeclarations(`\
 ${prefix == null ? 'export ' : ''}const ${prefix ?? ''}map: {
-  <A, B>(f: (a: A) => B): ${freeTyParams}(self: ${forType}<${freeTyParamsPrefix}A>) => ${forType}<${freeTyParamsPrefix}B>
-  <${freeTyParamsPrefix}A, B>(self: ${forType}<${freeTyParamsPrefix}A>, f: (a: A) => B): ${forType}<${freeTyParamsPrefix}B>
+  <A, B>(f: (a: A) => B): ${freeTyParams}(self: ${forType}<${tyParamsA}>) => ${forType}<${tyParamsB}>
+  <${tyParamsA}, B>(self: ${forType}<${tyParamsA}>, f: (a: A) => B): ${forType}<${tyParamsB}>
 } = dual(
   2,
-  <${freeTyParamsPrefix}A, B>(self: ${forType}<${freeTyParamsPrefix}A>, f: (a: A) => B): ${forType}<${freeTyParamsPrefix}B> => {
+  <${tyParamsA}, B>(self: ${forType}<${tyParamsA}>, f: (a: A) => B): ${forType}<${tyParamsB}> => {
 ${switchStmt}
   }
 )
@@ -117,26 +114,21 @@ function handleTypeNode(
   tyParam: string,
   tyNode: TypeNode
 ): string {
-  if (!Node.isTypeLiteral(tyNode)) {
+  // if (!Node.isTypeLiteral(tyNode)) {
+  if (!tyNode.getType().isObject()) {
     throw new Error(`Every member of the union type "${forType}" must be a TypeLiteral`)
   }
 
   let discriminatorValue: string | undefined
   let updates = ''
 
-  for (const member of tyNode.getMembers()) {
-    if (!Node.isPropertySignature(member)) {
-      throw new Error(`Expected a PropertySignature; got ${member.getKindName()}`)
-    }
-
-    const memberName = member.getName()
-    const memberValue = member.getTypeNodeOrThrow()
+  for (const prop of tyNode.getType().getProperties()) {
+    const memberName = prop.getName()
+    const memberValue = prop.getTypeAtLocation(tyNode)
 
     if (discriminator != null && memberName === discriminator) {
-      if (!Node.isLiteralTypeNode(memberValue)) {
-        throw new Error(
-          `Expected discriminator "${discriminator}" to be a LiteralType; got ${memberValue.getKindName()}`
-        )
+      if (!memberValue.isLiteral()) {
+        throw new Error(`Expected discriminator "${discriminator}" to be a LiteralType`)
       }
       discriminatorValue = memberValue.getText()
       continue

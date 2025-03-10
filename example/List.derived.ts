@@ -19,9 +19,9 @@ export const map: {
   2,
   <A, B>(self: List<A>, f: (a: A) => B): List<B> => {
     switch (self["type"]) {
-      case 'Nil':
+      case "Nil":
         return self
-      case 'Cons':
+      case "Cons":
         return { ...self, "head": f(self["head"]), "tail": map(self["tail"], f) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)

@@ -22,13 +22,13 @@ export const map: {
   2,
   <A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> => {
     switch (self["type"]) {
-      case 'Complex1':
+      case "Complex1":
         return { ...self, "complex1": SumCovariant.map(self["complex1"], _ => ProductCovariant.map(_, _ => ReadonlyArrayCovariant.map(_, _ => map(_, f)))) }
-      case 'Complex2':
+      case "Complex2":
         return { ...self, "complex1": SumCovariant.map(self["complex1"], _ => ProductCovariant.map(_, _ => ReadonlyArrayCovariant.map(_, _ => map(_, f)))), "complex2": SumCovariant.map(self["complex2"], _ => ProductCovariant.map(_, f)) }
-      case 'Complex3':
+      case "Complex3":
         return { ...self, "complex1": SumCovariant.map(self["complex1"], _ => ProductCovariant.map(_, _ => ReadonlyArrayCovariant.map(_, _ => map(_, f)))), "complex2": SumCovariant.map(self["complex2"], _ => ProductCovariant.map(_, f)), "complex3": SumCovariant.map(self["complex3"], f) }
-      case 'Complex4':
+      case "Complex4":
         return { ...self, "complex1": SumCovariant.map(self["complex1"], _ => ProductCovariant.map(_, _ => ReadonlyArrayCovariant.map(_, _ => map(_, f)))), "complex2": SumCovariant.map(self["complex2"], _ => ProductCovariant.map(_, f)), "complex3": SumCovariant.map(self["complex3"], f), "complex4": f(self["complex4"]) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)

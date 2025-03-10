@@ -19,15 +19,15 @@ export interface ListFTypeLambda extends TypeLambda {
 }
 
 export const map: {
-  <A, B>(f: (a: A) => B): <C>(self: ListF<C, A>) => ListF<C, B>
-  <C, A, B>(self: ListF<C, A>, f: (a: A) => B): ListF<C, B>
+  <A, B>(f: (a: A) => B): <X0>(self: ListF<X0, A>) => ListF<X0, B>
+  <X0, A, B>(self: ListF<X0, A>, f: (a: A) => B): ListF<X0, B>
 } = dual(
   2,
-  <C, A, B>(self: ListF<C, A>, f: (a: A) => B): ListF<C, B> => {
+  <X0, A, B>(self: ListF<X0, A>, f: (a: A) => B): ListF<X0, B> => {
     switch (self["type"]) {
-      case 'Nil':
+      case "Nil":
         return self
-      case 'Cons':
+      case "Cons":
         return { ...self, "tail": f(self["tail"]) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)

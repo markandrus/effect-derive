@@ -19,9 +19,9 @@ export const map: {
   2,
   <A, B>(self: Maybe<A>, f: (a: A) => B): Maybe<B> => {
     switch (self["type"]) {
-      case 'Nothing':
+      case "Nothing":
         return self
-      case 'Just':
+      case "Just":
         return { ...self, "a": f(self["a"]) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)

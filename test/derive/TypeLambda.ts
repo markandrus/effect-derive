@@ -19,6 +19,7 @@ describe('TypeLambda', () => {
         const actual = deriveTypeLambda(
           inFile,
           forType,
+          0,
           new Map(),
           createTypeAliasDeclaration(`type ${forType} = number`)
         ).toString()
@@ -41,6 +42,7 @@ export interface ${forType}TypeLambda extends TypeLambda {
         const actual = deriveTypeLambda(
           inFile,
           forType,
+          0,
           new Map(),
           createTypeAliasDeclaration(`type ${forType}<A> = A`)
         ).toString()
@@ -63,6 +65,7 @@ export interface ${forType}TypeLambda extends TypeLambda {
         const actual = deriveTypeLambda(
           inFile,
           forType,
+          0,
           new Map(),
           createTypeAliasDeclaration(`type ${forType}<B, A> = A`)
         ).toString()
@@ -85,6 +88,7 @@ export interface ${forType}TypeLambda extends TypeLambda {
         const actual = deriveTypeLambda(
           inFile,
           forType,
+          0,
           new Map(),
           createTypeAliasDeclaration(`type ${forType}<C, B, A> = A`)
         ).toString()
@@ -108,7 +112,13 @@ export interface ${forType}TypeLambda extends TypeLambda {
       test(`${forType}<D, C, B, A>`, () => {
         assert.throws(
           () =>
-            deriveTypeLambda(inFile, forType, new Map(), createTypeAliasDeclaration(`type ${forType}<D, C, B, A> = A`)),
+            deriveTypeLambda(
+              inFile,
+              forType,
+              0,
+              new Map(),
+              createTypeAliasDeclaration(`type ${forType}<D, C, B, A> = A`)
+            ),
           new Error(
             "At most 3 type parameters are supported when deriving TypeLambda, due to limitations in effect's HKT encoding"
           )

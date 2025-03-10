@@ -57,9 +57,9 @@ export const map: {
   2,
   <A, B>(self: Expanded<A>, f: (a: A) => B): Expanded<B> => {
     switch (self["case"]) {
-      case 'pure':
+      case "pure":
         return { ...self, "pure": PureCovariant.map(self["pure"], f) }
-      case 'roll':
+      case "roll":
         return { ...self, "roll": RollCovariant.map(self["roll"], f) }
       default:
         throw new Error(`Unknown tag "${self["case"]}"`)

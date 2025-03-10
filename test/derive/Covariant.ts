@@ -24,12 +24,15 @@ describe('Covariant', () => {
     describe('positive cases', () => {
       test('expansion works', () => {
         const tyAliasDecl = createTypeAliasDeclaration(`\
-type Foo<A> = { key: 'bar'; value: Bar<A> } | { key: 'baz'; value: Baz<A> }
-type Bar<A> = { bar: A }
-type Baz<A> = { baz: A }
+type Foo<L, R>
+  = Left<L>
+  | Right<R>
+
+type Left<A> = { case: 'Left', value: A }
+type Right<B> = { case: 'Right', value: Foo<undefined, B> }
 `)
 
-        const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl, 0)
+        const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl, 1)
         tyAliasDecls.delete(tyAliasDecl)
 
         const registries: Pick<Registries, 'covariant' | 'typeLambda'> = {
@@ -37,12 +40,12 @@ type Baz<A> = { baz: A }
           typeLambda: new Map()
         }
 
-        for (const tyAliasDecl of tyAliasDecls) {
+        for (const [tyAliasDecl, holeIndex] of tyAliasDecls) {
           const name = tyAliasDecl.getName()
-          registries.covariant.set(name, [0, `${name}Covariant.map`])
+          registries.covariant.set(name, [holeIndex, `${name}Covariant.map`])
         }
 
-        const actual = deriveCovariant(inFile, forType, 'key', registries, tyAliasDecl)
+        const actual = deriveCovariant(inFile, forType, 1, 'case', registries, tyAliasDecl)
         assert.equal(
           actual.toString(),
           `\
@@ -53,22 +56,22 @@ import { type TypeLambda } from "effect/HKT"
 import { type Foo } from "foo.ts"
 
 export interface FooTypeLambda extends TypeLambda {
-  readonly type: Foo<this["Target"]>
+  readonly type: Foo<this["Out1"], this["Target"]>
 }
 
 export const map: {
-  <A, B>(f: (a: A) => B): (self: Foo<A>) => Foo<B>
-  <A, B>(self: Foo<A>, f: (a: A) => B): Foo<B>
+  <A, B>(f: (a: A) => B): <X0>(self: Foo<X0, A>) => Foo<X0, B>
+  <X0, A, B>(self: Foo<X0, A>, f: (a: A) => B): Foo<X0, B>
 } = dual(
   2,
-  <A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> => {
-    switch (self["key"]) {
-      case 'bar':
-        return { ...self, "value": BarCovariant.map(self["value"], f) }
-      case 'baz':
-        return { ...self, "value": BazCovariant.map(self["value"], f) }
+  <X0, A, B>(self: Foo<X0, A>, f: (a: A) => B): Foo<X0, B> => {
+    switch (self["case"]) {
+      case "Left":
+        return self
+      case "Right":
+        return { ...self, "value": map(self["value"], f) }
       default:
-        throw new Error(\`Unknown tag "\${self["key"]}"\`)
+        throw new Error(\`Unknown tag "\${self["case"]}"\`)
     }
   }
 )
@@ -91,6 +94,7 @@ export const Covariant: covariant.Covariant<FooTypeLambda> = {
             deriveCovariant(
               inFile,
               forType,
+              0,
               undefined,
               registries,
               createTypeAliasDeclaration(`type ${forType} = number`)
@@ -105,6 +109,7 @@ export const Covariant: covariant.Covariant<FooTypeLambda> = {
             deriveCovariant(
               inFile,
               forType,
+              0,
               undefined,
               registries,
               createTypeAliasDeclaration(`type ${forType}<D, C, B, A> = A`)

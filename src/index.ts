@@ -19,6 +19,7 @@ export function main() {
     allowPositionals: true,
     options: {
       'for-type': { type: 'string' },
+      'hole-index': { type: 'string' },
       discriminator: { type: 'string' },
       'in-file': { type: 'string' },
       'out-file': { type: 'string' },
@@ -61,6 +62,15 @@ export function main() {
     throw new Error('--for-type is required')
   }
 
+  let holeIndex: number | undefined
+  const holeIndexString = flags['hole-index']
+  if (holeIndexString != null) {
+    holeIndex = Number.parseInt(holeIndexString)
+    if (!Number.isFinite(holeIndex)) {
+      throw new Error('--hole-index requires an integer argument')
+    }
+  }
+
   const outFilePath = flags['out-file']
   if (outFilePath == null) {
     throw new Error('--out-file is required')
@@ -79,40 +89,41 @@ export function main() {
   inFilePath = './' + path.relative(path.dirname(outFilePath), inFilePath)
 
   const tyAliasDecl = inFile.getTypeAliasOrThrow(forType)
-  const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl)
+  const tyAliasDecls = expandTypeAliasDeclaration(tyAliasDecl, holeIndex)
+  holeIndex ??= tyAliasDecls.get(tyAliasDecl)!
   tyAliasDecls.delete(tyAliasDecl)
 
-  const extraCovariants = new Set<TypeAliasDeclaration>()
-  const extraFoldables = new Set<TypeAliasDeclaration>()
-  const extraTraversables = new Set<TypeAliasDeclaration>()
-  const extraTypeLambdas = new Set<TypeAliasDeclaration>()
+  const extraCovariants = new Map<TypeAliasDeclaration, number>()
+  const extraFoldables = new Map<TypeAliasDeclaration, number>()
+  const extraTraversables = new Map<TypeAliasDeclaration, number>()
+  const extraTypeLambdas = new Map<TypeAliasDeclaration, number>()
 
-  registries.covariant.set(forType, [0, 'map'])
-  registries.foldable.set(forType, [0, 'reduce'])
-  registries.traversable.set(forType, [0, 'traverse'])
-  // registries.typeLambda.set(forType, [0, ''])
+  registries.covariant.set(forType, [holeIndex, 'map'])
+  registries.foldable.set(forType, [holeIndex, 'reduce'])
+  registries.traversable.set(forType, [holeIndex, 'traverse'])
+  // registries.typeLambda.set(forType, [holeIndex, ''])
 
-  for (const tyAliasDecl of tyAliasDecls) {
+  for (const [tyAliasDecl, holeIndex] of tyAliasDecls) {
     const name = tyAliasDecl.getName()
 
     if (!registries.covariant.has(name)) {
-      extraCovariants.add(tyAliasDecl)
-      registries.covariant.set(name, [0, `${name}Covariant.map`])
+      extraCovariants.set(tyAliasDecl, holeIndex)
+      registries.covariant.set(name, [holeIndex, `${name}Covariant.map`])
     }
 
     if (!registries.foldable.has(name)) {
-      extraFoldables.add(tyAliasDecl)
-      registries.foldable.set(name, [0, `${name}Foldable.reduce`])
+      extraFoldables.set(tyAliasDecl, holeIndex)
+      registries.foldable.set(name, [holeIndex, `${name}Foldable.reduce`])
     }
 
     if (!registries.traversable.has(name)) {
-      extraTraversables.add(tyAliasDecl)
-      registries.traversable.set(name, [0, `${name}Traversable.traverse`])
+      extraTraversables.set(tyAliasDecl, holeIndex)
+      registries.traversable.set(name, [holeIndex, `${name}Traversable.traverse`])
     }
 
     if (!registries.typeLambda.has(name)) {
-      extraTypeLambdas.add(tyAliasDecl)
-      registries.typeLambda.set(name, [0, `${name}TypeLambda`])
+      extraTypeLambdas.set(tyAliasDecl, holeIndex)
+      registries.typeLambda.set(name, [holeIndex, `${name}TypeLambda`])
     }
   }
 
@@ -131,28 +142,28 @@ export function main() {
   for (const derivation of derivations) {
     switch (derivation) {
       case 'Covariant':
-        for (const tyAliasDecl of extraCovariants) {
+        for (const [tyAliasDecl, holeIndex] of extraCovariants) {
           const forType = tyAliasDecl.getName()
           if (extraTypeLambdas.has(tyAliasDecl)) {
-            outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, tyAliasDecl, true))
+            outFile.merge(deriveTypeLambda(inFilePath, forType, holeIndex, registries.typeLambda, tyAliasDecl, true))
             extraTypeLambdas.delete(tyAliasDecl)
           }
-          outFile.merge(deriveCovariant(inFilePath, forType, undefined, registries, tyAliasDecl, forType))
+          outFile.merge(deriveCovariant(inFilePath, forType, holeIndex, undefined, registries, tyAliasDecl, forType))
           extraCovariants.delete(tyAliasDecl)
         }
-        outFile.merge(deriveCovariant(inFilePath, forType, discriminator, registries, tyAliasDecl))
+        outFile.merge(deriveCovariant(inFilePath, forType, holeIndex, discriminator, registries, tyAliasDecl))
         break
       case 'BaseFunctor':
         outFile.merge(deriveBaseFunctor(inFilePath, forType, discriminator, registries, tyAliasDecl, extrasToDerive))
         break
       case 'Foldable':
-        outFile.merge(deriveFoldable(inFilePath, forType, discriminator, registries, tyAliasDecl))
+        outFile.merge(deriveFoldable(inFilePath, forType, holeIndex, discriminator, registries, tyAliasDecl))
         break
       case 'Traversable':
-        outFile.merge(deriveTraversable(inFilePath, forType, discriminator, registries, tyAliasDecl))
+        outFile.merge(deriveTraversable(inFilePath, forType, holeIndex, discriminator, registries, tyAliasDecl))
         break
       case 'TypeLambda':
-        outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, tyAliasDecl))
+        outFile.merge(deriveTypeLambda(inFilePath, forType, holeIndex, registries.typeLambda, tyAliasDecl))
         break
       case 'Recursive':
       case 'Corecursive':

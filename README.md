@@ -98,6 +98,80 @@ Note that Covariant is derived automatically with BaseFunctor, but you can also
 derive Foldable and Traversable, if you like. You can also register additional
 type class instances, as needed.
 
+Tips and tricks
+---------------
+
+### Derive left- and right-biased instances
+
+Assume we have an Either data type:
+
+```ts
+export type Either<L, R>
+  = { type: 'Left', value: L }
+  | { type: 'Right', value: R }
+```
+
+This data type admits two Covariant instances: one left-biased and one
+right-biased. By default, we'll take the final type parameter to be the "hole",
+and this generates a right-biased Covariant instance; however, we can override
+the hole using `--hole-index 0` to generate a left-biased instance:
+
+```sh
+npx @markandrus/effect-derive \
+  Covariant \
+  --for-type Either \
+  --hole-index 0 \
+  --in-file example/Either.ts \
+  --out-file example/LeftBiasedEither.derived.ts
+```
+
+### Decompose type declarations
+
+Assume we have a data type for an annotated abstract syntax tree (AST):
+
+```ts
+export type Expr<A>
+  = { type: 'Number', ann: A, val: number }
+  | { type: 'Plus',   ann: A, lhs: Expr<A>, rhs: Expr<A> }
+  | { type: 'Times',  ann: A, lhs: Expr<A>, rhs: Expr<A> }
+```
+
+As the AST grows, it can be useful to model each case as its own type:
+
+```ts
+export type Expr<A>
+  = NumberExpr<A>
+  | PlusExpr<A>
+  | TimesExpr<A>
+
+export type NumberExpr = { type: 'Number', ann: A, val: number }
+export type PlusExpr   = { type: 'Plus',   ann: A, lhs: Expr<A>, rhs: Expr<A> }
+export type TimesExpr  = { type: 'Times',  ann: A, lhs: Expr<A>, rhs: Expr<A> }
+```
+
+We can still derive instances for Expr, so long as each type declaration it
+depends on appears within the same file and is exported.
+
+### Override the discriminator
+
+In order to handle unions, we need a discriminator to switch on. Most of the
+time we can determine this automatically; however, rarely, you may want to
+override this. For example, in the following type, there are two possible
+discriminators:
+
+```ts
+export type Foo<A>
+  = { type: 'Bar', id: 1, value: A }
+  | { type: 'Baz', id: 2, value: A }
+```
+
+Both `type` and `id` are valid discriminators. You can choose between them with
+
+```sh
+--discriminator type
+--discriminator id
+```
+
 ### Register an existing TypeLambda
 
 Most of the commands will derive TypeLambda instances as necessary; however, if
@@ -116,9 +190,6 @@ Limitations
   tool can derive instances for to just 2 or 3 type parameters.
 - The tool does not check all the [requirements for legal instances][reqs] that
   it should; however, these could be added.
-- The tool usually works with the last type parameter, in Haskell-style;
-  however, many Effect types map over the first type parameter. The tool should
-  support specifying type parameter to use.
 
 Developing
 ----------

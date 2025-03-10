@@ -10,6 +10,7 @@ const tyParamPlaceholders = ['C', 'D']
 export default function (
   inFilePath: string | undefined,
   forType: string,
+  holeIndex: number,
   discriminator: string | undefined,
   registries: Registries,
   node: TypeAliasDeclaration
@@ -25,8 +26,6 @@ export default function (
     )
   }
 
-  // In Haskell-style, we take the rightmost type parameter to be the "hole".
-  const holeIndex = tyParams.length - 1
   const tyParam = tyParams[holeIndex]
   registries.foldable.set(forType, [holeIndex, 'reduce'])
 
@@ -55,7 +54,7 @@ export default function (
   outFile.addPackageAsteriskImport('@effect/typeclass/Foldable', 'foldable').addPackageImport('effect/Function', 'dual')
 
   if (!registries.typeLambda.has(forType)) {
-    outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, node))
+    outFile.merge(deriveTypeLambda(inFilePath, forType, holeIndex, registries.typeLambda, node))
   }
 
   if (inFilePath != null) outFile.addLocalImport(inFilePath, forType, true)
@@ -130,7 +129,7 @@ function handleTypeNode(
       continue
     }
 
-    const reduceFunctions = matcher(tyParam, memberValue)
+    const reduceFunctions = matcher(tyParam, memberValue.getType())
     if (reduceFunctions == null) continue
 
     if (reduceFunctions.length === 0) {

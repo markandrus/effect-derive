@@ -32,9 +32,9 @@ export const map: {
   2,
   <A, B>(self: PeanoF<A>, f: (a: A) => B): PeanoF<B> => {
     switch (self["type"]) {
-      case 'Z':
+      case "Z":
         return self
-      case 'S':
+      case "S":
         return { ...self, "succ": f(self["succ"]) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)

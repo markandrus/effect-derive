@@ -13,11 +13,11 @@ export interface ProductTypeLambda extends TypeLambda {
 }
 
 export const map: {
-  <A, B>(f: (a: A) => B): <C>(self: Product<C, A>) => Product<C, B>
-  <C, A, B>(self: Product<C, A>, f: (a: A) => B): Product<C, B>
+  <A, B>(f: (a: A) => B): <X0>(self: Product<X0, A>) => Product<X0, B>
+  <X0, A, B>(self: Product<X0, A>, f: (a: A) => B): Product<X0, B>
 } = dual(
   2,
-  <C, A, B>(self: Product<C, A>, f: (a: A) => B): Product<C, B> => {
+  <X0, A, B>(self: Product<X0, A>, f: (a: A) => B): Product<X0, B> => {
     return { ...self, "b": f(self["b"]) }
   }
 )

@@ -34,9 +34,11 @@ export default function (
     newTyParamName = `X${i + 1}`
   }
 
+  const holeIndex = tyParams.length
+
   // NOTE(mroberts): Do this before mutating `node`.
   if (!registries.typeLambda.has(forType)) {
-    outFile.merge(deriveTypeLambda(inFilePath, forType, registries.typeLambda, node))
+    outFile.merge(deriveTypeLambda(inFilePath, forType, holeIndex, registries.typeLambda, node))
   }
 
   node.insertTypeParameter(tyParams.length, {
@@ -60,15 +62,15 @@ export default function (
   outFile.addDeclarations(node.print() + '\n\n')
 
   outFile
-    .merge(deriveTypeLambda(undefined, forType + 'F', registries.typeLambda, node))
-    .merge(deriveCovariant(undefined, forType + 'F', discriminator, registries, node))
+    .merge(deriveTypeLambda(undefined, forType + 'F', holeIndex, registries.typeLambda, node))
+    .merge(deriveCovariant(undefined, forType + 'F', holeIndex, discriminator, registries, node))
 
   if (extrasToDerive.has('Foldable')) {
-    outFile.merge(deriveFoldable(undefined, forType + 'F', discriminator, registries, node))
+    outFile.merge(deriveFoldable(undefined, forType + 'F', holeIndex, discriminator, registries, node))
   }
 
   if (extrasToDerive.has('Traversable')) {
-    outFile.merge(deriveTraversable(undefined, forType + 'F', discriminator, registries, node))
+    outFile.merge(deriveTraversable(undefined, forType + 'F', holeIndex, discriminator, registries, node))
   }
 
   // TODO(mroberts): We should publish these, so that we don't have to use relative

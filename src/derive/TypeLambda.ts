@@ -6,6 +6,7 @@ import type { Registry } from '../util/Registry.ts'
 export default function (
   inFilePath: string | undefined,
   forType: string,
+  holeIndex: number,
   registry: Registry,
   node: TypeAliasDeclaration,
   unexported?: boolean
@@ -19,8 +20,6 @@ export default function (
     )
   }
 
-  // In Haskell-style, we take the rightmost type parameter to be the "hole".
-  const holeIndex = tyParams.length - 1
   registry.set(forType, [holeIndex, ''])
 
   let typeLambdaParams = ''

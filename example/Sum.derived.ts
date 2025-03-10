@@ -13,15 +13,15 @@ export interface SumTypeLambda extends TypeLambda {
 }
 
 export const map: {
-  <A, B>(f: (a: A) => B): <C>(self: Sum<C, A>) => Sum<C, B>
-  <C, A, B>(self: Sum<C, A>, f: (a: A) => B): Sum<C, B>
+  <A, B>(f: (a: A) => B): <X0>(self: Sum<X0, A>) => Sum<X0, B>
+  <X0, A, B>(self: Sum<X0, A>, f: (a: A) => B): Sum<X0, B>
 } = dual(
   2,
-  <C, A, B>(self: Sum<C, A>, f: (a: A) => B): Sum<C, B> => {
+  <X0, A, B>(self: Sum<X0, A>, f: (a: A) => B): Sum<X0, B> => {
     switch (self["type"]) {
-      case 'A':
+      case "A":
         return self
-      case 'B':
+      case "B":
         return { ...self, "b": f(self["b"]) }
       default:
         throw new Error(`Unknown tag "${self["type"]}"`)
