@@ -5,8 +5,6 @@ import type { Registries } from '../util/Registry.ts'
 import { type RegistryMatcher, createRegistryMatcher } from '../util/RegistryMatcher.ts'
 import deriveTypeLambda from './TypeLambda.ts'
 
-const tyParamPlaceholders = ['C', 'D']
-
 export default function (
   inFilePath: string | undefined,
   forType: string,
@@ -114,15 +112,17 @@ function handleTypeNode(
   tyParam: string,
   tyNode: TypeNode
 ): string {
-  // if (!Node.isTypeLiteral(tyNode)) {
-  if (!tyNode.getType().isObject()) {
-    throw new Error(`Every member of the union type "${forType}" must be a TypeLiteral`)
+  const ty = tyNode.getType()
+
+  // TODO(mroberts): What if this is an array?
+  if (!ty.isObject()) {
+    throw new Error('Expected an object')
   }
 
   let discriminatorValue: string | undefined
   let updates = ''
 
-  for (const prop of tyNode.getType().getProperties()) {
+  for (const prop of ty.getProperties()) {
     const memberName = prop.getName()
     const memberValue = prop.getTypeAtLocation(tyNode)
 
