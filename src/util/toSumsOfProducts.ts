@@ -9,28 +9,56 @@ import {
 
 export interface SumOfProducts {
   objects:
-    | TypeLiteralNode
-    | TypeReferenceNode
-    | [discriminator: string, tyNodes: Map<string, TypeLiteralNode | TypeReferenceNode>]
+    | TypeLiteralWithCompositions
+    | TypeReferenceWithCompositions
+    | [discriminator: string, tyNodes: Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>]
+}
+
+export interface TypeLiteralWithCompositions {
+  kind: 'TypeLiteral'
+  tyNode: TypeLiteralNode
+  compositions: Array<[prop: string, types: string[]]>
+}
+
+export interface TypeReferenceWithCompositions {
+  kind: 'TypeReference'
+  tyNode: TypeReferenceNode
+  compositions: string[]
 }
 
 export function toSumsOfProducts(decl: TypeAliasDeclaration): Map<TypeAliasDeclaration, SumOfProducts> {
   const unmerged = new Map<TypeAliasDeclaration, UnmergedSumOfProducts>()
-  expand(decl, unmerged)
+  expand(decl, new Set(), unmerged)
   return merge(unmerged)
 }
 
 interface UnmergedSumOfProducts {
   objects: Map<
     TypeLiteralNode,
-    [originalTyNode: TypeLiteralNode | TypeReferenceNode, discriminators: Array<[discriminator: string, value: string]>]
+    [
+      originalTyNode: TypeLiteralNode | TypeReferenceNode,
+      {
+        discriminators: Array<[discriminator: string, value: string]>
+        compositions: Array<[prop: string, types: string[]]> | string[]
+      }
+    ]
   >
 }
 
 function expand(
   decl: TypeAliasDeclaration,
+  expanding: Set<TypeAliasDeclaration>,
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
 ): UnmergedSumOfProducts {
+  let result = expanded.get(decl)
+  if (result != null) {
+    return result
+  }
+  if (expanding.has(decl)) {
+    throw new Error('Programming error (cycle)')
+  }
+  expanding.add(decl)
+
   const objects: UnmergedSumOfProducts['objects'] = new Map()
 
   const tyNodeAndOriginalTyNodes: Array<[TypeLiteralNode | TypeReferenceNode | null, TypeNode]> = [
@@ -39,14 +67,13 @@ function expand(
 
   for (const [originalTyNode, tyNode] of tyNodeAndOriginalTyNodes) {
     if (Node.isTypeLiteral(tyNode)) {
-      expandTypeLiteral(objects, originalTyNode, tyNode)
+      expandTypeLiteral(expanding, expanded, objects, originalTyNode, tyNode)
       continue
     }
 
     if (Node.isTypeReference(tyNode)) {
-      if (expandTypeReference(expanded, objects, originalTyNode, tyNode)) {
-        continue
-      }
+      expandTypeReference(expanding, expanded, objects, originalTyNode, tyNode)
+      continue
     }
 
     if (Node.isUnionTypeNode(tyNode)) {
@@ -57,54 +84,103 @@ function expand(
     throw new Error(`Unable to handle type of kind ${tyNode.getKindName()}`)
   }
 
-  const result = { objects }
+  result = { objects }
   expanded.set(decl, result)
   return result
 }
 
 function expandTypeLiteral(
+  expanding: Set<TypeAliasDeclaration>,
+  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>,
   objects: UnmergedSumOfProducts['objects'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeLiteralNode
 ): void {
   const discriminators: Array<[discriminator: string, value: string]> = []
+  const compositions: Array<[prop: string, types: string[]]> = []
+
   for (const prop of tyNode.getProperties()) {
-    if (prop.getQuestionTokenNode() != null) {
+    const propName = prop.getName()
+    const propValue = prop.getTypeNodeOrThrow()
+
+    // Type Arguments
+    if (Node.isTypeReference(propValue)) {
+      const types = expandTypeReference(expanding, expanded, new Map(), null, propValue)
+      compositions.push([propName, types])
+    }
+
+    // Discriminator
+    if (!Node.isLiteralTypeNode(propValue)) {
       continue
     }
 
-    const propValue = prop.getTypeNodeOrThrow()
-    if (!Node.isLiteralTypeNode(propValue)) {
+    // TODO(mroberts): Support this.
+    if (prop.getQuestionTokenNode() != null) {
       continue
     }
 
     const value = propValue.getLiteral().getText()
 
-    discriminators.push([prop.getName(), value])
+    discriminators.push([propName, value])
   }
 
-  objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, discriminators])
+  objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, { discriminators, compositions }])
 }
 
 function expandTypeReference(
+  expanding: Set<TypeAliasDeclaration>,
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>,
   objects: UnmergedSumOfProducts['objects'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeReferenceNode
-): boolean {
+): string[] {
+  if (tyNode.getType().isTypeParameter()) {
+    return []
+  }
+
   const decl = tyNode.getType().getAliasSymbol()?.getDeclarations()[0]
   if (!Node.isTypeAliasDeclaration(decl)) {
-    return false
+    throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
   }
 
-  let result = expanded.get(decl)
-  if (result == null) {
-    result = expand(decl, expanded)
+  const compositions: string[] = [tyNode.getTypeName().getText()]
+
+  if (!expanding.has(decl)) {
+    const result = expand(decl, expanding, expanded)
+    combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
   }
 
-  combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
+  // TODO(mroberts): Check only a specific hole?
+  for (const tyArg of tyNode.getTypeArguments()) {
+    const tyArgs = [tyArg]
+    for (const tyArg of tyArgs) {
+      if (!Node.isTypeReference(tyArg)) {
+        throw new Error(`Unsupported ${tyArg.getKindName()}`)
+      }
 
-  return true
+      if (tyArg.getType().isTypeParameter()) {
+        continue
+      }
+
+      compositions.push(tyArg.getTypeName().getText())
+
+      for (const tyNode of tyArg.getTypeArguments()) {
+        tyArgs.push(tyNode)
+      }
+
+      const decl = tyArg.getType().getAliasSymbol()?.getDeclarations()[0]
+      if (Node.isTypeAliasDeclaration(decl)) {
+        if (!expanding.has(decl)) {
+          expand(decl, expanding, expanded)
+        }
+        continue
+      }
+
+      throw new Error(`Failed to find type alias declaration for ${tyArg.getText()}`)
+    }
+  }
+
+  return compositions
 }
 
 function expandUnionType(
@@ -164,16 +240,27 @@ function mergeCases(objects: UnmergedSumOfProducts['objects']): SumOfProducts['o
 
   // Singular Type Literal
   if (objects.size === 1) {
-    return [...objects.keys()][0]
+    const [tyNode, [_, { compositions }]] = [...objects][0]
+    if (Node.isTypeLiteral(tyNode)) {
+      return { kind: 'TypeLiteral', tyNode, compositions: compositions as Array<[prop: string, types: string[]]> }
+    } else {
+      // FIXME
+      // return { kind: 'TypeReference', tyNode, compositions: compositions as string[] }
+      return {
+        kind: 'TypeReference',
+        tyNode,
+        compositions: expandTypeReference(new Set(), new Map(), new Map(), null, tyNode)
+      }
+    }
   }
 
   // Multiple Type Literals
   const discriminatorToValuesToOriginalTyNodes = new Map<
     string,
-    Map<string, Array<TypeLiteralNode | TypeReferenceNode>>
+    Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithCompositions>>
   >()
-  for (const [_, [originalTyNode, discriminatorsAndValues]] of objects) {
-    for (const [discriminator, value] of discriminatorsAndValues) {
+  for (const [_, [originalTyNode, { discriminators, compositions }]] of objects) {
+    for (const [discriminator, value] of discriminators) {
       let valuesToTyNodes = discriminatorToValuesToOriginalTyNodes.get(discriminator)
       if (valuesToTyNodes == null) {
         valuesToTyNodes = new Map()
@@ -186,12 +273,26 @@ function mergeCases(objects: UnmergedSumOfProducts['objects']): SumOfProducts['o
         valuesToTyNodes.set(value, tyNodes)
       }
 
-      tyNodes.push(originalTyNode)
+      if (Node.isTypeLiteral(originalTyNode)) {
+        tyNodes.push({
+          kind: 'TypeLiteral',
+          tyNode: originalTyNode,
+          compositions: compositions as Array<[prop: string, types: string[]]>
+        })
+      } else {
+        // FIXME
+        // tyNodes.push({ kind: 'TypeReference', tyNode: originalTyNode, compositions: compositions as string[] })
+        tyNodes.push({
+          kind: 'TypeReference',
+          tyNode: originalTyNode,
+          compositions: expandTypeReference(new Set(), new Map(), new Map(), null, originalTyNode)
+        })
+      }
     }
   }
 
   inner: for (const [discriminator, valuesToTyNodes] of discriminatorToValuesToOriginalTyNodes) {
-    const originalTyNodes = new Map<string, TypeLiteralNode | TypeReferenceNode>()
+    const originalTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>()
     for (const [value, tyNodeArray] of valuesToTyNodes) {
       if (tyNodeArray.length !== 1) {
         continue inner

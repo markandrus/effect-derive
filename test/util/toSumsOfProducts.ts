@@ -23,12 +23,32 @@ describe('toSumsOfProducts', () => {
           const [discriminator, tyNodes] = sumOfProducts.objects
           actual += `  discriminator: ${discriminator}\n`
           actual += '  products:\n'
-          for (const [value, tyNode] of tyNodes) {
-            actual += `  - type: ${tyNode.getText()}\n`
-            actual += `    value: ${value}\n`
+          for (const [value, tyNodeWithCompositions] of tyNodes) {
+            if (tyNodeWithCompositions.kind === 'TypeLiteral') {
+              actual += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
+              actual += `    value: ${value}\n`
+              actual += '    compositions:\n'
+              for (const [property, types] of tyNodeWithCompositions.compositions) {
+                actual += `    - property: ${property}\n`
+                actual += `      types: [${types.join(', ')}]\n`
+              }
+            } else {
+              actual += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
+              actual += `    value: ${value}\n`
+              actual += `    composition: [${tyNodeWithCompositions.compositions.join(', ')}]\n`
+            }
           }
         } else {
-          actual += `  type: ${sumOfProducts.objects.getText()}\n`
+          actual += `  type: ${sumOfProducts.objects.tyNode.getText()}\n`
+          if (sumOfProducts.objects.kind === 'TypeLiteral') {
+            actual += '  compositions:\n'
+            for (const [property, types] of sumOfProducts.objects.compositions) {
+              actual += `  - property: ${property}\n`
+              actual += `    types: [${types.join(', ')}]\n`
+            }
+          } else {
+            actual += `  composition: [${sumOfProducts.objects.compositions.join(', ')}]\n`
+          }
         }
       }
 
@@ -38,36 +58,110 @@ describe('toSumsOfProducts', () => {
 
   describe('positive cases', () => {
     test(
-      `
+      `\
 type Foo<A>
-  = { case: "foo"; foo: A }
-  | Bar<A>
+  = { case: "foo", foo: A }
+  | Bar<Quux<A>>
 
 type Bar<B>
   = { case: "bar", bar: Foo<Qux<B>> }
   | { case: "baz", baz: B }
-  
+
 type Qux<C>
-  = { qux: C }
+  = { qux: 1, foo: Foo<C> }
+  | { qux: 2, bar: Bar<C> }
+  | { qux: 3, quux: Quux<C> }
+
+type Quux<D>
+  = { quux: D }
 `,
       `\
+- name: Quux<D>
+  type: { quux: D }
+  compositions:
+  - property: quux
+    types: []
+
+- name: Qux<C>
+  discriminator: qux
+  products:
+  - type: { qux: 1, foo: Foo<C> }
+    value: 1
+    compositions:
+    - property: foo
+      types: [Foo]
+  - type: { qux: 2, bar: Bar<C> }
+    value: 2
+    compositions:
+    - property: bar
+      types: [Bar]
+  - type: { qux: 3, quux: Quux<C> }
+    value: 3
+    compositions:
+    - property: quux
+      types: [Quux]
+
 - name: Bar<B>
   discriminator: case
   products:
   - type: { case: "bar", bar: Foo<Qux<B>> }
     value: "bar"
+    compositions:
+    - property: bar
+      types: [Foo, Qux]
   - type: { case: "baz", baz: B }
     value: "baz"
+    compositions:
+    - property: baz
+      types: []
 
 - name: Foo<A>
   discriminator: case
   products:
-  - type: { case: "foo"; foo: A }
+  - type: { case: "foo", foo: A }
     value: "foo"
-  - type: Bar<A>
+    compositions:
+    - property: foo
+      types: []
+  - type: Bar<Quux<A>>
     value: "bar"
-  - type: Bar<A>
+    composition: [Bar, Quux]
+  - type: Bar<Quux<A>>
     value: "baz"
+    composition: [Bar, Quux]
+`
+    )
+
+    test(
+      `\
+type Foo<A> = Bar<A> | Baz<A>
+  
+type Bar<B> = { case: 'bar', bar: B }
+
+type Baz<C> = { case: 'baz', baz: C }
+`,
+      `\
+- name: Bar<B>
+  type: { case: 'bar', bar: B }
+  compositions:
+  - property: bar
+    types: []
+
+- name: Baz<C>
+  type: { case: 'baz', baz: C }
+  compositions:
+  - property: baz
+    types: []
+
+- name: Foo<A>
+  discriminator: case
+  products:
+  - type: Bar<A>
+    value: 'bar'
+    composition: [Bar]
+  - type: Baz<A>
+    value: 'baz'
+    composition: [Baz]
 `
     )
   })
