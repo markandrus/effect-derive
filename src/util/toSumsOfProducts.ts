@@ -6,6 +6,7 @@ import {
   type TypeReferenceNode,
   type UnionTypeNode
 } from 'ts-morph'
+import { type FindHoleIndexResult, findHoleIndex } from './findHoleIndex.ts'
 
 export interface SumOfProducts {
   objects:
@@ -23,13 +24,22 @@ export interface TypeLiteralWithCompositions {
 export interface TypeReferenceWithCompositions {
   kind: 'TypeReference'
   tyNode: TypeReferenceNode
-  compositions: string[]
+  compositions: string[] | null
 }
 
-export function toSumsOfProducts(decl: TypeAliasDeclaration): Map<TypeAliasDeclaration, SumOfProducts> {
+export function toSumsOfProducts(
+  decl: TypeAliasDeclaration,
+  holeIndex: number
+): Map<TypeAliasDeclaration, SumOfProducts> {
   const unmerged = new Map<TypeAliasDeclaration, UnmergedSumOfProducts>()
-  expand(decl, new Set(), unmerged)
-  return merge(unmerged)
+
+  let state = init(unmerged, decl)
+  for (const decl of state.tyAliasDeclsToExpand) {
+    expand(state, decl, holeIndex)
+    state = reset(state)
+  }
+
+  return merge(state, unmerged)
 }
 
 interface UnmergedSumOfProducts {
@@ -45,56 +55,127 @@ interface UnmergedSumOfProducts {
   >
 }
 
-function expand(
-  decl: TypeAliasDeclaration,
-  expanding: Set<TypeAliasDeclaration>,
+interface State {
+  /** Detects cycles by keeping track of {@link TypeAliasDeclaration}s that are being expanded. */
+  expanding: Set<TypeAliasDeclaration>
+
+  /** Caches already expanded {@link TypeAliasDeclaration}s. */
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
-): UnmergedSumOfProducts {
-  let result = expanded.get(decl)
+
+  /** Tracks {@link TypeAliasDeclaration}s to expand. */
+  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
+
+  /**
+   * Tracks {@link TypeNode}s to expand for the current {@link TypeAliasDeclaration}, maintaining their association to
+   * some original {@link TypeLiteralNode} or {@link TypeReferenceNode}, if any.
+   *
+   * For example, when expanding the union type `Foo<A>` in the following code block, we want to expand
+   * `{ case: 1, a: A }` and `{ case: 2, a: A }` while maintaining their associations to `Case1<A>` and `Case2<A>`. This
+   * split structure allows us to (1) expand types and discover discriminators, while also (2) remembering the original
+   * type so that we can reuse its type instances.
+   *
+   * ```
+   * type Foo<A> = Case1<A> | Case2<A>
+   * type Case1<A> = { case: 1, a: A }
+   * type Case2<A> = { case: 2, a: A }
+   * ```
+   */
+  tyNodesToExpand: Array<[originalTyNode: TypeLiteralNode | TypeReferenceNode | null, tyNodeToExpand: TypeNode]>
+
+  /** Caches the results of {@link findHoleIndex}. */
+  holeIndices: Map<TypeAliasDeclaration, FindHoleIndexResult>
+}
+
+function init(
+  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts> = new Map(),
+  decl?: TypeAliasDeclaration
+): State {
+  return {
+    expanding: new Set(),
+    expanded,
+    tyAliasDeclsToExpand: new Set(decl == null ? [] : [decl]),
+    tyNodesToExpand: [],
+    holeIndices: new Map()
+  }
+}
+
+function reset(state: State): State {
+  return { ...state, tyNodesToExpand: [] }
+}
+
+function getTyArgStrAtHoleIndex(decl: TypeAliasDeclaration, holeIndex: number): string {
+  const tyParamDecl = decl.getTypeParameters()[holeIndex]
+  if (tyParamDecl == null) {
+    throw new Error(`No type parameter at hole index ${holeIndex} in ${decl.getText()}`)
+  }
+  return tyParamDecl.getText()
+}
+
+/**
+ * Expand a {@link TypeAliasDeclaration}. This means we
+ *
+ *   1. visit each constituent {@link TypeNode} of the {@link TypeAliasDeclaration}.
+ *   2. expand each {@link TypeLiteralNode}, {@link TypeReferenceNode}, and {@link UnionTypeNode}.
+ *   3. update {@link State} to include not just the {@link TypeAliasDeclaration} but any of its dependencies.
+ *   4. return the expanded `decl` as an {@link UnmergedSumOfProducts}.
+ *
+ */
+function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number): UnmergedSumOfProducts {
+  let result = state.expanded.get(decl)
   if (result != null) {
     return result
   }
-  if (expanding.has(decl)) {
+
+  if (state.expanding.has(decl)) {
     throw new Error('Programming error (cycle)')
   }
-  expanding.add(decl)
+  state.expanding.add(decl)
+
+  state.holeIndices.set(decl, { type: 'one', holeIndex })
+  state.tyNodesToExpand.push([null, decl.getTypeNodeOrThrow()])
 
   const objects: UnmergedSumOfProducts['objects'] = new Map()
+  const tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex)
 
-  const tyNodeAndOriginalTyNodes: Array<[TypeLiteralNode | TypeReferenceNode | null, TypeNode]> = [
-    [null, decl.getTypeNodeOrThrow()]
-  ]
-
-  for (const [originalTyNode, tyNode] of tyNodeAndOriginalTyNodes) {
-    if (Node.isTypeLiteral(tyNode)) {
-      expandTypeLiteral(expanding, expanded, objects, originalTyNode, tyNode)
+  for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
+    if (Node.isTypeLiteral(tyNodeToExpand)) {
+      expandTypeLiteral(state, objects, originalTyNode, tyNodeToExpand, tyArgStr)
       continue
     }
 
-    if (Node.isTypeReference(tyNode)) {
-      expandTypeReference(expanding, expanded, objects, originalTyNode, tyNode)
+    if (Node.isTypeReference(tyNodeToExpand)) {
+      expandTypeReference(state, objects, originalTyNode, tyNodeToExpand, tyArgStr)
       continue
     }
 
-    if (Node.isUnionTypeNode(tyNode)) {
-      expandUnionType(tyNodeAndOriginalTyNodes, originalTyNode, tyNode)
+    if (Node.isUnionTypeNode(tyNodeToExpand)) {
+      expandUnionType(state, originalTyNode, tyNodeToExpand)
       continue
     }
 
-    throw new Error(`Unable to handle type of kind ${tyNode.getKindName()}`)
+    throw new Error(`Unable to handle type of kind ${tyNodeToExpand.getKindName()}`)
   }
 
   result = { objects }
-  expanded.set(decl, result)
+  state.expanded.set(decl, result)
   return result
 }
 
+/**
+ * Expand a {@link TypeLiteralNode}. This means we
+ *
+ *   1. visit each property.
+ *   2. recursively expand any {@link TypeReference}s.
+ *   3. collect {@link LiteralTypeNode}s (potential discriminators).
+ *   4. save the info in `objects` for the {@link TypeAliasDeclaration} we're working on.
+ *
+ */
 function expandTypeLiteral(
-  expanding: Set<TypeAliasDeclaration>,
-  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>,
+  state: State,
   objects: UnmergedSumOfProducts['objects'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
-  tyNode: TypeLiteralNode
+  tyNode: TypeLiteralNode,
+  tyArgStr: string
 ): void {
   const discriminators: Array<[discriminator: string, value: string]> = []
   const compositions: Array<[prop: string, types: string[]]> = []
@@ -105,8 +186,10 @@ function expandTypeLiteral(
 
     // Type Arguments
     if (Node.isTypeReference(propValue)) {
-      const types = expandTypeReference(expanding, expanded, new Map(), null, propValue)
-      compositions.push([propName, types])
+      const types = expandTypeReferenceInTypeLiteral(state, propValue, tyArgStr)
+      if (types != null) {
+        compositions.push([propName, types])
+      }
     }
 
     // Discriminator
@@ -124,72 +207,138 @@ function expandTypeLiteral(
     discriminators.push([propName, value])
   }
 
+  if (objects.has(tyNode)) {
+    throw new Error('Programming error')
+  }
   objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, { discriminators, compositions }])
 }
 
-function expandTypeReference(
-  expanding: Set<TypeAliasDeclaration>,
-  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>,
-  objects: UnmergedSumOfProducts['objects'],
-  originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
-  tyNode: TypeReferenceNode
-): string[] {
-  if (tyNode.getType().isTypeParameter()) {
-    return []
-  }
+function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNode, tyArgStr: string): string[] | null {
+  const compositions: string[] = []
 
-  const decl = tyNode.getType().getAliasSymbol()?.getDeclarations()[0]
-  if (!Node.isTypeAliasDeclaration(decl)) {
-    throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
-  }
-
-  const compositions: string[] = [tyNode.getTypeName().getText()]
-
-  if (!expanding.has(decl)) {
-    const result = expand(decl, expanding, expanded)
-    combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
-  }
-
-  // TODO(mroberts): Check only a specific hole?
-  for (const tyArg of tyNode.getTypeArguments()) {
-    const tyArgs = [tyArg]
-    for (const tyArg of tyArgs) {
-      if (!Node.isTypeReference(tyArg)) {
-        throw new Error(`Unsupported ${tyArg.getKindName()}`)
-      }
-
-      if (tyArg.getType().isTypeParameter()) {
-        continue
-      }
-
-      compositions.push(tyArg.getTypeName().getText())
-
-      for (const tyNode of tyArg.getTypeArguments()) {
-        tyArgs.push(tyNode)
-      }
-
-      const decl = tyArg.getType().getAliasSymbol()?.getDeclarations()[0]
-      if (Node.isTypeAliasDeclaration(decl)) {
-        if (!expanding.has(decl)) {
-          expand(decl, expanding, expanded)
-        }
-        continue
-      }
-
-      throw new Error(`Failed to find type alias declaration for ${tyArg.getText()}`)
+  const tyNodes: TypeNode[] = [tyNode]
+  for (const tyNode of tyNodes) {
+    if (!Node.isTypeReference(tyNode)) {
+      throw new Error(`Unsupported ${tyNode.getKindName()}`)
     }
+
+    const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
+
+    if (ty.isTypeParameter()) {
+      if (ty.getText() !== tyArgStr) {
+        return null
+      } else {
+        return compositions
+      }
+    }
+
+    const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+    if (!Node.isTypeAliasDeclaration(decl)) {
+      throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+    }
+
+    compositions.push(tyNode.getTypeName().getText())
+
+    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+    if (findHoleIndexResult.type === 'none') {
+      return null
+    } else if (findHoleIndexResult.type === 'many') {
+      throw new Error(
+        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+      )
+    }
+    const holeIndex = findHoleIndexResult.holeIndex
+
+    state.tyAliasDeclsToExpand.add(decl)
+
+    const tyArg = tyNode.getTypeArguments()[holeIndex]
+    if (tyArg == null) {
+      throw new Error(`Missing type argument at hole index ${holeIndex}`)
+    }
+    tyNodes.push(tyArg)
   }
 
   return compositions
 }
 
+/**
+ * Expand a {@link TypeReferenceNode}. This means we
+ *
+ *   1. recursively unwrap the {@link TypeReferenceNode} and its type arguments.
+ *   2. recursively {@link expand} {@link TypeAliasDeclaration}s referred to by type arguments.
+ *   3. terminate as soon as we encounter a type parameter.
+ *   4. save the info in `objects` for the {@link TypeAliasDeclaration} we're working on.
+ *
+ */
+function expandTypeReference(
+  state: State,
+  objects: UnmergedSumOfProducts['objects'],
+  originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
+  tyNode: TypeReferenceNode,
+  tyArgStr: string
+): string[] | null {
+  const compositions: string[] = []
+
+  const tyNodes: TypeNode[] = [tyNode]
+  for (const tyNode of tyNodes) {
+    if (!Node.isTypeReference(tyNode)) {
+      throw new Error(`Unsupported ${tyNode.getKindName()}`)
+    }
+
+    const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
+
+    if (ty.isTypeParameter()) {
+      if (ty.getText() !== tyArgStr) {
+        return null
+      } else {
+        return compositions
+      }
+    }
+
+    const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+    if (!Node.isTypeAliasDeclaration(decl)) {
+      throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+    }
+
+    compositions.push(tyNode.getTypeName().getText())
+
+    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+    if (findHoleIndexResult.type === 'none') {
+      return null
+    } else if (findHoleIndexResult.type === 'many') {
+      throw new Error(
+        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+      )
+    }
+    const holeIndex = findHoleIndexResult.holeIndex
+
+    // if (!state.expanding.has(decl)) {
+    const result = expand(reset(state), decl, holeIndex)
+    if (tyNodes.length === 1) {
+      combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
+    }
+    // }
+
+    const tyArg = tyNode.getTypeArguments()[holeIndex]
+    if (tyArg == null) {
+      throw new Error(`Missing type argument at hole index ${holeIndex}`)
+    }
+    tyNodes.push(tyArg)
+  }
+
+  return compositions
+}
+
+/**
+ * Expand a {@link UnionTypeNode}. This means we enqueue each constituent {@link TypeNode} to be expanded.
+ */
 function expandUnionType(
-  tyNodeAndOriginalTyNodes: Array<[TypeLiteralNode | TypeReferenceNode | null, TypeNode]>,
+  state: State,
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: UnionTypeNode
 ): void {
   for (const unionTyNode of tyNode.getTypeNodes()) {
-    tyNodeAndOriginalTyNodes.push([pickTyNode(originalTyNode, unionTyNode), unionTyNode])
+    state.tyNodesToExpand.push([pickTyNode(originalTyNode, unionTyNode), unionTyNode])
   }
 }
 
@@ -221,18 +370,28 @@ function combine(
   }
 }
 
-function merge(input: Map<TypeAliasDeclaration, UnmergedSumOfProducts>): Map<TypeAliasDeclaration, SumOfProducts> {
+function merge(
+  state: State,
+  input: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
+): Map<TypeAliasDeclaration, SumOfProducts> {
   const output = new Map<TypeAliasDeclaration, SumOfProducts>()
 
   for (const [decl, sumOfProducts] of input) {
-    const objects = mergeCases(sumOfProducts.objects)
+    const holeIndex = state.holeIndices.get(decl)
+    if (holeIndex?.type !== 'one') {
+      throw new Error(`Failed to get hole index for type ${decl.getText()}`)
+    }
+
+    const tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex.holeIndex)
+    const objects = mergeCases(sumOfProducts.objects, tyArgStr)
+
     output.set(decl, { ...sumOfProducts, objects })
   }
 
   return output
 }
 
-function mergeCases(objects: UnmergedSumOfProducts['objects']): SumOfProducts['objects'] {
+function mergeCases(objects: UnmergedSumOfProducts['objects'], tyArgStr: string): SumOfProducts['objects'] {
   // Zero Type Literals
   if (objects.size === 0) {
     throw new Error('No type literals?')
@@ -240,16 +399,19 @@ function mergeCases(objects: UnmergedSumOfProducts['objects']): SumOfProducts['o
 
   // Singular Type Literal
   if (objects.size === 1) {
-    const [tyNode, [_, { compositions }]] = [...objects][0]
-    if (Node.isTypeLiteral(tyNode)) {
-      return { kind: 'TypeLiteral', tyNode, compositions: compositions as Array<[prop: string, types: string[]]> }
+    const [_, [originalTyNode, { compositions }]] = [...objects][0]
+    if (Node.isTypeLiteral(originalTyNode)) {
+      return {
+        kind: 'TypeLiteral',
+        tyNode: originalTyNode,
+        compositions: compositions as Array<[prop: string, types: string[]]>
+      }
     } else {
-      // FIXME
-      // return { kind: 'TypeReference', tyNode, compositions: compositions as string[] }
       return {
         kind: 'TypeReference',
-        tyNode,
-        compositions: expandTypeReference(new Set(), new Map(), new Map(), null, tyNode)
+        tyNode: originalTyNode,
+        // FIXME(mroberts): Feels wasteful.
+        compositions: expandTypeReference(init(), new Map(), null, originalTyNode, tyArgStr)
       }
     }
   }
@@ -280,12 +442,11 @@ function mergeCases(objects: UnmergedSumOfProducts['objects']): SumOfProducts['o
           compositions: compositions as Array<[prop: string, types: string[]]>
         })
       } else {
-        // FIXME
-        // tyNodes.push({ kind: 'TypeReference', tyNode: originalTyNode, compositions: compositions as string[] })
         tyNodes.push({
           kind: 'TypeReference',
           tyNode: originalTyNode,
-          compositions: expandTypeReference(new Set(), new Map(), new Map(), null, originalTyNode)
+          // FIXME(mroberts): Feels wasteful.
+          compositions: expandTypeReference(init(), new Map(), null, originalTyNode, tyArgStr)
         })
       }
     }

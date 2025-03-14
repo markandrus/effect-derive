@@ -12,7 +12,11 @@ describe('findHoleIndex', () => {
 
   function test(typ: string, expected: FindHoleIndexResult): void {
     it(typ, () => {
-      const tyNode = getTypeReferenceNode(`const foo: ${typ} = null as any`)
+      const tyNode = getTypeReferenceNode(`\
+type Either<B, A> = { case: 'Left', value: B } | { case: 'Right', value: A }
+
+const foo: ${typ} = null as any
+`)
       const actual = findHoleIndex(tyNode, 'A')
       assert.deepEqual(actual, expected)
     })
@@ -40,11 +44,8 @@ describe('findHoleIndex', () => {
     test('Foo', { type: 'none' })
     test('Foo<B>', { type: 'none' })
 
-    test('Foo<A, A>', { type: 'many', holeIndices: [0, 1] })
+    test('Foo<A, A>', { type: 'many', holeIndices: new Set([0, 1]) })
 
-    it.skip('Either<L, Either<R, L>>', () => {
-      const tyNode = getTypeReferenceNode('const either: Either<L, Either<R, L>> = null as any')
-      assert.equal(findHoleIndex(tyNode, 'R'), new Error('TODO'))
-    })
+    test('Either<B, Either<A, B>>', { type: 'many', holeIndices: new Set([0, 1]) })
   })
 })

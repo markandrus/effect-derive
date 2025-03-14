@@ -1,48 +1,89 @@
-import { Node, SyntaxKind, type TypeNode, type TypeReferenceNode } from 'ts-morph'
+import { Node, SyntaxKind, type TypeAliasDeclaration, type TypeNode, type TypeReferenceNode } from 'ts-morph'
 
 export type FindHoleIndexResult =
   | { type: 'none' }
   | { type: 'one'; holeIndex: number }
-  | { type: 'many'; holeIndices: number[] }
+  | { type: 'many'; holeIndices: Set<number> }
 
 /**
  * Given a type argument, like "T" (`tyArg`), and a type, like "Foo<S, Bar<T>, U>" (`tyNode`), find the index of the
  * type parameter containing "T".
  */
-export function findHoleIndex(tyNode: TypeReferenceNode, tyArg: string): FindHoleIndexResult {
-  let holeIndex = -1
+// TODO(mroberts): More caching?
+export function findHoleIndex(
+  tyNode: TypeReferenceNode,
+  tyArg: string,
+  cache: Map<TypeAliasDeclaration, FindHoleIndexResult> = new Map()
+): FindHoleIndexResult {
+  let result: FindHoleIndexResult = { type: 'none' }
 
   const tyArgs = tyNode.getTypeArguments()
   for (let i = 0; i < tyArgs.length; i++) {
-    if (checkTypeArgument(tyArgs[i], tyArg)) {
-      if (holeIndex !== -1) {
-        return { type: 'many', holeIndices: [holeIndex, i] }
+    const tyNodes = [tyArgs[i]]
+    for (const tyNode of tyNodes) {
+      if (Node.isArrayTypeNode(tyNode)) {
+        tyNodes.push(tyNode.getElementTypeNode())
+        continue
       }
-      holeIndex = i
+
+      if (Node.isTypeOperatorTypeNode(tyNode)) {
+        if (tyNode.getOperator() === SyntaxKind.ReadonlyKeyword) {
+          tyNodes.push(tyNode.getTypeNode())
+          continue
+        }
+      }
+
+      if (Node.isTypeReference(tyNode)) {
+        if (tyNode.getTypeName().getText() === tyArg) {
+          result = combine(result, { type: 'one', holeIndex: i })
+          continue
+        }
+
+        if (findHoleIndex(tyNode, tyArg, cache).type === 'one') {
+          result = combine(result, { type: 'one', holeIndex: i })
+        }
+      }
     }
   }
 
-  return holeIndex === -1 ? { type: 'none' } : { type: 'one', holeIndex }
+  const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
+  const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+  if (Node.isTypeAliasDeclaration(decl)) {
+    const existing = cache.get(decl)
+    if (existing != null) {
+      result = combine(result, existing)
+    }
+    cache.set(decl, result)
+  }
+
+  return result
 }
 
-function checkTypeArgument(tyNode: TypeNode, tyArg: string): boolean {
-  if (Node.isArrayTypeNode(tyNode)) {
-    return checkTypeArgument(tyNode.getElementTypeNode(), tyArg)
+function combine(left: FindHoleIndexResult, right: FindHoleIndexResult): FindHoleIndexResult {
+  switch (left.type) {
+    case 'none':
+      return right
+    case 'one':
+      switch (right.type) {
+        case 'none':
+          return left
+        case 'one':
+          if (left.holeIndex === right.holeIndex) {
+            return left
+          } else {
+            return { type: 'many', holeIndices: new Set([left.holeIndex, right.holeIndex]) }
+          }
+        default: // case: 'many'
+          return { type: 'many', holeIndices: new Set(right.holeIndices).add(left.holeIndex) }
+      }
+    case 'many':
+      switch (right.type) {
+        case 'none':
+          return left
+        case 'one':
+          return { type: 'many', holeIndices: new Set(left.holeIndices).add(right.holeIndex) }
+        case 'many':
+          return { type: 'many', holeIndices: new Set([...left.holeIndices].concat([...right.holeIndices])) }
+      }
   }
-
-  if (Node.isTypeOperatorTypeNode(tyNode)) {
-    if (tyNode.getOperator() === SyntaxKind.ReadonlyKeyword) {
-      return checkTypeArgument(tyNode.getTypeNode(), tyArg)
-    }
-  }
-
-  if (Node.isTypeReference(tyNode)) {
-    if (tyNode.getTypeName().getText() === tyArg) {
-      return true
-    }
-
-    return findHoleIndex(tyNode, tyArg).type === 'one'
-  }
-
-  return false
 }
