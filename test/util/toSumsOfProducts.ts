@@ -18,6 +18,7 @@ describe('toSumsOfProducts', () => {
         }
 
         actual += `- name: ${decl.getType().getText()}\n`
+        actual += `  hole: ${sumOfProducts.holeIndex}\n`
 
         if (Array.isArray(sumOfProducts.objects)) {
           const [discriminator, tyNodes] = sumOfProducts.objects
@@ -72,12 +73,14 @@ type Bar<B> = { bar: Foo<B> }
 `,
       `\
 - name: Foo<A>
+  hole: 0
   type: { foo: Bar<A> }
   compositions:
   - property: foo
     types: [Bar]
 
 - name: Bar<B>
+  hole: 0
   type: { bar: Foo<B> }
   compositions:
   - property: bar
@@ -89,7 +92,7 @@ type Bar<B> = { bar: Foo<B> }
       `\
 type Foo<A>
   = { case: "foo", foo: A }
-  | Bar<Quux<A>>
+  | Bar<Quux<number, A>>
 
 type Bar<B>
   = { case: "bar", bar: Foo<Qux<B>> }
@@ -98,13 +101,14 @@ type Bar<B>
 type Qux<C>
   = { qux: 1, foo: Foo<C> }
   | { qux: 2, bar: Bar<C> }
-  | { qux: 3, quux: Quux<C> }
+  | { qux: 3, quux: Quux<string, C> }
 
-type Quux<D>
+type Quux<E, D>
   = { quux: D }
 `,
       `\
 - name: Bar<B>
+  hole: 0
   discriminator: case
   products:
   - type: { case: "bar", bar: Foo<Qux<B>> }
@@ -118,13 +122,15 @@ type Quux<D>
     - property: baz
       types: []
 
-- name: Quux<D>
+- name: Quux<E, D>
+  hole: 1
   type: { quux: D }
   compositions:
   - property: quux
     types: []
 
 - name: Foo<A>
+  hole: 0
   discriminator: case
   products:
   - type: { case: "foo", foo: A }
@@ -132,14 +138,15 @@ type Quux<D>
     compositions:
     - property: foo
       types: []
-  - type: Bar<Quux<A>>
+  - type: Bar<Quux<number, A>>
     value: "bar"
     composition: [Bar, Quux]
-  - type: Bar<Quux<A>>
+  - type: Bar<Quux<number, A>>
     value: "baz"
     composition: [Bar, Quux]
 
 - name: Qux<C>
+  hole: 0
   discriminator: qux
   products:
   - type: { qux: 1, foo: Foo<C> }
@@ -152,7 +159,7 @@ type Quux<D>
     compositions:
     - property: bar
       types: [Bar]
-  - type: { qux: 3, quux: Quux<C> }
+  - type: { qux: 3, quux: Quux<string, C> }
     value: 3
     compositions:
     - property: quux
@@ -170,18 +177,21 @@ type Baz<C> = { case: 'baz', baz: C }
 `,
       `\
 - name: Bar<B>
+  hole: 0
   type: { case: 'bar', bar: B }
   compositions:
   - property: bar
     types: []
 
 - name: Baz<C>
+  hole: 0
   type: { case: 'baz', baz: C }
   compositions:
   - property: baz
     types: []
 
 - name: Foo<A>
+  hole: 0
   discriminator: case
   products:
   - type: Bar<Baz<A>>
@@ -203,18 +213,21 @@ type Baz<C> = { case: 'baz', baz: C }
 `,
       `\
 - name: Bar<B>
+  hole: 0
   type: { case: 'bar', bar: B }
   compositions:
   - property: bar
     types: []
 
 - name: Baz<C>
+  hole: 0
   type: { case: 'baz', baz: C }
   compositions:
   - property: baz
     types: []
 
 - name: Foo<A>
+  hole: 0
   type: Bar<Baz<A>>
   composition: [Bar, Baz]
 `
@@ -228,12 +241,14 @@ type Bar<B> = { case: 'bar', bar: B }
 `,
       `\
 - name: Bar<B>
+  hole: 0
   type: { case: 'bar', bar: B }
   compositions:
   - property: bar
     types: []
 
 - name: Foo<A>
+  hole: 0
   type: Bar<A>
   composition: [Bar]
 `
@@ -249,21 +264,124 @@ type Baz<C> = { case: 'baz', baz: C }
 `,
       `\
 - name: Bar<B>
+  hole: 0
   type: { case: 'bar', bar: B }
   compositions:
   - property: bar
     types: []
 
 - name: Baz<C>
+  hole: 0
   type: { case: 'baz', baz: C }
   compositions:
   - property: baz
     types: []
 
 - name: Foo<A>
+  hole: 0
   type: Bar<Baz<A>>
   composition: [Bar, Baz]
 `
     )
+
+    test(
+      `\
+type Foo<A> = Array<Bar<A>>
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+
+- name: Foo<A>
+  hole: 0
+  type: Array<Bar<A>>
+  composition: [Array, Bar]
+`
+    )
+
+    // FIXME
+    /*
+    test(
+      `\
+type Foo<A> = Bar<A>[]
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+
+- name: Foo<A>
+  hole: 0
+  type: Bar<A>[]
+  composition: [Array, Bar]
+`
+    )
+     */
+
+    // NOTES(mroberts):
+    //
+    //   1. Don't make Array and ReadonlyArray built-in. Require passing the instance.
+    //   2. Convert `A[]` and `readonly A[]` to Array and ReadonlyArray.
+    //
+
+    test(
+      `\
+type Foo<A> = { foo: ReadonlyArray<Bar<A>> }
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Foo<A>
+  hole: 0
+  type: { foo: ReadonlyArray<Bar<A>> }
+  compositions:
+  - property: foo
+    types: [ReadonlyArray, Bar]
+
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+`
+    )
+
+    // FIXME
+    /*
+    test(
+      `\
+type Foo<A> = { foo: readonly <Bar<A>[] }
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Foo<A>
+  hole: 0
+  type: { foo: readonly Bar<A>[] }
+  compositions:
+  - property: foo
+    types: [ReadonlyArray, Bar]
+
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+`
+    )
+     */
   })
 })

@@ -9,6 +9,8 @@ import {
 import { type FindHoleIndexResult, findHoleIndex } from './findHoleIndex.ts'
 
 export interface SumOfProducts {
+  holeIndex: number
+  // array: [TypeReferenceNode, string[] | null] | null
   objects:
     | TypeLiteralWithCompositions
     | TypeReferenceWithCompositions
@@ -43,8 +45,10 @@ export function toSumsOfProducts(
 }
 
 interface UnmergedSumOfProducts {
+  holeIndex: number
+  // array: [TypeReferenceNode, string[] | null] | null
   objects: Map<
-    TypeLiteralNode,
+    TypeLiteralNode | TypeReferenceNode,
     [
       originalTyNode: TypeLiteralNode | TypeReferenceNode,
       {
@@ -156,7 +160,7 @@ function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number): Un
     throw new Error(`Unable to handle type of kind ${tyNodeToExpand.getKindName()}`)
   }
 
-  result = { objects }
+  result = { holeIndex, objects }
   state.expanded.set(decl, result)
   return result
 }
@@ -232,24 +236,32 @@ function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNod
       }
     }
 
-    const decl = ty.getAliasSymbol()?.getDeclarations()[0]
-    if (!Node.isTypeAliasDeclaration(decl)) {
-      throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+    const typeNodeName = tyNode.getTypeName().getText()
+    compositions.push(typeNodeName)
+
+    let holeIndex = -1
+
+    // TODO(mroberts): Here, we need to look up in state what we've already created.
+    if (typeNodeName === 'Array' || typeNodeName === 'ReadonlyArray') {
+      holeIndex = 0
+    } else if (Node.isTypeReference(tyNode)) {
+      const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+      if (findHoleIndexResult.type === 'none') {
+        return null
+      } else if (findHoleIndexResult.type === 'many') {
+        throw new Error(
+          `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+        )
+      }
+      holeIndex = findHoleIndexResult.holeIndex
+
+      const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+      if (!Node.isTypeAliasDeclaration(decl)) {
+        throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+      }
+
+      state.tyAliasDeclsToExpand.add(decl)
     }
-
-    compositions.push(tyNode.getTypeName().getText())
-
-    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-    if (findHoleIndexResult.type === 'none') {
-      return null
-    } else if (findHoleIndexResult.type === 'many') {
-      throw new Error(
-        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-      )
-    }
-    const holeIndex = findHoleIndexResult.holeIndex
-
-    state.tyAliasDeclsToExpand.add(decl)
 
     const tyArg = tyNode.getTypeArguments()[holeIndex]
     if (tyArg == null) {
@@ -295,29 +307,40 @@ function expandTypeReference(
       }
     }
 
-    const decl = ty.getAliasSymbol()?.getDeclarations()[0]
-    if (!Node.isTypeAliasDeclaration(decl)) {
-      throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
-    }
+    const typeNodeName = tyNode.getTypeName().getText()
+    compositions.push(typeNodeName)
 
-    compositions.push(tyNode.getTypeName().getText())
+    let holeIndex = -1
 
-    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-    if (findHoleIndexResult.type === 'none') {
-      return null
-    } else if (findHoleIndexResult.type === 'many') {
-      throw new Error(
-        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-      )
-    }
-    const holeIndex = findHoleIndexResult.holeIndex
+    // TODO(mroberts): Here, we need to look up in state what we've already created.
+    if (typeNodeName === 'Array' || typeNodeName === 'ReadonlyArray') {
+      holeIndex = 0
 
-    // if (!state.expanding.has(decl)) {
-    const result = expand(reset(state), decl, holeIndex)
-    if (tyNodes.length === 1) {
-      combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
+      if (tyNodes.length === 1) {
+        // FIXME
+        objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, { discriminators: [], compositions }])
+      }
+    } else if (Node.isTypeReference(tyNode)) {
+      const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+      if (findHoleIndexResult.type === 'none') {
+        return null
+      } else if (findHoleIndexResult.type === 'many') {
+        throw new Error(
+          `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+        )
+      }
+      holeIndex = findHoleIndexResult.holeIndex
+
+      const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+      if (!Node.isTypeAliasDeclaration(decl)) {
+        throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+      }
+
+      const result = expand(reset(state), decl, holeIndex)
+      if (tyNodes.length === 1) {
+        combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
+      }
     }
-    // }
 
     const tyArg = tyNode.getTypeArguments()[holeIndex]
     if (tyArg == null) {
