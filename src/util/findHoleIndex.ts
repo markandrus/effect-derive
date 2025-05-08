@@ -13,7 +13,7 @@ export type FindHoleIndexResult =
 export function findHoleIndex(
   tyNode: TypeReferenceNode,
   tyArg: string,
-  cache: Map<TypeAliasDeclaration, FindHoleIndexResult> = new Map()
+  cache: Map<string | TypeAliasDeclaration, FindHoleIndexResult> = new Map()
 ): FindHoleIndexResult {
   let result: FindHoleIndexResult = { type: 'none' }
 

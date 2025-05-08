@@ -20,7 +20,7 @@ export default function (
     )
   }
 
-  registry.set(forType, [holeIndex, ''])
+  registry.set(forType, [holeIndex, `${forType}TypeLambda`])
 
   let typeLambdaParams = ''
   if (tyParams.length > 0) {

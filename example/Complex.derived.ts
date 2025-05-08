@@ -5,9 +5,9 @@ import { ap as makeAp } from "@effect/typeclass/SemiApplicative"
 import * as traversable from "@effect/typeclass/Traversable"
 import { Covariant as ReadonlyArrayCovariant, Foldable as ReadonlyArrayFoldable, Traversable as ReadonlyArrayTraversable } from "@effect/typeclass/data/Array"
 import { dual } from "effect/Function"
-import { type TypeLambda, type Kind } from "effect/HKT"
+import type { TypeLambda, Kind } from "effect/HKT"
 
-import { type Complex } from "./Complex.ts"
+import type { Complex } from "./Complex.ts"
 import { Covariant as ProductCovariant, Foldable as ProductFoldable, Traversable as ProductTraversable } from "./Product.derived.ts"
 import { Covariant as SumCovariant, Foldable as SumFoldable, Traversable as SumTraversable } from "./Sum.derived.ts"
 

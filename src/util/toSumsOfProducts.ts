@@ -1,5 +1,6 @@
 import {
   Node,
+  SyntaxKind,
   type TypeAliasDeclaration,
   type TypeLiteralNode,
   type TypeNode,
@@ -26,16 +27,17 @@ export interface TypeLiteralWithCompositions {
 export interface TypeReferenceWithCompositions {
   kind: 'TypeReference'
   tyNode: TypeReferenceNode
-  compositions: string[] | null
+  compositions: string[]
 }
 
 export function toSumsOfProducts(
   decl: TypeAliasDeclaration,
-  holeIndex: number
+  holeIndex: number,
+  preconfigured?: Set<string>
 ): Map<TypeAliasDeclaration, SumOfProducts> {
   const unmerged = new Map<TypeAliasDeclaration, UnmergedSumOfProducts>()
 
-  let state = init(unmerged, decl)
+  let state = init(unmerged, decl, preconfigured)
   for (const decl of state.tyAliasDeclsToExpand) {
     expand(state, decl, holeIndex)
     state = reset(state)
@@ -45,7 +47,7 @@ export function toSumsOfProducts(
 }
 
 interface UnmergedSumOfProducts {
-  holeIndex: number
+  holeIndex: number | null
   // array: [TypeReferenceNode, string[] | null] | null
   objects: Map<
     TypeLiteralNode | TypeReferenceNode,
@@ -53,13 +55,16 @@ interface UnmergedSumOfProducts {
       originalTyNode: TypeLiteralNode | TypeReferenceNode,
       {
         discriminators: Array<[discriminator: string, value: string]>
-        compositions: Array<[prop: string, types: string[]]> | string[]
+        compositions: Array<[prop: string, types: string[]]> | string[] | null
       }
     ]
   >
 }
 
 interface State {
+  /** Pre-configured types can be registered here (for example, "Array" and "ReadonlyArray"). */
+  preconfigured: Set<string>
+
   /** Detects cycles by keeping track of {@link TypeAliasDeclaration}s that are being expanded. */
   expanding: Set<TypeAliasDeclaration>
 
@@ -87,14 +92,16 @@ interface State {
   tyNodesToExpand: Array<[originalTyNode: TypeLiteralNode | TypeReferenceNode | null, tyNodeToExpand: TypeNode]>
 
   /** Caches the results of {@link findHoleIndex}. */
-  holeIndices: Map<TypeAliasDeclaration, FindHoleIndexResult>
+  holeIndices: Map<string | TypeAliasDeclaration, FindHoleIndexResult>
 }
 
 function init(
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts> = new Map(),
-  decl?: TypeAliasDeclaration
+  decl?: TypeAliasDeclaration,
+  preconfigured?: Set<string>
 ): State {
   return {
+    preconfigured: preconfigured ? new Set(preconfigured) : new Set(),
     expanding: new Set(),
     expanded,
     tyAliasDeclsToExpand: new Set(decl == null ? [] : [decl]),
@@ -124,7 +131,7 @@ function getTyArgStrAtHoleIndex(decl: TypeAliasDeclaration, holeIndex: number): 
  *   4. return the expanded `decl` as an {@link UnmergedSumOfProducts}.
  *
  */
-function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number): UnmergedSumOfProducts {
+function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number | null): UnmergedSumOfProducts {
   let result = state.expanded.get(decl)
   if (result != null) {
     return result
@@ -135,13 +142,26 @@ function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number): Un
   }
   state.expanding.add(decl)
 
-  state.holeIndices.set(decl, { type: 'one', holeIndex })
+  if (holeIndex == null) {
+    state.holeIndices.set(decl, { type: 'none' })
+  } else {
+    state.holeIndices.set(decl, { type: 'one', holeIndex })
+  }
+
   state.tyNodesToExpand.push([null, decl.getTypeNodeOrThrow()])
 
   const objects: UnmergedSumOfProducts['objects'] = new Map()
-  const tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex)
+  const tyArgStr = holeIndex != null ? getTyArgStrAtHoleIndex(decl, holeIndex) : null
 
   for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
+    if (Node.isArrayTypeNode(tyNodeToExpand)) {
+      const newTyNodeToExpand = tyNodeToExpand
+        .replaceWithText(`Array<${tyNodeToExpand.getElementTypeNode().getText()}>`)
+        .asKindOrThrow(SyntaxKind.TypeReference)
+      expandTypeReference(state, objects, originalTyNode, newTyNodeToExpand, tyArgStr)
+      continue
+    }
+
     if (Node.isTypeLiteral(tyNodeToExpand)) {
       expandTypeLiteral(state, objects, originalTyNode, tyNodeToExpand, tyArgStr)
       continue
@@ -150,6 +170,17 @@ function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number): Un
     if (Node.isTypeReference(tyNodeToExpand)) {
       expandTypeReference(state, objects, originalTyNode, tyNodeToExpand, tyArgStr)
       continue
+    }
+
+    if (Node.isTypeOperatorTypeNode(tyNodeToExpand)) {
+      const childTyNodeToExpand = tyNodeToExpand.getTypeNode()
+      if (Node.isArrayTypeNode(childTyNodeToExpand)) {
+        const newTyNodeToExpand = childTyNodeToExpand
+          .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
+          .asKindOrThrow(SyntaxKind.TypeReference)
+        expandTypeReference(state, objects, originalTyNode, newTyNodeToExpand, tyArgStr)
+        continue
+      }
     }
 
     if (Node.isUnionTypeNode(tyNodeToExpand)) {
@@ -179,7 +210,7 @@ function expandTypeLiteral(
   objects: UnmergedSumOfProducts['objects'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeLiteralNode,
-  tyArgStr: string
+  tyArgStr: string | null
 ): void {
   const discriminators: Array<[discriminator: string, value: string]> = []
   const compositions: Array<[prop: string, types: string[]]> = []
@@ -188,12 +219,38 @@ function expandTypeLiteral(
     const propName = prop.getName()
     const propValue = prop.getTypeNodeOrThrow()
 
+    if (Node.isArrayTypeNode(propValue) && tyArgStr != null) {
+      const newTyNodeToExpand = propValue
+        .replaceWithText(`Array<${propValue.getElementTypeNode().getText()}>`)
+        .asKindOrThrow(SyntaxKind.TypeReference)
+      const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
+      if (types != null) {
+        compositions.push([propName, types])
+      }
+      continue
+    }
+
     // Type Arguments
-    if (Node.isTypeReference(propValue)) {
+    if (Node.isTypeReference(propValue) && tyArgStr != null) {
       const types = expandTypeReferenceInTypeLiteral(state, propValue, tyArgStr)
       if (types != null) {
         compositions.push([propName, types])
       }
+      continue
+    }
+
+    if (Node.isTypeOperatorTypeNode(propValue) && tyArgStr != null) {
+      const childTyNodeToExpand = propValue.getTypeNode()
+      if (Node.isArrayTypeNode(childTyNodeToExpand)) {
+        const newTyNodeToExpand = propValue
+          .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
+          .asKindOrThrow(SyntaxKind.TypeReference)
+        const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
+        if (types != null) {
+          compositions.push([propName, types])
+        }
+      }
+      continue
     }
 
     // Discriminator
@@ -214,7 +271,7 @@ function expandTypeLiteral(
   if (objects.has(tyNode)) {
     throw new Error('Programming error')
   }
-  objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, { discriminators, compositions }])
+  objects.set(tyNode, [notNull(pickTyNode(originalTyNode, tyNode)), { discriminators, compositions }])
 }
 
 function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNode, tyArgStr: string): string[] | null {
@@ -241,25 +298,21 @@ function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNod
 
     let holeIndex = -1
 
-    // TODO(mroberts): Here, we need to look up in state what we've already created.
-    if (typeNodeName === 'Array' || typeNodeName === 'ReadonlyArray') {
-      holeIndex = 0
-    } else if (Node.isTypeReference(tyNode)) {
-      const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-      if (findHoleIndexResult.type === 'none') {
-        return null
-      } else if (findHoleIndexResult.type === 'many') {
-        throw new Error(
-          `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-        )
-      }
-      holeIndex = findHoleIndexResult.holeIndex
+    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+    if (findHoleIndexResult.type === 'none') {
+      return null
+    } else if (findHoleIndexResult.type === 'many') {
+      throw new Error(
+        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+      )
+    }
+    holeIndex = findHoleIndexResult.holeIndex
 
+    if (!state.preconfigured.has(typeNodeName)) {
       const decl = ty.getAliasSymbol()?.getDeclarations()[0]
       if (!Node.isTypeAliasDeclaration(decl)) {
-        throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+        throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
       }
-
       state.tyAliasDeclsToExpand.add(decl)
     }
 
@@ -287,9 +340,9 @@ function expandTypeReference(
   objects: UnmergedSumOfProducts['objects'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeReferenceNode,
-  tyArgStr: string
+  tyArgStr: string | null
 ): string[] | null {
-  const compositions: string[] = []
+  let compositions: string[] | null = []
 
   const tyNodes: TypeNode[] = [tyNode]
   for (const tyNode of tyNodes) {
@@ -308,45 +361,47 @@ function expandTypeReference(
     }
 
     const typeNodeName = tyNode.getTypeName().getText()
-    compositions.push(typeNodeName)
 
-    let holeIndex = -1
+    let holeIndex: number | null = null
 
-    // TODO(mroberts): Here, we need to look up in state what we've already created.
-    if (typeNodeName === 'Array' || typeNodeName === 'ReadonlyArray') {
-      holeIndex = 0
+    // FIXME!!!
+    const findHoleIndexResult =
+      tyArgStr == null ? ({ type: 'none' } as const) : findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+    if (findHoleIndexResult.type === 'one') {
+      holeIndex = findHoleIndexResult.holeIndex
+      compositions?.push(typeNodeName)
+    } else if (findHoleIndexResult.type === 'many') {
+      throw new Error(
+        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+      )
+    } else {
+      compositions = null
+    }
 
+    if (state.preconfigured.has(typeNodeName)) {
       if (tyNodes.length === 1) {
         // FIXME
-        objects.set(tyNode, [pickTyNode(originalTyNode, tyNode)!, { discriminators: [], compositions }])
+        objects.set(tyNode, [notNull(pickTyNode(originalTyNode, tyNode)), { discriminators: [], compositions }])
       }
-    } else if (Node.isTypeReference(tyNode)) {
-      const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-      if (findHoleIndexResult.type === 'none') {
-        return null
-      } else if (findHoleIndexResult.type === 'many') {
-        throw new Error(
-          `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-        )
-      }
-      holeIndex = findHoleIndexResult.holeIndex
-
+    } else {
       const decl = ty.getAliasSymbol()?.getDeclarations()[0]
       if (!Node.isTypeAliasDeclaration(decl)) {
-        throw new Error(`Failed to find type alias declaration for ${tyNode.getText()}`)
+        throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
       }
 
       const result = expand(reset(state), decl, holeIndex)
       if (tyNodes.length === 1) {
-        combine(objects, pickTyNode(originalTyNode, tyNode)!, result.objects)
+        combine(objects, notNull(pickTyNode(originalTyNode, tyNode)), result.objects)
       }
     }
 
-    const tyArg = tyNode.getTypeArguments()[holeIndex]
-    if (tyArg == null) {
-      throw new Error(`Missing type argument at hole index ${holeIndex}`)
+    if (holeIndex != null) {
+      const tyArg = tyNode.getTypeArguments()[holeIndex]
+      if (tyArg == null) {
+        throw new Error(`Missing type argument at hole index ${holeIndex}`)
+      }
+      tyNodes.push(tyArg)
     }
-    tyNodes.push(tyArg)
   }
 
   return compositions
@@ -400,21 +455,29 @@ function merge(
   const output = new Map<TypeAliasDeclaration, SumOfProducts>()
 
   for (const [decl, sumOfProducts] of input) {
+    if (sumOfProducts.holeIndex == null) {
+      continue
+    }
+
     const holeIndex = state.holeIndices.get(decl)
     if (holeIndex?.type !== 'one') {
       throw new Error(`Failed to get hole index for type ${decl.getText()}`)
     }
 
     const tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex.holeIndex)
-    const objects = mergeCases(sumOfProducts.objects, tyArgStr)
+    const objects = mergeCases(state, sumOfProducts.objects, tyArgStr)
 
-    output.set(decl, { ...sumOfProducts, objects })
+    output.set(decl, { ...(sumOfProducts as UnmergedSumOfProducts & { holeIndex: number }), objects })
   }
 
   return output
 }
 
-function mergeCases(objects: UnmergedSumOfProducts['objects'], tyArgStr: string): SumOfProducts['objects'] {
+function mergeCases(
+  state: State,
+  objects: UnmergedSumOfProducts['objects'],
+  tyArgStr: string
+): SumOfProducts['objects'] {
   // Zero Type Literals
   if (objects.size === 0) {
     throw new Error('No type literals?')
@@ -427,14 +490,14 @@ function mergeCases(objects: UnmergedSumOfProducts['objects'], tyArgStr: string)
       return {
         kind: 'TypeLiteral',
         tyNode: originalTyNode,
-        compositions: compositions as Array<[prop: string, types: string[]]>
+        compositions: notNull(compositions) as Array<[prop: string, types: string[]]>
       }
     } else {
       return {
         kind: 'TypeReference',
         tyNode: originalTyNode,
         // FIXME(mroberts): Feels wasteful.
-        compositions: expandTypeReference(init(), new Map(), null, originalTyNode, tyArgStr)
+        compositions: notNull(expandTypeReference(state, new Map(), null, originalTyNode, tyArgStr))
       }
     }
   }
@@ -462,14 +525,15 @@ function mergeCases(objects: UnmergedSumOfProducts['objects'], tyArgStr: string)
         tyNodes.push({
           kind: 'TypeLiteral',
           tyNode: originalTyNode,
-          compositions: compositions as Array<[prop: string, types: string[]]>
+          compositions: notNull(compositions) as Array<[prop: string, types: string[]]>
         })
       } else {
         tyNodes.push({
           kind: 'TypeReference',
           tyNode: originalTyNode,
           // FIXME(mroberts): Feels wasteful.
-          compositions: expandTypeReference(init(), new Map(), null, originalTyNode, tyArgStr)
+          // FIXME BANG
+          compositions: expandTypeReference(state, new Map(), null, originalTyNode, tyArgStr)!
         })
       }
     }
@@ -486,9 +550,25 @@ function mergeCases(objects: UnmergedSumOfProducts['objects'], tyArgStr: string)
     }
 
     if (originalTyNodes.size === objects.size) {
-      return [discriminator, originalTyNodes]
+      const filteredTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>()
+      for (const entry of originalTyNodes) {
+        // FIXME: Types
+        if (entry[1].compositions != null) {
+          filteredTyNodes.set(entry[0], entry[1])
+        }
+      }
+      return [discriminator, filteredTyNodes]
     }
   }
 
   throw new Error('Cannot deduce discriminator')
+}
+
+function notNull<T>(t: T): Exclude<T, null | undefined> {
+  if (t === null) {
+    throw new Error('Got null')
+  } else if (t === undefined) {
+    throw new Error('Got undefined')
+  }
+  return t as Exclude<T, null | undefined>
 }

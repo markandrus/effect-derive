@@ -4,10 +4,10 @@ import * as foldable from "@effect/typeclass/Foldable"
 import { ap as makeAp } from "@effect/typeclass/SemiApplicative"
 import * as traversable from "@effect/typeclass/Traversable"
 import { dual } from "effect/Function"
-import { type TypeLambda, type Kind } from "effect/HKT"
+import type { TypeLambda, Kind } from "effect/HKT"
 
 import { Covariant as MaybeCovariant, Foldable as MaybeFoldable, Traversable as MaybeTraversable } from "./Maybe.derived.ts"
-import { type NonEmptyList } from "./NonEmptyList.ts"
+import type { NonEmptyList } from "./NonEmptyList.ts"
 
 export interface NonEmptyListTypeLambda extends TypeLambda {
   readonly type: NonEmptyList<this["Target"]>

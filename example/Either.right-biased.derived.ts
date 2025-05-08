@@ -1,32 +1,35 @@
 import * as covariant from "@effect/typeclass/Covariant"
 import { dual } from "effect/Function"
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type Right, type Either } from "./Either.ts"
+import type { Right, Either } from "./Either.ts"
 
 interface RightTypeLambda extends TypeLambda {
   readonly type: Right<this["Target"]>
 }
 
-const Rightmap: {
+export interface EitherTypeLambda extends TypeLambda {
+  readonly type: Either<this["Out1"], this["Target"]>
+}
+
+const Right$map: {
   <A, B>(f: (a: A) => B): (self: Right<A>) => Right<B>
   <A, B>(self: Right<A>, f: (a: A) => B): Right<B>
 } = dual(
   2,
   <A, B>(self: Right<A>, f: (a: A) => B): Right<B> => {
-    return { ...self, "value": f(self["value"]) }
+    return {
+      ...self,
+      "value": f(self["value"])
+    }
   }
 )
 
-const Rightimap = covariant.imap<RightTypeLambda>(Rightmap)
+const Right$imap = covariant.imap<RightTypeLambda>(Right$map)
 
 const RightCovariant: covariant.Covariant<RightTypeLambda> = {
-  imap: Rightimap,
-  map: Rightmap
-}
-
-export interface EitherTypeLambda extends TypeLambda {
-  readonly type: Either<this["Out1"], this["Target"]>
+  imap: Right$imap,
+  map: Right$map
 }
 
 export const map: {
@@ -36,17 +39,15 @@ export const map: {
   2,
   <X0, A, B>(self: Either<X0, A>, f: (a: A) => B): Either<X0, B> => {
     switch (self["case"]) {
-      case "Left":
-        return self
-      case "Right":
-        return { ...self, "value": f(self["value"]) }
+      case 'Right':
+        return RightCovariant.map(self, f)
       default:
-        throw new Error(`Unknown tag "${self["case"]}"`)
+        return self
     }
   }
 )
 
-const imap = covariant.imap<EitherTypeLambda>(map)
+export const imap = covariant.imap<EitherTypeLambda>(map)
 
 export const Covariant: covariant.Covariant<EitherTypeLambda> = {
   imap,

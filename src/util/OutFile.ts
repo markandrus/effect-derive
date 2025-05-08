@@ -145,11 +145,13 @@ export class OutFile {
 
       const imports = this.packageImports.get(module)
       if (imports != null && imports.size > 0) {
-        out += 'import { '
+        const allTypeImports = [...imports.values()].every(([, isTypeImport]) => isTypeImport)
+
+        out += `import ${allTypeImports ? 'type ' : ''}{ `
 
         let i = 0
         for (const [imported, [alias, isTypeImport]] of imports) {
-          out += `${i++ === 0 ? '' : ', '}${isTypeImport ? 'type ' : ''}${imported}${alias == null ? '' : ` as ${alias}`}`
+          out += `${i++ === 0 ? '' : ', '}${isTypeImport && !allTypeImports ? 'type ' : ''}${imported}${alias == null ? '' : ` as ${alias}`}`
         }
 
         out += ` } from "${module}"\n`
@@ -167,11 +169,13 @@ export class OutFile {
 
       const imports = this.localImports.get(module)
       if (imports != null && imports.size > 0) {
-        out += 'import { '
+        const allTypeImports = [...imports.values()].every(([, isTypeImport]) => isTypeImport)
+
+        out += `import ${allTypeImports ? 'type ' : ''}{ `
 
         let i = 0
         for (const [imported, [alias, isTypeImport]] of imports) {
-          out += `${i++ === 0 ? '' : ', '}${isTypeImport ? 'type ' : ''}${imported}${alias == null ? '' : ` as ${alias}`}`
+          out += `${i++ === 0 ? '' : ', '}${isTypeImport && !allTypeImports ? 'type ' : ''}${imported}${alias == null ? '' : ` as ${alias}`}`
         }
 
         out += ` } from "${module}"\n`

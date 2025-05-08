@@ -4,11 +4,11 @@ import * as foldable from "@effect/typeclass/Foldable"
 import { ap as makeAp } from "@effect/typeclass/SemiApplicative"
 import * as traversable from "@effect/typeclass/Traversable"
 import { dual } from "effect/Function"
-import { type TypeLambda, type Kind } from "effect/HKT"
+import type { TypeLambda, Kind } from "effect/HKT"
 
-import { type Corecursive as C } from "../src/typeclass/Corecursive.ts"
-import { type Recursive as R } from "../src/typeclass/Recursive.ts"
-import { type Peano } from "./Peano.ts"
+import type { Corecursive as C } from "../src/typeclass/Corecursive.ts"
+import type { Recursive as R } from "../src/typeclass/Recursive.ts"
+import type { Peano } from "./Peano.ts"
 
 export interface PeanoTypeLambda extends TypeLambda {
   readonly type: Peano

@@ -27,9 +27,9 @@ describe('TypeLambda', () => {
         assert.equal(
           actual,
           `\
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type ${forType} } from "${inFile}"
+import type { ${forType} } from "${inFile}"
 
 export interface ${forType}TypeLambda extends TypeLambda {
   readonly type: ${forType}
@@ -50,9 +50,9 @@ export interface ${forType}TypeLambda extends TypeLambda {
         assert.equal(
           actual,
           `\
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type ${forType} } from "${inFile}"
+import type { ${forType} } from "${inFile}"
 
 export interface ${forType}TypeLambda extends TypeLambda {
   readonly type: ${forType}<this["Target"]>
@@ -73,9 +73,9 @@ export interface ${forType}TypeLambda extends TypeLambda {
         assert.equal(
           actual,
           `\
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type ${forType} } from "${inFile}"
+import type { ${forType} } from "${inFile}"
 
 export interface ${forType}TypeLambda extends TypeLambda {
   readonly type: ${forType}<this["Out1"], this["Target"]>
@@ -96,9 +96,9 @@ export interface ${forType}TypeLambda extends TypeLambda {
         assert.equal(
           actual,
           `\
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type ${forType} } from "${inFile}"
+import type { ${forType} } from "${inFile}"
 
 export interface ${forType}TypeLambda extends TypeLambda {
   readonly type: ${forType}<this["Out2"], this["Out1"], this["Target"]>

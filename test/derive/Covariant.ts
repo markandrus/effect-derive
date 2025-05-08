@@ -51,9 +51,9 @@ type Right<B> = { case: 'Right', value: Foo<undefined, B> }
           `\
 import * as covariant from "@effect/typeclass/Covariant"
 import { dual } from "effect/Function"
-import { type TypeLambda } from "effect/HKT"
+import type { TypeLambda } from "effect/HKT"
 
-import { type Foo } from "foo.ts"
+import type { Foo } from "foo.ts"
 
 export interface FooTypeLambda extends TypeLambda {
   readonly type: Foo<this["Out1"], this["Target"]>

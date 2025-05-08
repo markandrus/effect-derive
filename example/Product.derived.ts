@@ -4,9 +4,9 @@ import * as foldable from "@effect/typeclass/Foldable"
 import { ap as makeAp } from "@effect/typeclass/SemiApplicative"
 import * as traversable from "@effect/typeclass/Traversable"
 import { dual } from "effect/Function"
-import { type TypeLambda, type Kind } from "effect/HKT"
+import type { TypeLambda, Kind } from "effect/HKT"
 
-import { type Product } from "./Product.ts"
+import type { Product } from "./Product.ts"
 
 export interface ProductTypeLambda extends TypeLambda {
   readonly type: Product<this["Out1"], this["Target"]>

@@ -5,9 +5,9 @@ import { ap as makeAp } from "@effect/typeclass/SemiApplicative"
 import * as traversable from "@effect/typeclass/Traversable"
 import { Covariant as ReadonlyArrayCovariant, Foldable as ReadonlyArrayFoldable, Traversable as ReadonlyArrayTraversable } from "@effect/typeclass/data/Array"
 import { dual } from "effect/Function"
-import { type TypeLambda, type Kind } from "effect/HKT"
+import type { TypeLambda, Kind } from "effect/HKT"
 
-import { type RoseTree } from "./RoseTree.ts"
+import type { RoseTree } from "./RoseTree.ts"
 
 export interface RoseTreeTypeLambda extends TypeLambda {
   readonly type: RoseTree<this["Target"]>

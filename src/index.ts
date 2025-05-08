@@ -7,12 +7,14 @@ import { Project, type TypeAliasDeclaration } from 'ts-morph'
 
 import deriveBaseFunctor from './derive/BaseFunctor.ts'
 import deriveCovariant from './derive/Covariant.ts'
+import deriveCovariant2 from './derive/Covariant2.ts'
 import deriveFoldable from './derive/Foldable.ts'
 import deriveTraversable from './derive/Traversable.ts'
 import deriveTypeLambda from './derive/TypeLambda.ts'
 import { parseRegistryFlags } from './util/Registry.ts'
 import { expandTypeAliasDeclaration } from './util/expandTypeAliasDeclaration.ts'
 import { guessDiscriminator } from './util/guessDiscriminator.ts'
+import { toSumsOfProducts } from './util/toSumsOfProducts.ts'
 
 export function main() {
   const { positionals, values: flags } = util.parseArgs({
@@ -141,6 +143,13 @@ export function main() {
 
   for (const derivation of derivations) {
     switch (derivation) {
+      case 'Covariant2': {
+        registries.typeLambda.clear()
+        // TODO: Populate preconfigured?
+        const sumsOfProducts = toSumsOfProducts(tyAliasDecl, holeIndex)
+        outFile.merge(deriveCovariant2(outFilePath, registries, sumsOfProducts, tyAliasDecl))
+        break
+      }
       case 'Covariant':
         for (const [tyAliasDecl, holeIndex] of extraCovariants) {
           const forType = tyAliasDecl.getName()

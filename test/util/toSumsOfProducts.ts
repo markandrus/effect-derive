@@ -9,7 +9,7 @@ describe('toSumsOfProducts', () => {
     it(text, () => {
       const sourceFile = new Project().createSourceFile('test.ts', text)
       const tyAliasDecl = sourceFile.getTypeAliases()[0]
-      const sumsOfProducts = toSumsOfProducts(tyAliasDecl, 0)
+      const sumsOfProducts = toSumsOfProducts(tyAliasDecl, 0, new Set(['Array', 'ReadonlyArray']))
 
       let actual = ''
       for (const [decl, sumOfProducts] of sumsOfProducts) {
@@ -305,8 +305,6 @@ type Bar<B> = { bar: B }
 `
     )
 
-    // FIXME
-    /*
     test(
       `\
 type Foo<A> = Bar<A>[]
@@ -323,17 +321,31 @@ type Bar<B> = { bar: B }
 
 - name: Foo<A>
   hole: 0
-  type: Bar<A>[]
+  type: Array<Bar<A>>
   composition: [Array, Bar]
 `
     )
-     */
 
-    // NOTES(mroberts):
-    //
-    //   1. Don't make Array and ReadonlyArray built-in. Require passing the instance.
-    //   2. Convert `A[]` and `readonly A[]` to Array and ReadonlyArray.
-    //
+    test(
+      `\
+type Foo<A> = readonly Bar<A>[]
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+
+- name: Foo<A>
+  hole: 0
+  type: ReadonlyArray<Bar<A>>
+  composition: [ReadonlyArray, Bar]
+`
+    )
 
     test(
       `\
@@ -358,18 +370,16 @@ type Bar<B> = { bar: B }
 `
     )
 
-    // FIXME
-    /*
     test(
       `\
-type Foo<A> = { foo: readonly <Bar<A>[] }
+type Foo<A> = { foo: readonly Bar<A>[] }
 
 type Bar<B> = { bar: B }
 `,
       `\
 - name: Foo<A>
   hole: 0
-  type: { foo: readonly Bar<A>[] }
+  type: { foo: ReadonlyArray<Bar<A>> }
   compositions:
   - property: foo
     types: [ReadonlyArray, Bar]
@@ -382,6 +392,55 @@ type Bar<B> = { bar: B }
     types: []
 `
     )
-     */
+
+    test(
+      `\
+type Foo<A> = { foo: Bar<Array<Foo<Array<A>>>> }
+
+type Bar<B> = { bar: B }
+`,
+      `\
+- name: Foo<A>
+  hole: 0
+  type: { foo: Bar<Array<Foo<Array<A>>>> }
+  compositions:
+  - property: foo
+    types: [Bar, Array, Foo, Array]
+
+- name: Bar<B>
+  hole: 0
+  type: { bar: B }
+  compositions:
+  - property: bar
+    types: []
+`
+    )
+
+    test(
+      `\
+type Foo<A, B>
+  = L<B>
+  | R<A>
+
+type L<X> = { case: 'L', value: X }
+type R<Y> = { case: 'R', value: Foo<Y, never> }
+`,
+      `\
+- name: R<Y>
+  hole: 0
+  type: { case: 'R', value: Foo<Y, never> }
+  compositions:
+  - property: value
+    types: [Foo]
+
+- name: Foo<A, B>
+  hole: 0
+  discriminator: case
+  products:
+  - type: R<A>
+    value: 'R'
+    composition: [R]
+`
+    )
   })
 })
