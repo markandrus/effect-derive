@@ -73,7 +73,7 @@ ${(() => {
   if (map.kind === 'TypeLiteral') {
     return `        return {
           ...self,
-${map.compositions
+${[...map.compositions.entries()]
   .map(([prop, tyNames], i, array) => {
     return `          ${JSON.stringify(prop)}: ${buildMapFunction(registries, tyNames, `self[${JSON.stringify(prop)}]`)}${i < array.length - 1 ? ',' : ''}`
   })
@@ -92,7 +92,7 @@ ${map.compositions
   if (sumOfProducts.objects.kind === 'TypeLiteral') {
     return `    return {
       ...self,
-${sumOfProducts.objects.compositions
+${[...sumOfProducts.objects.compositions.entries()]
   .map(([prop, tyNames], i, array) => {
     return `      ${JSON.stringify(prop)}: ${buildMapFunction(registries, tyNames, `self[${JSON.stringify(prop)}]`)}${i < array.length - 1 ? ',' : ''}`
   })

@@ -28,7 +28,7 @@ describe('toSumsOfProducts', () => {
             if (tyNodeWithCompositions.kind === 'TypeLiteral') {
               actual += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
               actual += `    value: ${value}\n`
-              if (tyNodeWithCompositions.compositions.length > 0) {
+              if (tyNodeWithCompositions.compositions.size > 0) {
                 actual += '    compositions:\n'
                 for (const [property, types] of tyNodeWithCompositions.compositions) {
                   actual += `    - property: ${property}\n`
@@ -46,7 +46,7 @@ describe('toSumsOfProducts', () => {
         } else {
           actual += `  type: ${sumOfProducts.objects.tyNode.getText()}\n`
           if (sumOfProducts.objects.kind === 'TypeLiteral') {
-            if (sumOfProducts.objects.compositions.length > 0) {
+            if (sumOfProducts.objects.compositions.size > 0) {
               actual += '  compositions:\n'
               for (const [property, types] of sumOfProducts.objects.compositions) {
                 actual += `  - property: ${property}\n`
@@ -440,6 +440,17 @@ type R<Y> = { case: 'R', value: Foo<Y, never> }
   - type: R<A>
     value: 'R'
     composition: [R]
+`
+    )
+
+    test(
+      `\
+type Foo<A> = {}
+`,
+      `\
+- name: Foo<A>
+  hole: 0
+  type: {}
 `
     )
   })
