@@ -85,17 +85,17 @@ type Quux<E, D>
   hole: 0
   discriminator: case
   products:
-  - type: { case: "foo", foo: A }
-    value: "foo"
-    compositions:
-    - property: foo
-      types: []
   - type: Bar<Quux<number, A>>
     value: "bar"
     composition: [Bar, Quux]
   - type: Bar<Quux<number, A>>
     value: "baz"
     composition: [Bar, Quux]
+  - type: { case: "foo", foo: A }
+    value: "foo"
+    compositions:
+    - property: foo
+      types: []
 
 - name: Qux<C>
   hole: 0
