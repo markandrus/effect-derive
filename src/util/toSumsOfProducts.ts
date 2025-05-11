@@ -127,7 +127,7 @@ function merge(
     }
 
     const tyArgStr = getTyArgStrAtHoleIndex(decl, sumOfProducts.holeIndex)
-    const objects = mergeCases(state, sumOfProducts.objects, tyArgStr)
+    const objects = mergeCases(state, sumOfProducts, tyArgStr)
 
     output.set(decl, { ...sumOfProducts, objects })
   }
@@ -143,29 +143,32 @@ function holeIndexIsNotNull(
 
 function mergeCases(
   state: State,
-  objects: UnmergedSumOfProducts['objects'],
+  unmergedSumOfProducts: UnmergedSumOfProducts,
   tyArgStr: string
 ): SumOfProducts['objects'] {
+  const entries = [...unmergedSumOfProducts.typeReferences, ...unmergedSumOfProducts.typeLiterals]
+
   // Zero Type Literals
-  if (objects.size === 0) {
-    throw new Error('No type literals?')
+  if (entries.length === 0) {
+    throw new Error('No type references or type literals?')
   }
 
   // Singular Type Literal
-  if (objects.size === 1) {
-    const [_, [originalTyNode, { compositions }]] = [...objects][0]
+  if (entries.length === 1) {
+    const [_, [originalTyNode, fixme]] = entries[0]
     if (Node.isTypeLiteral(originalTyNode)) {
-      if (!(compositions instanceof Map)) {
+      if (!('compositions' in fixme)) {
         throw new Error('Expected `compositions` to be a Map')
       }
       return {
         kind: 'TypeLiteral',
         tyNode: originalTyNode,
-        compositions: notNull(compositions) as Map<string, string[]>
+        compositions: notNull(fixme.compositions)
       }
     } else {
       // FIXME(mroberts): Feels wasteful.
-      const tyRefCompositions = expandTypeReference(state, new Map(), null, originalTyNode, tyArgStr)
+      const compositions = 'compositions' in fixme ? fixme.compositions : fixme.composition
+      const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, originalTyNode, tyArgStr)
       if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
         console.log(`---
 # Singular Type Literal        
@@ -209,8 +212,8 @@ ${[...state.expanded.keys()]
     string,
     Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions>>
   >()
-  for (const [_, [originalTyNode, { discriminators, compositions }]] of objects) {
-    for (const [discriminator, value] of discriminators) {
+  for (const [_, [originalTyNode, fixme]] of entries) {
+    for (const [discriminator, value] of fixme.discriminators) {
       let valuesToTyNodes = discriminatorToValuesToOriginalTyNodes.get(discriminator)
       if (valuesToTyNodes == null) {
         valuesToTyNodes = new Map()
@@ -224,17 +227,18 @@ ${[...state.expanded.keys()]
       }
 
       if (Node.isTypeLiteral(originalTyNode)) {
-        if (!(compositions instanceof Map)) {
+        if (!('compositions' in fixme)) {
           throw new Error('Expected `compositions` to be a Map')
         }
         tyNodes.push({
           kind: 'TypeLiteral',
           tyNode: originalTyNode,
-          compositions: notNull(compositions) as Map<string, string[]>
+          compositions: notNull(fixme.compositions)
         })
       } else {
         // FIXME(mroberts): Feels wasteful.
-        const tyRefCompositions = expandTypeReference(state, new Map(), null, originalTyNode, tyArgStr)
+        const compositions = 'compositions' in fixme ? fixme.compositions : fixme.composition
+        const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, originalTyNode, tyArgStr)
         if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
           console.log(`---
 # Multiple Type Literals
@@ -291,7 +295,7 @@ ${[...state.expanded.keys()]
     }
 
     // If our discriminator has values covering all of the objects we c
-    if (valueToOriginalTyNodes.size === objects.size) {
+    if (valueToOriginalTyNodes.size === entries.length) {
       const filteredTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>()
       for (const [value, tyNodeWithCompositions] of valueToOriginalTyNodes) {
         if (compositionsIsNotNull(tyNodeWithCompositions)) {
