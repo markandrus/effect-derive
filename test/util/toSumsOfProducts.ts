@@ -405,5 +405,29 @@ type Foo<A> = {}
   type: {}
 `
     )
+
+    test(
+      `\
+type Foo<A> = ({ x: 1, a: A } | { x: 2, b: A }) | { x: 3, c: C }
+`,
+      `\
+- name: Foo<A>
+  hole: 0
+  discriminator: x
+  products:
+  - type: { x: 3, c: C }
+    value: 3
+  - type: { x: 1, a: A }
+    value: 1
+    compositions:
+    - property: a
+      types: []
+  - type: { x: 2, b: A }
+    value: 2
+    compositions:
+    - property: b
+      types: []
+`
+    )
   })
 })

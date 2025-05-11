@@ -9,7 +9,6 @@ import {
 } from 'ts-morph'
 import { type FindHoleIndexResult, findHoleIndex } from './findHoleIndex.ts'
 import { getTyArgStrAtHoleIndex } from './getTyArgStrAtHoleIndex.ts'
-import { notNull } from './notNull.ts'
 
 /**
  * An "unmerged" version of {@link SumOfProducts}. This representation is convenient to work with, because it allows us
@@ -24,34 +23,25 @@ export interface UnmergedSumOfProducts {
    */
   holeIndex: number | null
 
-  /**
-   * A Map whose keys are {@link TypeReferenceNode}s discovered while expanding the `originalTyNode`.
-   */
-  typeReferences: Map<
-    TypeReferenceNode,
-    // TODO(mroberts): Why is this a tuple?
-    {
-      originalTyNode: TypeReferenceNode
-      /** Map from property to value. */
-      discriminators: Map<string, string>
-      /** Composition of types. */
-      composition: string[] | null
-    }
-  >
+  // FIXME(mroberts): Description.
+  typeReferences: Array<{
+    kind: 'TypeReference'
+    originalTyNode: TypeReferenceNode
+    /** Map from property to value. */
+    discriminators: Map<string, string>
+    /** Composition of types. */
+    composition: string[] | null
+  }>
 
-  /**
-   * A Map whose keys are {@link TypeLiteralNode}s discovered while expanding the `originalTyNode`.
-   */
-  typeLiterals: Map<
-    TypeLiteralNode,
-    {
-      originalTyNode: TypeLiteralNode | TypeReferenceNode
-      /** Map from property to value. */
-      discriminators: Map<string, string>
-      /** Map from property to composition of types. */
-      compositions: Map<string, string[]> | null
-    }
-  >
+  // FIXME(mroberts): Description.
+  typeLiterals: Array<{
+    kind: 'TypeLiteral'
+    originalTyNode: TypeLiteralNode | TypeReferenceNode
+    /** Map from property to value. */
+    discriminators: Map<string, string>
+    /** Map from property to composition of types. */
+    compositions: Map<string, string[]> | null
+  }>
 }
 
 /**
@@ -153,8 +143,8 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
 
   state.tyNodesToExpand.push([null, decl.getTypeNodeOrThrow()])
 
-  const typeReferences: UnmergedSumOfProducts['typeReferences'] = new Map()
-  const typeLiterals: UnmergedSumOfProducts['typeLiterals'] = new Map()
+  const typeReferences: UnmergedSumOfProducts['typeReferences'] = []
+  const typeLiterals: UnmergedSumOfProducts['typeLiterals'] = []
   const tyArgStr = holeIndex != null ? getTyArgStrAtHoleIndex(decl, holeIndex) : null
 
   for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
@@ -171,6 +161,11 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
       }
 
       expandTypeReference(state, typeReferences, typeLiterals, originalTyNode, newTyNodeToExpand, tyArgStr)
+      continue
+    }
+
+    if (Node.isParenthesizedTypeNode(tyNodeToExpand)) {
+      state.tyNodesToExpand.push([originalTyNode, tyNodeToExpand.getTypeNode()])
       continue
     }
 
@@ -210,6 +205,12 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
     }
 
     if (Node.isUnionTypeNode(tyNodeToExpand)) {
+      if (originalTyNode != null && !Node.isTypeReference(originalTyNode)) {
+        throw new Error(
+          `If the type to expand is a UnionTypeNode, then the original type node must have been a TypeReferenceNode; got ${originalTyNode?.getKindName() ?? null}`
+        )
+      }
+
       expandUnionType(state, originalTyNode, tyNodeToExpand)
       continue
     }
@@ -306,11 +307,9 @@ function expandTypeLiteral(
     discriminators.set(propName, value)
   }
 
-  if (typeLiterals.has(tyNode)) {
-    throw new Error('Programming error')
-  }
-  typeLiterals.set(tyNode, {
-    originalTyNode: notNull(pickTyNode(originalTyNode, tyNode)),
+  typeLiterals.push({
+    kind: 'TypeLiteral',
+    originalTyNode: originalTyNode ?? tyNode,
     discriminators,
     compositions
   })
@@ -424,7 +423,12 @@ export function expandTypeReference(
     if (state.preconfigured.has(typeNodeName)) {
       if (tyNodes.length === 1) {
         // FIXME
-        typeReferences.set(tyNode, { originalTyNode: originalTyNode ?? tyNode, discriminators: new Map(), composition })
+        typeReferences.push({
+          kind: 'TypeReference',
+          originalTyNode: originalTyNode ?? tyNode,
+          discriminators: new Map(),
+          composition
+        })
       }
     } else {
       const decl = ty.getAliasSymbol()?.getDeclarations()[0]
@@ -435,7 +439,7 @@ export function expandTypeReference(
       const result = expand(reset(state), decl, holeIndex)
       if (tyNodes.length === 1) {
         combineTypeReferences(typeReferences, originalTyNode ?? tyNode, result.typeReferences)
-        combineTypeLiterals(typeLiterals, notNull(pickTyNode(originalTyNode, tyNode)), result.typeLiterals)
+        combineTypeLiterals(typeLiterals, originalTyNode ?? tyNode, result.typeLiterals)
       }
     }
 
@@ -454,29 +458,11 @@ export function expandTypeReference(
 /**
  * Expand a {@link UnionTypeNode}. This means we enqueue each constituent {@link TypeNode} to be expanded.
  */
-function expandUnionType(
-  state: State,
-  originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
-  tyNode: UnionTypeNode
-): void {
+function expandUnionType(state: State, originalTyNode: TypeReferenceNode | null, tyNode: UnionTypeNode): void {
   for (const unionTyNode of tyNode.getTypeNodes()) {
-    state.tyNodesToExpand.push([pickTyNode(originalTyNode, unionTyNode), unionTyNode])
+    // NOTE(mroberts): OK, we want to filter out the unionTyNode I see...
+    state.tyNodesToExpand.push([originalTyNode, unionTyNode])
   }
-}
-
-function pickTyNode(
-  originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
-  tyNode: TypeNode
-): TypeLiteralNode | TypeReferenceNode | null {
-  if (originalTyNode != null) {
-    return originalTyNode
-  }
-
-  if (Node.isTypeLiteral(tyNode) || Node.isTypeReference(tyNode)) {
-    return tyNode
-  }
-
-  return null
 }
 
 function combineTypeReferences(
@@ -484,23 +470,17 @@ function combineTypeReferences(
   originalTyNode: TypeReferenceNode,
   right: UnmergedSumOfProducts['typeReferences']
 ): void {
-  for (const [tyLiteralNode, value] of right) {
-    if (left.has(tyLiteralNode)) {
-      throw new Error(`Type is already present: ${tyLiteralNode.getText()}`)
-    }
-    left.set(tyLiteralNode, { ...value, originalTyNode })
+  for (const value of right) {
+    left.push({ ...value, originalTyNode })
   }
 }
 
 function combineTypeLiterals(
   left: UnmergedSumOfProducts['typeLiterals'],
-  originalTyNode: TypeLiteralNode | TypeReferenceNode,
+  originalTyNode: TypeReferenceNode,
   right: UnmergedSumOfProducts['typeLiterals']
 ): void {
-  for (const [tyLiteralNode, value] of right) {
-    if (left.has(tyLiteralNode)) {
-      throw new Error(`Type is already present: ${tyLiteralNode.getText()}`)
-    }
-    left.set(tyLiteralNode, { ...value, originalTyNode })
+  for (const value of right) {
+    left.push({ ...value, originalTyNode })
   }
 }

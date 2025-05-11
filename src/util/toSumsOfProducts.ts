@@ -155,7 +155,7 @@ function mergeCases(
 
   // Singular Type Literal
   if (entries.length === 1) {
-    const [_, value] = entries[0]
+    const value = entries[0]
     if (Node.isTypeLiteral(value.originalTyNode)) {
       if (!('compositions' in value)) {
         throw new Error('Expected `compositions` to be a Map')
@@ -168,14 +168,10 @@ function mergeCases(
     } else {
       // FIXME(mroberts): Feels wasteful.
       const compositions = 'compositions' in value ? value.compositions : value.composition
-      const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, value.originalTyNode, tyArgStr)
+      const tyRefCompositions = expandTypeReference(state, [], [], null, value.originalTyNode, tyArgStr)
       if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
         console.log(`---
 # Singular Type Literal        
-
-_:
-
-  ${_.getText()}
 
 originalTyNode:
 
@@ -212,7 +208,7 @@ ${[...state.expanded.keys()]
     string,
     Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions>>
   >()
-  for (const [_, value] of entries) {
+  for (const value of entries) {
     for (const [discriminator, discriminatorValue] of value.discriminators) {
       let discriminatorValuesToTyNodes = discriminatorToValuesToOriginalTyNodes.get(discriminator)
       if (discriminatorValuesToTyNodes == null) {
@@ -238,14 +234,10 @@ ${[...state.expanded.keys()]
       } else {
         // FIXME(mroberts): Feels wasteful.
         const compositions = 'compositions' in value ? value.compositions : value.composition
-        const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, value.originalTyNode, tyArgStr)
+        const tyRefCompositions = expandTypeReference(state, [], [], null, value.originalTyNode, tyArgStr)
         if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
           console.log(`---
 # Multiple Type Literals
-
-_:
-
-  ${_.getText()}
 
 originalTyNode:
 
