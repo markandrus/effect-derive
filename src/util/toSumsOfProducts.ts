@@ -16,15 +16,15 @@ export interface SumOfProducts {
    * In our "sum of products"-style representation, a {@link TypeAliasDeclaration} will be a sum of
    *
    *   - one {@link TypeLiteralWithCompositions},
-   *   - one {@link TypeReferenceWithCompositions}, or
-   *   - multiple {@link TypeLiteralWithCompositions}s or {@link TypeReferenceWithCompositions}s and a discriminator for
+   *   - one {@link TypeReferenceWithComposition}, or
+   *   - multiple {@link TypeLiteralWithCompositions}s or {@link TypeReferenceWithComposition}s and a discriminator for
    *     distinguishing between them.
    *
    */
   objects:
     | TypeLiteralWithCompositions
-    | TypeReferenceWithCompositions
-    | [discriminator: string, tyNodes: Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>]
+    | TypeReferenceWithComposition
+    | [discriminator: string, tyNodes: Map<string, TypeLiteralWithCompositions | TypeReferenceWithComposition>]
 }
 
 export interface TypeLiteralWithCompositions {
@@ -59,11 +59,11 @@ export interface TypeLiteralWithCompositions {
   compositions: Map<string, string[]>
 }
 
-export interface TypeReferenceWithCompositions {
+export interface TypeReferenceWithComposition {
   kind: 'TypeReference'
 
   /**
-   * The original {@link TypeReferenceNode} that this {@link TypeReferenceWithCompositions} represents.
+   * The original {@link TypeReferenceNode} that this {@link TypeReferenceWithComposition} represents.
    */
   tyNode: TypeReferenceNode
 
@@ -82,11 +82,11 @@ export interface TypeReferenceWithCompositions {
    * ["Foo", "Bar"]
    * ```
    */
-  compositions: string[]
+  composition: string[]
 }
 
-type TypeReferenceWithNullableCompositions = Omit<TypeReferenceWithCompositions, 'compositions'> & {
-  compositions: string[] | null
+type TypeReferenceWithNullableComposition = Omit<TypeReferenceWithComposition, 'composition'> & {
+  composition: string[] | null
 }
 
 /**
@@ -166,39 +166,10 @@ function mergeCases(
         compositions: notNull(product.compositions)
       }
     } else {
-      // FIXME(mroberts): Feels wasteful.
-      const compositions = 'compositions' in product ? product.compositions : product.composition
-      const tyRefCompositions = expandTypeReference(state, [], null, product.originalTyNode, tyArgStr)
-      if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
-        console.log(`---
-# Singular Type Literal        
-
-originalTyNode:
-
-  ${product.originalTyNode.getText()}
-
-compositions:
-
-  ${JSON.stringify(compositions)}
-
-tyRefCompositions:
-
-  ${compositionsToString(tyRefCompositions)}
-
-tyAliasDecls:
-
-${[...state.expanded.keys()]
-  .map(tyAliasDecl => {
-    return '  ' + tyAliasDecl.getText().split('\n').join('\n  ')
-  })
-  .join('\n')}
-`)
-        void true
-      }
       return {
         kind: 'TypeReference',
         tyNode: product.originalTyNode,
-        compositions: notNull(tyRefCompositions)
+        composition: notNull('composition' in product ? product.composition : null)
       }
     }
   }
@@ -206,7 +177,7 @@ ${[...state.expanded.keys()]
   // Multiple Type Literals
   const discriminatorToValuesToOriginalTyNodes = new Map<
     string,
-    Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions>>
+    Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithNullableComposition>>
   >()
   for (const product of products) {
     for (const [discriminator, discriminatorValue] of product.discriminators) {
@@ -232,39 +203,10 @@ ${[...state.expanded.keys()]
           compositions: notNull(product.compositions)
         })
       } else {
-        // FIXME(mroberts): Feels wasteful.
-        const compositions = 'compositions' in product ? product.compositions : product.composition
-        const tyRefCompositions = expandTypeReference(state, [], null, product.originalTyNode, tyArgStr)
-        if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
-          console.log(`---
-# Multiple Type Literals
-
-originalTyNode:
-
-  ${product.originalTyNode.getText()}
-
-compositions:
-
-  ${compositionsToString(compositions)}
-
-tyRefCompositions:
-
-  ${compositionsToString(tyRefCompositions)}
-
-tyAliasDecls:
-
-${[...state.expanded.keys()]
-  .map(tyAliasDecl => {
-    return '  ' + tyAliasDecl.getText().split('\n').join('\n  ')
-  })
-  .join('\n')}
-`)
-          void true
-        }
         tyNodes.push({
           kind: 'TypeReference',
           tyNode: product.originalTyNode,
-          compositions: tyRefCompositions
+          composition: 'composition' in product ? product.composition : null
         })
       }
     }
@@ -275,10 +217,7 @@ ${[...state.expanded.keys()]
     discriminatorValuesToTyNodes
   ] of discriminatorToValuesToOriginalTyNodes) {
     // FIXME(mroberts): Types are weird.
-    const valueToOriginalTyNodes = new Map<
-      string,
-      TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions
-    >()
+    const valueToOriginalTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithNullableComposition>()
 
     for (const [value, tyNodeArray] of discriminatorValuesToTyNodes) {
       // The (potential) discriminator has a value that maps to multiple type nodes; therefore, we cannot use it.
@@ -291,10 +230,12 @@ ${[...state.expanded.keys()]
 
     // If our discriminator has values covering all of the objects we c
     if (valueToOriginalTyNodes.size === products.length) {
-      const filteredTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithCompositions>()
+      const filteredTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithComposition>()
       for (const [value, tyNodeWithCompositions] of valueToOriginalTyNodes) {
-        if (compositionsIsNotNull(tyNodeWithCompositions)) {
+        if (tyNodeWithCompositions.kind === 'TypeLiteral' && tyNodeWithCompositions.compositions != null) {
           filteredTyNodes.set(value, tyNodeWithCompositions)
+        } else if (tyNodeWithCompositions.kind === 'TypeReference' && tyNodeWithCompositions.composition != null) {
+          filteredTyNodes.set(value, { ...tyNodeWithCompositions, composition: tyNodeWithCompositions.composition })
         }
       }
 
@@ -303,16 +244,4 @@ ${[...state.expanded.keys()]
   }
 
   throw new Error('Cannot deduce discriminator')
-}
-
-function compositionsIsNotNull(
-  tyNodeWithCompositions: TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions
-): tyNodeWithCompositions is TypeReferenceWithCompositions | TypeReferenceWithCompositions {
-  return tyNodeWithCompositions.compositions != null
-}
-
-function compositionsToString(compositions: string[] | Map<string, string[]> | null): string {
-  if (Array.isArray(compositions)) return compositions.join(' ')
-  if (!compositions) return 'null'
-  return JSON.stringify([...compositions.entries()])
 }

@@ -42,8 +42,8 @@ function sumOfProductsToString(decl: TypeAliasDeclaration, sumOfProducts: SumOfP
       } else {
         out += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
         out += `    value: ${value}\n`
-        if (tyNodeWithCompositions.compositions != null) {
-          out += `    composition: [${tyNodeWithCompositions.compositions.join(', ')}]\n`
+        if (tyNodeWithCompositions.composition != null) {
+          out += `    composition: [${tyNodeWithCompositions.composition.join(', ')}]\n`
         }
       }
     }
@@ -58,8 +58,8 @@ function sumOfProductsToString(decl: TypeAliasDeclaration, sumOfProducts: SumOfP
         }
       }
     } else {
-      if (sumOfProducts.objects.compositions != null) {
-        out += `  composition: [${sumOfProducts.objects.compositions.join(', ')}]\n`
+      if (sumOfProducts.objects.composition != null) {
+        out += `  composition: [${sumOfProducts.objects.composition.join(', ')}]\n`
       }
     }
   }

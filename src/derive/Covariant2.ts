@@ -80,7 +80,7 @@ ${[...map.compositions.entries()]
   .join('\n')}
         }`
   }
-  return `        return ${buildMapFunction(registries, map.compositions, 'self')}`
+  return `        return ${buildMapFunction(registries, map.composition, 'self')}`
 })()}`
   })
   .join('\n')}
@@ -101,7 +101,7 @@ ${[...sumOfProducts.objects.compositions.entries()]
   }
 
   if (sumOfProducts.objects.kind === 'TypeReference') {
-    return `    return ${buildMapFunction(registries, sumOfProducts.objects.compositions, 'self')}`
+    return `    return ${buildMapFunction(registries, sumOfProducts.objects.composition, 'self')}`
   }
 
   return `

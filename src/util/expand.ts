@@ -445,7 +445,7 @@ export function expandTypeReference(
 
       const result = expand(reset(state), decl, holeIndex)
       if (tyNodes.length === 1) {
-        combineProducts(products, originalTyNode ?? tyNode, result.products)
+        combineProducts(products, originalTyNode ?? tyNode, composition, result.products)
       }
     }
 
@@ -474,6 +474,7 @@ function expandUnionType(state: State, originalTyNode: TypeReferenceNode | null,
 function combineProducts(
   left: UnmergedSumOfProducts['products'],
   originalTyNode: TypeReferenceNode,
+  composition: string[] | null,
   right: UnmergedSumOfProducts['products']
 ): void {
   for (const value of right) {
@@ -482,7 +483,7 @@ function combineProducts(
         kind: 'TypeReference',
         originalTyNode,
         discriminators: value.discriminators,
-        composition: null
+        composition
       })
     } else {
       left.push({ ...value, originalTyNode })
