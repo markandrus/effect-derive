@@ -25,35 +25,32 @@ export interface UnmergedSumOfProducts {
   holeIndex: number | null
 
   /**
-   * An "unmerged" version of `objects` from {@link SumOfProducts}. At merge-time, if the map contains a single entry,
-   * its discriminators can be discarded.
+   * A Map whose keys are {@link TypeReferenceNode}s discovered while expanding the `originalTyNode`.
    */
-  // FIXME(mroberts): Description
   typeReferences: Map<
     TypeReferenceNode,
-    [
-      originalTyNode: TypeReferenceNode,
-      {
-        /** Map from property to value. */
-        discriminators: Map<string, string>
-        /** Composition of types. */
-        composition: string[] | null
-      }
-    ]
+    // TODO(mroberts): Why is this a tuple?
+    {
+      originalTyNode: TypeReferenceNode
+      /** Map from property to value. */
+      discriminators: Map<string, string>
+      /** Composition of types. */
+      composition: string[] | null
+    }
   >
 
-  // FIXME(mroberts): Description
+  /**
+   * A Map whose keys are {@link TypeLiteralNode}s discovered while expanding the `originalTyNode`.
+   */
   typeLiterals: Map<
     TypeLiteralNode,
-    [
-      originalTyNode: TypeLiteralNode | TypeReferenceNode,
-      {
-        /** Map from property to value. */
-        discriminators: Map<string, string>
-        /** Map from property to composition of types. */
-        compositions: Map<string, string[]> | null
-      }
-    ]
+    {
+      originalTyNode: TypeLiteralNode | TypeReferenceNode
+      /** Map from property to value. */
+      discriminators: Map<string, string>
+      /** Map from property to composition of types. */
+      compositions: Map<string, string[]> | null
+    }
   >
 }
 
@@ -178,7 +175,7 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
     }
 
     if (Node.isTypeLiteral(tyNodeToExpand)) {
-      expandTypeLiteral(state, typeReferences, typeLiterals, originalTyNode, tyNodeToExpand, tyArgStr)
+      expandTypeLiteral(state, typeLiterals, originalTyNode, tyNodeToExpand, tyArgStr)
       continue
     }
 
@@ -236,7 +233,6 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
  */
 function expandTypeLiteral(
   state: State,
-  typeReferences: UnmergedSumOfProducts['typeReferences'],
   typeLiterals: UnmergedSumOfProducts['typeLiterals'],
   originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeLiteralNode,
@@ -313,7 +309,11 @@ function expandTypeLiteral(
   if (typeLiterals.has(tyNode)) {
     throw new Error('Programming error')
   }
-  typeLiterals.set(tyNode, [notNull(pickTyNode(originalTyNode, tyNode)), { discriminators, compositions }])
+  typeLiterals.set(tyNode, {
+    originalTyNode: notNull(pickTyNode(originalTyNode, tyNode)),
+    discriminators,
+    compositions
+  })
 }
 
 function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNode, tyArgStr: string): string[] | null {
@@ -424,7 +424,7 @@ export function expandTypeReference(
     if (state.preconfigured.has(typeNodeName)) {
       if (tyNodes.length === 1) {
         // FIXME
-        typeReferences.set(tyNode, [originalTyNode ?? tyNode, { discriminators: new Map(), composition }])
+        typeReferences.set(tyNode, { originalTyNode: originalTyNode ?? tyNode, discriminators: new Map(), composition })
       }
     } else {
       const decl = ty.getAliasSymbol()?.getDeclarations()[0]
@@ -484,11 +484,11 @@ function combineTypeReferences(
   originalTyNode: TypeReferenceNode,
   right: UnmergedSumOfProducts['typeReferences']
 ): void {
-  for (const [tyLiteralNode, [_, discriminators]] of right) {
+  for (const [tyLiteralNode, value] of right) {
     if (left.has(tyLiteralNode)) {
       throw new Error(`Type is already present: ${tyLiteralNode.getText()}`)
     }
-    left.set(tyLiteralNode, [originalTyNode, discriminators])
+    left.set(tyLiteralNode, { ...value, originalTyNode })
   }
 }
 
@@ -497,10 +497,10 @@ function combineTypeLiterals(
   originalTyNode: TypeLiteralNode | TypeReferenceNode,
   right: UnmergedSumOfProducts['typeLiterals']
 ): void {
-  for (const [tyLiteralNode, [_, discriminators]] of right) {
+  for (const [tyLiteralNode, value] of right) {
     if (left.has(tyLiteralNode)) {
       throw new Error(`Type is already present: ${tyLiteralNode.getText()}`)
     }
-    left.set(tyLiteralNode, [originalTyNode, discriminators])
+    left.set(tyLiteralNode, { ...value, originalTyNode })
   }
 }

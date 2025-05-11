@@ -155,20 +155,20 @@ function mergeCases(
 
   // Singular Type Literal
   if (entries.length === 1) {
-    const [_, [originalTyNode, fixme]] = entries[0]
-    if (Node.isTypeLiteral(originalTyNode)) {
-      if (!('compositions' in fixme)) {
+    const [_, value] = entries[0]
+    if (Node.isTypeLiteral(value.originalTyNode)) {
+      if (!('compositions' in value)) {
         throw new Error('Expected `compositions` to be a Map')
       }
       return {
         kind: 'TypeLiteral',
-        tyNode: originalTyNode,
-        compositions: notNull(fixme.compositions)
+        tyNode: value.originalTyNode,
+        compositions: notNull(value.compositions)
       }
     } else {
       // FIXME(mroberts): Feels wasteful.
-      const compositions = 'compositions' in fixme ? fixme.compositions : fixme.composition
-      const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, originalTyNode, tyArgStr)
+      const compositions = 'compositions' in value ? value.compositions : value.composition
+      const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, value.originalTyNode, tyArgStr)
       if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
         console.log(`---
 # Singular Type Literal        
@@ -179,7 +179,7 @@ _:
 
 originalTyNode:
 
-  ${originalTyNode.getText()}
+  ${value.originalTyNode.getText()}
 
 compositions:
 
@@ -201,7 +201,7 @@ ${[...state.expanded.keys()]
       }
       return {
         kind: 'TypeReference',
-        tyNode: originalTyNode,
+        tyNode: value.originalTyNode,
         compositions: notNull(tyRefCompositions)
       }
     }
@@ -212,33 +212,33 @@ ${[...state.expanded.keys()]
     string,
     Map<string, Array<TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions>>
   >()
-  for (const [_, [originalTyNode, fixme]] of entries) {
-    for (const [discriminator, value] of fixme.discriminators) {
-      let valuesToTyNodes = discriminatorToValuesToOriginalTyNodes.get(discriminator)
-      if (valuesToTyNodes == null) {
-        valuesToTyNodes = new Map()
-        discriminatorToValuesToOriginalTyNodes.set(discriminator, valuesToTyNodes)
+  for (const [_, value] of entries) {
+    for (const [discriminator, discriminatorValue] of value.discriminators) {
+      let discriminatorValuesToTyNodes = discriminatorToValuesToOriginalTyNodes.get(discriminator)
+      if (discriminatorValuesToTyNodes == null) {
+        discriminatorValuesToTyNodes = new Map()
+        discriminatorToValuesToOriginalTyNodes.set(discriminator, discriminatorValuesToTyNodes)
       }
 
-      let tyNodes = valuesToTyNodes.get(value)
+      let tyNodes = discriminatorValuesToTyNodes.get(discriminatorValue)
       if (tyNodes == null) {
         tyNodes = []
-        valuesToTyNodes.set(value, tyNodes)
+        discriminatorValuesToTyNodes.set(discriminatorValue, tyNodes)
       }
 
-      if (Node.isTypeLiteral(originalTyNode)) {
-        if (!('compositions' in fixme)) {
+      if (Node.isTypeLiteral(value.originalTyNode)) {
+        if (!('compositions' in value)) {
           throw new Error('Expected `compositions` to be a Map')
         }
         tyNodes.push({
           kind: 'TypeLiteral',
-          tyNode: originalTyNode,
-          compositions: notNull(fixme.compositions)
+          tyNode: value.originalTyNode,
+          compositions: notNull(value.compositions)
         })
       } else {
         // FIXME(mroberts): Feels wasteful.
-        const compositions = 'compositions' in fixme ? fixme.compositions : fixme.composition
-        const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, originalTyNode, tyArgStr)
+        const compositions = 'compositions' in value ? value.compositions : value.composition
+        const tyRefCompositions = expandTypeReference(state, new Map(), new Map(), null, value.originalTyNode, tyArgStr)
         if (compositionsToString(compositions) !== compositionsToString(tyRefCompositions)) {
           console.log(`---
 # Multiple Type Literals
@@ -249,7 +249,7 @@ _:
 
 originalTyNode:
 
-  ${originalTyNode.getText()}
+  ${value.originalTyNode.getText()}
 
 compositions:
 
@@ -271,21 +271,24 @@ ${[...state.expanded.keys()]
         }
         tyNodes.push({
           kind: 'TypeReference',
-          tyNode: originalTyNode,
+          tyNode: value.originalTyNode,
           compositions: tyRefCompositions
         })
       }
     }
   }
 
-  searchForDiscriminator: for (const [discriminator, valuesToTyNodes] of discriminatorToValuesToOriginalTyNodes) {
+  searchForDiscriminator: for (const [
+    discriminator,
+    discriminatorValuesToTyNodes
+  ] of discriminatorToValuesToOriginalTyNodes) {
     // FIXME(mroberts): Types are weird.
     const valueToOriginalTyNodes = new Map<
       string,
       TypeLiteralWithCompositions | TypeReferenceWithNullableCompositions
     >()
 
-    for (const [value, tyNodeArray] of valuesToTyNodes) {
+    for (const [value, tyNodeArray] of discriminatorValuesToTyNodes) {
       // The (potential) discriminator has a value that maps to multiple type nodes; therefore, we cannot use it.
       if (tyNodeArray.length !== 1) {
         continue searchForDiscriminator
