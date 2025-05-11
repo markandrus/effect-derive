@@ -36,8 +36,7 @@ export interface UnmergedSumOfProducts {
       {
         /** Map from property to value. */
         discriminators: Map<string, string>
-        compositions: /** Map from property to types. */
-        Map<string, string[]> | string[] | null
+        compositions: /** Map from property to types. */ Map<string, string[]> | string[] | null
       }
     ]
   >

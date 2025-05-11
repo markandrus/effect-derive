@@ -2,6 +2,7 @@ import * as assert from 'node:assert'
 import { describe, it } from 'node:test'
 import { Project } from 'ts-morph'
 
+import { sumsOfProductsToString } from '../../src/util/sumsOfProductsToString.ts'
 import { toSumsOfProducts } from '../../src/util/toSumsOfProducts.ts'
 
 describe('toSumsOfProducts', () => {
@@ -11,56 +12,7 @@ describe('toSumsOfProducts', () => {
       const tyAliasDecl = sourceFile.getTypeAliases()[0]
       const sumsOfProducts = toSumsOfProducts(tyAliasDecl, 0, new Set(['Array', 'ReadonlyArray']))
 
-      let actual = ''
-      for (const [decl, sumOfProducts] of sumsOfProducts) {
-        if (actual !== '') {
-          actual += '\n'
-        }
-
-        actual += `- name: ${decl.getType().getText()}\n`
-        actual += `  hole: ${sumOfProducts.holeIndex}\n`
-
-        if (Array.isArray(sumOfProducts.objects)) {
-          const [discriminator, tyNodes] = sumOfProducts.objects
-          actual += `  discriminator: ${discriminator}\n`
-          actual += '  products:\n'
-          for (const [value, tyNodeWithCompositions] of tyNodes) {
-            if (tyNodeWithCompositions.kind === 'TypeLiteral') {
-              actual += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
-              actual += `    value: ${value}\n`
-              if (tyNodeWithCompositions.compositions.size > 0) {
-                actual += '    compositions:\n'
-                for (const [property, types] of tyNodeWithCompositions.compositions) {
-                  actual += `    - property: ${property}\n`
-                  actual += `      types: [${types.join(', ')}]\n`
-                }
-              }
-            } else {
-              actual += `  - type: ${tyNodeWithCompositions.tyNode.getText()}\n`
-              actual += `    value: ${value}\n`
-              if (tyNodeWithCompositions.compositions != null) {
-                actual += `    composition: [${tyNodeWithCompositions.compositions.join(', ')}]\n`
-              }
-            }
-          }
-        } else {
-          actual += `  type: ${sumOfProducts.objects.tyNode.getText()}\n`
-          if (sumOfProducts.objects.kind === 'TypeLiteral') {
-            if (sumOfProducts.objects.compositions.size > 0) {
-              actual += '  compositions:\n'
-              for (const [property, types] of sumOfProducts.objects.compositions) {
-                actual += `  - property: ${property}\n`
-                actual += `    types: [${types.join(', ')}]\n`
-              }
-            }
-          } else {
-            if (sumOfProducts.objects.compositions != null) {
-              actual += `  composition: [${sumOfProducts.objects.compositions.join(', ')}]\n`
-            }
-          }
-        }
-      }
-
+      const actual = sumsOfProductsToString(sumsOfProducts)
       assert.deepEqual(actual, expected)
     })
   }
