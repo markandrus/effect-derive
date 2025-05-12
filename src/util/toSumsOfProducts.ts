@@ -1,6 +1,5 @@
-import { Node, type TypeAliasDeclaration, type TypeLiteralNode, type TypeReferenceNode } from 'ts-morph'
-import { type State, type UnmergedSumOfProducts, expand, expandTypeReference, init, reset } from './expand.ts'
-import { getTyArgStrAtHoleIndex } from './getTyArgStrAtHoleIndex.ts'
+import type { TypeAliasDeclaration, TypeLiteralNode, TypeReferenceNode } from 'ts-morph'
+import { type UnmergedSumOfProducts, expand, init, reset } from './expand.ts'
 import { notNull } from './notNull.ts'
 
 /**
@@ -21,7 +20,7 @@ export interface SumOfProducts {
    *     distinguishing between them.
    *
    */
-  objects:
+  products:
     | TypeLiteralWithCompositions
     | TypeReferenceWithComposition
     | [discriminator: string, tyNodes: Map<string, TypeLiteralWithCompositions | TypeReferenceWithComposition>]
@@ -111,13 +110,10 @@ export function toSumsOfProducts(
     state = reset(state)
   }
 
-  return merge(state, unmerged)
+  return merge(unmerged)
 }
 
-function merge(
-  state: State,
-  input: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
-): Map<TypeAliasDeclaration, SumOfProducts> {
+function merge(input: Map<TypeAliasDeclaration, UnmergedSumOfProducts>): Map<TypeAliasDeclaration, SumOfProducts> {
   const output = new Map<TypeAliasDeclaration, SumOfProducts>()
 
   for (const [decl, sumOfProducts] of input) {
@@ -126,10 +122,9 @@ function merge(
       continue
     }
 
-    const tyArgStr = getTyArgStrAtHoleIndex(decl, sumOfProducts.holeIndex)
-    const objects = mergeCases(state, sumOfProducts, tyArgStr)
+    const products = mergeCases(sumOfProducts)
 
-    output.set(decl, { ...sumOfProducts, objects })
+    output.set(decl, { ...sumOfProducts, products })
   }
 
   return output
@@ -141,11 +136,7 @@ function holeIndexIsNotNull(
   return sumOfProducts.holeIndex != null
 }
 
-function mergeCases(
-  state: State,
-  unmergedSumOfProducts: UnmergedSumOfProducts,
-  tyArgStr: string
-): SumOfProducts['objects'] {
+function mergeCases(unmergedSumOfProducts: UnmergedSumOfProducts): SumOfProducts['products'] {
   const { products } = unmergedSumOfProducts
 
   // Zero Type Literals
@@ -156,10 +147,7 @@ function mergeCases(
   // Singular Type Literal
   if (products.length === 1) {
     const product = products[0]
-    if (Node.isTypeLiteral(product.originalTyNode)) {
-      if (!('compositions' in product)) {
-        throw new Error('Expected `compositions` to be a Map')
-      }
+    if (product.kind === 'TypeLiteral') {
       return {
         kind: 'TypeLiteral',
         tyNode: product.originalTyNode,
@@ -169,7 +157,7 @@ function mergeCases(
       return {
         kind: 'TypeReference',
         tyNode: product.originalTyNode,
-        composition: notNull('composition' in product ? product.composition : null)
+        composition: notNull(product.composition)
       }
     }
   }
@@ -193,7 +181,7 @@ function mergeCases(
         discriminatorValuesToTyNodes.set(discriminatorValue, tyNodes)
       }
 
-      if (Node.isTypeLiteral(product.originalTyNode)) {
+      if (product.kind === 'TypeLiteral') {
         if (!('compositions' in product)) {
           throw new Error('Expected `compositions` to be a Map')
         }
@@ -206,7 +194,7 @@ function mergeCases(
         tyNodes.push({
           kind: 'TypeReference',
           tyNode: product.originalTyNode,
-          composition: 'composition' in product ? product.composition : null
+          composition: product.composition
         })
       }
     }
@@ -216,7 +204,6 @@ function mergeCases(
     discriminator,
     discriminatorValuesToTyNodes
   ] of discriminatorToValuesToOriginalTyNodes) {
-    // FIXME(mroberts): Types are weird.
     const valueToOriginalTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithNullableComposition>()
 
     for (const [value, tyNodeArray] of discriminatorValuesToTyNodes) {
@@ -228,11 +215,12 @@ function mergeCases(
       valueToOriginalTyNodes.set(value, tyNodeArray[0])
     }
 
-    // If our discriminator has values covering all of the objects we c
+    // If our discriminator has values covering all objects we can return it; however,
     if (valueToOriginalTyNodes.size === products.length) {
+      // We have to filter out results with null `compositions`/`composition`.
       const filteredTyNodes = new Map<string, TypeLiteralWithCompositions | TypeReferenceWithComposition>()
       for (const [value, tyNodeWithCompositions] of valueToOriginalTyNodes) {
-        if (tyNodeWithCompositions.kind === 'TypeLiteral' && tyNodeWithCompositions.compositions != null) {
+        if (tyNodeWithCompositions.kind === 'TypeLiteral') {
           filteredTyNodes.set(value, tyNodeWithCompositions)
         } else if (tyNodeWithCompositions.kind === 'TypeReference' && tyNodeWithCompositions.composition != null) {
           filteredTyNodes.set(value, { ...tyNodeWithCompositions, composition: tyNodeWithCompositions.composition })

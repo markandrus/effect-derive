@@ -124,30 +124,35 @@ export function reset(state: State): State {
  *
  */
 export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number | null): UnmergedSumOfProducts {
+  // Cache hit.
   let result = state.expanded.get(decl)
   if (result != null) {
     return result
   }
 
+  // Cycle detection.
   if (state.expanding.has(decl)) {
     throw new Error('Programming error (cycle)')
   }
   state.expanding.add(decl)
 
+  // Cache the hole index and record the type argument's name.
+  let tyArgStr: string | null
   if (holeIndex == null) {
     state.holeIndices.set(decl, { type: 'none' })
+    tyArgStr = null
   } else {
     state.holeIndices.set(decl, { type: 'one', holeIndex })
+    tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex)
   }
 
+  // Prepare for iteration.
+  const products: UnmergedSumOfProducts['products'] = []
   state.tyNodesToExpand.push([null, decl.getTypeNodeOrThrow()])
 
-  const products: UnmergedSumOfProducts['products'] = []
-  const tyArgStr = holeIndex != null ? getTyArgStrAtHoleIndex(decl, holeIndex) : null
-
   for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
-    // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
     if (Node.isArrayTypeNode(tyNodeToExpand)) {
+      // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
       const newTyNodeToExpand = tyNodeToExpand
         .replaceWithText(`Array<${tyNodeToExpand.getElementTypeNode().getText()}>`)
         .asKindOrThrow(SyntaxKind.TypeReference)
@@ -183,10 +188,10 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
       continue
     }
 
-    // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
     if (Node.isTypeOperatorTypeNode(tyNodeToExpand)) {
       const childTyNodeToExpand = tyNodeToExpand.getTypeNode()
       if (Node.isArrayTypeNode(childTyNodeToExpand)) {
+        // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
         const newTyNodeToExpand = childTyNodeToExpand
           .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
           .asKindOrThrow(SyntaxKind.TypeReference)
@@ -203,19 +208,16 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
     }
 
     if (Node.isUnionTypeNode(tyNodeToExpand)) {
-      if (originalTyNode != null && !Node.isTypeReference(originalTyNode)) {
-        throw new Error(
-          `If the type to expand is a UnionTypeNode, then the original type node must have been a TypeReferenceNode; got ${originalTyNode?.getKindName() ?? null}`
-        )
+      for (const unionTyNode of tyNodeToExpand.getTypeNodes()) {
+        state.tyNodesToExpand.push([originalTyNode, unionTyNode])
       }
-
-      expandUnionType(state, originalTyNode, tyNodeToExpand)
       continue
     }
 
     throw new Error(`Unable to handle type of kind ${tyNodeToExpand.getKindName()}`)
   }
 
+  // Cache the result.
   result = { holeIndex, products }
   state.expanded.set(decl, result)
   return result
@@ -245,9 +247,11 @@ function expandTypeLiteral(
     const propValue = prop.getTypeNodeOrThrow()
 
     if (Node.isArrayTypeNode(propValue) && tyArgStr != null) {
+      // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
       const newTyNodeToExpand = propValue
         .replaceWithText(`Array<${propValue.getElementTypeNode().getText()}>`)
         .asKindOrThrow(SyntaxKind.TypeReference)
+
       const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
       if (types != null) {
         if (compositions.has(propName)) {
@@ -255,6 +259,7 @@ function expandTypeLiteral(
         }
         compositions.set(propName, types)
       }
+
       continue
     }
 
@@ -273,9 +278,11 @@ function expandTypeLiteral(
     if (Node.isTypeOperatorTypeNode(propValue) && tyArgStr != null) {
       const childTyNodeToExpand = propValue.getTypeNode()
       if (Node.isArrayTypeNode(childTyNodeToExpand)) {
+        // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
         const newTyNodeToExpand = propValue
           .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
           .asKindOrThrow(SyntaxKind.TypeReference)
+
         const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
         if (types != null) {
           if (compositions.has(propName)) {
@@ -284,6 +291,7 @@ function expandTypeLiteral(
           compositions.set(propName, types)
         }
       }
+
       continue
     }
 
@@ -310,7 +318,6 @@ function expandTypeLiteral(
       kind: 'TypeReference',
       originalTyNode,
       discriminators,
-      // FIXME
       composition: null
     })
   } else {
@@ -459,16 +466,6 @@ export function expandTypeReference(
   }
 
   return composition
-}
-
-/**
- * Expand a {@link UnionTypeNode}. This means we enqueue each constituent {@link TypeNode} to be expanded.
- */
-function expandUnionType(state: State, originalTyNode: TypeReferenceNode | null, tyNode: UnionTypeNode): void {
-  for (const unionTyNode of tyNode.getTypeNodes()) {
-    // NOTE(mroberts): OK, we want to filter out the unionTyNode I see...
-    state.tyNodesToExpand.push([originalTyNode, unionTyNode])
-  }
 }
 
 function combineProducts(

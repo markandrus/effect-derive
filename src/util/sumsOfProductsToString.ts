@@ -24,8 +24,8 @@ function sumOfProductsToString(decl: TypeAliasDeclaration, sumOfProducts: SumOfP
   out += `- name: ${decl.getType().getText()}\n`
   out += `  hole: ${sumOfProducts.holeIndex}\n`
 
-  if (Array.isArray(sumOfProducts.objects)) {
-    const [discriminator, tyNodes] = sumOfProducts.objects
+  if (Array.isArray(sumOfProducts.products)) {
+    const [discriminator, tyNodes] = sumOfProducts.products
     out += `  discriminator: ${discriminator}\n`
     out += '  products:\n'
     for (const [value, tyNodeWithCompositions] of tyNodes) {
@@ -48,18 +48,18 @@ function sumOfProductsToString(decl: TypeAliasDeclaration, sumOfProducts: SumOfP
       }
     }
   } else {
-    out += `  type: ${sumOfProducts.objects.tyNode.getText()}\n`
-    if (sumOfProducts.objects.kind === 'TypeLiteral') {
-      if (sumOfProducts.objects.compositions.size > 0) {
+    out += `  type: ${sumOfProducts.products.tyNode.getText()}\n`
+    if (sumOfProducts.products.kind === 'TypeLiteral') {
+      if (sumOfProducts.products.compositions.size > 0) {
         out += '  compositions:\n'
-        for (const [property, types] of sumOfProducts.objects.compositions) {
+        for (const [property, types] of sumOfProducts.products.compositions) {
           out += `  - property: ${property}\n`
           out += `    types: [${types.join(', ')}]\n`
         }
       }
     } else {
-      if (sumOfProducts.objects.composition != null) {
-        out += `  composition: [${sumOfProducts.objects.composition.join(', ')}]\n`
+      if (sumOfProducts.products.composition != null) {
+        out += `  composition: [${sumOfProducts.products.composition.join(', ')}]\n`
       }
     }
   }

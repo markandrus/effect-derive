@@ -406,6 +406,17 @@ type Foo<A> = {}
 `
     )
 
+    //     test(
+    //       `\
+    // type Foo<A> = A
+    // `,
+    //       `\
+    // - name: Foo<A>
+    //   hole: 0
+    //   type: {}
+    // `
+    //     )
+
     test(
       `\
 type Foo<A> = ({ x: 1, a: A } | { x: 2, b: A }) | { x: 3, c: C }

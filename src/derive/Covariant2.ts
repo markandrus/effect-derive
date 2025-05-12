@@ -63,8 +63,8 @@ ${prefix ? '' : 'export '}const ${prefix ? `${prefix}$` : ''}map: {
   2,
   <${tyParamsA}, B>(self: ${forType}<${tyParamsA}>, f: (a: A) => B): ${forType}<${tyParamsB}> => {
 ${(() => {
-  if (Array.isArray(sumOfProducts.objects)) {
-    const [discriminator, cases] = sumOfProducts.objects
+  if (Array.isArray(sumOfProducts.products)) {
+    const [discriminator, cases] = sumOfProducts.products
     return `    switch (self[${JSON.stringify(discriminator)}]) {
 ${[...cases.entries()]
   .map(([value, map]) => {
@@ -89,10 +89,10 @@ ${[...map.compositions.entries()]
     }`
   }
 
-  if (sumOfProducts.objects.kind === 'TypeLiteral') {
+  if (sumOfProducts.products.kind === 'TypeLiteral') {
     return `    return {
       ...self,
-${[...sumOfProducts.objects.compositions.entries()]
+${[...sumOfProducts.products.compositions.entries()]
   .map(([prop, tyNames], i, array) => {
     return `      ${JSON.stringify(prop)}: ${buildMapFunction(registries, tyNames, `self[${JSON.stringify(prop)}]`)}${i < array.length - 1 ? ',' : ''}`
   })
@@ -100,8 +100,8 @@ ${[...sumOfProducts.objects.compositions.entries()]
     }`
   }
 
-  if (sumOfProducts.objects.kind === 'TypeReference') {
-    return `    return ${buildMapFunction(registries, sumOfProducts.objects.composition, 'self')}`
+  if (sumOfProducts.products.kind === 'TypeReference') {
+    return `    return ${buildMapFunction(registries, sumOfProducts.products.composition, 'self')}`
   }
 
   return `
