@@ -39,9 +39,7 @@ export function findHoleIndex(
           continue
         }
 
-        if (findHoleIndex(tyNode, tyArg, cache).type === 'one') {
-          result = combine(result, { type: 'one', holeIndex: i })
-        }
+        result = combine(result, findHoleIndex(tyNode, tyArg, cache))
       }
     }
   }

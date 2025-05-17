@@ -1,4 +1,5 @@
 import {
+  LiteralTypeNode,
   Node, PropertySignature,
   SyntaxKind,
   type TypeAliasDeclaration,
@@ -62,23 +63,6 @@ export interface State {
   /** Tracks {@link TypeAliasDeclaration}s to expand. */
   tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
 
-  /**
-   * Tracks {@link TypeNode}s to expand for the current {@link TypeAliasDeclaration}, maintaining their association to
-   * some original {@link TypeLiteralNode} or {@link TypeReferenceNode}, if any.
-   *
-   * For example, when expanding the union type `Foo<A>` in the following code block, we want to expand
-   * `{ case: 1, x: X }` and `{ case: 2, y: Y }` while maintaining their associations to `Case1<A>` and `Case2<A>`. This
-   * split structure allows us to (1) expand types and discover discriminators, while also (2) remembering the original
-   * type so that we can reuse its type instances.
-   *
-   * ```
-   * type Foo<A> = Case1<A> | Case2<A>
-   * type Case1<X> = { case: 1, x: X }
-   * type Case2<Y> = { case: 2, y: Y }
-   * ```
-   */
-  tyNodesToExpand: Array<[originalTyNode: TypeLiteralNode | TypeReferenceNode | null, tyNodeToExpand: TypeNode]>
-
   /** Caches the results of {@link findHoleIndex}. */
   holeIndices: Map<string | TypeAliasDeclaration, FindHoleIndexResult>
 }
@@ -101,17 +85,8 @@ export function init(
     expanding: new Set(),
     expanded,
     tyAliasDeclsToExpand: new Set(decl == null ? [] : [decl]),
-    tyNodesToExpand: [],
     holeIndices: new Map()
   }
-}
-
-/**
- * Reset `tyNodesToExpand` in the {@link State}.
- */
-// TODO(mroberts): What the hell is this?
-export function reset(state: State): State {
-  return { ...state, tyNodesToExpand: [] }
 }
 
 export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number | null): UnmergedSumOfProducts {
@@ -153,174 +128,105 @@ export function expandTypeNode(
 ): UnmergedSumOfProducts['products'] {
   // Prepare for iteration.
   const products: UnmergedSumOfProducts['products'] = []
-  state.tyNodesToExpand.push([null, tyNode])
 
-  for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
-    if (Node.isArrayTypeNode(tyNodeToExpand)) {
-      // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
-      const newTyNodeToExpand = tyNodeToExpand
-        .replaceWithText(`Array<${tyNodeToExpand.getElementTypeNode().getText()}>`)
-        .asKindOrThrow(SyntaxKind.TypeReference)
-
-      if (originalTyNode != null && !Node.isTypeReference(originalTyNode)) {
-        throw new Error(
-          `If the type to expand is an ArrayTypeNode, then the original type node must have been a TypeReferenceNode; got ${originalTyNode?.getKindName() ?? null}`
-        )
-      }
-
-      expandTypeReference(state, products, originalTyNode, newTyNodeToExpand, tyArgStr)
-      continue
-    }
-
-    if (Node.isParenthesizedTypeNode(tyNodeToExpand)) {
-      state.tyNodesToExpand.push([originalTyNode, tyNodeToExpand.getTypeNode()])
-      continue
-    }
-
+  for (const tyNodeToExpand of flattenTypeNode(tyNode)) {
     if (Node.isTypeLiteral(tyNodeToExpand)) {
-      expandTypeLiteral(state, products, originalTyNode, tyNodeToExpand, tyArgStr)
-      continue
+      const product = typeLiteralToProduct(state, tyNodeToExpand, tyArgStr)
+      products.push(product);
+    } else {
+      const result = expandTypeReference2(state, tyNodeToExpand, tyArgStr, true)
+      products.push(...result.products)
     }
-
-    if (Node.isTypeReference(tyNodeToExpand)) {
-      if (originalTyNode != null && !Node.isTypeReference(originalTyNode)) {
-        throw new Error(
-          `If the type to expand is a TypeReferenceNode, then the original type node must have been a TypeReferenceNode, too; got ${originalTyNode?.getKindName() ?? null}`
-        )
-      }
-
-      expandTypeReference(state, products, originalTyNode, tyNodeToExpand, tyArgStr)
-      continue
-    }
-
-    if (Node.isTypeOperatorTypeNode(tyNodeToExpand)) {
-      const childTyNodeToExpand = tyNodeToExpand.getTypeNode()
-      if (Node.isArrayTypeNode(childTyNodeToExpand)) {
-        // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
-        const newTyNodeToExpand = childTyNodeToExpand
-          .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
-          .asKindOrThrow(SyntaxKind.TypeReference)
-
-        if (originalTyNode != null && !Node.isTypeReference(originalTyNode)) {
-          throw new Error(
-            `If the type to expand is \`readonly\` applied to an ArrayTypeNode, then the original type node must have been a TypeReferenceNode; got ${originalTyNode?.getKindName() ?? null}`
-          )
-        }
-
-        expandTypeReference(state, products, originalTyNode, newTyNodeToExpand, tyArgStr)
-        continue
-      }
-    }
-
-    if (Node.isUnionTypeNode(tyNodeToExpand)) {
-      for (const unionTyNode of tyNodeToExpand.getTypeNodes()) {
-        state.tyNodesToExpand.push([originalTyNode, unionTyNode])
-      }
-      continue
-    }
-
-    throw new Error(`Unable to handle type of kind ${tyNodeToExpand.getKindName()}`)
   }
 
   return products
 }
 
-/**
- * Expand a {@link TypeLiteralNode}. This means we
- *
- *   1. visit each property.
- *   2. recursively expand any {@link TypeReference}s.
- *   3. collect {@link LiteralTypeNode}s (potential discriminators).
- *   4. save the info in `objects` for the {@link TypeAliasDeclaration} we're working on.
- *
- */
-function expandTypeLiteral(
+function flattenTypeNode(tyNode: TypeNode): Array<TypeLiteralNode | TypeReferenceNode> {
+  if (Node.isArrayTypeNode(tyNode)) {
+    // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
+    const newTyNode = tyNode
+      .replaceWithText(`Array<${tyNode.getElementTypeNode().getText()}>`)
+      .asKindOrThrow(SyntaxKind.TypeReference);
+
+    return [newTyNode];
+  }
+
+  if (Node.isParenthesizedTypeNode(tyNode)) {
+    return flattenTypeNode(tyNode.getTypeNode());
+  }
+
+  if (Node.isTypeLiteral(tyNode)) {
+    return [tyNode];
+  }
+
+  if (Node.isTypeOperatorTypeNode(tyNode)) {
+    const childTyNode = tyNode.getTypeNode()
+
+    if (Node.isArrayTypeNode(childTyNode)) {
+      // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
+      const newTyNode = tyNode
+        .replaceWithText(`ReadonlyArray<${childTyNode.getElementTypeNode().getText()}>`)
+        .asKindOrThrow(SyntaxKind.TypeReference)
+
+      return [newTyNode];
+    }
+  }
+
+  if (Node.isTypeReference(tyNode)) {
+    return [tyNode];
+  }
+
+  if (Node.isUnionTypeNode(tyNode)) {
+    return tyNode.getTypeNodes().flatMap(flattenTypeNode);
+  }
+
+  throw new Error(`Unable to handle type of kind ${tyNode.getKindName()}`)
+}
+
+function typeLiteralToProduct(
   state: State,
-  products: UnmergedSumOfProducts['products'],
-  originalTyNode: TypeLiteralNode | TypeReferenceNode | null,
   tyNode: TypeLiteralNode,
   tyArgStr: string | null
-): void {
+): UnmergedSumOfProducts['products'][number] {
   const discriminators = new Map<string, string>()
   const compositions = new Map<string, string[]>()
 
   for (const prop of tyNode.getProperties()) {
-    const propName = prop.getName()
     const propValue = prop.getTypeNodeOrThrow()
 
-    if (Node.isArrayTypeNode(propValue) && tyArgStr != null) {
-      // NOTE(mroberts): Converting `T[]` to `Array<T>` this way feels expensive. Can we do better?
-      const newTyNodeToExpand = propValue
-        .replaceWithText(`Array<${propValue.getElementTypeNode().getText()}>`)
-        .asKindOrThrow(SyntaxKind.TypeReference)
-
-      const types = expandTypeReference(state, null, null, newTyNodeToExpand, tyArgStr)
-      if (types != null) {
-        if (compositions.has(propName)) {
-          throw new Error(`Duplicate property: ${propName}`)
-        }
-        compositions.set(propName, types)
-      }
-
+    if (Node.isLiteralTypeNode(propValue)) {
+      recordPotentialDiscriminator(discriminators, prop, propValue)
       continue
     }
 
-    if (Node.isTypeReference(propValue) && tyArgStr != null) {
-      const types = expandTypeReference(state, null, null, propValue, tyArgStr)
-      if (types != null) {
-        if (compositions.has(propName)) {
-          throw new Error(`Duplicate property: ${propName}`)
-        }
-        compositions.set(propName, types)
-      }
-      continue
-    }
+    for (const tyNodeToExpand of flattenTypeNode(propValue)) {
+      if (Node.isTypeReference(tyNodeToExpand)) {
+        // NOTE(mroberts): We don't care about `result.products` here.
+        const result = expandTypeReference2(state, tyNodeToExpand, tyArgStr, false)
 
-    if (Node.isTypeOperatorTypeNode(propValue) && tyArgStr != null) {
-      const childTyNodeToExpand = propValue.getTypeNode()
-      if (Node.isArrayTypeNode(childTyNodeToExpand)) {
-        // NOTE(mroberts): Converting `readonly T[]` to `ReadonlyArray<T>` this way feels expensive. Can we do better?
-        const newTyNodeToExpand = propValue
-          .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
-          .asKindOrThrow(SyntaxKind.TypeReference)
+        if (result.composition != null) {
+          const propName = prop.getName()
 
-        const types = expandTypeReference(state, null, null, newTyNodeToExpand, tyArgStr)
-        if (types != null) {
           if (compositions.has(propName)) {
             throw new Error(`Duplicate property: ${propName}`)
           }
-          compositions.set(propName, types)
+
+          compositions.set(propName, result.composition)
         }
       }
-
-      continue
     }
-
-    recordPotentialDiscriminator(discriminators, prop, propValue)
   }
 
-  if (originalTyNode != null && Node.isTypeReference(originalTyNode)) {
-    products.push({
-      kind: 'TypeReference',
-      originalTyNode,
-      discriminators,
-      composition: null
-    })
-  } else {
-    products.push({
-      kind: 'TypeLiteral',
-      originalTyNode: originalTyNode ?? tyNode,
-      discriminators,
-      compositions
-    })
+  return {
+    kind: 'TypeLiteral',
+    originalTyNode: tyNode,
+    discriminators,
+    compositions
   }
 }
 
-function recordPotentialDiscriminator(discriminators: Map<string, string>, prop: PropertySignature, value: TypeNode): void {
-  if (!Node.isLiteralTypeNode(value)) {
-    return
-  }
-
+function recordPotentialDiscriminator(discriminators: Map<string, string>, prop: PropertySignature, value: LiteralTypeNode): void {
   // TODO(mroberts): Support this.
   if (prop.getQuestionTokenNode() != null) {
     return
@@ -335,106 +241,106 @@ function recordPotentialDiscriminator(discriminators: Map<string, string>, prop:
   discriminators.set(propName, literalValue)
 }
 
-/**
- * Expand a {@link TypeReferenceNode}. This means we
- *
- *   1. recursively unwrap the {@link TypeReferenceNode} and its type arguments.
- *   2. recursively {@link expand} {@link TypeAliasDeclaration}s referred to by type arguments.
- *   3. terminate as soon as we encounter a type parameter.
- *   4. save the info in `objects` for the {@link TypeAliasDeclaration} we're working on.
- *
- */
-export function expandTypeReference(
-  state: State,
-  products: UnmergedSumOfProducts['products'] | null,
-  originalTyNode: TypeReferenceNode | null,
-  tyNode: TypeReferenceNode,
-  tyArgStr: string | null
-): string[] | null {
-  let composition: string[] | null = []
-
-  const tyNodes: TypeNode[] = [tyNode]
-  for (const tyNode of tyNodes) {
-    if (!Node.isTypeReference(tyNode)) {
-      throw new Error(`Unsupported ${tyNode.getKindName()}`)
-    }
-
-    const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
-    if (ty.isTypeParameter()) {
-      if (ty.getText() !== tyArgStr) {
-        composition = null
-      }
-      break
-    }
-
-    const typeNodeName = tyNode.getTypeName().getText()
-    let holeIndex: number | null = null
-    const findHoleIndexResult = tyArgStr == null ? null : findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-
-    if (findHoleIndexResult?.type === 'one') {
-      holeIndex = findHoleIndexResult.holeIndex
-      composition?.push(typeNodeName)
-    } else if (findHoleIndexResult?.type === 'many') {
-      throw new Error(
-        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-      )
-    } else {
-      composition = null
-    }
-
-    if (state.preconfigured.has(typeNodeName)) {
-      if (tyNodes.length === 1) {
-        products?.push({
-          kind: 'TypeReference',
-          originalTyNode: originalTyNode ?? tyNode,
-          discriminators: new Map(),
-          composition
-        })
-      }
-    } else {
-      const decl = ty.getAliasSymbol()?.getDeclarations()[0]
-      if (!Node.isTypeAliasDeclaration(decl)) {
-        throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
-      }
-
-      if (products) {
-        const result = expand(reset(state), decl, holeIndex)
-        if (tyNodes.length === 1) {
-          combineProducts(products, originalTyNode ?? tyNode, composition, result.products)
-        }
-      } else {
-        state.tyAliasDeclsToExpand.add(decl)
-      }
-    }
-
-    if (holeIndex != null) {
-      const tyArg = tyNode.getTypeArguments()[holeIndex]
-      if (tyArg == null) {
-        throw new Error(`Missing type argument at hole index ${holeIndex}`)
-      }
-      tyNodes.push(tyArg)
-    }
-  }
-
-  return composition
+interface Res {
+  composition: string[] | null
+  // FIXME
+  products: Array<{
+    kind: 'TypeReference'
+    originalTyNode: TypeReferenceNode
+    discriminators: Map<string, string>
+    composition: string[] | null
+  }>
 }
 
-function combineProducts(
-  left: UnmergedSumOfProducts['products'],
-  originalTyNode: TypeReferenceNode,
-  composition: string[] | null,
-  right: UnmergedSumOfProducts['products']
-): void {
-  for (const value of right) {
-    if (value.kind === 'TypeLiteral') {
-      left.push({
-        kind: 'TypeReference',
-        originalTyNode,
-        discriminators: value.discriminators,
-        composition
-      })
+function expandTypeReference2(
+  state: State,
+  tyNode: TypeReferenceNode,
+  tyArgStr: string | null,
+  eagerlyExpand: boolean
+): Res {
+  const result: Res = {
+    composition: [],
+    products: []
+  }
+
+  // If we got a type parameter, then we can return early.
+  const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
+  if (ty.isTypeParameter()) {
+    if (ty.getText() !== tyArgStr) {
+      result.composition = null
+    }
+    return result
+  }
+
+  const typeNodeName = tyNode.getTypeName().getText()
+
+  let holeIndex: number | null = null
+
+  const findHoleIndexResult = tyArgStr != null
+    ? findHoleIndex(tyNode, tyArgStr, state.holeIndices)
+    : null
+
+  if (findHoleIndexResult?.type === 'many') {
+    throw new Error(
+      `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
+    )
+  } else if (findHoleIndexResult?.type === 'one') {
+    holeIndex = findHoleIndexResult.holeIndex
+    result.composition?.push(typeNodeName)
+  } else {
+    result.composition = null
+  }
+
+  if (state.preconfigured.has(typeNodeName)) {
+    result.products.push({
+      kind: 'TypeReference',
+      originalTyNode: tyNode,
+      discriminators: new Map(),
+      composition: result.composition
+    })
+  } else {
+    const decl = ty.getAliasSymbol()?.getDeclarations()[0]
+    if (!Node.isTypeAliasDeclaration(decl)) {
+      throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
+    }
+
+    if (eagerlyExpand) {
+      const recursiveResult = expand(state, decl, holeIndex)
+
+      result.products.push(...recursiveResult.products.map(product => {
+        return {
+          kind: 'TypeReference',
+          originalTyNode: tyNode,
+          discriminators: product.discriminators,
+          composition: result.composition
+        } as const
+      }))
     } else {
-      left.push({ ...value, originalTyNode })
+      state.tyAliasDeclsToExpand.add(decl)
     }
   }
+
+  if (holeIndex != null) {
+    const tyArg = tyNode.getTypeArguments()[holeIndex]
+    if (tyArg == null) {
+      throw new Error(`Missing type argument at hole index ${holeIndex}`)
+    }
+
+    if (!Node.isTypeReference(tyArg)) {
+      throw new Error(`Only TypeReferenceNodes are supported here; got ${tyArg.getKindName()}`)
+    }
+
+    const recursiveResult = expandTypeReference2(state, tyArg, tyArgStr, false)
+    if (recursiveResult.composition == null) {
+      result.composition = null
+    } else {
+      result.composition?.push(...recursiveResult.composition)
+    }
+  }
+
+  result.products.forEach(product => {
+    product.composition = result.composition
+  })
+
+  return result
 }

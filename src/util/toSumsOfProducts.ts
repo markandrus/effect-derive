@@ -1,5 +1,5 @@
 import type { TypeAliasDeclaration, TypeLiteralNode, TypeReferenceNode } from 'ts-morph'
-import { type UnmergedSumOfProducts, expand, init, reset } from './expand.ts'
+import { type UnmergedSumOfProducts, expand, init } from './expand.ts'
 import { notNull } from './notNull.ts'
 
 /**
@@ -107,7 +107,6 @@ export function toSumsOfProducts(
   let state = init(unmerged, decl, preconfigured)
   for (const decl of state.tyAliasDeclsToExpand) {
     expand(state, decl, holeIndex)
-    state = reset(state)
   }
 
   return merge(unmerged)
