@@ -60,9 +60,6 @@ export interface State {
   /** Caches already expanded {@link TypeAliasDeclaration}s. */
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
 
-  /** Tracks {@link TypeAliasDeclaration}s to expand. */
-  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
-
   /** Caches the results of {@link findHoleIndex}. */
   holeIndices: Map<string | TypeAliasDeclaration, FindHoleIndexResult>
 }
@@ -77,23 +74,27 @@ export interface State {
  */
 export function init(
   expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts> = new Map(),
-  decl?: TypeAliasDeclaration,
   preconfigured?: Set<string>
 ): State {
   return {
     preconfigured: preconfigured ? new Set(preconfigured) : new Set(),
     expanding: new Set(),
     expanded,
-    tyAliasDeclsToExpand: new Set(decl == null ? [] : [decl]),
     holeIndices: new Map()
   }
 }
 
-export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number | null): UnmergedSumOfProducts {
+export function expand(
+  state: State,
+  decl: TypeAliasDeclaration,
+  holeIndex: number | null
+): [UnmergedSumOfProducts, Set<TypeAliasDeclaration>] {
+  const tyAliasDeclsToExpand = new Set<TypeAliasDeclaration>()
+
   // Cache hit.
   let result = state.expanded.get(decl)
   if (result != null) {
-    return result
+    return [result, tyAliasDeclsToExpand]
   }
 
   // Cycle detection.
@@ -112,34 +113,44 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
     tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex)
   }
 
-  // Prepare for iteration.
-  const products = expandTypeNode(state, decl.getTypeNodeOrThrow(), tyArgStr)
+  const recursiveResult = expandTypeNode(state, decl.getTypeNodeOrThrow(), tyArgStr)
+  const { products } = recursiveResult
+  mergeSet(tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
 
   // Cache the result.
   result = { holeIndex, products }
   state.expanded.set(decl, result)
-  return result
+  return [result, tyAliasDeclsToExpand]
+}
+
+interface ExpandTypeNodeResult {
+  products: UnmergedSumOfProducts['products']
+  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
 }
 
 export function expandTypeNode(
   state: State,
   tyNode: TypeNode,
   tyArgStr: string | null
-): UnmergedSumOfProducts['products'] {
-  // Prepare for iteration.
-  const products: UnmergedSumOfProducts['products'] = []
+): ExpandTypeNodeResult {
+  const result: ExpandTypeNodeResult = {
+    products: [],
+    tyAliasDeclsToExpand: new Set()
+  }
 
   for (const tyNodeToExpand of flattenTypeNode(tyNode)) {
     if (Node.isTypeLiteral(tyNodeToExpand)) {
-      const product = typeLiteralToProduct(state, tyNodeToExpand, tyArgStr)
-      products.push(product);
+      const recursiveResult = typeLiteralToProduct(state, tyNodeToExpand, tyArgStr)
+      result.products.push(recursiveResult.product);
+      mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
     } else {
-      const result = expandTypeReference2(state, tyNodeToExpand, tyArgStr, true)
-      products.push(...result.products)
+      const recursiveResult = expandTypeReference2(state, tyNodeToExpand, tyArgStr, true)
+      result.products.push(...recursiveResult.products)
+      mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
     }
   }
 
-  return products
+  return result
 }
 
 function flattenTypeNode(tyNode: TypeNode): Array<TypeLiteralNode | TypeReferenceNode> {
@@ -184,13 +195,19 @@ function flattenTypeNode(tyNode: TypeNode): Array<TypeLiteralNode | TypeReferenc
   throw new Error(`Unable to handle type of kind ${tyNode.getKindName()}`)
 }
 
+interface TypeLiteralToProductResult {
+  product: UnmergedSumOfProducts['products'][number]
+  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
+}
+
 function typeLiteralToProduct(
   state: State,
   tyNode: TypeLiteralNode,
   tyArgStr: string | null
-): UnmergedSumOfProducts['products'][number] {
+): TypeLiteralToProductResult {
   const discriminators = new Map<string, string>()
   const compositions = new Map<string, string[]>()
+  const tyAliasDeclsToExpand = new Set<TypeAliasDeclaration>()
 
   for (const prop of tyNode.getProperties()) {
     const propValue = prop.getTypeNodeOrThrow()
@@ -204,6 +221,7 @@ function typeLiteralToProduct(
       if (Node.isTypeReference(tyNodeToExpand)) {
         // NOTE(mroberts): We don't care about `result.products` here.
         const result = expandTypeReference2(state, tyNodeToExpand, tyArgStr, false)
+        mergeSet(tyAliasDeclsToExpand, result.tyAliasDeclsToExpand)
 
         if (result.composition != null) {
           const propName = prop.getName()
@@ -219,10 +237,13 @@ function typeLiteralToProduct(
   }
 
   return {
-    kind: 'TypeLiteral',
-    originalTyNode: tyNode,
-    discriminators,
-    compositions
+    product: {
+      kind: 'TypeLiteral',
+      originalTyNode: tyNode,
+      discriminators,
+      compositions
+    },
+    tyAliasDeclsToExpand
   }
 }
 
@@ -250,6 +271,7 @@ interface Res {
     discriminators: Map<string, string>
     composition: string[] | null
   }>
+  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
 }
 
 function expandTypeReference2(
@@ -260,7 +282,8 @@ function expandTypeReference2(
 ): Res {
   const result: Res = {
     composition: [],
-    products: []
+    products: [],
+    tyAliasDeclsToExpand: new Set()
   }
 
   // If we got a type parameter, then we can return early.
@@ -305,9 +328,9 @@ function expandTypeReference2(
     }
 
     if (eagerlyExpand) {
-      const recursiveResult = expand(state, decl, holeIndex)
+      const [{ products }, tyAliasDeclsToExpand] = expand(state, decl, holeIndex)
 
-      result.products.push(...recursiveResult.products.map(product => {
+      result.products.push(...products.map(product => {
         return {
           kind: 'TypeReference',
           originalTyNode: tyNode,
@@ -315,8 +338,10 @@ function expandTypeReference2(
           composition: result.composition
         } as const
       }))
+
+      mergeSet(result.tyAliasDeclsToExpand, tyAliasDeclsToExpand)
     } else {
-      state.tyAliasDeclsToExpand.add(decl)
+      result.tyAliasDeclsToExpand.add(decl)
     }
   }
 
@@ -331,6 +356,7 @@ function expandTypeReference2(
     }
 
     const recursiveResult = expandTypeReference2(state, tyArg, tyArgStr, false)
+    mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
     if (recursiveResult.composition == null) {
       result.composition = null
     } else {
@@ -343,4 +369,12 @@ function expandTypeReference2(
   })
 
   return result
+}
+
+export function mergeSet<X>(left: Set<X>, right: Set<X>): void {
+  for (const x of right) {
+    if (!left.has(x)) {
+      left.add(x)
+    }
+  }
 }
