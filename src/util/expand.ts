@@ -1,5 +1,5 @@
 import {
-  Node,
+  Node, PropertySignature,
   SyntaxKind,
   type TypeAliasDeclaration,
   type TypeLiteralNode,
@@ -114,15 +114,6 @@ export function reset(state: State): State {
   return { ...state, tyNodesToExpand: [] }
 }
 
-/**
- * Expand a {@link TypeAliasDeclaration}. This means we
- *
- *   1. visit each constituent {@link TypeNode} of the {@link TypeAliasDeclaration}.
- *   2. expand each {@link TypeLiteralNode}, {@link TypeReferenceNode}, and {@link UnionTypeNode}.
- *   3. update {@link State} to include not just the {@link TypeAliasDeclaration} but any of its dependencies.
- *   4. return the expanded `decl` as an {@link UnmergedSumOfProducts}.
- *
- */
 export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: number | null): UnmergedSumOfProducts {
   // Cache hit.
   let result = state.expanded.get(decl)
@@ -147,8 +138,22 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
   }
 
   // Prepare for iteration.
+  const products = expandTypeNode(state, decl.getTypeNodeOrThrow(), tyArgStr)
+
+  // Cache the result.
+  result = { holeIndex, products }
+  state.expanded.set(decl, result)
+  return result
+}
+
+export function expandTypeNode(
+  state: State,
+  tyNode: TypeNode,
+  tyArgStr: string | null
+): UnmergedSumOfProducts['products'] {
+  // Prepare for iteration.
   const products: UnmergedSumOfProducts['products'] = []
-  state.tyNodesToExpand.push([null, decl.getTypeNodeOrThrow()])
+  state.tyNodesToExpand.push([null, tyNode])
 
   for (const [originalTyNode, tyNodeToExpand] of state.tyNodesToExpand) {
     if (Node.isArrayTypeNode(tyNodeToExpand)) {
@@ -217,10 +222,7 @@ export function expand(state: State, decl: TypeAliasDeclaration, holeIndex: numb
     throw new Error(`Unable to handle type of kind ${tyNodeToExpand.getKindName()}`)
   }
 
-  // Cache the result.
-  result = { holeIndex, products }
-  state.expanded.set(decl, result)
-  return result
+  return products
 }
 
 /**
@@ -252,7 +254,7 @@ function expandTypeLiteral(
         .replaceWithText(`Array<${propValue.getElementTypeNode().getText()}>`)
         .asKindOrThrow(SyntaxKind.TypeReference)
 
-      const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
+      const types = expandTypeReference(state, null, null, newTyNodeToExpand, tyArgStr)
       if (types != null) {
         if (compositions.has(propName)) {
           throw new Error(`Duplicate property: ${propName}`)
@@ -263,9 +265,8 @@ function expandTypeLiteral(
       continue
     }
 
-    // Type Arguments
     if (Node.isTypeReference(propValue) && tyArgStr != null) {
-      const types = expandTypeReferenceInTypeLiteral(state, propValue, tyArgStr)
+      const types = expandTypeReference(state, null, null, propValue, tyArgStr)
       if (types != null) {
         if (compositions.has(propName)) {
           throw new Error(`Duplicate property: ${propName}`)
@@ -283,7 +284,7 @@ function expandTypeLiteral(
           .replaceWithText(`ReadonlyArray<${childTyNodeToExpand.getElementTypeNode().getText()}>`)
           .asKindOrThrow(SyntaxKind.TypeReference)
 
-        const types = expandTypeReferenceInTypeLiteral(state, newTyNodeToExpand, tyArgStr)
+        const types = expandTypeReference(state, null, null, newTyNodeToExpand, tyArgStr)
         if (types != null) {
           if (compositions.has(propName)) {
             throw new Error(`Duplicate property: ${propName}`)
@@ -295,22 +296,7 @@ function expandTypeLiteral(
       continue
     }
 
-    // Discriminator
-    if (!Node.isLiteralTypeNode(propValue)) {
-      continue
-    }
-
-    // TODO(mroberts): Support this.
-    if (prop.getQuestionTokenNode() != null) {
-      continue
-    }
-
-    const value = propValue.getLiteral().getText()
-
-    if (discriminators.has(propName)) {
-      throw new Error(`Duplicate property: ${propName}`)
-    }
-    discriminators.set(propName, value)
+    recordPotentialDiscriminator(discriminators, prop, propValue)
   }
 
   if (originalTyNode != null && Node.isTypeReference(originalTyNode)) {
@@ -330,56 +316,23 @@ function expandTypeLiteral(
   }
 }
 
-function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNode, tyArgStr: string): string[] | null {
-  const compositions: string[] = []
-
-  const tyNodes: TypeNode[] = [tyNode]
-  for (const tyNode of tyNodes) {
-    if (!Node.isTypeReference(tyNode)) {
-      throw new Error(`Unsupported ${tyNode.getKindName()}`)
-    }
-
-    const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
-
-    if (ty.isTypeParameter()) {
-      if (ty.getText() !== tyArgStr) {
-        return null
-      } else {
-        return compositions
-      }
-    }
-
-    const typeNodeName = tyNode.getTypeName().getText()
-    compositions.push(typeNodeName)
-
-    let holeIndex = -1
-
-    const findHoleIndexResult = findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-    if (findHoleIndexResult.type === 'none') {
-      return null
-    } else if (findHoleIndexResult.type === 'many') {
-      throw new Error(
-        `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
-      )
-    }
-    holeIndex = findHoleIndexResult.holeIndex
-
-    if (!state.preconfigured.has(typeNodeName)) {
-      const decl = ty.getAliasSymbol()?.getDeclarations()[0]
-      if (!Node.isTypeAliasDeclaration(decl)) {
-        throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
-      }
-      state.tyAliasDeclsToExpand.add(decl)
-    }
-
-    const tyArg = tyNode.getTypeArguments()[holeIndex]
-    if (tyArg == null) {
-      throw new Error(`Missing type argument at hole index ${holeIndex}`)
-    }
-    tyNodes.push(tyArg)
+function recordPotentialDiscriminator(discriminators: Map<string, string>, prop: PropertySignature, value: TypeNode): void {
+  if (!Node.isLiteralTypeNode(value)) {
+    return
   }
 
-  return compositions
+  // TODO(mroberts): Support this.
+  if (prop.getQuestionTokenNode() != null) {
+    return
+  }
+
+  const literalValue = value.getLiteral().getText()
+
+  const propName = prop.getName()
+  if (discriminators.has(propName)) {
+    throw new Error(`Duplicate property: ${propName}`)
+  }
+  discriminators.set(propName, literalValue)
 }
 
 /**
@@ -393,7 +346,7 @@ function expandTypeReferenceInTypeLiteral(state: State, tyNode: TypeReferenceNod
  */
 export function expandTypeReference(
   state: State,
-  products: UnmergedSumOfProducts['products'],
+  products: UnmergedSumOfProducts['products'] | null,
   originalTyNode: TypeReferenceNode | null,
   tyNode: TypeReferenceNode,
   tyArgStr: string | null
@@ -407,26 +360,21 @@ export function expandTypeReference(
     }
 
     const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
-
     if (ty.isTypeParameter()) {
       if (ty.getText() !== tyArgStr) {
-        return null
-      } else {
-        return composition
+        composition = null
       }
+      break
     }
 
     const typeNodeName = tyNode.getTypeName().getText()
-
     let holeIndex: number | null = null
+    const findHoleIndexResult = tyArgStr == null ? null : findHoleIndex(tyNode, tyArgStr, state.holeIndices)
 
-    // FIXME!!!
-    const findHoleIndexResult =
-      tyArgStr == null ? ({ type: 'none' } as const) : findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-    if (findHoleIndexResult.type === 'one') {
+    if (findHoleIndexResult?.type === 'one') {
       holeIndex = findHoleIndexResult.holeIndex
       composition?.push(typeNodeName)
-    } else if (findHoleIndexResult.type === 'many') {
+    } else if (findHoleIndexResult?.type === 'many') {
       throw new Error(
         `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
       )
@@ -436,8 +384,7 @@ export function expandTypeReference(
 
     if (state.preconfigured.has(typeNodeName)) {
       if (tyNodes.length === 1) {
-        // FIXME
-        products.push({
+        products?.push({
           kind: 'TypeReference',
           originalTyNode: originalTyNode ?? tyNode,
           discriminators: new Map(),
@@ -450,9 +397,13 @@ export function expandTypeReference(
         throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
       }
 
-      const result = expand(reset(state), decl, holeIndex)
-      if (tyNodes.length === 1) {
-        combineProducts(products, originalTyNode ?? tyNode, composition, result.products)
+      if (products) {
+        const result = expand(reset(state), decl, holeIndex)
+        if (tyNodes.length === 1) {
+          combineProducts(products, originalTyNode ?? tyNode, composition, result.products)
+        }
+      } else {
+        state.tyAliasDeclsToExpand.add(decl)
       }
     }
 
