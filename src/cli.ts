@@ -1,0 +1,69 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import * as url from 'node:url'
+import * as util from 'node:util'
+
+import { DeriveError } from './derive/analyze.ts'
+import { deriveFiles } from './derive/derive.ts'
+
+const usage = `\
+Usage: effect-derive [options] <file.ts>...
+
+Writes <file>.derived.ts next to every file that has a type with a @derive tag.
+
+Options:
+  --check                    Do not write; exit with status 1 if any output is missing or stale
+  --import-extension <ext>   Extension for imports of your sources: .ts (default), .js or none
+  --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
+  --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
+`
+
+export function main(argv = process.argv.slice(2)): void {
+  const { positionals, values } = util.parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      check: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+      'import-extension': { type: 'string' },
+      runtime: { type: 'string' },
+      tsconfig: { type: 'string' }
+    }
+  })
+
+  if (values.help || positionals.length === 0) {
+    process.stdout.write(usage)
+    process.exitCode = values.help ? 0 : 1
+    return
+  }
+
+  const extension = values['import-extension']
+  let results: ReturnType<typeof deriveFiles>
+  try {
+    results = deriveFiles(positionals, {
+      runtime: values.runtime,
+      importExtension: extension === 'none' ? '' : extension,
+      tsConfigFilePath: values.tsconfig
+    })
+  } catch (error) {
+    if (!(error instanceof DeriveError)) throw error
+    process.stderr.write(`effect-derive: ${error.message}\n`)
+    process.exitCode = 1
+    return
+  }
+
+  for (const result of results) {
+    const relative = path.relative(process.cwd(), result.path)
+    if (!values.check) {
+      fs.writeFileSync(result.path, result.contents)
+      process.stdout.write(`wrote ${relative}\n`)
+    } else if (!fs.existsSync(result.path) || fs.readFileSync(result.path, 'utf8') !== result.contents) {
+      process.stderr.write(`stale ${relative}\n`)
+      process.exitCode = 1
+    }
+  }
+}
+
+if (import.meta.url.startsWith('file:') && process.argv[1] === url.fileURLToPath(import.meta.url)) {
+  main()
+}

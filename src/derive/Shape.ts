@@ -1,0 +1,107 @@
+import type { InterfaceDeclaration, Node, TypeAliasDeclaration, TypeNode, TypeParameterDeclaration } from 'ts-morph'
+
+/**
+ * The shape of a type with respect to one type parameter, the "hole". This is the only thing the code generators
+ * look at: `map`, `reduce` and `traverse` are three folds over a Shape.
+ *
+ * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types.
+ */
+export type Shape = Const | Hole | Struct | Tuple | Union | Nullable | App | Fn
+
+/** The hole does not occur. */
+export interface Const {
+  kind: 'Const'
+}
+
+/** The hole itself. */
+export interface Hole {
+  kind: 'Hole'
+}
+
+/** An object type; only fields that mention the hole are listed. */
+export interface Struct {
+  kind: 'Struct'
+  node: Node
+  fields: Array<Field>
+}
+
+export interface Field {
+  name: string
+  optional: boolean
+  node: TypeNode
+  shape: Shape
+}
+
+/** A fixed-length tuple; every element is listed. */
+export interface Tuple {
+  kind: 'Tuple'
+  node: TypeNode
+  elems: Array<Shape>
+}
+
+/** A union of object types told apart by a literal-typed property; every member is listed. */
+export interface Union {
+  kind: 'Union'
+  node: TypeNode
+  tag: string
+  cases: Array<Case>
+}
+
+export interface Case {
+  /** Source text of each literal the tag can take for this member, for example `"Cons"`. */
+  values: Array<string>
+  shape: Shape
+}
+
+/** `T | null`, `T | undefined` or both. */
+export interface Nullable {
+  kind: 'Nullable'
+  node: TypeNode
+  /** Which of the two are part of the type, as source text. */
+  nulls: Array<'null' | 'undefined'>
+  inner: Shape
+}
+
+/** Another type constructor applied to something that mentions the hole, for example `ReadonlyArray<Foo<A>>`. */
+export interface App {
+  kind: 'App'
+  node: TypeNode
+  target: Target
+  arg: Shape
+}
+
+/** A function whose parameters do not mention the hole and whose result does. */
+export interface Fn {
+  kind: 'Fn'
+  node: TypeNode
+  ret: Shape
+}
+
+/** The type constructor an {@link App} goes through, and which of its parameters carries the hole. */
+export interface Target {
+  /** The name as declared, for example `Option` for a reference written `O.Option<A>`. */
+  typeName: string
+  paramIndex: number
+  paramName: string | undefined
+  isLastParam: boolean
+  /** Declared outside the user's sources (the standard library or a package). */
+  external: boolean
+  /** Path of the declaring file, when known. */
+  sourcePath: string | undefined
+  /** Derive a helper for the target, when it is a type alias or interface in the user's sources. */
+  local: (() => Derivation) | null
+}
+
+export type Decl = TypeAliasDeclaration | InterfaceDeclaration
+
+/** A declaration analysed with respect to one of its type parameters. */
+export interface Derivation {
+  decl: Decl
+  holeIndex: number
+  hole: TypeParameterDeclaration
+  /** Unique suffix for generated identifiers, for example `List` or `EitherOverL`. */
+  name: string
+  typeName: string
+  params: Array<string>
+  shape: Shape
+}

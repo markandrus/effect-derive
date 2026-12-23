@@ -8,12 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@effect/typeclass':
-        specifier: ^0.29.19
-        version: 0.29.19(effect@3.13.4)
-      effect:
-        specifier: ^3.13.4
-        version: 3.13.4
       ts-morph:
         specifier: ^24.0.0
         version: 24.0.0
@@ -27,9 +21,12 @@ importers:
       '@types/node':
         specifier: ^22.13.5
         version: 22.13.5
+      effect:
+        specifier: ^3.22.6
+        version: 3.22.6
       typescript:
-        specifier: 5.8.0-beta
-        version: 5.8.0-beta
+        specifier: ^5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -86,11 +83,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@effect/typeclass@0.29.19':
-    resolution: {integrity: sha512-nVbPVbad5YralGdKUZun9ySDmyWx4f0v/MxSaET7ZU3+g9N0e3D3LcGgRo0SuZtVREgsH+5EhZpdgaGiShwtHg==}
-    peerDependencies:
-      effect: ^3.10.19
-
   '@standard-schema/spec@1.0.0':
     resolution: {integrity: sha512-m2bOd0f2RT9k8QJx1JN85cZYyH1RqFBdlwtkSlf4tBDYLCiiZnv1fIIwacK6cqwXavOydf0NPToMQgpKq+dVlA==}
 
@@ -112,8 +104,8 @@ packages:
   code-block-writer@13.0.3:
     resolution: {integrity: sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==}
 
-  effect@3.13.4:
-    resolution: {integrity: sha512-XZgCImyBpONuKdsBRk37JfV7242yxTu8r/TcL5ZELIyqRbMYa+Prr86cz1INxXi7iFXfU0havZkCJGyYp1BsiA==}
+  effect@3.22.6:
+    resolution: {integrity: sha512-9BPRUonaI5QXfm7Ce64XuNtLGuCnOnc/1WtNohCArIPm2MWI9B4X7H4rbcF1hGxRb7pC0l9+7qoftkOfW0zfeg==}
 
   fast-check@3.23.2:
     resolution: {integrity: sha512-h5+1OzzfCC3Ef7VbtKdcv7zsstUQwUDlYpUTvjeUsJAssPgLn7QzbboPtL5ro04Mq0rPOsMzl7q5hIbRs2wD1A==}
@@ -148,8 +140,8 @@ packages:
   ts-morph@24.0.0:
     resolution: {integrity: sha512-2OAOg/Ob5yx9Et7ZX4CvTCc0UFoZHwLEJ+dpDPSUi5TgwwlTlX47w+iFRrEwzUZwYACjq83cgjS/Da50Ga37uw==}
 
-  typescript@5.8.0-beta:
-    resolution: {integrity: sha512-7VGUiBOGi+BYhiuy3iITIgu6m2wVW2Vb4CW+OJsW6OJS/TgvezKbAN3WBfiSErE8QOLdce0ilm6VANMkzNWW1A==}
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -193,10 +185,6 @@ snapshots:
   '@biomejs/cli-win32-x64@1.9.4':
     optional: true
 
-  '@effect/typeclass@0.29.19(effect@3.13.4)':
-    dependencies:
-      effect: 3.13.4
-
   '@standard-schema/spec@1.0.0': {}
 
   '@ts-morph/common@0.25.0':
@@ -219,7 +207,7 @@ snapshots:
 
   code-block-writer@13.0.3: {}
 
-  effect@3.13.4:
+  effect@3.22.6:
     dependencies:
       '@standard-schema/spec': 1.0.0
       fast-check: 3.23.2
@@ -252,6 +240,6 @@ snapshots:
       '@ts-morph/common': 0.25.0
       code-block-writer: 13.0.3
 
-  typescript@5.8.0-beta: {}
+  typescript@5.9.3: {}
 
   undici-types@6.20.0: {}

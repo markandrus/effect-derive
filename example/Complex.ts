@@ -1,6 +1,7 @@
 import type { Product } from './Product.ts'
 import type { Sum } from './Sum.ts'
 
+/** @derive Covariant, Foldable, Traversable */
 export type Complex<A> =
   | { type: 'Complex1'; complex1: Sum<number, Product<string, ReadonlyArray<Complex<A>>>> }
   | {

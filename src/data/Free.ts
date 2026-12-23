@@ -1,5 +1,6 @@
-import type { Covariant } from '@effect/typeclass/Covariant'
 import type { Kind, TypeLambda } from 'effect/HKT'
+
+import type { Covariant } from '../typeclass/Covariant.ts'
 
 export type Free<F extends TypeLambda, R, O, E, A> =
   | { type: 'Pure'; a: A }

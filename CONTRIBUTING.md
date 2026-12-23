@@ -1,30 +1,41 @@
 # Tools
 
-The project uses Node.js 23 features, especially the default
---experimental-strip-types feature.
+The project runs TypeScript directly on Node.js 23 or later (type stripping),
+so sources must use erasable syntax only. `pnpm build` compiles to `lib` for
+publishing.
+
+# Layout
+
+- `src/derive/Shape.ts`: the intermediate representation. A `Shape` says how
+  one type parameter occurs in a type. Start here.
+- `src/derive/analyze.ts`: the front end, from ts-morph syntax to `Shape`.
+  Nothing is inlined or substituted; a reference to another generic type
+  becomes an `App` node that is resolved later.
+- `src/derive/emit.ts`: the back end. `map`, `reduce` and `traverse` are each
+  one `switch` over `Shape`. Also declares TypeLambdas, instances and base
+  functors.
+- `src/derive/derive.ts`: reads the JSDoc tags of a file and drives the rest.
+- `src/typeclass`, `src/instances`, `src/data`: the runtime that generated
+  code imports.
+
+To support a new kind of field, add a variant to `Shape`, produce it in
+`analyze.ts`, and handle it in the three `switch` statements in `emit.ts`; the
+compiler lists them for you.
 
 # Testing
 
-Tests are stored outside of the src directory, under test. You can run them with
-`pnpm test`.
+- `test/derive.ts`: unit tests of the deriver, including every rejected
+  input, and a check that the files in `example` are up to date.
+- `test/example/laws.ts`: for each example, the functor laws, and that `map`,
+  `reduce` and `traverse` agree with one another.
+- `test/example/recursion.ts`: recursion schemes over derived base functors.
 
-We have two types:
-
-- Unit tests: for example, test/derive/Covariant.ts tests functions used by
-  src/derive/Covariant.ts.
-- End-to-end tests: for example, test/example/List.ts tests that derived type
-  class instances for src/example/List.ts function correctly.
-
-The end-to-end tests require you to run `pnpm run '/generate/'` first. This will
-generate the derived type class instances (for example,
-src/example/List.derived.ts)
-
-It may make sense to split src/examples out into its own directory, outside of
-src.
+`pnpm typecheck` matters as much as `pnpm test`: it is what proves the
+generated code in `example` is well typed. After changing the generators, run
+`pnpm generate` and read the diff.
 
 ## WebStorm
 
-In order for the tests and debugger to work, you should be on WebStorm 2024.3.4
-or later. Then you need to edit the default Node.js Test Runner configuration,
-setting "Loader" to "Manual setup in Node options" and passing
-"--experimental-transform-types" in "Node options".
+Use WebStorm 2024.3.4 or later, and in the default Node.js Test Runner
+configuration set "Loader" to "Manual setup in Node options" with
+`--experimental-transform-types` in "Node options".

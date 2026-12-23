@@ -1,223 +1,249 @@
 effect-derive
 =============
 
-This project provides a command-line tool for deriving types and type class
-instances that can be used with [Effect][effect]. Specifically, it can derive
+Derive type class instances for your TypeScript data types, in the style of
+Haskell's `deriving (Functor, Foldable, Traversable)`. You annotate a type;
+the tool writes ordinary, readable TypeScript next to it.
 
-| Effect type class            | Haskell equivalent           |
-|:---------------------------- |:---------------------------- |
-| [Covariant][e_covariant]     | [Functor][h_functor]         |
-| [Foldable][e_foldable]       | [Foldable][h_foldable]       |
-| [Traversable][e_traversable] | [Traversable][h_traversable] |
+| Derives                        | Haskell equivalent                       |
+|:------------------------------ |:---------------------------------------- |
+| Covariant                      | [Functor][h_functor]                     |
+| Foldable                       | [Foldable][h_foldable]                   |
+| Traversable                    | [Traversable][h_traversable]             |
+| BaseFunctor                    | [`makeBaseFunctor`][recursion_schemes]   |
+| Recursive, Corecursive         | [recursion-schemes][recursion_schemes]   |
 
-It can also derive base functors for recursive data types, along with their
-Recursive and Corecursive type class instances, in the style of
-[recursion-schemes][recursion_schemes]. This unlocks the ability to fold and
-unfold instances of the recursive data type using functions like `cata`, `para`,
-`histo`, and `ana`.
+It builds on [Effect][effect]'s [higher-kinded type encoding][hkt] and works
+with Effect 3 and Effect 4. The type classes themselves ship with this
+package, because Effect 4 no longer has `@effect/typeclass`.
 
 Usage
 -----
 
-### Derive Covariant, Foldable & Traversable
-
-Assume we have the following definition of a List:
+Annotate a type with `@derive`:
 
 ```ts
-// example/List.ts
+// List.ts
 
-export type List<A>
-  = { type: 'Nil' }
-  | { type: 'Cons', head: A, tail: List<A> }
+/** @derive Covariant, Foldable, Traversable */
+export type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }
 ```
 
-Then we can generate its Covariant, Foldable, and Traversable instances as
-follows:
+Run the tool over your sources:
 
 ```sh
-npx @markandrus/effect-derive \
-  Covariant Foldable Traversable \
-  --for-type List \
-  --in-file example/List.ts \
-  --out-file example/List.derived.ts
+npx @markandrus/effect-derive src/*.ts
 ```
 
-#### Registering additional type class instances
-
-Assume we have the following definition of a RoseTree:
+It writes `List.derived.ts` beside `List.ts`, exporting `ListTypeLambda`,
+`ListCovariant`, `ListFoldable` and `ListTraversable`:
 
 ```ts
-// example/RoseTree.ts
-
-export type RoseTree<A> = {
-  rootLabel: A
-  subForest: ReadonlyArray<RoseTree<A>>
+function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
+  switch (self.type) {
+    case "Nil":
+      return self
+    case "Cons":
+      return { ...self, head: f(self.head), tail: mapList(self.tail, f) }
+  }
 }
+
+export const ListCovariant: Covariant<ListTypeLambda> = makeCovariant<ListTypeLambda>(mapList)
 ```
 
-The tool doesn't know anything about ReadonlyArray, so we must tell it where to
-find its Covariant, Foldable, and Traversable instances:
+The output is plain code that the TypeScript compiler checks like any other.
+Commit it, and run the tool with `--check` in CI to catch a stale file.
 
-```sh
-npx @markandrus/effect-derive \
-  Covariant Foldable Traversable \
-  --for-type RoseTree \
-  --in-file example/RoseTree.ts \
-  --out-file example/RoseTree.derived.ts \
-  --covariant '@effect/typeclass/data/Array#Covariant#ReadonlyArray<_>' \
-  --foldable '@effect/typeclass/data/Array#Foldable#ReadonlyArray<_>' \
-  --traversable '@effect/typeclass/data/Array#Traversable#ReadonlyArray<_>'
-```
+### What it understands
 
-You can register as many additional type class instances as needed.
+Given the type parameter to derive over (the "hole"), each field may be:
 
-### Derive BaseFunctor, Recursive & Corecursive
+| Field                                   | Example                                   |
+|:--------------------------------------- |:----------------------------------------- |
+| the hole, or anything without it        | `A`, `string`                             |
+| a nested object                         | `{ deep: { deeper: A } }`                 |
+| a tuple                                 | `[A, A]`, `readonly [label: string, A]`   |
+| nullable or optional                    | `A \| null`, `value?: A`                  |
+| a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
+| an array, record or Effect `Option`     | `A[]`, `Record<string, A>`, `Option<A>`   |
+| another of your generic types           | `Maybe<NonEmptyList<A>>`                  |
+| a function result (Covariant only)      | `(r: R) => A`                             |
 
-Many recursive data types can be expressed as the fixed point of some base
-functor. For example, we can derive the base functor for List by replacing each
-of its recursive positions with a type variable:
+These compose freely. Type aliases and interfaces are both supported, as are
+unions whose cases are declared separately (`type Either<L, R> = Left<L> | Right<R>`),
+mutually recursive types, and recursion at a different type argument
+(`Perfect<[A, A]>`). See [example/Shapes.ts](example/Shapes.ts) for one of
+everything.
+
+When a field refers to another of your generic types, the tool derives a
+private helper for it in the same file. No registration is needed.
+
+Anything else is an error that names the offending type and its location;
+the tool never skips a field it does not understand.
+
+### Choosing the type parameter
+
+The last type parameter is the hole by default. Use `over` for another, and
+repeat the tag to get both:
 
 ```ts
-export type ListF<A, X>
-  = { type: 'Nil' }
-  | { type: 'Cons', head: A, tail: X }
+/**
+ * @derive Covariant, Foldable, Traversable
+ * @derive Covariant, Foldable, Traversable over L
+ */
+export type Either<L, R> = Left<L> | Right<R>
 ```
 
-We can derive this base functor, as well as its Recursive and Corecursive
-instances, as follows:
+This exports `EitherCovariant` (right-biased) and `EitherOverLCovariant`
+(left-biased), and likewise for the other classes.
 
-```sh
-npx @markandrus/effect-derive \
-  BaseFunctor Recursive Corecursive \
-  --for-type List \
-  --in-file example/List.ts \
-  --out-file example/ListF.derived.ts
-```
+### Supplying an instance
 
-Note that Covariant is derived automatically with BaseFunctor, but you can also
-derive Foldable and Traversable, if you like. You can also register additional
-type class instances, as needed.
-
-Tips and tricks
----------------
-
-### Derive left- and right-biased instances
-
-Assume we have an Either data type:
+For a type the tool cannot see inside, such as a class or a type from a
+package, point it at an instance you have written:
 
 ```ts
-export type Either<L, R>
-  = { type: 'Left', value: L }
-  | { type: 'Right', value: R }
+/**
+ * @derive Covariant, Foldable
+ * @instance Covariant, Foldable Box from "./Box.ts#BoxInstances"
+ */
+export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 ```
 
-This data type admits two Covariant instances: one left-biased and one
-right-biased. By default, we'll take the final type parameter to be the "hole",
-and this generates a right-biased Covariant instance; however, we can override
-the hole using `--hole-index 0` to generate a left-biased instance:
+The syntax is `@instance <Class>[, <Class>] <Type> [over <Param>] from "<module>#<export>"`.
+A relative module is resolved from the annotated file. The export must have
+the named classes' methods (`map`, `reduce`, `traverse`). An `@instance` tag
+applies to every derivation in its file, and takes precedence over built-in
+instances and derived helpers.
 
-```sh
-npx @markandrus/effect-derive \
-  Covariant \
-  --for-type Either \
-  --hole-index 0 \
-  --in-file example/Either.ts \
-  --out-file example/LeftBiasedEither.derived.ts
-```
+### Choosing the discriminator
 
-### Decompose type declarations
-
-Assume we have a data type for an annotated abstract syntax tree (AST):
+A union needs a property to switch on. The tool picks one whose literal values
+differ in every case, preferring `_tag`, `type`, `kind`, `tag` and `case`.
+Override it with `@discriminator`:
 
 ```ts
-export type Expr<A>
-  = { type: 'Number', ann: A, val: number }
-  | { type: 'Plus',   ann: A, lhs: Expr<A>, rhs: Expr<A> }
-  | { type: 'Times',  ann: A, lhs: Expr<A>, rhs: Expr<A> }
+/**
+ * @derive Covariant
+ * @discriminator id
+ */
+export type Foo<A> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A }
 ```
 
-As the AST grows, it can be useful to model each case as its own type:
+Recursion schemes
+-----------------
+
+`@derive BaseFunctor` declares the base functor of a recursive type: the same
+type with every recursive occurrence replaced by a new type parameter.
+`Recursive` and `Corecursive` add the instances that connect the two.
 
 ```ts
-export type Expr<A>
-  = NumberExpr<A>
-  | PlusExpr<A>
-  | TimesExpr<A>
-
-export type NumberExpr = { type: 'Number', ann: A, val: number }
-export type PlusExpr   = { type: 'Plus',   ann: A, lhs: Expr<A>, rhs: Expr<A> }
-export type TimesExpr  = { type: 'Times',  ann: A, lhs: Expr<A>, rhs: Expr<A> }
+/** @derive BaseFunctor, Recursive, Corecursive */
+export type Expr<Ann> =
+  | { type: 'Lit'; ann: Ann; value: number }
+  | { type: 'Var'; ann: Ann; name: string }
+  | { type: 'Neg'; ann: Ann; arg: Expr<Ann> }
+  | { type: 'Add'; ann: Ann; args: ReadonlyArray<Expr<Ann>> }
+  | { type: 'Let'; ann: Ann; name: string; value: Expr<Ann>; body: Expr<Ann> }
 ```
 
-We can still derive instances for Expr, so long as each type declaration it
-depends on appears within the same file and is exported.
-
-### Override the discriminator
-
-In order to handle unions, we need a discriminator to switch on. Most of the
-time we can determine this automatically; however, rarely, you may want to
-override this. For example, in the following type, there are two possible
-discriminators:
+generates
 
 ```ts
-export type Foo<A>
-  = { type: 'Bar', id: 1, value: A }
-  | { type: 'Baz', id: 2, value: A }
+export type ExprF<Ann, X> =
+  | { type: 'Lit'; ann: Ann; value: number }
+  | { type: 'Var'; ann: Ann; name: string }
+  | { type: 'Neg'; ann: Ann; arg: X }
+  | { type: 'Add'; ann: Ann; args: ReadonlyArray<X> }
+  | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 ```
 
-Both `type` and `id` are valid discriminators. You can choose between them with
+along with `ExprFCovariant`, `ExprFFoldable`, `ExprFTraversable`,
+`ExprRecursive` and `ExprCorecursive`. A fold is then one function per pass,
+with no hand-written recursion:
 
-```sh
---discriminator type
---discriminator id
+```ts
+import { cata } from '@markandrus/effect-derive/typeclass/Recursive'
+
+const freeVariables = cata(ExprRecursive<unknown>())<ReadonlySet<string>>(e => {
+  switch (e.type) {
+    case 'Var':
+      return new Set([e.name])
+    case 'Let':
+      return new Set([...e.value, ...[...e.body].filter(name => name !== e.name)])
+    default:
+      // Every other node: the union of whatever its children found.
+      return ExprFFoldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
+  }
+})
 ```
 
-### Register an existing TypeLambda
+Adding a node type to `Expr` leaves this pass correct without edits.
+[test/example/recursion.ts](test/example/recursion.ts) has an evaluator, a
+pretty-printer written with `para`, Fibonacci with `histo`, and unfolding with
+`ana`.
 
-Most of the commands will derive TypeLambda instances as necessary; however, if
-you already have a TypeLambda you want to reuse, you can register it:
+`cata`, `para` and `histo` are in `typeclass/Recursive`; `ana` is in
+`typeclass/Corecursive`. `Recursive` is not tied to derived types: a `number`
+unrolls into `Maybe`, for instance.
 
-```sh
---type-lambda './example/List.derived#ListTypeLambda#List'
+Command line
+------------
+
 ```
+effect-derive [options] <file.ts>...
+
+  --check                    Do not write; exit with status 1 if any output is missing or stale
+  --import-extension <ext>   Extension for imports of your sources: .ts (default), .js or none
+  --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
+  --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
+```
+
+The same is available as a function: `deriveFiles(paths, options)`.
 
 Limitations
 -----------
 
-- Currently, only relatively simple types are supported. We should expand
-  support to tuples and other sorts of types, including function types.
-- Effect's higher-kinded type (HKT) encoding restricts the arity of types this
-  tool can derive instances for to just 2 or 3 type parameters.
-- The tool does not check all the [requirements for legal instances][reqs] that
-  it should; however, these could be added.
+- The recursion is on the call stack. Mapping a 200,000-element linked list
+  overflows it; trees of ordinary depth are fine.
+- `A | null` is not a lawful functor when `A` can itself be `null`: the two
+  cannot be told apart, so `map` leaves such a value alone. The same holds for
+  `undefined` and optional fields.
+- A hole in a function parameter is rejected; Contravariant and Invariant are
+  not derived.
+- A hole in two type arguments of one type (`Map<A, A>`) is rejected.
+- Type parameters with constraints are not supported, and Effect's TypeLambda
+  encoding limits a type to three type parameters (two, for a base functor).
+- Intersections, mapped types, conditional types and rest elements are not
+  understood where they mention the hole.
+- The base functor of a mutually recursive family replaces only the type's
+  own recursive occurrences.
 
 Developing
 ----------
 
-Install, generate, and build everything as follows:
-
 ```
 pnpm install
-pnpm run "/^generate:.*/"
-pnpm build
+pnpm generate    # regenerate example/*.derived.ts
+pnpm typecheck
 pnpm test
+pnpm check       # lint and format
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised.
 
 Related work
 ------------
 
-This project is a loose port of [GHC's `DeriveFunctor`][ghc] and
-Edward Kmett's recursion-schemes to TypeScript. It reuses type classes from
-Effect and depends on its [HKT encoding][hkt].
+The analysis is a port of [GHC's `DeriveFunctor`][ghc]: classify each field by
+how the type parameter occurs in it, then generate `map`, `reduce` and
+`traverse` as three folds over that classification. Base functors and the
+folds over them follow Edward Kmett's [recursion-schemes][recursion_schemes].
 
 [effect]: https://github.com/Effect-TS/effect/
-[e_covariant]: https://effect-ts.github.io/effect/typeclass/Covariant.ts.html
-[e_foldable]: https://effect-ts.github.io/effect/typeclass/Foldable.ts.html
-[e_traversable]: https://effect-ts.github.io/effect/typeclass/Traversable.ts.html
 [h_functor]: https://hackage.haskell.org/package/base/docs/Data-Functor.html
 [h_foldable]: https://hackage.haskell.org/package/base/docs/Data-Foldable.html
 [h_traversable]: https://hackage.haskell.org/package/base/docs/Data-Traversable.html
 [recursion_schemes]: https://hackage.haskell.org/package/recursion-schemes
-[reqs]: https://gitlab.haskell.org/ghc/ghc/-/wikis/commentary/compiler/derive-functor#requirements-for-legal-instances
 [ghc]: https://gitlab.haskell.org/ghc/ghc/-/wikis/commentary/compiler/derive-functor
 [hkt]: https://dev.to/effect/encoding-of-hkts-in-typescript-5c3
