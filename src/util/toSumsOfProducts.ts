@@ -1,5 +1,5 @@
 import type { TypeAliasDeclaration, TypeLiteralNode, TypeReferenceNode } from 'ts-morph'
-import { type UnmergedSumOfProducts, expand, init, mergeSet } from './expand.ts'
+import { type UnmergedSumOfProducts, expand, mergeSet, State } from './expand.ts'
 import { notNull } from './notNull.ts'
 
 /**
@@ -103,15 +103,14 @@ export function toSumsOfProducts(
   preconfigured?: Set<string>
 ): Map<TypeAliasDeclaration, SumOfProducts> {
   const tyAliasDeclsToExpand = new Set<TypeAliasDeclaration>([decl])
-  const unmerged = new Map<TypeAliasDeclaration, UnmergedSumOfProducts>()
-  const state = init(unmerged, preconfigured)
+  const state = new State(preconfigured)
 
   for (const decl of tyAliasDeclsToExpand) {
-    const [, newTyAliasDeclsToExpand] = expand(state, decl, holeIndex)
-    mergeSet(tyAliasDeclsToExpand, newTyAliasDeclsToExpand)
+    const expandResult = expand(state, decl, holeIndex)
+    mergeSet(tyAliasDeclsToExpand, expandResult.tyAliasDeclsToExpand)
   }
 
-  return merge(unmerged)
+  return merge(state.toMap())
 }
 
 function merge(input: Map<TypeAliasDeclaration, UnmergedSumOfProducts>): Map<TypeAliasDeclaration, SumOfProducts> {

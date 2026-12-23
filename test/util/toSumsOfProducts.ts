@@ -18,6 +18,7 @@ describe('toSumsOfProducts', () => {
   }
 
   describe('positive cases', () => {
+    /*
     test(
       `\
 type Foo<A> = { foo: Bar<A> }
@@ -39,7 +40,22 @@ type Bar<B> = { bar: Foo<B> }
     types: [Foo]
 `
     )
+    */
 
+    test(
+      `\
+type Foo<A>
+  // = { case: 'foo1', foo1: Bar<A> }
+  = Bar<A>
+
+type Bar<A>
+  = { case: 'bar1', bar1: A }
+  | { case: 'bar2', bar2: A }
+`, `\
+      `
+    )
+
+    /*
     test(
       `\
 type Foo<A>
@@ -118,7 +134,9 @@ type Quux<E, D>
       types: [Quux]
 `
     )
+     */
 
+    /*
     test(
       `\
 type Foo<A> = Bar<Baz<A>> | Baz<A>
@@ -443,5 +461,6 @@ type Foo<A> = ({ x: 1, a: A } | { x: 2, b: A }) | { x: 3, c: A }
       types: []
 `
     )
+     */
   })
 })

@@ -24,103 +24,123 @@ export interface UnmergedSumOfProducts {
    */
   holeIndex: number | null
 
-  products: Array<
-    | {
-        kind: 'TypeReference'
-        originalTyNode: TypeReferenceNode
-        /** Map from property to value. */
-        discriminators: Map<string, string>
-        /** Composition of types. */
-        composition: string[] | null
-      }
-    | {
-        kind: 'TypeLiteral'
-        originalTyNode: TypeLiteralNode
-        /** Map from property to value. */
-        discriminators: Map<string, string>
-        /** Map from property to composition of types. */
-        compositions: Map<string, string[]> | null
-      }
-  >
+  products: Array<UnmergedTypeReference | UnmergedTypeLiteral>
+}
+
+export interface UnmergedTypeReference {
+  kind: 'TypeReference'
+  originalTyNode: TypeReferenceNode
+  /** Map from property to value. */
+  discriminators: Map<string, string>
+  /** Composition of types. */
+  composition: string[] | null
+}
+
+export interface UnmergedTypeLiteral {
+  kind: 'TypeLiteral'
+  originalTyNode: TypeLiteralNode
+  /** Map from property to value. */
+  discriminators: Map<string, string>
+  /** Map from property to composition of types. */
+  compositions: Map<string, string[]> | null
 }
 
 /**
  * State tracked by the {@link expand} function.
  */
-export interface State {
+export class State {
   /**
    * The names of any preconfigured {@link TypeReferenceNode}s that do not need to be expanded; for example, built-in
    * types like "Array" and "ReadonlyArray", or user-supplied types.
    */
-  preconfigured: Set<string>
+  private readonly preconfigured: Set<string>
 
   /** Detects cycles by keeping track of {@link TypeAliasDeclaration}s that are being expanded. */
-  expanding: Set<TypeAliasDeclaration>
+  private readonly expanding: Set<TypeAliasDeclaration>
 
   /** Caches already expanded {@link TypeAliasDeclaration}s. */
-  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
+  private readonly expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts>
 
   /** Caches the results of {@link findHoleIndex}. */
-  holeIndices: Map<string | TypeAliasDeclaration, FindHoleIndexResult>
+  private readonly holeIndices: Map<string | TypeAliasDeclaration, FindHoleIndexResult>
+
+  constructor (preconfigured?: Set<string>) {
+    this.preconfigured = preconfigured ? new Set(preconfigured) : new Set()
+    this.expanding = new Set()
+    this.expanded = new Map()
+    this.holeIndices = new Map()
+  }
+
+  get (decl: TypeAliasDeclaration): UnmergedSumOfProducts | undefined {
+    let result = this.expanded.get(decl)
+    if (result != null) {
+      return result
+    }
+
+    if (this.expanding.has(decl)) {
+      throw new Error('Programming error (cycle)')
+    }
+    this.expanding.add(decl)
+  }
+
+  set (decl: TypeAliasDeclaration, result: UnmergedSumOfProducts): void {
+    this.expanded.set(decl, result)
+  }
+
+  toMap (): Map<TypeAliasDeclaration, UnmergedSumOfProducts> {
+    return new Map(this.expanded)
+  }
+
+  isPreconfigured (name: string): boolean {
+    return this.preconfigured.has(name)
+  }
+
+  findHoleIndex (tyNode: TypeReferenceNode, tyArgStr: string): FindHoleIndexResult {
+    return findHoleIndex(tyNode, tyArgStr, this.holeIndices)
+  }
+
+  cacheHoleIndex (decl: TypeAliasDeclaration, holeIndex: number | null): void {
+    this.holeIndices.set(decl, holeIndex != null ? { type: 'one', holeIndex } : { type: 'none' })
+  }
 }
 
-/**
- * Construct an initial {@link State}.
- *
- * @param expanded already expanded {@link TypeAliasDeclaration}s
- * @param decl seeds `tyAliasDeclsToExpand` with an initial {@link TypeAliasDeclaration}
- * @param preconfigured the names of any preconfigured {@link TypeReferenceNode}s that do not need to be expanded; for
- *   example, built-in types like "Array" and "ReadonlyArray", or user-supplied types.
- */
-export function init(
-  expanded: Map<TypeAliasDeclaration, UnmergedSumOfProducts> = new Map(),
-  preconfigured?: Set<string>
-): State {
-  return {
-    preconfigured: preconfigured ? new Set(preconfigured) : new Set(),
-    expanding: new Set(),
-    expanded,
-    holeIndices: new Map()
-  }
+export interface ExpandResult {
+  unmergedSumOfProducts: UnmergedSumOfProducts
+  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
 }
 
 export function expand(
   state: State,
   decl: TypeAliasDeclaration,
   holeIndex: number | null
-): [UnmergedSumOfProducts, Set<TypeAliasDeclaration>] {
-  const tyAliasDeclsToExpand = new Set<TypeAliasDeclaration>()
-
-  // Cache hit.
-  let result = state.expanded.get(decl)
-  if (result != null) {
-    return [result, tyAliasDeclsToExpand]
+): ExpandResult {
+  const cachedUnmergedSumOfProducts = state.get(decl)
+  if (cachedUnmergedSumOfProducts != null) {
+    return {
+      unmergedSumOfProducts: cachedUnmergedSumOfProducts,
+      tyAliasDeclsToExpand: new Set()
+    }
   }
 
-  // Cycle detection.
-  if (state.expanding.has(decl)) {
-    throw new Error('Programming error (cycle)')
-  }
-  state.expanding.add(decl)
+  state.cacheHoleIndex(decl, holeIndex)
 
-  // Cache the hole index and record the type argument's name.
-  let tyArgStr: string | null
-  if (holeIndex == null) {
-    state.holeIndices.set(decl, { type: 'none' })
-    tyArgStr = null
-  } else {
-    state.holeIndices.set(decl, { type: 'one', holeIndex })
-    tyArgStr = getTyArgStrAtHoleIndex(decl, holeIndex)
+  const tyArgStr = holeIndex != null
+    ? getTyArgStrAtHoleIndex(decl, holeIndex)
+    : null
+
+  const expandTypeNodeResult = expandTypeNode(state, decl.getTypeNodeOrThrow(), tyArgStr)
+
+  const unmergedSumOfProducts = {
+    holeIndex,
+    products: expandTypeNodeResult.products
   }
 
-  const recursiveResult = expandTypeNode(state, decl.getTypeNodeOrThrow(), tyArgStr)
-  const { products } = recursiveResult
-  mergeSet(tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
+  state.set(decl, unmergedSumOfProducts)
 
-  // Cache the result.
-  result = { holeIndex, products }
-  state.expanded.set(decl, result)
-  return [result, tyAliasDeclsToExpand]
+  return {
+    unmergedSumOfProducts,
+    tyAliasDeclsToExpand: expandTypeNodeResult.tyAliasDeclsToExpand
+  }
 }
 
 interface ExpandTypeNodeResult {
@@ -144,8 +164,8 @@ export function expandTypeNode(
       result.products.push(recursiveResult.product);
       mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
     } else {
-      const recursiveResult = expandTypeReference2(state, tyNodeToExpand, tyArgStr, true)
-      result.products.push(...recursiveResult.products)
+      const recursiveResult = expandTypeReference(state, tyNodeToExpand, tyArgStr, true)
+      result.products.push(...recursiveResult.products ?? [])
       mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
     }
   }
@@ -218,9 +238,12 @@ function typeLiteralToProduct(
     }
 
     for (const tyNodeToExpand of flattenTypeNode(propValue)) {
+      // TODO(mroberts): If we want to support anonymous types in TypeLiteralNodes, we should extract them into their
+      //   own TypeAliasDeclarations here.
+
       if (Node.isTypeReference(tyNodeToExpand)) {
         // NOTE(mroberts): We don't care about `result.products` here.
-        const result = expandTypeReference2(state, tyNodeToExpand, tyArgStr, false)
+        const result = expandTypeReference(state, tyNodeToExpand, tyArgStr, false)
         mergeSet(tyAliasDeclsToExpand, result.tyAliasDeclsToExpand)
 
         if (result.composition != null) {
@@ -262,64 +285,75 @@ function recordPotentialDiscriminator(discriminators: Map<string, string>, prop:
   discriminators.set(propName, literalValue)
 }
 
-interface Res {
-  composition: string[] | null
-  // FIXME
-  products: Array<{
-    kind: 'TypeReference'
-    originalTyNode: TypeReferenceNode
-    discriminators: Map<string, string>
-    composition: string[] | null
-  }>
-  tyAliasDeclsToExpand: Set<TypeAliasDeclaration>
+interface ExpandTypeReferenceResult {
+  composition?: string[] | null
+  products?: UnmergedTypeReference[]
+  tyAliasDeclsToExpand?: Set<TypeAliasDeclaration>
 }
 
-function expandTypeReference2(
+function expandTypeReference(
   state: State,
   tyNode: TypeReferenceNode,
   tyArgStr: string | null,
   eagerlyExpand: boolean
-): Res {
-  const result: Res = {
-    composition: [],
-    products: [],
-    tyAliasDeclsToExpand: new Set()
-  }
-
+): ExpandTypeReferenceResult {
   // If we got a type parameter, then we can return early.
   const ty = tyNode.getType().getTargetType() ?? tyNode.getType()
   if (ty.isTypeParameter()) {
     if (ty.getText() !== tyArgStr) {
-      result.composition = null
+      return {}
     }
-    return result
+
+    return { composition: [] }
   }
 
-  const typeNodeName = tyNode.getTypeName().getText()
-
   let holeIndex: number | null = null
-
-  const findHoleIndexResult = tyArgStr != null
-    ? findHoleIndex(tyNode, tyArgStr, state.holeIndices)
-    : null
-
+  const findHoleIndexResult = tyArgStr == null ? null : state.findHoleIndex(tyNode, tyArgStr)
   if (findHoleIndexResult?.type === 'many') {
     throw new Error(
       `Multiple holes (${[...findHoleIndexResult.holeIndices].join(', ')}) found for type ${tyNode.getText()}`
     )
   } else if (findHoleIndexResult?.type === 'one') {
     holeIndex = findHoleIndexResult.holeIndex
-    result.composition?.push(typeNodeName)
-  } else {
-    result.composition = null
   }
 
-  if (state.preconfigured.has(typeNodeName)) {
-    result.products.push({
+  const typeNodeName = tyNode.getTypeName().getText()
+  const products: UnmergedTypeReference[] = []
+  const tyAliasDeclsToExpand = new Set<TypeAliasDeclaration>()
+  let composition: string[] | null = []
+
+  if (holeIndex == null) {
+    composition = null
+  } else {
+    composition.push(typeNodeName)
+
+    const tyArg = tyNode.getTypeArguments()[holeIndex]
+    if (tyArg == null) {
+      throw new Error(`Missing type argument at hole index ${holeIndex}`)
+    }
+
+    // TODO(mroberts): If we want to support anonymous types in TypeLiteralNodes, we should extract them into their
+    //   own TypeAliasDeclarations here.
+    if (!Node.isTypeReference(tyArg)) {
+      throw new Error(`Only TypeReferenceNodes are supported here; got ${tyArg.getKindName()}`)
+    }
+
+    const expandTypeReferenceResult = expandTypeReference(state, tyArg, tyArgStr, false)
+    mergeSet(tyAliasDeclsToExpand, expandTypeReferenceResult.tyAliasDeclsToExpand)
+    if (expandTypeReferenceResult.composition == null) {
+      composition = null
+    } else {
+      composition?.push(...expandTypeReferenceResult.composition)
+    }
+  }
+
+  if (state.isPreconfigured(typeNodeName)) {
+    // TODO(mroberts): Preconfigured types really need discriminators, too.
+    products.push({
       kind: 'TypeReference',
       originalTyNode: tyNode,
       discriminators: new Map(),
-      composition: result.composition
+      composition
     })
   } else {
     const decl = ty.getAliasSymbol()?.getDeclarations()[0]
@@ -327,54 +361,37 @@ function expandTypeReference2(
       throw new Error(`Failed to find type alias declaration for ${typeNodeName}`)
     }
 
-    if (eagerlyExpand) {
-      const [{ products }, tyAliasDeclsToExpand] = expand(state, decl, holeIndex)
+    if (!eagerlyExpand) {
+      tyAliasDeclsToExpand.add(decl)
+    } else {
+      const expandResult = expand(state, decl, holeIndex)
 
-      result.products.push(...products.map(product => {
-        return {
+      for (const product of expandResult.unmergedSumOfProducts.products) {
+        products.push({
           kind: 'TypeReference',
           originalTyNode: tyNode,
           discriminators: product.discriminators,
-          composition: result.composition
-        } as const
-      }))
+          composition
+        })
+      }
 
-      mergeSet(result.tyAliasDeclsToExpand, tyAliasDeclsToExpand)
-    } else {
-      result.tyAliasDeclsToExpand.add(decl)
+      mergeSet(tyAliasDeclsToExpand, expandResult.tyAliasDeclsToExpand)
     }
   }
 
-  if (holeIndex != null) {
-    const tyArg = tyNode.getTypeArguments()[holeIndex]
-    if (tyArg == null) {
-      throw new Error(`Missing type argument at hole index ${holeIndex}`)
-    }
-
-    if (!Node.isTypeReference(tyArg)) {
-      throw new Error(`Only TypeReferenceNodes are supported here; got ${tyArg.getKindName()}`)
-    }
-
-    const recursiveResult = expandTypeReference2(state, tyArg, tyArgStr, false)
-    mergeSet(result.tyAliasDeclsToExpand, recursiveResult.tyAliasDeclsToExpand)
-    if (recursiveResult.composition == null) {
-      result.composition = null
-    } else {
-      result.composition?.push(...recursiveResult.composition)
-    }
+  return {
+    composition,
+    products,
+    tyAliasDeclsToExpand,
   }
-
-  result.products.forEach(product => {
-    product.composition = result.composition
-  })
-
-  return result
 }
 
-export function mergeSet<X>(left: Set<X>, right: Set<X>): void {
-  for (const x of right) {
-    if (!left.has(x)) {
-      left.add(x)
+export function mergeSet<X>(left: Set<X>, right: Set<X> | undefined): void {
+  if (right != null) {
+    for (const x of right) {
+      if (!left.has(x)) {
+        left.add(x)
+      }
     }
   }
 }
