@@ -2,13 +2,15 @@
 
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "../src/instances/Array.ts"
 import type { Applicative } from "../src/typeclass/Applicative.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { Complex } from "./Complex.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { Complex as Complex_ } from "./Complex.ts"
 import type { Product } from "./Product.ts"
 import type { Sum } from "./Sum.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type Complex<A> = Complex_<A>
 
 export interface ComplexTypeLambda extends TypeLambda {
   readonly type: Complex<this["Target"]>
@@ -39,8 +41,6 @@ function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
       return { ...self, complex1: mapSum(self.complex1, x12 => mapProduct(x12, x13 => ReadonlyArrayCovariant.map(x13, x14 => mapComplex(x14, f)))), complex2: mapSum(self.complex2, x15 => mapProduct(x15, f)), complex3: mapSum(self.complex3, f), complex4: f(self.complex4) }
   }
 }
-
-export const ComplexCovariant: Covariant<ComplexTypeLambda> = makeCovariant<ComplexTypeLambda>(mapComplex)
 
 function reduceSum<A, B, B1>(self: Sum<A, B>, b: B1, f: (b: B1, a: B) => B1): B1 {
   switch (self.type) {
@@ -125,8 +125,6 @@ function reduceComplex<A, B>(self: Complex<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
-export const ComplexFoldable: Foldable<ComplexTypeLambda> = makeFoldable<ComplexTypeLambda>(reduceComplex)
-
 function traverseSum<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, B1, R, O, E>(self: Sum<A, B>, f: (a: B) => Kind<F, R, O, E, B1>): Kind<F, R, O, E, Sum<A, B1>> {
     switch (self.type) {
@@ -159,4 +157,8 @@ function traverseComplex<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const ComplexTraversable: Traversable<ComplexTypeLambda> = makeTraversable<ComplexTypeLambda>(traverseComplex)
+export const Complex = {
+  Covariant: makeCovariant<ComplexTypeLambda>(mapComplex),
+  Foldable: makeFoldable<ComplexTypeLambda>(reduceComplex),
+  Traversable: makeTraversable<ComplexTypeLambda>(traverseComplex)
+}

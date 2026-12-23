@@ -19,8 +19,26 @@ describe('deriveSourceFile', () => {
 
   test('derives only what is asked for', () => {
     const out = derive('/** @derive Foldable */\nexport type Foo<A> = { a: A }')!
-    assert.match(out, /export const FooFoldable/)
-    assert.doesNotMatch(out, /FooCovariant|FooTraversable/)
+    assert.match(out, /export const Foo = \{\n {2}Foldable:/)
+    assert.doesNotMatch(out, /Covariant:|Traversable:/)
+  })
+
+  test('exports the type again beside its companion object', () => {
+    const out = derive('/** @derive Covariant */\nexport type Foo<E, A = string> = { e: E; a: A }')!
+    assert.match(out, /import type \{ Foo as Foo_ \} from "\.\/Foo\.ts"/)
+    assert.match(out, /export type Foo<E, A = string> = Foo_<E, A>/)
+  })
+
+  test('@instance accepts a path into an exported object', () => {
+    const out = derive(`\
+export class Box<A> { constructor(readonly value: A) {} }
+/**
+ * @derive Covariant
+ * @instance Covariant Box from "./Box.derived.ts#Box.Covariant"
+ */
+export type Foo<A> = { box: Box<A> }`)!
+    assert.match(out, /import \{ Box as BoxInstances \} from "\.\/Box\.derived\.ts"/)
+    assert.match(out, /box: BoxInstances\.Covariant\.map\(self\.box, f\)/)
   })
 
   test('imports the runtime from the package by default', () => {

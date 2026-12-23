@@ -34,6 +34,11 @@ export interface EmitOptions {
   runtime: string
   /** Extension used when importing the user's own source files. */
   importExtension: string
+  /**
+   * Declarations that get a companion object of the same name in the generated file. The file imports them under
+   * an alias and re-exports the type, so that one import gives both the type and its instances.
+   */
+  companions: Set<Decl>
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -111,6 +116,9 @@ export class Emitter {
   readonly out = new Out()
   private readonly done = new Set<string>()
   private readonly virtual = new Set<SourceFile>()
+  /** Members of the exported objects that hold the instances, by object name. */
+  private objects = new Map<string, Array<string>>()
+  private readonly reexported = new Set<Decl>()
   private readonly analyzer: Analyzer
   private readonly options: EmitOptions
 
@@ -148,7 +156,38 @@ export class Emitter {
     if (!decl.isExported()) {
       throw new DeriveError(`${decl.getName()} must be exported so that the generated file can import it`, decl)
     }
-    this.out.addNamed(this.importSource(sourceFile), decl.getName(), decl.getName(), true)
+    if (this.options.companions.has(decl)) this.companion(decl)
+    else this.out.addNamed(this.importSource(sourceFile), decl.getName(), decl.getName(), true)
+  }
+
+  /** Import a type under an alias and export it again under its own name, next to its companion object. */
+  private companion(decl: Decl): void {
+    if (this.reexported.has(decl)) return
+    this.reexported.add(decl)
+    const name = decl.getName()
+    const typeParams = decl.getTypeParameters()
+    for (const p of typeParams) this.importNamesIn(p)
+    const declared = typeParams.length === 0 ? '' : `<${typeParams.map(p => p.getText()).join(', ')}>`
+    const applied = typeParams.length === 0 ? '' : `<${typeParams.map(p => p.getName()).join(', ')}>`
+    this.out.addNamed(this.importSource(decl.getSourceFile()), name, `${name}_`, true)
+    this.out.chunks.push(`export type ${name}${declared} = ${name}_${applied}`)
+  }
+
+  private member(object: string, key: string, value: string): void {
+    const members = this.objects.get(object) ?? []
+    members.push(`${key}: ${value}`)
+    this.objects.set(object, members)
+  }
+
+  /** Emit the companion objects. Call once, after everything else has been generated. */
+  finish(): void {
+    // An object holding Recursive or Corecursive refers to its base functor's object, so those go last.
+    const late = (members: Array<string>): boolean => members.some(m => /^(Rec|Corec)ursive: /.test(m))
+    const entries = [...this.objects].sort(([, a], [, b]) => Number(late(a)) - Number(late(b)))
+    for (const [name, members] of entries) {
+      this.out.chunks.push(`export const ${name} = {\n${members.map(m => `  ${m}`).join(',\n')}\n}`)
+    }
+    this.objects = new Map()
   }
 
   /** Make every name used by a piece of type syntax available in the generated file. */
@@ -181,7 +220,12 @@ export class Emitter {
       if (!decl.isExported()) {
         throw new DeriveError(`${id.getText()} must be exported so that the generated file can import it`, decl)
       }
-      out.addNamed(this.importSource(sourceFile), id.getText(), id.getText(), true)
+      if (
+        (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl)) &&
+        this.options.companions.has(decl)
+      ) {
+        this.companion(decl)
+      } else out.addNamed(this.importSource(sourceFile), id.getText(), id.getText(), true)
     }
   }
 
@@ -239,8 +283,11 @@ export class Emitter {
     for (const tag of this.options.instanceTags) {
       if (!tag.classes.includes(cls) || tag.typeName !== target.typeName) continue
       if (tag.over == null ? !target.isLastParam : tag.over !== target.paramName) continue
-      this.out.addNamed(this.rebase(tag.module, this.options.inputFile), tag.exportName)
-      return tag.exportName
+      // A path into an object is imported under an alias: the object often shares its name with a type.
+      const [root, ...rest] = tag.exportName.split('.')
+      const local = rest.length === 0 ? root : `${root}Instances`
+      this.out.addNamed(this.rebase(tag.module, this.options.inputFile), root, local)
+      return [local, ...rest].join('.')
     }
 
     const entry = builtins[target.typeName]
@@ -621,16 +668,16 @@ export class Emitter {
     return name
   }
 
-  instanceOf(cls: Class, d: Derivation, out = this.out): string {
-    const name = `${d.name}${cls}`
+  /** Add an instance to the object named after the derivation, and return an expression for it. */
+  instanceOf(cls: Class, d: Derivation): string {
+    const name = `${d.name}.${cls}`
     if (this.done.has(name)) return name
     this.done.add(name)
 
     const lambda = this.typeLambda(d)
     const fn = this.ensureFunction(cls, d)
-    out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
-    out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    out.chunks.push(`export const ${name}: ${cls}<${lambda}> = make${cls}<${lambda}>(${fn})`)
+    this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
+    this.member(d.name, cls, `make${cls}<${lambda}>(${fn})`)
     return name
   }
 
@@ -703,6 +750,8 @@ export class Emitter {
       }
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
+      for (const [object, members] of trial.objects)
+        for (const m of members) this.objects.set(object, [...(this.objects.get(object) ?? []), m])
     }
 
     if (!wants.recursive && !wants.corecursive) return
@@ -715,10 +764,10 @@ export class Emitter {
       this.out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
       const type = `${cls}<${self}, ${name}TypeLambda${fill}>`
       const value = `{ F: ${covariant}, ${method}: t => t }`
-      this.out.chunks.push(
-        params.length === 0
-          ? `export const ${typeName}${cls}: ${type} = ${value}`
-          : `export const ${typeName}${cls} = ${generics}(): ${type} => (${value})`
+      this.member(
+        typeName,
+        cls,
+        params.length === 0 ? `${value} satisfies ${type} as ${type}` : `${generics}(): ${type} => (${value})`
       )
     }
     if (wants.recursive) declare('Recursive', 'project')

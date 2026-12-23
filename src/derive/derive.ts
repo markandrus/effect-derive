@@ -40,9 +40,10 @@ function parseDeriveTag(text: string, decl: Decl): DeriveTag {
 }
 
 function parseInstanceTag(text: string, decl: Decl): InstanceTag {
-  const match = /^((?:\w+\s*,\s*)*\w+)\s+([\w$]+)(?:\s+over\s+([\w$]+))?\s+from\s+["']([^"'#]+)#([\w$]+)["']$/.exec(
-    text
-  )
+  const match =
+    /^((?:\w+\s*,\s*)*\w+)\s+([\w$]+)(?:\s+over\s+([\w$]+))?\s+from\s+["']([^"'#]+)#([\w$]+(?:\.[\w$]+)*)["']$/.exec(
+      text
+    )
   if (match == null) {
     throw new DeriveError(
       `Cannot parse "@instance ${text}"; expected: @instance <Class>[, <Class>] <Type> [over <Param>] from "<module>#<export>"`,
@@ -85,7 +86,8 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
     inputFile: sourceFile,
     instanceTags: decls.flatMap(decl => readTags(decl, 'instance').map(text => parseInstanceTag(text, decl))),
     runtime: options.runtime ?? '@markandrus/effect-derive/*',
-    importExtension: options.importExtension ?? '.ts'
+    importExtension: options.importExtension ?? '.ts',
+    companions: new Set(roots.map(root => root.decl))
   })
 
   try {
@@ -118,6 +120,7 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
         }
       }
     }
+    emitter.finish()
   } finally {
     emitter.dispose(project)
   }

@@ -2,11 +2,13 @@
 
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "../src/instances/Array.ts"
 import type { Applicative } from "../src/typeclass/Applicative.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { RoseTree } from "./RoseTree.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { RoseTree as RoseTree_ } from "./RoseTree.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type RoseTree<A> = RoseTree_<A>
 
 export interface RoseTreeTypeLambda extends TypeLambda {
   readonly type: RoseTree<this["Target"]>
@@ -15,8 +17,6 @@ export interface RoseTreeTypeLambda extends TypeLambda {
 function mapRoseTree<A, B>(self: RoseTree<A>, f: (a: A) => B): RoseTree<B> {
   return { ...self, rootLabel: f(self.rootLabel), subForest: ReadonlyArrayCovariant.map(self.subForest, x1 => mapRoseTree(x1, f)) }
 }
-
-export const RoseTreeCovariant: Covariant<RoseTreeTypeLambda> = makeCovariant<RoseTreeTypeLambda>(mapRoseTree)
 
 function reduceRoseTree<A, B>(self: RoseTree<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.rootLabel)
@@ -27,12 +27,14 @@ function reduceRoseTree<A, B>(self: RoseTree<A>, b: B, f: (b: B, a: A) => B): B 
   return b
 }
 
-export const RoseTreeFoldable: Foldable<RoseTreeTypeLambda> = makeFoldable<RoseTreeTypeLambda>(reduceRoseTree)
-
 function traverseRoseTree<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: RoseTree<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, RoseTree<B>> {
     return F.map(F.product(f(self.rootLabel), ReadonlyArrayTraversable.traverse(F)(self.subForest, x2 => go(x2, f))), ([v1, v3]): RoseTree<B> => ({ ...self, rootLabel: v1, subForest: v3 }))
   }
 }
 
-export const RoseTreeTraversable: Traversable<RoseTreeTypeLambda> = makeTraversable<RoseTreeTypeLambda>(traverseRoseTree)
+export const RoseTree = {
+  Covariant: makeCovariant<RoseTreeTypeLambda>(mapRoseTree),
+  Foldable: makeFoldable<RoseTreeTypeLambda>(reduceRoseTree),
+  Traversable: makeTraversable<RoseTreeTypeLambda>(traverseRoseTree)
+}

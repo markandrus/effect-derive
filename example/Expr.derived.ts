@@ -3,12 +3,14 @@
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "../src/instances/Array.ts"
 import type { Applicative } from "../src/typeclass/Applicative.ts"
 import type { Corecursive } from "../src/typeclass/Corecursive.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import type { Recursive } from "../src/typeclass/Recursive.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { Expr } from "./Expr.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { Expr as Expr_ } from "./Expr.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type Expr<Ann> = Expr_<Ann>
 
 export interface ExprTypeLambda extends TypeLambda {
   readonly type: Expr<this["Target"]>
@@ -28,8 +30,6 @@ function mapExpr<Ann, B>(self: Expr<Ann>, f: (a: Ann) => B): Expr<B> {
       return { ...self, ann: f(self.ann), value: mapExpr(self.value, f), body: mapExpr(self.body, f) }
   }
 }
-
-export const ExprCovariant: Covariant<ExprTypeLambda> = makeCovariant<ExprTypeLambda>(mapExpr)
 
 function reduceExpr<Ann, B>(self: Expr<Ann>, b: B, f: (b: B, a: Ann) => B): B {
   switch (self.type) {
@@ -59,8 +59,6 @@ function reduceExpr<Ann, B>(self: Expr<Ann>, b: B, f: (b: B, a: Ann) => B): B {
   return b
 }
 
-export const ExprFoldable: Foldable<ExprTypeLambda> = makeFoldable<ExprTypeLambda>(reduceExpr)
-
 function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
   return function go<Ann, B, R, O, E>(self: Expr<Ann>, f: (a: Ann) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Expr<B>> {
     switch (self.type) {
@@ -77,8 +75,6 @@ function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
     }
   }
 }
-
-export const ExprTraversable: Traversable<ExprTypeLambda> = makeTraversable<ExprTypeLambda>(traverseExpr)
 
 export type ExprF<Ann, X> = | { type: 'Lit'; ann: Ann; value: number } | { type: 'Var'; ann: Ann; name: string } | { type: 'Neg'; ann: Ann; arg: X } | { type: 'Add'; ann: Ann; args: ReadonlyArray<X> } | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 
@@ -101,8 +97,6 @@ function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<Ann, B>
   }
 }
 
-export const ExprFCovariant: Covariant<ExprFTypeLambda> = makeCovariant<ExprFTypeLambda>(mapExprF)
-
 function reduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "Neg":
@@ -118,8 +112,6 @@ function reduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: X) => B)
   }
   return b
 }
-
-export const ExprFFoldable: Foldable<ExprFTypeLambda> = makeFoldable<ExprFTypeLambda>(reduceExprF)
 
 function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<Ann, X, B, R, O, E>(self: ExprF<Ann, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ExprF<Ann, B>> {
@@ -138,8 +130,16 @@ function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const ExprFTraversable: Traversable<ExprFTypeLambda> = makeTraversable<ExprFTypeLambda>(traverseExprF)
+export const ExprF = {
+  Covariant: makeCovariant<ExprFTypeLambda>(mapExprF),
+  Foldable: makeFoldable<ExprFTypeLambda>(reduceExprF),
+  Traversable: makeTraversable<ExprFTypeLambda>(traverseExprF)
+}
 
-export const ExprRecursive = <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFCovariant, project: t => t })
-
-export const ExprCorecursive = <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFCovariant, embed: t => t })
+export const Expr = {
+  Covariant: makeCovariant<ExprTypeLambda>(mapExpr),
+  Foldable: makeFoldable<ExprTypeLambda>(reduceExpr),
+  Traversable: makeTraversable<ExprTypeLambda>(traverseExpr),
+  Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprF.Covariant, project: t => t }),
+  Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprF.Covariant, embed: t => t })
+}

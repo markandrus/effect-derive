@@ -2,12 +2,14 @@
 
 import type { Applicative } from "../src/typeclass/Applicative.ts"
 import type { Corecursive } from "../src/typeclass/Corecursive.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import type { Recursive } from "../src/typeclass/Recursive.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { List } from "./List.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { List as List_ } from "./List.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type List<A> = List_<A>
 
 export interface ListTypeLambda extends TypeLambda {
   readonly type: List<this["Target"]>
@@ -22,8 +24,6 @@ function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
   }
 }
 
-export const ListCovariant: Covariant<ListTypeLambda> = makeCovariant<ListTypeLambda>(mapList)
-
 function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B {
   switch (self.type) {
     case "Cons":
@@ -33,8 +33,6 @@ function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B {
   }
   return b
 }
-
-export const ListFoldable: Foldable<ListTypeLambda> = makeFoldable<ListTypeLambda>(reduceList)
 
 function traverseList<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: List<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, List<B>> {
@@ -46,8 +44,6 @@ function traverseList<F extends TypeLambda>(F: Applicative<F>) {
     }
   }
 }
-
-export const ListTraversable: Traversable<ListTypeLambda> = makeTraversable<ListTypeLambda>(traverseList)
 
 export type ListF<A, X> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: X }
 
@@ -64,8 +60,6 @@ function mapListF<A, X, B>(self: ListF<A, X>, f: (a: X) => B): ListF<A, B> {
   }
 }
 
-export const ListFCovariant: Covariant<ListFTypeLambda> = makeCovariant<ListFTypeLambda>(mapListF)
-
 function reduceListF<A, X, B>(self: ListF<A, X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "Cons":
@@ -74,8 +68,6 @@ function reduceListF<A, X, B>(self: ListF<A, X>, b: B, f: (b: B, a: X) => B): B 
   }
   return b
 }
-
-export const ListFFoldable: Foldable<ListFTypeLambda> = makeFoldable<ListFTypeLambda>(reduceListF)
 
 function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(self: ListF<A, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ListF<A, B>> {
@@ -88,8 +80,16 @@ function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const ListFTraversable: Traversable<ListFTypeLambda> = makeTraversable<ListFTypeLambda>(traverseListF)
+export const ListF = {
+  Covariant: makeCovariant<ListFTypeLambda>(mapListF),
+  Foldable: makeFoldable<ListFTypeLambda>(reduceListF),
+  Traversable: makeTraversable<ListFTypeLambda>(traverseListF)
+}
 
-export const ListRecursive = <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFCovariant, project: t => t })
-
-export const ListCorecursive = <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFCovariant, embed: t => t })
+export const List = {
+  Covariant: makeCovariant<ListTypeLambda>(mapList),
+  Foldable: makeFoldable<ListTypeLambda>(reduceList),
+  Traversable: makeTraversable<ListTypeLambda>(traverseList),
+  Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListF.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListF.Covariant, embed: t => t })
+}

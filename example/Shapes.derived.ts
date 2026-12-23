@@ -4,11 +4,13 @@ import { ArrayCovariant, ArrayFoldable, ArrayTraversable, ReadonlyArrayCovariant
 import { OptionCovariant, OptionFoldable, OptionTraversable } from "../src/instances/Option.ts"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "../src/instances/Record.ts"
 import type { Applicative } from "../src/typeclass/Applicative.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { Labelled, Reader, Shapes } from "./Shapes.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { Labelled as Labelled_, Reader as Reader_, Shapes as Shapes_ } from "./Shapes.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type Shapes<A> = Shapes_<A>
 
 export interface ShapesTypeLambda extends TypeLambda {
   readonly type: Shapes<this["Target"]>
@@ -17,8 +19,6 @@ export interface ShapesTypeLambda extends TypeLambda {
 function mapShapes<A, B>(self: Shapes<A>, f: (a: A) => B): Shapes<B> {
   return { ...(self as Omit<typeof self, "optional">), plain: f(self.plain), pair: ([f(self.pair[0]), f(self.pair[1])] satisfies [B, B]), labelled: ([self.labelled[0], f(self.labelled[1])] satisfies readonly [label: string, value: B]), nullable: (self.nullable === null ? null : f(self.nullable)), ...(self.optional === undefined ? {} : { optional: f(self.optional) }), nested: { ...self.nested, deep: { ...self.nested.deep, deeper: f(self.nested.deep.deeper) } }, list: ArrayCovariant.map(self.list, f), matrix: ReadonlyArrayCovariant.map(self.matrix, x1 => ReadonlyArrayCovariant.map(x1, f)), dictionary: RecordCovariant.map(self.dictionary, f), index: RecordCovariant.map(self.index, f), option: OptionCovariant.map(self.option, f), inline: (self.inline.kind === "one" ? { ...(self.inline as Omit<typeof self.inline, "fallback">), value: f(self.inline.value), ...(self.inline.fallback === undefined ? {} : { fallback: f(self.inline.fallback) }) } : self.inline.kind === "many" ? { ...self.inline, values: ArrayCovariant.map(self.inline.values, f) } : self.inline), maybeNested: (self.maybeNested === null ? null : self.maybeNested === undefined ? undefined : { ...self.maybeNested, inner: f(self.maybeNested.inner) }), "quoted-name": f(self["quoted-name"]) }
 }
-
-export const ShapesCovariant: Covariant<ShapesTypeLambda> = makeCovariant<ShapesTypeLambda>(mapShapes)
 
 function reduceShapes<A, B>(self: Shapes<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.plain)
@@ -58,15 +58,13 @@ function reduceShapes<A, B>(self: Shapes<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
-export const ShapesFoldable: Foldable<ShapesTypeLambda> = makeFoldable<ShapesTypeLambda>(reduceShapes)
-
 function traverseShapes<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Shapes<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Shapes<B>> {
     return F.map(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(F.product(f(self.plain), F.map(F.product(f(self.pair[0]), f(self.pair[1])), ([v2, v3]): [B, B] => [v2, v3])), F.map(f(self.labelled[1]), (v5): readonly [label: string, value: B] => [self.labelled[0], v5])), (self.nullable === null ? F.of<B | null, R, O, E>(null) : (x7 => F.map(f(x7), (v8): B | null => v8))(self.nullable))), (self.optional === undefined ? F.of<B | undefined, R, O, E>(undefined) : (x10 => F.map(f(x10), (v11): B | undefined => v11))(self.optional))), F.map(F.map(f(self.nested.deep.deeper), (v13): { deeper: B } => ({ ...self.nested.deep, deeper: v13 })), (v14): { deep: { deeper: B } } => ({ ...self.nested, deep: v14 }))), ArrayTraversable.traverse(F)(self.list, f)), ReadonlyArrayTraversable.traverse(F)(self.matrix, x17 => ReadonlyArrayTraversable.traverse(F)(x17, f))), RecordTraversable.traverse(F)(self.dictionary, f)), RecordTraversable.traverse(F)(self.index, f)), OptionTraversable.traverse(F)(self.option, f)), (self.inline.kind === "one" ? (x22 => F.map(F.product(f(x22.value), (x22.fallback === undefined ? F.of<B | undefined, R, O, E>(undefined) : (x24 => F.map(f(x24), (v25): B | undefined => v25))(x22.fallback))), ([v23, v26]): { kind: 'one'; value: B; fallback?: B } | { kind: 'many'; values: B[] } | { kind: 'none' } => ({ ...(x22 as Omit<typeof x22, "fallback">), value: v23, ...(v26 === undefined ? {} : { fallback: v26 }) })))(self.inline) : self.inline.kind === "many" ? (x27 => F.map(ArrayTraversable.traverse(F)(x27.values, f), (v28): { kind: 'one'; value: B; fallback?: B } | { kind: 'many'; values: B[] } | { kind: 'none' } => ({ ...x27, values: v28 })))(self.inline) : F.of<{ kind: 'one'; value: B; fallback?: B } | { kind: 'many'; values: B[] } | { kind: 'none' }, R, O, E>(self.inline))), (self.maybeNested === null ? F.of<{ inner: B } | null | undefined, R, O, E>(null) : self.maybeNested === undefined ? F.of<{ inner: B } | null | undefined, R, O, E>(undefined) : (x31 => F.map(f(x31.inner), (v32): { inner: B } | null | undefined => ({ ...x31, inner: v32 })))(self.maybeNested))), f(self["quoted-name"])), ([[[[[[[[[[[[[v1, v4], v6], v9], v12], v15], v16], v18], v19], v20], v21], v30], v33], v34]): Shapes<B> => ({ ...(self as Omit<typeof self, "optional">), plain: v1, pair: v4, labelled: v6, nullable: v9, ...(v12 === undefined ? {} : { optional: v12 }), nested: v15, list: v16, matrix: v18, dictionary: v19, index: v20, option: v21, inline: v30, maybeNested: v33, "quoted-name": v34 }))
   }
 }
 
-export const ShapesTraversable: Traversable<ShapesTypeLambda> = makeTraversable<ShapesTypeLambda>(traverseShapes)
+export type Reader<R, A> = Reader_<R, A>
 
 export interface ReaderTypeLambda extends TypeLambda {
   readonly type: Reader<this["Out1"], this["Target"]>
@@ -76,7 +74,7 @@ function mapReader<R, A, B>(self: Reader<R, A>, f: (a: A) => B): Reader<R, B> {
   return { ...self, run: (...args: Parameters<(r: R) => A>) => { const r1 = self.run(...args); return f(r1) } }
 }
 
-export const ReaderCovariant: Covariant<ReaderTypeLambda> = makeCovariant<ReaderTypeLambda>(mapReader)
+export type Labelled<A> = Labelled_<A>
 
 export interface LabelledTypeLambda extends TypeLambda {
   readonly type: Labelled<this["Target"]>
@@ -86,14 +84,10 @@ function mapLabelled<A, B>(self: Labelled<A>, f: (a: A) => B): Labelled<B> {
   return { ...self, value: f(self.value) }
 }
 
-export const LabelledCovariant: Covariant<LabelledTypeLambda> = makeCovariant<LabelledTypeLambda>(mapLabelled)
-
 function reduceLabelled<A, B>(self: Labelled<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
   return b
 }
-
-export const LabelledFoldable: Foldable<LabelledTypeLambda> = makeFoldable<LabelledTypeLambda>(reduceLabelled)
 
 function traverseLabelled<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Labelled<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Labelled<B>> {
@@ -101,4 +95,18 @@ function traverseLabelled<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const LabelledTraversable: Traversable<LabelledTypeLambda> = makeTraversable<LabelledTypeLambda>(traverseLabelled)
+export const Shapes = {
+  Covariant: makeCovariant<ShapesTypeLambda>(mapShapes),
+  Foldable: makeFoldable<ShapesTypeLambda>(reduceShapes),
+  Traversable: makeTraversable<ShapesTypeLambda>(traverseShapes)
+}
+
+export const Reader = {
+  Covariant: makeCovariant<ReaderTypeLambda>(mapReader)
+}
+
+export const Labelled = {
+  Covariant: makeCovariant<LabelledTypeLambda>(mapLabelled),
+  Foldable: makeFoldable<LabelledTypeLambda>(reduceLabelled),
+  Traversable: makeTraversable<LabelledTypeLambda>(traverseLabelled)
+}

@@ -2,12 +2,14 @@
 
 import type { Applicative } from "../src/typeclass/Applicative.ts"
 import type { Corecursive } from "../src/typeclass/Corecursive.ts"
-import { type Covariant, make as makeCovariant } from "../src/typeclass/Covariant.ts"
-import { type Foldable, make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
+import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import type { Recursive } from "../src/typeclass/Recursive.ts"
-import { make as makeTraversable, type Traversable } from "../src/typeclass/Traversable.ts"
-import type { Peano } from "./Peano.ts"
+import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
+import type { Peano as Peano_ } from "./Peano.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
+
+export type Peano = Peano_
 
 export type PeanoF<X> = { type: 'Z' } | { type: 'S'; succ: X }
 
@@ -24,8 +26,6 @@ function mapPeanoF<X, B>(self: PeanoF<X>, f: (a: X) => B): PeanoF<B> {
   }
 }
 
-export const PeanoFCovariant: Covariant<PeanoFTypeLambda> = makeCovariant<PeanoFTypeLambda>(mapPeanoF)
-
 function reducePeanoF<X, B>(self: PeanoF<X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "S":
@@ -34,8 +34,6 @@ function reducePeanoF<X, B>(self: PeanoF<X>, b: B, f: (b: B, a: X) => B): B {
   }
   return b
 }
-
-export const PeanoFFoldable: Foldable<PeanoFTypeLambda> = makeFoldable<PeanoFTypeLambda>(reducePeanoF)
 
 function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: PeanoF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, PeanoF<B>> {
@@ -48,8 +46,13 @@ function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const PeanoFTraversable: Traversable<PeanoFTypeLambda> = makeTraversable<PeanoFTypeLambda>(traversePeanoF)
+export const PeanoF = {
+  Covariant: makeCovariant<PeanoFTypeLambda>(mapPeanoF),
+  Foldable: makeFoldable<PeanoFTypeLambda>(reducePeanoF),
+  Traversable: makeTraversable<PeanoFTypeLambda>(traversePeanoF)
+}
 
-export const PeanoRecursive: Recursive<Peano, PeanoFTypeLambda> = { F: PeanoFCovariant, project: t => t }
-
-export const PeanoCorecursive: Corecursive<Peano, PeanoFTypeLambda> = { F: PeanoFCovariant, embed: t => t }
+export const Peano = {
+  Recursive: { F: PeanoF.Covariant, project: t => t } satisfies Recursive<Peano, PeanoFTypeLambda> as Recursive<Peano, PeanoFTypeLambda>,
+  Corecursive: { F: PeanoF.Covariant, embed: t => t } satisfies Corecursive<Peano, PeanoFTypeLambda> as Corecursive<Peano, PeanoFTypeLambda>
+}

@@ -35,8 +35,19 @@ Run the tool over your sources:
 npx @markandrus/effect-derive src/*.ts
 ```
 
-It writes `List.derived.ts` beside `List.ts`, exporting `ListTypeLambda`,
-`ListCovariant`, `ListFoldable` and `ListTraversable`:
+It writes `List.derived.ts` beside `List.ts`. That file exports
+`ListTypeLambda` and a `List` object holding the instances; it also exports
+the `List` type again, so one import gives you both:
+
+```ts
+import { List } from './List.derived.ts'
+
+const xs: List<number> = { type: 'Cons', head: 1, tail: { type: 'Nil' } }
+List.Covariant.map(xs, n => n + 1)
+List.Foldable.reduce(xs, 0, (sum, n) => sum + n)
+```
+
+The generated code:
 
 ```ts
 function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
@@ -48,7 +59,11 @@ function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
   }
 }
 
-export const ListCovariant: Covariant<ListTypeLambda> = makeCovariant<ListTypeLambda>(mapList)
+export const List = {
+  Covariant: makeCovariant<ListTypeLambda>(mapList),
+  Foldable: makeFoldable<ListTypeLambda>(reduceList),
+  Traversable: makeTraversable<ListTypeLambda>(traverseList)
+}
 ```
 
 The output is plain code that the TypeScript compiler checks like any other.
@@ -94,7 +109,7 @@ repeat the tag to get both:
 export type Either<L, R> = Left<L> | Right<R>
 ```
 
-This exports `EitherCovariant` (right-biased) and `EitherOverLCovariant`
+This exports `Either.Covariant` (right-biased) and `EitherOverL.Covariant`
 (left-biased), and likewise for the other classes.
 
 ### Supplying an instance
@@ -111,7 +126,8 @@ export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 ```
 
 The syntax is `@instance <Class>[, <Class>] <Type> [over <Param>] from "<module>#<export>"`.
-A relative module is resolved from the annotated file. The export must have
+A relative module is resolved from the annotated file. The export may be a
+dotted path into an exported object, such as `"./Maybe.derived.ts#Maybe.Covariant"`. It must have
 the named classes' methods (`map`, `reduce`, `traverse`). An `@instance` tag
 applies to every derivation in its file, and takes precedence over built-in
 instances and derived helpers.
@@ -158,14 +174,14 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 ```
 
-along with `ExprFCovariant`, `ExprFFoldable`, `ExprFTraversable`,
-`ExprRecursive` and `ExprCorecursive`. A fold is then one function per pass,
+along with `ExprF.Covariant`, `ExprF.Foldable`, `ExprF.Traversable`,
+`Expr.Recursive` and `Expr.Corecursive`. A fold is then one function per pass,
 with no hand-written recursion:
 
 ```ts
 import { cata } from '@markandrus/effect-derive/typeclass/Recursive'
 
-const freeVariables = cata(ExprRecursive<unknown>())<ReadonlySet<string>>(e => {
+const freeVariables = cata(Expr.Recursive<unknown>())<ReadonlySet<string>>(e => {
   switch (e.type) {
     case 'Var':
       return new Set([e.name])
@@ -173,7 +189,7 @@ const freeVariables = cata(ExprRecursive<unknown>())<ReadonlySet<string>>(e => {
       return new Set([...e.value, ...[...e.body].filter(name => name !== e.name)])
     default:
       // Every other node: the union of whatever its children found.
-      return ExprFFoldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
+      return ExprF.Foldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
   }
 })
 ```
