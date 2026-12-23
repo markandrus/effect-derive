@@ -261,7 +261,7 @@ export class Emitter {
 
   /** An expression for the function that maps, reduces or traverses through `target`. */
   private callee(cls: Class, target: Target, node: Node, s: Scope): string {
-    const instance = this.instance(cls, target)
+    const instance = this.instance(cls, target, node)
     if (instance != null) return cls === 'Traversable' ? `${instance}.traverse(F)` : `${instance}.${methods[cls]}`
 
     if (target.local != null) {
@@ -279,7 +279,7 @@ export class Emitter {
     )
   }
 
-  private instance(cls: Class, target: Target): string | undefined {
+  private instance(cls: Class, target: Target, node: Node): string | undefined {
     for (const tag of this.options.instanceTags) {
       if (!tag.classes.includes(cls) || tag.typeName !== target.typeName) continue
       if (tag.over == null ? !target.isLastParam : tag.over !== target.paramName) continue
@@ -295,7 +295,13 @@ export class Emitter {
     if (target.typeName === 'Option' && !/[\\/]effect[\\/]/.test(target.sourcePath ?? '')) return undefined
     const name = `${entry[1]}${cls}`
     this.out.addNamed(this.runtime(entry[0]), name)
-    return name
+    if (target.typeName !== 'Record') return name
+
+    // A Record instance is a function of the key type, which is the first type argument or the index signature's.
+    const keyNode = Node.isTypeReference(node)
+      ? node.getTypeArguments()[0]
+      : node.getFirstDescendantByKind(SyntaxKind.IndexSignature)?.getKeyTypeNode()
+    return `${name}<${keyNode == null ? 'string' : this.inText(keyNode)}>()`
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------

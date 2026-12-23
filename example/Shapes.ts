@@ -16,6 +16,7 @@ export type Shapes<A> = {
   list: A[]
   matrix: ReadonlyArray<ReadonlyArray<A>>
   dictionary: Record<string, A>
+  axes: Record<'x' | 'y', A>
   index: { [key: string]: A }
   option: Option.Option<A>
   inline: { kind: 'one'; value: A; fallback?: A } | { kind: 'many'; values: A[] } | { kind: 'none' }

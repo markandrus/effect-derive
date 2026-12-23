@@ -1,3 +1,4 @@
+import type { ReadonlyArrayTypeLambda } from 'effect/Array'
 import type { Kind, TypeLambda } from 'effect/HKT'
 
 import type { Applicative } from '../typeclass/Applicative.ts'
@@ -7,10 +8,6 @@ import { type Traversable, make as makeTraversable } from '../typeclass/Traversa
 
 export interface ArrayTypeLambda extends TypeLambda {
   readonly type: Array<this['Target']>
-}
-
-export interface ReadonlyArrayTypeLambda extends TypeLambda {
-  readonly type: ReadonlyArray<this['Target']>
 }
 
 const map = <A, B>(self: ReadonlyArray<A>, f: (a: A) => B): Array<B> => self.map(a => f(a))
@@ -39,6 +36,7 @@ export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTyp
 export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduce)
 export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverse)
 
+// ReadonlyArray uses Effect's own TypeLambda, so these work wherever an instance for it is expected.
 export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> = makeCovariant<ReadonlyArrayTypeLambda>(map)
 export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFoldable<ReadonlyArrayTypeLambda>(reduce)
 export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> = makeTraversable<ReadonlyArrayTypeLambda>(

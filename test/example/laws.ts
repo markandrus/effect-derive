@@ -16,7 +16,9 @@ import { Product } from '../../example/Product.derived.ts'
 import { RoseTree } from '../../example/RoseTree.derived.ts'
 import { Labelled, Reader, Shapes } from '../../example/Shapes.derived.ts'
 import { Sum } from '../../example/Sum.derived.ts'
+import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionApplicative } from '../../src/instances/Option.ts'
+import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { checkLaws } from '../laws.ts'
 
@@ -31,6 +33,7 @@ const shapes: Shapes<number> = {
   list: [8, 9],
   matrix: [[10], [], [11, 12]],
   dictionary: { a: 13, b: 14 },
+  axes: { x: 21, y: 22 },
   index: { c: 15 },
   option: Option.some(16),
   inline: { kind: 'one', value: 17, fallback: 18 },
@@ -49,6 +52,24 @@ const sparse: Shapes<number> = {
 delete sparse.optional
 
 describe('laws', () => {
+  test('built-in Record, at a fixed key type', () => {
+    type K = 'x' | 'y'
+    const instances = { Covariant: RecordCovariant<K>(), Foldable: RecordFoldable<K>(), Traversable: RecordTraversable<K>() }
+    checkLaws(instances, { x: 1, y: 2 })
+    const doubled: Record<K, number> = RecordCovariant<K>().map((n: number) => n * 2)({ x: 1, y: 2 })
+    assert.deepStrictEqual(doubled, { x: 2, y: 4 })
+  })
+
+  test('built-in ReadonlyArray, on the TypeLambda from effect/Array', () => {
+    const instances = {
+      Covariant: ReadonlyArrayCovariant,
+      Foldable: ReadonlyArrayFoldable,
+      Traversable: ReadonlyArrayTraversable
+    }
+    checkLaws(instances, [])
+    checkLaws(instances, [1, 2, 3])
+  })
+
   test('Maybe', () => {
     const instances = { Covariant: Maybe.Covariant, Foldable: Maybe.Foldable, Traversable: Maybe.Traversable }
     checkLaws(instances, { type: 'Nothing' })
@@ -162,9 +183,9 @@ describe('laws', () => {
 
     assert.deepStrictEqual(
       toArray(Shapes.Foldable)(shapes),
-      Array.from({ length: 20 }, (_, i) => i + 1)
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 20]
     )
-    assert.deepStrictEqual(toArray(Shapes.Foldable)(sparse), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 20])
+    assert.deepStrictEqual(toArray(Shapes.Foldable)(sparse), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 20])
     assert.ok(!('optional' in Shapes.Covariant.map(sparse, n => n + 1)), 'an absent optional field stays absent')
   })
 
