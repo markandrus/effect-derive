@@ -3,12 +3,19 @@ import { describe, test } from 'node:test'
 
 import * as Option from 'effect/Option'
 
+import { type EvenF, EvenInstances } from '../../example/EvenOdd.derived.ts'
+import type { Even } from '../../example/EvenOdd.ts'
 import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
+import { type JsonF, JsonFInstances, JsonInstances } from '../../example/Json.derived.ts'
+import type { Json } from '../../example/Json.ts'
 import { ListInstances } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
 import { PeanoInstances } from '../../example/Peano.derived.ts'
 import type { Peano } from '../../example/Peano.ts'
+import { TermFInstances, type TermF_Stmt, TermInstances } from '../../example/Stmt.derived.ts'
+import type { Term } from '../../example/Stmt.ts'
+import { StreamInstances } from '../../example/Stream.derived.ts'
 import { OptionApplicative, OptionCovariant } from '../../src/instances/Option.ts'
 import { ana } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
@@ -192,5 +199,113 @@ describe('Expr', () => {
     )
     assert.strictEqual(evaluate(countdown(3))({}), -0)
     assert.strictEqual(toArray(ExprInstances.Foldable)(countdown(3)).length, 4)
+  })
+})
+
+describe('Json, a union without a tag', () => {
+  const json: Json = { name: 'x', tags: ['a', 1, null], nested: { deep: [[2, true]], n: 3 } }
+
+  test('depth with cata', () => {
+    const depth = cata(JsonInstances.Recursive)<number>(layer =>
+      layer === null || typeof layer !== 'object' ? 0 : 1 + JsonFInstances.Foldable.reduce(layer, 0, Math.max)
+    )
+    assert.strictEqual(depth(json), 4)
+    assert.strictEqual(depth('flat'), 0)
+  })
+
+  test('counting the numbers with cata', () => {
+    // A layer that is a number is a JSON number; the counts of its children are only ever inside an array or object.
+    const numbers = cata(JsonInstances.Recursive)<number>(layer =>
+      typeof layer === 'number' ? 1 : JsonFInstances.Foldable.reduce(layer, 0, (sum, n) => sum + n)
+    )
+    assert.strictEqual(numbers(json), 3)
+  })
+
+  test('building one with ana', () => {
+    const build = ana(JsonInstances.Corecursive)<number>(
+      (n): JsonF<number> => (n === 0 ? null : n % 2 === 0 ? [n - 1, n - 1] : { half: n - 1 })
+    )
+    assert.deepStrictEqual(build(3), { half: [{ half: null }, { half: null }] })
+  })
+})
+
+describe('Even and Odd, whose recursion goes through each other', () => {
+  const even: Even<number> = {
+    type: 'SuccEven',
+    head: 1,
+    tail: { type: 'SuccOdd', head: 2, tail: { type: 'SuccEven', head: 3, tail: { type: 'SuccOdd', head: 4, tail: { type: 'Zero' } } } }
+  }
+
+  test('length and sum with cata: one layer is an Even and the Odd inside it', () => {
+    const length = cata(EvenInstances.Recursive<number>())<number>(layer => (layer.type === 'Zero' ? 0 : 2 + layer.tail.tail))
+    const sum = cata(EvenInstances.Recursive<number>())<number>(layer =>
+      layer.type === 'Zero' ? 0 : layer.head + layer.tail.head + layer.tail.tail
+    )
+    assert.strictEqual(length(even), 4)
+    assert.strictEqual(sum(even), 10)
+  })
+
+  test('from an array with ana', () => {
+    const fromArray = ana(EvenInstances.Corecursive<number>())<ReadonlyArray<number>>(
+      (as): EvenF<number, ReadonlyArray<number>> =>
+        as.length < 2
+          ? { type: 'Zero' }
+          : { type: 'SuccEven', head: as[0], tail: { type: 'SuccOdd', head: as[1], tail: as.slice(2) } }
+    )
+    assert.deepStrictEqual(fromArray([1, 2, 3, 4]), even)
+  })
+})
+
+describe('Term and Stmt, whose recursion goes through each other', () => {
+  // do { let x = 1 + y; if (x) { let z = w } } then x + z
+  const term: Term = {
+    type: 'Do',
+    body: [
+      { type: 'Let', name: 'x', value: { type: 'Add', left: { type: 'Num', value: 1 }, right: { type: 'Var', name: 'y' } } },
+      { type: 'If', test: { type: 'Var', name: 'x' }, then: [{ type: 'Let', name: 'z', value: { type: 'Var', name: 'w' } }] }
+    ],
+    result: { type: 'Add', left: { type: 'Var', name: 'x' }, right: { type: 'Var', name: 'z' } }
+  }
+
+  test('names with cata: the algebra walks the statements of a layer itself', () => {
+    type Names = ReadonlyArray<string>
+    // Statements are not folded for us: they are part of the layer, with a result wherever they held a Term.
+    const inStmt = (stmt: TermF_Stmt<Names>): Names =>
+      stmt.type === 'Let' ? [stmt.name, ...stmt.value] : [...stmt.test, ...stmt.then.flatMap(inStmt)]
+
+    const names = cata(TermInstances.Recursive)<Names>(layer => {
+      switch (layer.type) {
+        case 'Var':
+          return [layer.name]
+        case 'Do':
+          return [...layer.body.flatMap(inStmt), ...layer.result]
+        default:
+          return TermFInstances.Foldable.reduce(layer, [] as Names, (all, more) => [...all, ...more])
+      }
+    })
+    assert.deepStrictEqual(names(term), ['x', 'y', 'x', 'z', 'w', 'x', 'z'])
+  })
+
+  test('counting terms with cata: the derived Foldable reaches the terms inside statements', () => {
+    const count = cata(TermInstances.Recursive)<number>(layer => TermFInstances.Foldable.reduce(layer, 1, (n, m) => n + m))
+    assert.strictEqual(count(term), 9)
+  })
+})
+
+describe('Stream, which is infinite', () => {
+  const naturals = ana(StreamInstances.Corecursive<number>())<number>(n => ({ head: n, tail: () => n + 1 }))
+
+  test('ana is lazy, and walking the result does not grow the stack', () => {
+    let stream = naturals(0)
+    assert.strictEqual(stream.tail().tail().head, 2)
+    for (let i = 0; i < 100_000; i++) stream = stream.tail()
+    assert.strictEqual(stream.head, 100_000)
+  })
+
+  test('cata is lazy too, when its result is', () => {
+    const take = cata(StreamInstances.Recursive<number>())<(n: number) => Array<number>>(
+      layer => n => (n === 0 ? [] : [layer.head, ...layer.tail()(n - 1)])
+    )
+    assert.deepStrictEqual(take(naturals(5))(3), [5, 6, 7])
   })
 })

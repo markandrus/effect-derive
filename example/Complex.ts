@@ -2,11 +2,14 @@ import type * as Option from 'effect/Option'
 
 /** One field for each kind of shape the deriver understands. */
 // @derive Covariant, Foldable, Traversable
+// @allow nullable-hole
 export type Complex<A> = {
   plain: A
   untouched: string
   pair: [A, A]
   labelled: readonly [label: string, value: A]
+  nonEmpty: readonly [A, ...A[]]
+  variadic: [first: string, ...middle: A[], last: A]
   nullable: A | null
   optional?: A
   nested: { deep: { deeper: A } }
@@ -18,10 +21,14 @@ export type Complex<A> = {
   option: Option.Option<A>
   inline: { kind: 'one'; value: A; fallback?: A } | { kind: 'many'; values: A[] } | { kind: 'none' }
   maybeNested: { inner: A } | null | undefined
+  structural: string | A[] | { boxed: A }
+  intersection: Meta & Labelled<A> & { extra: A }
   'quoted-name': A
 }
 
-/** A function result is fine for Covariant, and rules out Foldable and Traversable. */
+export type Meta = { id: number }
+
+/** The result of a function that takes parameters is fine for Covariant, and rules out Foldable and Traversable. */
 // @derive Covariant
 export type Reader<R, A> = { run: (r: R) => A }
 

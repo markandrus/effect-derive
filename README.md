@@ -80,11 +80,14 @@ Given the type parameter to derive over (the "hole"), each field may be:
 |:--------------------------------------- |:----------------------------------------- |
 | the hole, or anything without it        | `A`, `string`                             |
 | a nested object                         | `{ deep: { deeper: A } }`                 |
-| a tuple                                 | `[A, A]`, `readonly [label: string, A]`   |
-| nullable or optional                    | `A \| null`, `value?: A`                  |
+| a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`, `[string, ...A[], A]` |
+| nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
 | a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
+| a union without a tag                   | `string \| A[] \| { value: A }`           |
+| an intersection of object types         | `Meta & { value: A }`                     |
 | an array, record or Effect `Option`     | `A[]`, `Record<string, A>`, `Option<A>`   |
 | another of your generic types           | `Tree<NonEmptyList<A>>`                   |
+| a function without parameters           | `() => Stream<A>`                         |
 | a function result (Covariant only)      | `(r: R) => A`                             |
 
 These compose freely. Type aliases and interfaces are both supported, as are
@@ -95,6 +98,15 @@ types, and recursion at a different type argument (`PerfectTree<[A, A]>`). See
 
 When a field refers to another of your generic types, the tool derives a
 private helper for it in the same file. No registration is needed.
+
+A function without parameters is left uncalled by `map`, which returns a new
+function. `reduce` and `traverse` call it; `traverse` hands back a function
+that returns what it found. See [example/Stream.ts](example/Stream.ts).
+
+In an intersection, every member must be an object type, an interface or an
+alias of one. No property that mentions the hole may be in two members, and at
+most one member that mentions the hole may be a reference to another type
+(`Meta & Named<A> & { value: A }`); write the others out.
 
 Anything else is an error that names the offending type and its location;
 the tool never skips a field it does not understand.
@@ -114,6 +126,25 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 This exports TheseInstances and TheseTypeLambda (over `B`), and
 TheseLeftInstances and TheseLeftTypeLambda (over `A`). `as` may also rename
 the first hole.
+
+### A hole that may be null
+
+A field whose type is the hole itself or `null`, such as `A | null`,
+`A | undefined` or `value?: A`, is not a lawful functor position: when `f`
+returns `null`, a later `map` skips that value, so mapping twice differs from
+mapping once with the composed function. Such a field is an error unless the
+type opts in:
+
+```ts
+// @derive Covariant
+// @allow nullable-hole
+export type Cell<A> = { value: A | null }
+```
+
+Fields where something else is nullable, like `Tree<A> | null` or
+`values?: A[]`, are lawful and need nothing. The same rule holds for the
+recursive position of a base functor (`next: List | null`), and the directive
+on the type carries over to it.
 
 ### Supplying an instance
 
@@ -146,6 +177,20 @@ Override it with `@discriminator`:
 // @discriminator id
 export type Foo<A> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A }
 ```
+
+A union whose members are not all objects is told apart by what its members
+are at runtime instead: `null`, `undefined`, the primitives by `typeof`, and
+arrays and tuples by `Array.isArray`. What is left must be one object type, or
+several that have a tag.
+
+```ts
+// @derive BaseFunctor, Recursive, Corecursive
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+```
+
+Two members that would pass the same test are an error, unless neither
+mentions the hole. So is a member that is the hole itself (`A | string`): at
+runtime an `A` could be anything.
 
 Recursion schemes
 -----------------
@@ -205,6 +250,31 @@ pretty-printer written with `para`, Fibonacci with `histo`, and unfolding with
 `typeclass/Corecursive`. `Recursive` is not tied to derived types: a `number`
 unrolls into Option, for instance.
 
+When the recursion goes through other types, each of them gets a copy in
+which it is cut as well:
+
+```ts
+// @derive BaseFunctor, Recursive, Corecursive
+export type Even<A> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: Odd<A> }
+
+export type Odd<A> = { type: 'SuccOdd'; head: A; tail: Even<A> }
+```
+
+generates
+
+```ts
+export type EvenF<A, X> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: EvenF_Odd<A, X> }
+
+export type EvenF_Odd<A, X> = { type: 'SuccOdd'; head: A; tail: X }
+```
+
+One layer of Even is then an Even together with the Odd inside it, and an
+algebra handles both. The types of such a family must all have the same type
+parameters and refer to one another at exactly those. Types that do not lead
+back to the annotated one are left as they are.
+[example/Stmt.ts](example/Stmt.ts) has terms that contain statements that
+contain terms.
+
 Command line
 ------------
 
@@ -228,18 +298,17 @@ Limitations
 
 - The recursion is on the call stack. Mapping a 200,000-element linked list
   overflows it; trees of ordinary depth are fine.
-- `A | null` is not a lawful functor when `A` can itself be `null`: the two
-  cannot be told apart, so `map` leaves such a value alone. The same holds for
-  `undefined` and optional fields.
 - A hole in a function parameter is rejected; Contravariant and Invariant are
   not derived.
+- `reduce` and `traverse` call a function without parameters once for each
+  time they are run, and `map` wraps it without remembering its result.
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected.
 - Type parameters with constraints are not supported, and Effect's TypeLambda
   encoding limits a type to three type parameters (two, for a base functor).
-- Intersections, mapped types, conditional types and rest elements are not
-  understood where they mention the hole.
-- The base functor of a mutually recursive family replaces only the type's
-  own recursive occurrences.
+- Mapped types, conditional types, optional tuple elements and unions inside
+  intersections are not understood where they mention the hole.
+- An interface is taken to be an object when telling the members of a union
+  apart, also when it describes a function or extends an array type.
 
 Developing
 ----------

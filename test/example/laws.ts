@@ -9,11 +9,15 @@ import { ComplexInstances, LabelledInstances, ReaderInstances } from '../../exam
 import type { Complex } from '../../example/Complex.ts'
 import { EvenInstances, OddInstances } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
+import { NestedInstances } from '../../example/Json.derived.ts'
+import type { Nested } from '../../example/Json.ts'
 import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
 import { PerfectTreeInstances } from '../../example/PerfectTree.derived.ts'
 import type { PerfectTree } from '../../example/PerfectTree.ts'
 import { RoseTreeInstances } from '../../example/RoseTree.derived.ts'
+import { LazyListInstances, StreamInstances } from '../../example/Stream.derived.ts'
+import type { LazyList, Stream } from '../../example/Stream.ts'
 import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.ts'
 import type { These } from '../../example/These.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
@@ -27,6 +31,8 @@ const complex: Complex<number> = {
   untouched: 'same',
   pair: [2, 3],
   labelled: ['label', 4],
+  nonEmpty: [23, 24, 25],
+  variadic: ['first', 26, 27, 28],
   nullable: 5,
   optional: 6,
   nested: { deep: { deeper: 7 } },
@@ -38,15 +44,20 @@ const complex: Complex<number> = {
   option: Option.some(16),
   inline: { kind: 'one', value: 17, fallback: 18 },
   maybeNested: { inner: 19 },
+  structural: [29, 30],
+  intersection: { id: 1, label: 'both', value: 31, extra: 32 },
   'quoted-name': 20
 }
 
 const sparse: Complex<number> = {
   ...complex,
+  nonEmpty: [23],
+  variadic: ['first', 28],
   nullable: null,
   option: Option.none(),
   inline: { kind: 'many', values: [17, 18] },
-  maybeNested: undefined
+  maybeNested: undefined,
+  structural: { boxed: 29 }
 }
 // biome-ignore lint/performance/noDelete: the test is about a key that is absent, not one set to undefined
 delete sparse.optional
@@ -113,6 +124,7 @@ describe('laws', () => {
       tail: { type: 'SuccOdd', head: 2, tail: { type: 'Zero' } }
     }
     checkLaws(EvenInstances, even)
+    checkLaws(OddInstances, { type: 'SuccOdd', head: 2, tail: even })
     assert.deepStrictEqual(toArray(OddInstances.Foldable)({ type: 'SuccOdd', head: 2, tail: even }), [2, 1, 2])
   })
 
@@ -137,16 +149,64 @@ describe('laws', () => {
   test('Complex covers every kind of field', () => {
     checkLaws(ComplexInstances, complex)
     checkLaws(ComplexInstances, sparse)
+    checkLaws(ComplexInstances, { ...complex, structural: 'neither an array nor a box' })
 
     assert.deepStrictEqual(
       toArray(ComplexInstances.Foldable)(complex),
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 20]
+      [1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 29, 30, 31, 32, 20]
     )
     assert.deepStrictEqual(
       toArray(ComplexInstances.Foldable)(sparse),
-      [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 20]
+      [1, 2, 3, 4, 23, 28, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 29, 31, 32, 20]
     )
     assert.ok(!('optional' in ComplexInstances.Covariant.map(sparse, n => n + 1)), 'an absent optional field stays absent')
+
+    const mapped = ComplexInstances.Covariant.map(complex, n => n * 2)
+    assert.deepStrictEqual(mapped.variadic, ['first', 52, 54, 56])
+    assert.deepStrictEqual(mapped.intersection, { id: 1, label: 'both', value: 62, extra: 64 })
+  })
+
+  test('Nested is a union without a tag, told apart by what its members are at runtime', () => {
+    const nested: Nested<number> = [{ leaf: 1 }, [], null, [[{ leaf: 2 }], { leaf: 3 }]]
+    for (const sample of [nested, { leaf: 1 }, null, []]) checkLaws(NestedInstances, sample)
+    assert.deepStrictEqual(toArray(NestedInstances.Foldable)(nested), [1, 2, 3])
+    assert.deepStrictEqual(
+      NestedInstances.Covariant.map(nested, n => [n]),
+      [{ leaf: [1] }, [], null, [[{ leaf: [2] }], { leaf: [3] }]]
+    )
+  })
+
+  describe('functions without parameters', () => {
+    const fromArray = <A>(as: ReadonlyArray<A>, calls = { n: 0 }, i = 0): LazyList<A> =>
+      i === as.length ? { type: 'Nil' } : { type: 'Cons', head: as[i], tail: () => (calls.n++, fromArray(as, calls, i + 1)) }
+    const force = toArray(LazyListInstances.Foldable)
+
+    test('LazyList: reduce and traverse call them, map does not', () => {
+      checkLaws(LazyListInstances, fromArray<number>([]), force)
+      checkLaws(LazyListInstances, fromArray([1, 2, 3]), force)
+
+      const calls = { n: 0 }
+      const mapped = LazyListInstances.Covariant.map(fromArray([1, 2, 3], calls), n => n * 2)
+      assert.strictEqual(calls.n, 0)
+      assert.deepStrictEqual(force(mapped), [2, 4, 6])
+      assert.strictEqual(calls.n, 3)
+
+      const traversed = LazyListInstances.Traversable.traverse(OptionApplicative)(fromArray([1, 2, 3], calls), n =>
+        Option.some(n + 1)
+      )
+      assert.strictEqual(calls.n, 6, 'traverse calls every tail once')
+      assert.deepStrictEqual(Option.map(traversed, force), Option.some([2, 3, 4]))
+      assert.strictEqual(calls.n, 6, 'and the functions it hands back only return what it found')
+    })
+
+    test('Stream: map is lazy on an infinite structure, and walking it does not grow the stack', () => {
+      const from = (n: number): Stream<number> => ({ head: n, tail: () => from(n + 1) })
+      let stream = StreamInstances.Covariant.map(from(0), n => n * 2)
+      assert.strictEqual(stream.head, 0)
+      assert.strictEqual(stream.tail().tail().head, 4)
+      for (let i = 0; i < 100_000; i++) stream = stream.tail()
+      assert.strictEqual(stream.head, 200_000)
+    })
   })
 
   test('an interface', () => {

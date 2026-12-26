@@ -34,24 +34,22 @@ const g = (s: string): number => s.length
  */
 export function checkLaws<F extends TypeLambda, R, O, E>(
   { Covariant, Foldable, Traversable }: Instances<F>,
-  sample: Kind<F, R, O, E, number>
+  sample: Kind<F, R, O, E, number>,
+  /** What to compare of two structures, for those that hold functions: the functions must be called first. */
+  view: <A>(structure: Kind<F, R, O, E, A>) => unknown = structure => structure
 ): void {
+  assert.deepStrictEqual(view(Covariant.map(sample, a => a)), view(sample), 'identity')
   assert.deepStrictEqual(
-    Covariant.map(sample, a => a),
-    sample,
-    'identity'
-  )
-  assert.deepStrictEqual(
-    Covariant.map(Covariant.map(sample, f), g),
-    Covariant.map(sample, a => g(f(a))),
+    view(Covariant.map(Covariant.map(sample, f), g)),
+    view(Covariant.map(sample, a => g(f(a)))),
     'composition'
   )
-  assert.deepStrictEqual(Covariant.map(f)(sample), Covariant.map(sample, f), 'data-last map')
+  assert.deepStrictEqual(view(Covariant.map(f)(sample)), view(Covariant.map(sample, f)), 'data-last map')
 
   if (Traversable != null) {
     assert.deepStrictEqual(
-      Traversable.traverse(IdentityApplicative)(sample, f),
-      Covariant.map(sample, f),
+      view(Traversable.traverse(IdentityApplicative)(sample, f)),
+      view(Covariant.map(sample, f)),
       'map is traverse in Identity'
     )
   }

@@ -1,9 +1,9 @@
 import * as path from 'node:path'
 
-import { type Identifier, Node, type Project, type SourceFile, SyntaxKind, type TypeNode } from 'ts-morph'
+import { type Identifier, Node, type Project, type SourceFile, SyntaxKind } from 'ts-morph'
 
 import { Out } from './Out.ts'
-import type { Decl, Derivation, Shape, Target } from './Shape.ts'
+import type { Decl, Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
 import {
   type Analyzer,
   DeriveError,
@@ -84,9 +84,9 @@ function orUndefined(type: string): string {
   return /=>|\?/.test(type) ? `(${type}) | undefined` : `${type} | undefined`
 }
 
-/** Tests for the nullish members of a Nullable, and the literal to produce for each. */
-function nullChecks(x: string, nulls: Array<'null' | 'undefined'>): Array<[test: string, literal: string]> {
-  return nulls.map(literal => [`${x} === ${literal}`, literal])
+/** A value known to be one of `kinds`, as an expression: the literal when there is only one, otherwise `x`. */
+function unchanged(x: string, kinds: Array<RuntimeKind>): string {
+  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : x
 }
 
 function fresh(base: string, taken: Array<string>): string {
@@ -175,17 +175,18 @@ export class Emitter {
     const late = (entry: { members: Array<string> }): boolean => entry.members.some(m => /^(Rec|Corec)ursive: /.test(m))
     const entries = [...this.objects].sort(([, a], [, b]) => Number(late(a)) - Number(late(b)))
     for (const [name, { members }] of entries) {
-      this.out.declare(name)
+      this.out.declare(name, 'value')
       this.out.chunks.push(`export const ${name} = {\n${members.map(m => `  ${m}`).join(',\n')}\n}`)
     }
     this.objects = new Map()
   }
 
   /** Make every name used by a piece of type syntax available in the generated file. */
-  private importNamesIn(node: Node, out = this.out): void {
+  private importNamesIn(node: Node, out = this.out, except?: Map<Node, unknown>): void {
     const visit = (n: Node): void => {
-      if (Node.isTypeReference(n)) this.importName(leftmost(n.getTypeName()), out)
-      else if (Node.isTypeQuery(n)) this.importName(leftmost(n.getExprName()), out)
+      if (Node.isTypeReference(n)) {
+        if (!except?.has(resolveDeclaration(n.getTypeName())!)) this.importName(leftmost(n.getTypeName()), out)
+      } else if (Node.isTypeQuery(n)) this.importName(leftmost(n.getExprName()), out)
       n.forEachChild(visit)
     }
     visit(node)
@@ -300,7 +301,7 @@ export class Emitter {
     if (this.done.has(id)) return name
     this.done.add(id)
 
-    this.out.declare(name)
+    this.out.declare(name, 'value', false)
     this.importDecl(d.decl)
     const s = this.scope(d)
     const params = d.params.join(', ')
@@ -376,13 +377,16 @@ export class Emitter {
   }
 
   /**
-   * The value to spread when rebuilding a struct. Optional fields that are rebuilt are hidden from its type first:
-   * otherwise the result would be typed as possibly keeping the old value.
+   * The value to spread when rebuilding a struct. Optional fields that are rebuilt are hidden from its type first, as
+   * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
+   * keeping the old value.
    */
   private spread(shape: Extract<Shape, { kind: 'Struct' }>, x: string): string {
-    const optional = shape.fields.filter(field => field.optional && field.shape.kind !== 'Const')
-    if (optional.length === 0) return x
-    return `(${x} as Omit<typeof ${x}, ${optional.map(field => JSON.stringify(field.name)).join(' | ')}>)`
+    const rebuilt = shape.fields.flatMap(field => {
+      if (field.name == null) return [`keyof ${this.inText(field.node)}`]
+      return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
+    })
+    return rebuilt.length === 0 ? x : `(${x} as Omit<typeof ${x}, ${rebuilt.join(' | ')}>)`
   }
 
   /**
@@ -394,6 +398,36 @@ export class Emitter {
     const v = this.local(s, 'x')
     const e = k(v)
     return e == null ? null : `(${v} => ${body(e)})(${x})`
+  }
+
+  /** A test for `x` being one of `kinds` at runtime, or with `negate` none of them. */
+  private is(x: string, kinds: Array<RuntimeKind>, negate = false): string {
+    const eq = negate ? '!==' : '==='
+    const tests = kinds.map(kind => {
+      if (kind === 'null' || kind === 'undefined') return `${x} ${eq} ${kind}`
+      if (kind !== 'array') return `typeof ${x} ${eq} ${JSON.stringify(kind)}`
+      // Array.isArray does not narrow readonly arrays; this is the same function, typed so that it does.
+      this.out.addNamed(this.runtime('instances/Array'), 'isArray')
+      return `${negate ? '!' : ''}isArray(${x})`
+    })
+    return negate ? tests.join(' && ') : tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`
+  }
+
+  /**
+   * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
+   * needs to be told their types again.
+   */
+  private elems(shape: Extract<Shape, { kind: 'Tuple' }>, x: string): Array<string> {
+    const n = shape.elems.length
+    const rest = shape.elems.findIndex(elem => elem.rest)
+    return shape.elems.map((elem, i) => {
+      if (rest < 0 || i < rest) return `${x}[${i}]`
+      const from =
+        i === rest
+          ? `${x}.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')})`
+          : `${x}[${x}.length - ${n - i}]`
+      return `(${from} as ${this.inText(elem.node)})`
+    })
   }
 
   // map ---------------------------------------------------------------------------------------------------------------
@@ -410,6 +444,11 @@ export class Emitter {
       case 'Struct': {
         const parts: Array<string> = []
         for (const field of shape.fields) {
+          if (field.name == null) {
+            // Spread first: it may carry stale copies of the fields that follow.
+            parts.unshift(`...${this.map(field.shape, x, s) ?? x}`)
+            continue
+          }
           const fx = access(x, field.name)
           const e = this.map(field.shape, fx, s)
           if (e == null) continue
@@ -421,17 +460,19 @@ export class Emitter {
       }
 
       case 'Tuple': {
-        const elems = shape.elems.map((elem, i) => this.map(elem, `${x}[${i}]`, s))
+        const xs = this.elems(shape, x)
+        const elems = shape.elems.map((elem, i) => this.map(elem.shape, xs[i], s))
         if (elems.every(e => e == null)) return null
-        return `([${elems.map((e, i) => e ?? `${x}[${i}]`).join(', ')}] satisfies ${this.outText(shape.node, s)})`
+        const items = elems.map((e, i) => `${shape.elems[i].rest ? '...' : ''}${e ?? xs[i]}`)
+        return `([${items.join(', ')}] satisfies ${this.outText(shape.node, s)})`
       }
 
-      case 'Nullable': {
-        const e = this.map(shape.inner, x, s)
-        if (e == null) return null
-        return `(${nullChecks(x, shape.nulls)
-          .map(([test, literal]) => `${test} ? ${literal} : `)
-          .join('')}${e})`
+      case 'Choice': {
+        const rest = this.map(shape.rest, x, s)
+        const branches = shape.cases.map(c => this.map(c.shape, x, s))
+        if (rest == null && branches.every(e => e == null)) return null
+        const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? unchanged(x, c.kinds)} : `)
+        return `(${head.join('')}${rest ?? x})`
       }
 
       case 'Union': {
@@ -454,7 +495,9 @@ export class Emitter {
       case 'Fn': {
         const r = this.local(s, 'r')
         const e = this.map(shape.ret, r, s) ?? r
-        return `(...args: Parameters<${this.inText(shape.node)}>) => { const ${r} = ${x}(...args); return ${e} }`
+        const params = shape.thunk ? '' : `...args: Parameters<${this.inText(shape.node)}>`
+        const call = shape.thunk ? '()' : '(...args)'
+        return this.narrowed(x, s, y => `(${params}) => { const ${r} = ${y}${call}; return ${e} }`)
       }
     }
   }
@@ -472,18 +515,28 @@ export class Emitter {
 
       case 'Struct':
         return shape.fields.flatMap(field => {
-          const fx = access(x, field.name)
+          const fx = field.name == null ? x : access(x, field.name)
           const lines = this.reduce(field.shape, fx, b, s)
           return field.optional && lines.length > 0 ? [`if (${fx} !== undefined) {`, ...indent(lines), '}'] : lines
         })
 
-      case 'Tuple':
-        return shape.elems.flatMap((elem, i) => this.reduce(elem, `${x}[${i}]`, b, s))
+      case 'Tuple': {
+        const xs = this.elems(shape, x)
+        return shape.elems.flatMap((elem, i) => this.reduce(elem.shape, xs[i], b, s))
+      }
 
-      case 'Nullable': {
-        const lines = this.reduce(shape.inner, x, b, s)
-        if (lines.length === 0) return []
-        return [`if (${shape.nulls.map(literal => `${x} !== ${literal}`).join(' && ')}) {`, ...indent(lines), '}']
+      case 'Choice': {
+        let lines = this.reduce(shape.rest, x, b, s)
+        for (const c of shape.cases.toReversed()) {
+          const inner = this.reduce(c.shape, x, b, s)
+          if (inner.length > 0) {
+            const otherwise = lines.length === 0 ? ['}'] : ['} else {', ...indent(lines), '}']
+            lines = [`if (${this.is(x, c.kinds)}) {`, ...indent(inner), ...otherwise]
+          } else if (lines.length > 0) {
+            lines = [`if (${this.is(x, c.kinds, true)}) {`, ...indent(lines), '}']
+          }
+        }
+        return lines
       }
 
       case 'Union': {
@@ -507,12 +560,20 @@ export class Emitter {
         ]
       }
 
-      case 'Fn':
-        throw new Unsupported(
-          `${s.d.hole.getName()} occurs in the result of a function; Foldable cannot be derived`,
-          shape.node
-        )
+      case 'Fn': {
+        if (!shape.thunk) throw this.needsArguments('Foldable', shape.node, s)
+        const r = this.local(s, 'r')
+        const lines = this.reduce(shape.ret, r, b, s)
+        return lines.length === 0 ? [] : ['{', ...indent([`const ${r} = ${x}()`, ...lines]), '}']
+      }
     }
+  }
+
+  private needsArguments(cls: Class, node: Node, s: Scope): Unsupported {
+    return new Unsupported(
+      `${s.d.hole.getName()} occurs in the result of a function that takes parameters; ${cls} cannot be derived`,
+      node
+    )
   }
 
   // traverse ----------------------------------------------------------------------------------------------------------
@@ -555,6 +616,14 @@ export class Emitter {
         const vars: Array<string> = []
         const parts: Array<string> = []
         for (const field of shape.fields) {
+          if (field.name == null) {
+            const v = this.local(s, 'v')
+            effects.push(this.traverse(field.shape, x, null, s) ?? this.of(this.outText(field.node, s), x, s))
+            vars.push(v)
+            // Spread first: it may carry stale copies of the fields that follow.
+            parts.unshift(`...${v}`)
+            continue
+          }
           const fx = access(x, field.name)
           if (!field.optional) {
             const e = this.traverse(field.shape, fx, null, s)
@@ -585,24 +654,31 @@ export class Emitter {
       case 'Tuple': {
         const effects: Array<string> = []
         const vars: Array<string> = []
+        const xs = this.elems(shape, x)
         const elems = shape.elems.map((elem, i) => {
-          const e = this.traverse(elem, `${x}[${i}]`, null, s)
-          if (e == null) return `${x}[${i}]`
+          const spread = elem.rest ? '...' : ''
+          const e = this.traverse(elem.shape, xs[i], null, s)
+          if (e == null) return spread + xs[i]
           const v = this.local(s, 'v')
           effects.push(e)
           vars.push(v)
-          return v
+          return spread + v
         })
         if (effects.length === 0) return null
         return this.combine(effects, vars, type ?? this.outText(shape.node, s), `[${elems.join(', ')}]`)
       }
 
-      case 'Nullable': {
+      case 'Choice': {
         const wide = type ?? this.outText(shape.node, s)
-        const e = this.narrowed(x, s, y => this.traverse(shape.inner, y, wide, s))
-        if (e == null) return null
-        const checks = nullChecks(x, shape.nulls).map(([test, literal]) => `${test} ? ${this.of(wide, literal, s)} : `)
-        return `(${checks.join('')}${e})`
+        const rest = this.narrowed(x, s, y => this.traverse(shape.rest, y, wide, s))
+        const branches = shape.cases.map(c =>
+          c.shape.kind === 'Const' ? null : this.narrowed(x, s, y => this.traverse(c.shape, y, wide, s))
+        )
+        if (rest == null && branches.every(e => e == null)) return null
+        const head = shape.cases.map(
+          (c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? this.of(wide, unchanged(x, c.kinds), s)} : `
+        )
+        return `(${head.join('')}${rest ?? this.of(wide, x, s)})`
       }
 
       case 'Union': {
@@ -630,11 +706,15 @@ export class Emitter {
         return `F.map(${e}, (${v}): ${type} => ${v})`
       }
 
-      case 'Fn':
-        throw new Unsupported(
-          `${s.d.hole.getName()} occurs in the result of a function; Traversable cannot be derived`,
-          shape.node
-        )
+      case 'Fn': {
+        if (!shape.thunk) throw this.needsArguments('Traversable', shape.node, s)
+        const r = this.local(s, 'r')
+        const e = this.traverse(shape.ret, r, null, s)
+        if (e == null) return null
+        // Run the function now, and hand back one that returns the traversed result.
+        const v = this.local(s, 'v')
+        return `(${r} => F.map(${e}, (${v}): ${type ?? `(${this.outText(shape.node, s)})`} => () => ${v}))(${x}())`
+      }
     }
   }
 
@@ -645,7 +725,7 @@ export class Emitter {
     const name = `${stem}TypeLambda`
     if (this.done.has(`TypeLambda:${d.name}`)) return name
     this.done.add(`TypeLambda:${d.name}`)
-    this.out.declare(name)
+    this.out.declare(name, 'type')
 
     const others = d.params.length - 1
     if (others > 2) {
@@ -697,36 +777,54 @@ export class Emitter {
     }
     const X = fresh('X', params)
 
+    // The other types that the recursion goes through. Each gets a copy in which the recursion is cut as well.
+    const family = [...reachable(decl)].filter(member => member !== decl && reachable(member).has(decl))
+    const copies = new Map<Node, string>([[decl, X]])
+    for (const member of family) {
+      const theirs = member.getTypeParameters().map(p => p.getName())
+      if (theirs.join() !== params.join()) {
+        throw new DeriveError(
+          `${typeName} recurs through ${member.getName()}, which has different type parameters (<${theirs.join(', ')}> rather than <${params.join(', ')}>); such a family has no base functor`,
+          member
+        )
+      }
+      copies.set(member, `${name}_${member.getName()}<${[...params, X].join(', ')}>`)
+    }
+
     const replace = (n: Node): string | undefined => {
-      if (!Node.isTypeReference(n) || resolveDeclaration(n.getTypeName()) !== decl) return undefined
+      const copy = Node.isTypeReference(n) ? copies.get(resolveDeclaration(n.getTypeName())!) : undefined
+      if (!Node.isTypeReference(n) || copy == null) return undefined
       const args = n.getTypeArguments().map(arg => arg.getText())
       if (args.length !== params.length || args.some((arg, i) => arg !== params[i])) {
         throw new DeriveError(
-          `${typeName} refers to itself at different type arguments (${n.getText()}); such a type has no base functor`,
+          `${typeName} refers to ${copy === X ? 'itself' : n.getTypeName().getText()} at different type arguments (${n.getText()}); such a type has no base functor`,
           n
         )
       }
-      return X
+      return copy
     }
 
     const imports = new Out()
-    let definition: string
-    if (Node.isInterfaceDeclaration(decl)) {
-      const members = decl.getMembers()
-      for (const member of members) this.importNamesIn(member, imports)
-      definition = `{ ${members.map(member => rewrite(member, replace)).join('; ')} }`
-    } else {
-      const typeNode: TypeNode = decl.getTypeNodeOrThrow()
-      this.importNamesIn(typeNode, imports)
-      definition = rewrite(typeNode, replace)
-    }
-    const alias = `export type ${name}<${[...params, X].join(', ')}> = ${definition}`
-    const discriminators = readTags(decl, 'discriminator').map(prop => `// @discriminator ${prop}\n`)
+    const aliases = [decl, ...family].map(member => {
+      const nodes = Node.isInterfaceDeclaration(member) ? member.getMembers() : [member.getTypeNodeOrThrow()]
+      for (const node of nodes) this.importNamesIn(node, imports, copies)
+      const texts = nodes.map(node => rewrite(node, replace).replace(/[;,]$/, ''))
+      const definition = Node.isInterfaceDeclaration(member) ? `{ ${texts.join('; ')} }` : texts[0]
+      const copy = member === decl ? `${name}<${[...params, X].join(', ')}>` : copies.get(member)
+      const directives = ['discriminator', 'allow'].flatMap(tag =>
+        readTags(member, tag).map(text => `// @${tag} ${text}\n`)
+      )
+      return {
+        name: copy!.replace(/<.*/, ''),
+        directives: directives.join(''),
+        text: `export type ${copy} = ${definition}`
+      }
+    })
 
-    // Analyse the new declaration in a scratch file next to the output, so that the same front end applies.
+    // Analyse the new declarations in a scratch file next to the output, so that the same front end applies.
     const scratch = project.createSourceFile(
       path.join(this.options.outDir, `__effect-derive.${name}.ts`),
-      `${imports.renderImports()}\n\n${discriminators.join('')}${alias}\n`,
+      `${imports.renderImports()}\n\n${aliases.map(alias => `${alias.directives}${alias.text}\n`).join('')}`,
       { overwrite: true }
     )
     this.virtual.add(scratch)
@@ -734,8 +832,10 @@ export class Emitter {
     const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), params.length)
 
     this.out.merge(imports)
-    this.out.declare(name)
-    this.out.chunks.push(alias)
+    for (const alias of aliases) {
+      this.out.declare(alias.name, 'type')
+      this.out.chunks.push(alias.text)
+    }
     const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
@@ -774,6 +874,22 @@ export class Emitter {
     if (wants.recursive) declare('Recursive', 'project')
     if (wants.corecursive) declare('Corecursive', 'embed')
   }
+}
+
+/** The type aliases and interfaces in the user's sources that a declaration refers to, directly or through others. */
+function reachable(from: Decl): Set<Decl> {
+  const seen = new Set<Decl>()
+  const visit = (decl: Decl): void => {
+    for (const reference of decl.getDescendantsOfKind(SyntaxKind.TypeReference)) {
+      const target = resolveDeclaration(reference.getTypeName())
+      if (!Node.isTypeAliasDeclaration(target) && !Node.isInterfaceDeclaration(target)) continue
+      if (seen.has(target) || isExternal(target.getSourceFile())) continue
+      seen.add(target)
+      visit(target)
+    }
+  }
+  visit(from)
+  return seen
 }
 
 function relativeModule(fromDir: string, file: string): string {

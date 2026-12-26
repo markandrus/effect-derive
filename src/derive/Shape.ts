@@ -6,7 +6,7 @@ import type { InterfaceDeclaration, Node, TypeAliasDeclaration, TypeNode, TypePa
  *
  * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types.
  */
-export type Shape = Const | Hole | Struct | Tuple | Union | Nullable | App | Fn
+export type Shape = Const | Hole | Struct | Tuple | Union | Choice | App | Fn
 
 /** The hole does not occur. */
 export interface Const {
@@ -18,7 +18,7 @@ export interface Hole {
   kind: 'Hole'
 }
 
-/** An object type; only fields that mention the hole are listed. */
+/** An object type, or an intersection of object types; only fields that mention the hole are listed. */
 export interface Struct {
   kind: 'Struct'
   node: Node
@@ -26,17 +26,24 @@ export interface Struct {
 }
 
 export interface Field {
-  name: string
+  /** `null` for a member of an intersection that is a reference to another type: it is rebuilt whole and spread. */
+  name: string | null
   optional: boolean
   node: TypeNode
   shape: Shape
 }
 
-/** A fixed-length tuple; every element is listed. */
+/** A tuple; every element is listed. At most one is a rest element, whose shape is that of its array type. */
 export interface Tuple {
   kind: 'Tuple'
   node: TypeNode
-  elems: Array<Shape>
+  elems: Array<Elem>
+}
+
+export interface Elem {
+  node: TypeNode
+  rest: boolean
+  shape: Shape
 }
 
 /** A union of object types told apart by a literal-typed property; every member is listed. */
@@ -53,13 +60,18 @@ export interface Case {
   shape: Shape
 }
 
-/** `T | null`, `T | undefined` or both. */
-export interface Nullable {
-  kind: 'Nullable'
+/** What a value can be recognised as at runtime without looking inside it. */
+export type RuntimeKind = 'null' | 'undefined' | 'string' | 'number' | 'boolean' | 'bigint' | 'symbol' | 'array'
+
+/**
+ * A union told apart by what its members are at runtime, for example `T | null` or `string | A[] | { value: A }`.
+ * Each case is recognised by a test; `rest` is the one member that is whatever fails them all.
+ */
+export interface Choice {
+  kind: 'Choice'
   node: TypeNode
-  /** Which of the two are part of the type, as source text. */
-  nulls: Array<'null' | 'undefined'>
-  inner: Shape
+  cases: Array<{ kinds: Array<RuntimeKind>; shape: Shape }>
+  rest: Shape
 }
 
 /** Another type constructor applied to something that mentions the hole, for example `ReadonlyArray<Foo<A>>`. */
@@ -74,6 +86,8 @@ export interface App {
 export interface Fn {
   kind: 'Fn'
   node: TypeNode
+  /** It takes no parameters, so it can be called to fold or traverse its result. */
+  thunk: boolean
   ret: Shape
 }
 

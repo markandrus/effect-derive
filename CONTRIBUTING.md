@@ -23,6 +23,11 @@ To support a new kind of field, add a variant to `Shape`, produce it in
 `analyze.ts`, and handle it in the three `switch` statements in `emit.ts`; the
 compiler lists them for you.
 
+A base functor is not a different analysis. `Emitter.baseFunctor` rewrites the
+type's source text, with the recursive references replaced, into a scratch
+source file and derives over the new type parameter there. Types that the
+recursion goes through are rewritten into the same file, as copies.
+
 # Testing
 
 - `test/derive.ts`: unit tests of the deriver, including every rejected

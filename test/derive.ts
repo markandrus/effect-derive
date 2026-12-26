@@ -12,7 +12,7 @@ function derive(source: string, options?: Options): string | null {
   return deriveSourceFile(project.createSourceFile('/Foo.ts', source), options)
 }
 
-const these = (directives: string): string => `${directives}\nexport type These<A, B> = { a?: A; b?: B }`
+const these = (directives: string): string => `${directives}\nexport type These<A, B> = { a: A; b: B }`
 
 describe('deriveSourceFile', () => {
   test('returns null for a file without @derive', () => {
@@ -157,6 +157,21 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
         /would declare "FooF(TypeLambda)?", which clashes/
       ]
     ]
+    test('a type import and a helper function may share a name', () => {
+      const out = derive('export type mapFoo = string\n// @derive Covariant\nexport type Foo<A> = { a: A; b: mapFoo }')!
+      assert.match(out, /function mapFoo</)
+    })
+
+    test('a type import and an exported object may not share a name', () => {
+      assert.throws(
+        () =>
+          derive(
+            'export type FooInstances = string\n// @derive Covariant\nexport type Foo<A> = { a: A; b: [FooInstances, A] }'
+          ),
+        /clashes/
+      )
+    })
+
     for (const [name, source, message] of clashes) {
       test(`a declared name that clashes with ${name} is an error`, () => {
         assert.throws(() => derive(source), message)
@@ -251,6 +266,174 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
     assert.match(out, /export type ExprF<X> = .*xs: ReadonlyArray<X>/)
   })
 
+  describe('unions without a tag', () => {
+    test('are told apart by typeof and by being an array, with one object type as what is left', () => {
+      const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = string | A[] | { value: A }')!
+      assert.match(out, /import \{ ArrayCovariant, ArrayFoldable, isArray \} from/)
+      assert.match(
+        out,
+        /return \(typeof self === "string" \? self : isArray\(self\) \? ArrayCovariant\.map\(self, f\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/
+      )
+      assert.match(
+        out,
+        /if \(typeof self !== "string"\) \{\n {4}if \(isArray\(self\)\) \{\n[^}]*\} else \{\n {6}b = f\(b, self\.value\)/
+      )
+    })
+
+    test('need no test for members that stay as they are, when what is left does too', () => {
+      const out = derive("// @derive Covariant\nexport type Foo<A> = 'none' | 1 | true | { fixed: string } | A[]")!
+      assert.match(out, /return \(isArray\(self\) \? ArrayCovariant\.map\(self, f\) : self\)/)
+    })
+
+    test('several objects among the members are told apart by their tag', () => {
+      const out = derive(
+        "// @derive Covariant\nexport type Foo<A> = string | { type: 'a'; a: A } | { type: 'b' } | null"
+      )!
+      assert.match(
+        out,
+        /return \(self === null \? null : \(typeof self === "string" \? self : \(self\.type === "a" \? \{ \.\.\.self, a: f\(self\.a\) \} : self\)\)\)/
+      )
+    })
+
+    test('look through type aliases', () => {
+      const out = derive(`\
+export type Scalar = string | number | null
+export type Box<T> = { value: T }
+// @derive Covariant
+export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
+      assert.match(
+        out,
+        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? ReadonlyArrayCovariant\.map\(self, f\) : mapBox\(self, f\)\)/
+      )
+    })
+
+    test('a tag is still the first choice', () => {
+      const out = derive("// @derive Covariant\nexport type Foo<A> = { type: 'a'; a: A } | { type: 'b'; b: A[] }")!
+      assert.match(out, /switch \(self\.type\)/)
+      assert.doesNotMatch(out, /typeof|isArray/)
+    })
+  })
+
+  describe('functions without parameters', () => {
+    test('are called by reduce, and by traverse, which hands back a function returning the result', () => {
+      const out = derive('// @derive Foldable, Traversable\nexport type Foo<A> = { run: () => A[] }')!
+      assert.match(out, /\{\n {4}const r1 = self\.run\(\)\n {4}b = ArrayFoldable\.reduce\(r1, b, f\)\n {2}\}/)
+      assert.match(
+        out,
+        /\(r1 => F\.map\(ArrayTraversable\.traverse\(F\)\(r1, f\), \(v2\): \(\(\) => B\[\]\) => \(\) => v2\)\)\(self\.run\(\)\)/
+      )
+    })
+
+    test('give a base functor its Foldable and Traversable', () => {
+      const out = derive('// @derive BaseFunctor\nexport type Stream = { head: number; tail: () => Stream }')!
+      assert.match(out, /export const StreamFInstances = \{\n {2}Covariant: .*,\n {2}Foldable: .*,\n {2}Traversable: /)
+      const reader = derive('// @derive BaseFunctor\nexport type Ask = { next: (answer: string) => Ask }')!
+      assert.match(reader, /export const AskFInstances = \{\n {2}Covariant: .*\n\}/)
+    })
+  })
+
+  test('a rest element in a tuple goes through the array instances, wherever it is', () => {
+    const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = [first: A, ...middle: A[], last: string]')!
+    assert.match(
+      out,
+      /return \(\[f\(self\[0\]\), \.\.\.ArrayCovariant\.map\(\(self\.slice\(1, -1\) as A\[\]\), f\), \(self\[self\.length - 1\] as string\)\] satisfies \[first: B, \.\.\.middle: B\[\], last: string\]\)/
+    )
+    assert.match(
+      out,
+      /b = f\(b, self\[0\]\)\n {2}b = ArrayFoldable\.reduce\(\(self\.slice\(1, -1\) as A\[\]\), b, f\)\n {2}return b/
+    )
+    assert.match(
+      derive('// @derive Covariant\nexport type Foo<A> = readonly [string, ...A[]]')!,
+      /\[self\[0\], \.\.\.ArrayCovariant\.map\(\(self\.slice\(1\) as A\[\]\), f\)\] satisfies readonly \[string, \.\.\.B\[\]\]/
+    )
+  })
+
+  describe('intersections', () => {
+    test('of object types are one object with the fields of them all', () => {
+      const out = derive(`\
+export interface Meta { id: number }
+// @derive Covariant, Foldable
+export type Foo<A> = Meta & { value: A } & { more: A[] }`)!
+      assert.match(out, /return \{ \.\.\.self, value: f\(self\.value\), more: ArrayCovariant\.map\(self\.more, f\) \}/)
+      assert.match(out, /b = f\(b, self\.value\)\n {2}b = ArrayFoldable\.reduce\(self\.more, b, f\)/)
+    })
+
+    test('may have one member that is another generic type, which is rebuilt first', () => {
+      const out = derive(`\
+export type Named<T> = { name: T }
+// @derive Covariant, Traversable
+export type Foo<A> = { value: A } & Named<A>`)!
+      assert.match(
+        out,
+        /return \{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.mapNamed\(self, f\), value: f\(self\.value\) \}/
+      )
+      assert.match(
+        out,
+        /\(\[v1, v2\]\): Foo<B> => \(\{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.v2, value: v1 \}\)/
+      )
+    })
+
+    test('can be the members of a tagged union', () => {
+      const out = derive(
+        "// @derive Covariant\nexport type Foo<A> = ({ id: number } & { type: 'a'; a: A }) | ({ id: number } & { type: 'b' })"
+      )!
+      assert.match(out, /switch \(self\.type\) \{\n {4}case "a":\n {6}return \{ \.\.\.self, a: f\(self\.a\) \}/)
+    })
+  })
+
+  describe('@allow nullable-hole', () => {
+    test('accepts a hole that may be null, undefined or absent', () => {
+      const out = derive('// @derive Covariant\n// @allow nullable-hole\nexport type Foo<A> = { a?: A; b: A | null }')!
+      assert.match(out, /b: \(self\.b === null \? null : f\(self\.b\)\)/)
+    })
+
+    test('is not needed where something else is nullable', () => {
+      const out = derive(
+        '// @derive Covariant\nexport type Foo<A> = { a?: A[]; b: Foo<A> | null; c: { d: A } | undefined }'
+      )!
+      assert.match(out, /b: \(self\.b === null \? null : mapFoo\(self\.b, f\)\)/)
+    })
+
+    test('carries over to the base functor', () => {
+      const out = derive('// @derive BaseFunctor\n// @allow nullable-hole\nexport type Foo = { next: Foo | null }')!
+      assert.match(out, /export type FooF<X> = \{ next: X \| null \}/)
+      assert.match(out, /next: \(self\.next === null \? null : f\(self\.next\)\)/)
+    })
+  })
+
+  describe('a base functor of mutually recursive types', () => {
+    const out = derive(`\
+// @derive BaseFunctor, Recursive
+export type Foo<A> = { type: 'Leaf'; leaf: Leaf<A> } | { type: 'Bars'; bars: ReadonlyArray<Bar<A>> }
+// @discriminator id
+export interface Bar<A> { id: 1; kind: 'x'; foo: Foo<A>; again: Baz<A> | null; }
+export type Baz<A> = { id: 2; kind: 'y'; bar: Bar<A> }
+export type Leaf<A> = { a: A }`)!
+
+    test('copies every type that leads back to it, with the recursion replaced in each', () => {
+      assert.match(
+        out,
+        /export type FooF<A, X> = \{ type: 'Leaf'; leaf: Leaf<A> \} \| \{ type: 'Bars'; bars: ReadonlyArray<FooF_Bar<A, X>> \}/
+      )
+      assert.match(out, /export type FooF_Bar<A, X> = \{ id: 1; kind: 'x'; foo: X; again: FooF_Baz<A, X> \| null \}/)
+      assert.match(out, /export type FooF_Baz<A, X> = \{ id: 2; kind: 'y'; bar: FooF_Bar<A, X> \}/)
+    })
+
+    test('leaves other types alone, and imports only those', () => {
+      assert.match(out, /import type \{ Foo, Leaf \} from "\.\/Foo\.ts"/)
+      assert.doesNotMatch(out, /FooF_Leaf/)
+    })
+
+    test('derives private helpers for the copies, and exports instances only for the base functor', () => {
+      assert.match(out, /bars: ReadonlyArrayCovariant\.map\(self\.bars, x1 => mapFooF_Bar\(x1, f\)\)/)
+      assert.match(out, /function mapFooF_Baz<A, X, B>\(self: FooF_Baz<A, X>, f: \(a: X\) => B\): FooF_Baz<A, B>/)
+      assert.deepStrictEqual(out.match(/export const \w+/g), [
+        'export const FooFInstances',
+        'export const FooInstances'
+      ])
+    })
+  })
+
   describe('rejects', () => {
     const cases: Array<[name: string, source: string, message: RegExp]> = [
       ['a hole in a function parameter', 'export type Foo<A> = { test: (a: A) => boolean }', /contravariant position/],
@@ -265,9 +448,39 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
         'export type Foo<A> = { a: A } | { b: A }',
         /share no literal-typed property/
       ],
-      ['a union with a bare type parameter', 'export type Foo<A> = A | { type: "x" }', /is not an object type/],
+      [
+        'a union with a bare type parameter',
+        'export type Foo<A> = A | string',
+        /Cannot tell the members of this union apart at runtime: "A" is not an object type, a primitive or an array/
+      ],
+      [
+        'a union with two arrays',
+        'export type Foo<A> = A[] | readonly [string, string]',
+        /more than one of them can be an array/
+      ],
+      [
+        'a union of a primitive and objects without a tag',
+        'export type Foo<A> = string | { a: A } | { b: A }',
+        /share no literal-typed property/
+      ],
       ['a constrained type parameter', 'export type Foo<A extends string> = { a: A }', /constrained type parameters/],
-      ['a rest element', 'export type Foo<A> = { as: [string, ...A[]] }', /rest tuple elements/],
+      ['an optional tuple element', 'export type Foo<A> = { as: [string, a?: A[]] }', /Optional tuple elements/],
+      [
+        'an intersection whose members share a property that mentions the hole',
+        'export type Foo<A> = { value: A } & { value: string }',
+        /Property "value" is in more than one member of this intersection, and A occurs in it/
+      ],
+      [
+        'a union inside an intersection',
+        "export type Foo<A> = { id: number } & ({ type: 'a'; a: A } | { type: 'b' })",
+        /Unsupported member of an intersection: "\(\{ type: 'a'; a: A \} \| \{ type: 'b' \}\)"/
+      ],
+      [
+        'an intersection of two references that mention the hole',
+        'export type Foo<A> = P<A> & Q<A>\nexport type P<T> = { p: T }\nexport type Q<T> = { q: T }',
+        /More than one member of this intersection is a reference to a type that mentions A/
+      ],
+      ['an unknown @allow', '// @allow everything\nexport type Foo<A> = { a: A }', /Unknown @allow "everything"/],
       ['a mapped type', 'export type Foo<A> = { [K in "x" | "y"]: A }', /Unsupported type syntax \(MappedType\)/],
       ['an unknown class', 'export type Foo<A> = { a: A }', /Unknown class "Functor"/],
       ['an unexported type', 'type Foo<A> = { a: A }', /must be exported/]
@@ -280,10 +493,43 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
       })
     }
 
-    test('Foldable through a function result', () => {
+    for (const cls of ['Foldable', 'Traversable']) {
+      test(`${cls} through the result of a function that takes parameters`, () => {
+        assert.throws(
+          () => derive(`// @derive ${cls}\nexport type Foo<A> = { run: (n: number) => A }`),
+          new RegExp(`A occurs in the result of a function that takes parameters; ${cls} cannot be derived`)
+        )
+      })
+    }
+
+    const unlawful = /is not a lawful functor position: .*\n {4}\/\/ @allow nullable-hole\n {4}at \/Foo\.ts:2/
+    for (const field of ['a: A | null', 'a: A | undefined', 'a?: A', 'a: (A | null)[]', 'a?: A | null']) {
+      test(`a hole that may be null or undefined, without opting in: ${field}`, () => {
+        assert.throws(() => derive(`// @derive Covariant\nexport type Foo<A> = { ${field} }`), unlawful)
+      })
+    }
+
+    test('the recursive position of a base functor that may be null, without opting in', () => {
       assert.throws(
-        () => derive('// @derive Foldable\nexport type Foo<A> = { run: () => A }'),
-        /Foldable cannot be derived/
+        () => derive('// @derive BaseFunctor\nexport type Foo = { next: Foo | null }'),
+        /"X \| null" is not a lawful functor position[\s\S]*at \/Foo\.ts:2/
+      )
+    })
+
+    test('a base functor through a type with different type parameters', () => {
+      assert.throws(
+        () =>
+          derive(
+            '// @derive BaseFunctor\nexport type Foo<A> = { bar: Bar | null }\nexport type Bar = { foo: Foo<string> }'
+          ),
+        /Foo recurs through Bar, which has different type parameters \(<> rather than <A>\)[\s\S]*at \/Foo\.ts:3/
+      )
+      assert.throws(
+        () =>
+          derive(
+            '// @derive BaseFunctor\nexport type Foo<A> = { bar: Bar<A[]> | null }\nexport type Bar<A> = { foo: Foo<A> }'
+          ),
+        /Foo refers to Bar at different type arguments \(Bar<A\[\]>\)/
       )
     })
 
@@ -329,7 +575,7 @@ describe('examples', () => {
 
   test('the checked-in .derived.ts files are up to date', () => {
     const results = deriveFiles(inputs, { runtime })
-    assert.strictEqual(results.length, 10)
+    assert.strictEqual(results.length, 13)
     for (const result of results) {
       assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.basename(result.path))
     }

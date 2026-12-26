@@ -10,6 +10,9 @@ export interface ArrayTypeLambda extends TypeLambda {
   readonly type: Array<this['Target']>
 }
 
+/** `Array.isArray`, typed so that it also narrows readonly arrays and tuples. */
+export const isArray: (u: unknown) => u is ReadonlyArray<unknown> = Array.isArray
+
 const map = <A, B>(self: ReadonlyArray<A>, f: (a: A) => B): Array<B> => self.map(a => f(a))
 
 const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => {

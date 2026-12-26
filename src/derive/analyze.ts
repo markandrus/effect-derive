@@ -1,6 +1,7 @@
 import {
   type EntityName,
   type Identifier,
+  type IntersectionTypeNode,
   Node,
   type SourceFile,
   SyntaxKind,
@@ -10,7 +11,7 @@ import {
   type TypeReferenceNode
 } from 'ts-morph'
 
-import type { Decl, Derivation, Field, Shape, Target } from './Shape.ts'
+import type { Choice, Decl, Derivation, Elem, Field, RuntimeKind, Shape, Target } from './Shape.ts'
 
 /** Scratch source files, mapped to the declaration they were made from. Errors point there instead. */
 export const origins = new WeakMap<SourceFile, Node>()
@@ -128,6 +129,12 @@ function tagsOf(node: TypeNode, seen: Set<Node>): Tags | undefined {
     return undefined
   }
 
+  if (Node.isIntersectionTypeNode(node)) {
+    const out: Tags = new Map()
+    for (const member of node.getTypeNodes()) for (const tag of tagsOf(member, seen) ?? []) out.set(...tag)
+    return out
+  }
+
   if (Node.isUnionTypeNode(node)) {
     let out: Tags | undefined
     for (const member of flattenUnion(node)) {
@@ -161,9 +168,93 @@ function tagsOfMembers(members: Array<TypeElementTypes>): Tags {
   return out
 }
 
+const keywordKinds: Partial<Record<SyntaxKind, RuntimeKind>> = {
+  [SyntaxKind.UndefinedKeyword]: 'undefined',
+  [SyntaxKind.StringKeyword]: 'string',
+  [SyntaxKind.NumberKeyword]: 'number',
+  [SyntaxKind.BooleanKeyword]: 'boolean',
+  [SyntaxKind.BigIntKeyword]: 'bigint',
+  [SyntaxKind.SymbolKeyword]: 'symbol'
+}
+
+/**
+ * What the values of a type are at runtime, looking through type aliases: some {@link RuntimeKind}s, or `object` for
+ * an object that is not an array. `undefined` when the syntax does not say, as for a type parameter.
+ */
+function kindsOf(node: TypeNode, seen: Set<Node>): Array<RuntimeKind | 'object'> | undefined {
+  node = unparenthesize(node)
+  const keyword = keywordKinds[node.getKind()]
+  if (keyword != null) return [keyword]
+
+  if (Node.isLiteralTypeNode(node)) {
+    const literal = node.getLiteral()
+    if (Node.isNullLiteral(literal)) return ['null']
+    if (Node.isStringLiteral(literal)) return ['string']
+    if (Node.isTrueLiteral(literal) || Node.isFalseLiteral(literal)) return ['boolean']
+    return [literal.getText().endsWith('n') ? 'bigint' : 'number']
+  }
+
+  if (Node.isArrayTypeNode(node) || Node.isTupleTypeNode(node)) return ['array']
+  if (Node.isTypeOperatorTypeNode(node) && node.getOperator() === SyntaxKind.ReadonlyKeyword) {
+    return kindsOf(node.getTypeNode(), seen)
+  }
+  if (Node.isTypeLiteral(node)) return ['object']
+  if (Node.isIntersectionTypeNode(node)) {
+    return node.getTypeNodes().every(member => kindsOf(member, seen)?.join() === 'object') ? ['object'] : undefined
+  }
+
+  if (Node.isUnionTypeNode(node)) {
+    const kinds = new Set<RuntimeKind | 'object'>()
+    for (const member of node.getTypeNodes()) {
+      const more = kindsOf(member, seen)
+      if (more == null) return undefined
+      for (const kind of more) kinds.add(kind)
+    }
+    // An object has no test of its own: it is what is left, so it cannot share a member with anything else.
+    return kinds.has('object') && kinds.size > 1 ? undefined : [...kinds]
+  }
+
+  if (Node.isTypeReference(node)) {
+    const name = node.getTypeName().getText()
+    const decl = resolveDeclaration(node.getTypeName())
+    if (decl == null || isExternal(decl.getSourceFile())) {
+      if (name === 'Array' || name === 'ReadonlyArray') return ['array']
+      if (name === 'Record') return ['object']
+    }
+    if (decl == null || seen.has(decl)) return undefined
+    if (Node.isInterfaceDeclaration(decl) || Node.isClassDeclaration(decl)) return ['object']
+    if (Node.isTypeAliasDeclaration(decl)) return kindsOf(decl.getTypeNodeOrThrow(), new Set(seen).add(decl))
+  }
+
+  return undefined
+}
+
+/** The members of an object type written out, or named by an interface or an alias; `undefined` for anything else. */
+function membersOf(node: TypeNode): Array<TypeElementTypes> | undefined {
+  node = unparenthesize(node)
+  if (Node.isTypeLiteral(node)) return node.getMembers()
+  if (!Node.isTypeReference(node)) return undefined
+  const decl = resolveDeclaration(node.getTypeName())
+  if (Node.isInterfaceDeclaration(decl)) return decl.getExtends().length > 0 ? undefined : decl.getMembers()
+  return Node.isTypeAliasDeclaration(decl) ? membersOf(decl.getTypeNodeOrThrow()) : undefined
+}
+
 interface Context {
   hole: TypeParameterDeclaration
   discriminator: string | undefined
+  /** `// @allow nullable-hole` is in effect. */
+  nullableHole: boolean
+}
+
+/** Reject the hole in a position that can also be `null` or `undefined`, unless the type opts in. */
+function checkNullableHole(node: Node, ctx: Context): void {
+  if (ctx.nullableHole) return
+  const hole = ctx.hole.getName()
+  throw new DeriveError(
+    `"${node.getText()}" is not a lawful functor position: when f returns null or undefined, a later map skips that value, so mapping twice differs from mapping once with the composed function. Wrap ${hole} (for example in Option), or opt in with:\n` +
+      '    // @allow nullable-hole',
+    node
+  )
 }
 
 /**
@@ -215,7 +306,14 @@ export class Analyzer {
     // Register before analysing the body, so that recursive references find this entry.
     byHole.set(holeIndex, derivation)
 
-    const ctx: Context = { hole, discriminator: readTags(decl, 'discriminator')[0] }
+    const allow = readTags(decl, 'allow')
+    const unknown = allow.find(what => what !== 'nullable-hole')
+    if (unknown != null) throw new DeriveError(`Unknown @allow "${unknown}"; expected nullable-hole`, decl)
+    const ctx: Context = {
+      hole,
+      discriminator: readTags(decl, 'discriminator')[0],
+      nullableHole: allow.length > 0
+    }
     derivation.shape = Node.isInterfaceDeclaration(decl)
       ? this.struct(decl, decl.getMembers(), ctx)
       : this.shape(decl.getTypeNodeOrThrow(), ctx)
@@ -229,6 +327,7 @@ export class Analyzer {
     if (Node.isTypeReference(node)) return this.reference(node, ctx)
     if (Node.isTypeLiteral(node)) return this.struct(node, node.getMembers(), ctx)
     if (Node.isUnionTypeNode(node)) return this.union(node, ctx)
+    if (Node.isIntersectionTypeNode(node)) return this.intersection(node, ctx)
     if (Node.isTupleTypeNode(node)) return this.tuple(node, node.getElements(), ctx)
 
     if (Node.isArrayTypeNode(node)) {
@@ -265,7 +364,12 @@ export class Analyzer {
           )
         }
       }
-      return { kind: 'Fn', node, ret: this.shape(node.getReturnTypeNodeOrThrow(), ctx) }
+      return {
+        kind: 'Fn',
+        node,
+        thunk: node.getParameters().length === 0,
+        ret: this.shape(node.getReturnTypeNodeOrThrow(), ctx)
+      }
     }
 
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${node.getText()}`, node)
@@ -326,25 +430,75 @@ export class Analyzer {
       }
 
       const typeNode = member.getTypeNodeOrThrow()
-      fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape: this.shape(typeNode, ctx) })
+      const shape = this.shape(typeNode, ctx)
+      if (member.hasQuestionToken() && shape.kind === 'Hole') checkNullableHole(member, ctx)
+      fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }
 
     return { kind: 'Struct', node, fields }
   }
 
-  private tuple(node: TypeNode, elements: Array<TypeNode>, ctx: Context): Shape {
-    const elems = elements.map(element => {
-      let inner = element
-      if (Node.isNamedTupleMember(inner)) {
-        if (inner.hasQuestionToken() || inner.getDotDotDotToken() != null) {
-          throw new DeriveError('Optional and rest tuple elements are not supported', element)
+  /**
+   * An intersection of object types is one Struct with the fields of them all. A member that is a reference to
+   * another type that mentions the hole is not looked into: it becomes a field without a name, rebuilt as a whole.
+   */
+  private intersection(node: IntersectionTypeNode, ctx: Context): Shape {
+    const fields: Array<Field> = []
+    const names = new Map<string, boolean>()
+
+    for (const member of node.getTypeNodes()) {
+      const props = membersOf(member)
+      if (props == null || props.some(prop => propertyName(prop) == null)) {
+        throw new DeriveError(
+          `Unsupported member of an intersection: "${member.getText()}"; only object types, interfaces and aliases of them, with plainly named properties, can be intersected`,
+          member
+        )
+      }
+
+      const written = Node.isTypeLiteral(unparenthesize(member))
+      for (const prop of props) {
+        const name = propertyName(prop)!
+        const holey = mentions(written ? prop : member, ctx.hole)
+        if (names.has(name) && (holey || names.get(name))) {
+          throw new DeriveError(
+            `Property "${name}" is in more than one member of this intersection, and ${ctx.hole.getName()} occurs in it; such an overlap is not supported`,
+            member
+          )
         }
+        names.set(name, holey)
+      }
+
+      const shape = this.shape(member, ctx)
+      if (shape.kind === 'Struct') fields.push(...shape.fields)
+      else if (shape.kind !== 'Const') fields.push({ name: null, optional: false, node: member, shape })
+    }
+
+    if (fields.filter(field => field.name == null).length > 1) {
+      throw new DeriveError(
+        `More than one member of this intersection is a reference to a type that mentions ${ctx.hole.getName()}; write all but one of them out as object types`,
+        node
+      )
+    }
+    return { kind: 'Struct', node, fields }
+  }
+
+  private tuple(node: TypeNode, elements: Array<TypeNode>, ctx: Context): Shape {
+    const elems = elements.map((element): Elem => {
+      let inner = element
+      let rest = false
+      if (Node.isNamedTupleMember(inner)) {
+        if (inner.hasQuestionToken()) throw new DeriveError('Optional tuple elements are not supported', element)
+        rest = inner.getDotDotDotToken() != null
         inner = inner.getTypeNode()
       }
-      if (inner.getKind() === SyntaxKind.OptionalType || inner.getKind() === SyntaxKind.RestType) {
-        throw new DeriveError('Optional and rest tuple elements are not supported', element)
+      if (inner.getKind() === SyntaxKind.OptionalType) {
+        throw new DeriveError('Optional tuple elements are not supported', element)
       }
-      return this.shape(inner, ctx)
+      if (Node.isRestTypeNode(inner)) {
+        rest = true
+        inner = inner.getTypeNode()
+      }
+      return { node: inner, rest, shape: this.shape(inner, ctx) }
     })
     return { kind: 'Tuple', node, elems }
   }
@@ -352,12 +506,57 @@ export class Analyzer {
   private union(node: TypeNode, ctx: Context): Shape {
     const members = flattenUnion(node)
     const rest = members.filter(member => !isNullish(member))
-    const inner = rest.length === 1 ? this.shape(rest[0], ctx) : this.taggedUnion(node, rest, ctx)
+    const inner = rest.length === 1 ? this.shape(rest[0], ctx) : this.discriminate(node, rest, ctx)
     if (rest.length === members.length) return inner
-    const nulls = (['null', 'undefined'] as const).filter(text =>
+    if (inner.kind === 'Hole') checkNullableHole(node, ctx)
+    const kinds = (['null', 'undefined'] as const).filter(text =>
       members.some(m => isNullish(m) && m.getText() === text)
     )
-    return { kind: 'Nullable', node, nulls, inner }
+    return { kind: 'Choice', node, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
+  }
+
+  /**
+   * Tell the members of a union apart: by a literal-typed property when they are all objects, and otherwise by what
+   * they are at runtime, with the objects among them as what is left.
+   */
+  private discriminate(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape {
+    const kinds = members.map(member => {
+      const result = kindsOf(member, new Set())
+      if (result == null) {
+        throw new DeriveError(
+          `Cannot tell the members of this union apart at runtime: "${member.getText()}" is not an object type, a primitive or an array`,
+          member
+        )
+      }
+      return result
+    })
+    const objects = members.filter((_, i) => kinds[i][0] === 'object')
+    if (objects.length === members.length) return this.taggedUnion(node, members, ctx)
+
+    const cases: Choice['cases'] = []
+    const unchanged = new Set<RuntimeKind>()
+    for (const [i, member] of members.entries()) {
+      if (kinds[i][0] === 'object') continue
+      const shape = this.shape(member, ctx)
+      if (shape.kind === 'Const') for (const kind of kinds[i]) unchanged.add(kind as RuntimeKind)
+      else cases.push({ kinds: kinds[i] as Array<RuntimeKind>, shape })
+    }
+    const tested = cases.flatMap(c => c.kinds)
+    const clash = tested.find((kind, i) => tested.indexOf(kind) !== i || unchanged.has(kind))
+    if (clash != null) {
+      throw new DeriveError(
+        `Cannot tell the members of this union apart at runtime: more than one of them can be ${clash === 'array' ? 'an array' : clash}`,
+        node
+      )
+    }
+
+    let rest: Shape = { kind: 'Const' }
+    if (objects.some(member => mentions(member, ctx.hole))) {
+      rest = objects.length === 1 ? this.shape(objects[0], ctx) : this.taggedUnion(node, objects, ctx)
+      // What is left is rebuilt, so the members that stay as they are must be kept out of it.
+      if (unchanged.size > 0) cases.unshift({ kinds: [...unchanged], shape: { kind: 'Const' } })
+    }
+    return { kind: 'Choice', node, cases, rest }
   }
 
   private taggedUnion(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape {
