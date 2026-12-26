@@ -12,11 +12,13 @@ import {
 
 import type { Decl, Derivation, Field, Shape, Target } from './Shape.ts'
 
+/** Scratch source files, mapped to the declaration they were made from. Errors point there instead. */
+export const origins = new WeakMap<SourceFile, Node>()
+
 export class DeriveError extends Error {
   constructor(message: string, node?: Node) {
-    super(
-      node == null ? message : `${message}\n    at ${node.getSourceFile().getFilePath()}:${node.getStartLineNumber()}`
-    )
+    const at = node && (origins.get(node.getSourceFile()) ?? node)
+    super(at == null ? message : `${message}\n    at ${at.getSourceFile().getFilePath()}:${at.getStartLineNumber()}`)
     this.name = 'DeriveError'
   }
 }
@@ -59,15 +61,20 @@ export function mentions(node: Node, param: TypeParameterDeclaration): boolean {
   )
 }
 
-/** Read `@tag rest of line` entries straight from the comment text, so that `@` and `#` in the rest are kept. */
+/**
+ * Read `// @tag rest of line` directives from the block of comment lines directly above a declaration. A blank line
+ * ends the block; JSDoc and other block comments inside it are skipped.
+ */
 export function readTags(decl: Decl, tag: string): Array<string> {
   const out: Array<string> = []
-  const re = new RegExp(`^[\\s/*]*@${tag}\\s+(.*?)\\s*(?:\\*/)?\\s*$`)
-  for (const doc of decl.getJsDocs()) {
-    for (const line of doc.getText().split('\n')) {
-      const match = re.exec(line)
-      if (match != null) out.push(match[1])
-    }
+  const text = decl.getSourceFile().getFullText()
+  const re = new RegExp(`^//\\s*@${tag}\\s+(.*?)\\s*$`)
+  let next = decl.getStart()
+  for (const range of decl.getLeadingCommentRanges().toReversed()) {
+    if (text.slice(range.getEnd(), next).split('\n').length > 2) break
+    next = range.getPos()
+    const match = re.exec(range.getText())
+    if (match != null) out.unshift(match[1])
   }
   return out
 }
@@ -103,7 +110,7 @@ function flattenUnion(node: TypeNode): Array<TypeNode> {
   return Node.isUnionTypeNode(node) ? node.getTypeNodes().flatMap(flattenUnion) : [node]
 }
 
-const preferredTags = ['_tag', 'type', 'kind', 'tag', 'case']
+const preferredTags = ['_tag', 'type', 'kind', 'tag', 'case', '__typename']
 
 type Tags = Map<string, Set<string>>
 

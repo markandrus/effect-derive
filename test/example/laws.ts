@@ -3,26 +3,26 @@ import { describe, test } from 'node:test'
 
 import * as Option from 'effect/Option'
 
-import { Crate } from '../../example/Box.derived.ts'
-import { Box } from '../../example/Box.ts'
-import { Complex } from '../../example/Complex.derived.ts'
-import { Either, EitherOverL } from '../../example/Either.derived.ts'
-import { Even, Odd } from '../../example/EvenOdd.derived.ts'
-import { Expanded } from '../../example/Expanded.derived.ts'
-import { Maybe } from '../../example/Maybe.derived.ts'
-import { NonEmptyList } from '../../example/NonEmptyList.derived.ts'
-import { Perfect } from '../../example/Perfect.derived.ts'
-import { Product } from '../../example/Product.derived.ts'
-import { RoseTree } from '../../example/RoseTree.derived.ts'
-import { Labelled, Reader, Shapes } from '../../example/Shapes.derived.ts'
-import { Sum } from '../../example/Sum.derived.ts'
+import { CrateInstances } from '../../example/Box.derived.ts'
+import { Box, type Crate } from '../../example/Box.ts'
+import { ComplexInstances, LabelledInstances, ReaderInstances } from '../../example/Complex.derived.ts'
+import type { Complex } from '../../example/Complex.ts'
+import { EvenInstances, OddInstances } from '../../example/EvenOdd.derived.ts'
+import type { Even } from '../../example/EvenOdd.ts'
+import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
+import type { NonEmptyList } from '../../example/NonEmptyList.ts'
+import { PerfectTreeInstances } from '../../example/PerfectTree.derived.ts'
+import type { PerfectTree } from '../../example/PerfectTree.ts'
+import { RoseTreeInstances } from '../../example/RoseTree.derived.ts'
+import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.ts'
+import type { These } from '../../example/These.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionApplicative } from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { checkLaws } from '../laws.ts'
 
-const shapes: Shapes<number> = {
+const complex: Complex<number> = {
   plain: 1,
   untouched: 'same',
   pair: [2, 3],
@@ -41,8 +41,8 @@ const shapes: Shapes<number> = {
   'quoted-name': 20
 }
 
-const sparse: Shapes<number> = {
-  ...shapes,
+const sparse: Complex<number> = {
+  ...complex,
   nullable: null,
   option: Option.none(),
   inline: { kind: 'many', values: [17, 18] },
@@ -70,50 +70,31 @@ describe('laws', () => {
     checkLaws(instances, [1, 2, 3])
   })
 
-  test('Maybe', () => {
-    const instances = { Covariant: Maybe.Covariant, Foldable: Maybe.Foldable, Traversable: Maybe.Traversable }
-    checkLaws(instances, { type: 'Nothing' })
-    checkLaws(instances, { type: 'Just', a: 1 })
-  })
-
-  test('Sum and Product', () => {
-    checkLaws({ Covariant: Sum.Covariant, Foldable: Sum.Foldable, Traversable: Sum.Traversable }, { type: 'A', a: 'a' })
-    checkLaws({ Covariant: Sum.Covariant, Foldable: Sum.Foldable, Traversable: Sum.Traversable }, { type: 'B', b: 1 })
-    checkLaws(
-      { Covariant: Product.Covariant, Foldable: Product.Foldable, Traversable: Product.Traversable },
-      { a: 'a', b: 1 }
-    )
-  })
-
-  test('Either, over each parameter', () => {
-    const right = { Covariant: Either.Covariant, Foldable: Either.Foldable, Traversable: Either.Traversable }
-    const left = { Covariant: EitherOverL.Covariant, Foldable: EitherOverL.Foldable, Traversable: EitherOverL.Traversable }
-    const l: Either<number, number> = { case: 'Left', value: 1 }
-    const r: Either<number, number> = { case: 'Right', value: 2 }
-
-    for (const sample of [l, r]) {
-      checkLaws(right, sample)
-      checkLaws(left, sample)
+  test('These, over each parameter, with its cases declared separately', () => {
+    const samples: Array<These<number, number>> = [
+      { type: 'This', a: 1 },
+      { type: 'That', b: 2 },
+      { type: 'Both', a: 1, b: 2 }
+    ]
+    for (const sample of samples) {
+      checkLaws(TheseInstances, sample)
+      checkLaws(TheseLeftInstances, sample)
     }
-    assert.deepStrictEqual(toArray(Either.Foldable)(l), [])
-    assert.deepStrictEqual(toArray(Either.Foldable)(r), [2])
-    assert.deepStrictEqual(toArray(EitherOverL.Foldable)(l), [1])
-    assert.deepStrictEqual(toArray(EitherOverL.Foldable)(r), [])
+    assert.deepStrictEqual(samples.map(toArray(TheseInstances.Foldable)), [[], [2], [2]])
+    assert.deepStrictEqual(samples.map(toArray(TheseLeftInstances.Foldable)), [[1], [], [1]])
   })
 
-  test('NonEmptyList goes through a derived helper for Maybe', () => {
-    checkLaws(
-      { Covariant: NonEmptyList.Covariant, Foldable: NonEmptyList.Foldable, Traversable: NonEmptyList.Traversable },
-      {
-        type: 'NonEmptyList',
-        head: 1,
-        tail: { type: 'Just', a: { type: 'NonEmptyList', head: 2, tail: { type: 'Nothing' } } }
-      }
-    )
+  test('NonEmptyList goes through the built-in Option instance', () => {
+    const list: NonEmptyList<number> = {
+      type: 'NonEmptyList',
+      head: 1,
+      tail: Option.some({ type: 'NonEmptyList', head: 2, tail: Option.none() })
+    }
+    checkLaws(NonEmptyListInstances, list)
+    assert.deepStrictEqual(toArray(NonEmptyListInstances.Foldable)(list), [1, 2])
   })
 
   test('RoseTree goes through the built-in array instance', () => {
-    const instances = { Covariant: RoseTree.Covariant, Foldable: RoseTree.Foldable, Traversable: RoseTree.Traversable }
     const tree = {
       rootLabel: 1,
       subForest: [
@@ -121,31 +102,8 @@ describe('laws', () => {
         { rootLabel: 4, subForest: [] }
       ]
     }
-    checkLaws(instances, tree)
-    assert.deepStrictEqual(toArray(RoseTree.Foldable)(tree), [1, 2, 3, 4])
-  })
-
-  test('Expanded spreads its cases over several declarations', () => {
-    checkLaws(
-      { Covariant: Expanded.Covariant, Foldable: Expanded.Foldable, Traversable: Expanded.Traversable },
-      { case: 'roll', roll: { value: { case: 'pure', pure: { value: 1 } } } }
-    )
-  })
-
-  test('Complex nests three functors deep', () => {
-    checkLaws(
-      { Covariant: Complex.Covariant, Foldable: Complex.Foldable, Traversable: Complex.Traversable },
-      {
-        type: 'Complex4',
-        complex1: {
-          type: 'B',
-          b: { a: 'x', b: [{ type: 'Complex1', complex1: { type: 'A', a: 0 } }] }
-        },
-        complex2: { type: 'B', b: { a: 'y', b: 1 } },
-        complex3: { type: 'B', b: 2 },
-        complex4: 3
-      }
-    )
+    checkLaws(RoseTreeInstances, tree)
+    assert.deepStrictEqual(toArray(RoseTreeInstances.Foldable)(tree), [1, 2, 3, 4])
   })
 
   test('Even and Odd are mutually recursive', () => {
@@ -154,12 +112,12 @@ describe('laws', () => {
       head: 1,
       tail: { type: 'SuccOdd', head: 2, tail: { type: 'Zero' } }
     }
-    checkLaws({ Covariant: Even.Covariant, Foldable: Even.Foldable, Traversable: Even.Traversable }, even)
-    assert.deepStrictEqual(toArray(Odd.Foldable)({ type: 'SuccOdd', head: 2, tail: even }), [2, 1, 2])
+    checkLaws(EvenInstances, even)
+    assert.deepStrictEqual(toArray(OddInstances.Foldable)({ type: 'SuccOdd', head: 2, tail: even }), [2, 1, 2])
   })
 
-  test('Perfect recurses at a different type argument', () => {
-    const perfect: Perfect<number> = {
+  test('PerfectTree recurses at a different type argument', () => {
+    const perfect: PerfectTree<number> = {
       type: 'Succ',
       next: {
         type: 'Succ',
@@ -172,45 +130,44 @@ describe('laws', () => {
         }
       }
     }
-    checkLaws({ Covariant: Perfect.Covariant, Foldable: Perfect.Foldable, Traversable: Perfect.Traversable }, perfect)
-    assert.deepStrictEqual(toArray(Perfect.Foldable)(perfect), [1, 2, 3, 4])
+    checkLaws(PerfectTreeInstances, perfect)
+    assert.deepStrictEqual(toArray(PerfectTreeInstances.Foldable)(perfect), [1, 2, 3, 4])
   })
 
-  test('Shapes covers every kind of field', () => {
-    const instances = { Covariant: Shapes.Covariant, Foldable: Shapes.Foldable, Traversable: Shapes.Traversable }
-    checkLaws(instances, shapes)
-    checkLaws(instances, sparse)
+  test('Complex covers every kind of field', () => {
+    checkLaws(ComplexInstances, complex)
+    checkLaws(ComplexInstances, sparse)
 
     assert.deepStrictEqual(
-      toArray(Shapes.Foldable)(shapes),
+      toArray(ComplexInstances.Foldable)(complex),
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 20]
     )
-    assert.deepStrictEqual(toArray(Shapes.Foldable)(sparse), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 20])
-    assert.ok(!('optional' in Shapes.Covariant.map(sparse, n => n + 1)), 'an absent optional field stays absent')
+    assert.deepStrictEqual(
+      toArray(ComplexInstances.Foldable)(sparse),
+      [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 20]
+    )
+    assert.ok(!('optional' in ComplexInstances.Covariant.map(sparse, n => n + 1)), 'an absent optional field stays absent')
   })
 
   test('an interface', () => {
-    checkLaws(
-      { Covariant: Labelled.Covariant, Foldable: Labelled.Foldable, Traversable: Labelled.Traversable },
-      { label: 'l', value: 1 }
-    )
+    checkLaws(LabelledInstances, { label: 'l', value: 1 })
   })
 
   test('Reader maps over a function result', () => {
-    const reader = Reader.Covariant.map({ run: (r: string) => r.length }, n => n * 2)
+    const reader = ReaderInstances.Covariant.map({ run: (r: string) => r.length }, n => n * 2)
     assert.strictEqual(reader.run('abc'), 6)
   })
 
   test('Crate uses hand-written instances supplied with @instance', () => {
     const crate: Crate<number> = { boxes: [new Box(1), new Box(2)], spare: new Box(3) }
-    checkLaws({ Covariant: Crate.Covariant, Foldable: Crate.Foldable, Traversable: Crate.Traversable }, crate)
-    checkLaws({ Covariant: Crate.Covariant, Foldable: Crate.Foldable, Traversable: Crate.Traversable }, { ...crate, spare: null })
-    assert.ok(Crate.Covariant.map(crate, n => n + 1).spare instanceof Box)
+    checkLaws(CrateInstances, crate)
+    checkLaws(CrateInstances, { ...crate, spare: null })
+    assert.ok(CrateInstances.Covariant.map(crate, n => n + 1).spare instanceof Box)
   })
 
   test('traverse short-circuits in Option', () => {
     const halve = (n: number): Option.Option<number> => (n % 2 === 0 ? Option.some(n / 2) : Option.none())
-    const traverse = RoseTree.Traversable.traverse(OptionApplicative)
+    const traverse = RoseTreeInstances.Traversable.traverse(OptionApplicative)
 
     assert.deepStrictEqual(
       traverse({ rootLabel: 2, subForest: [{ rootLabel: 4, subForest: [] }] }, halve),

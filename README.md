@@ -20,12 +20,12 @@ package, because Effect 4 no longer has `@effect/typeclass`.
 Usage
 -----
 
-Annotate a type with `@derive`:
+Put a `// @derive` comment directly above a type:
 
 ```ts
 // List.ts
 
-/** @derive Covariant, Foldable, Traversable */
+// @derive Covariant, Foldable, Traversable
 export type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }
 ```
 
@@ -36,15 +36,15 @@ npx @markandrus/effect-derive src/*.ts
 ```
 
 It writes `List.derived.ts` beside `List.ts`. That file exports
-`ListTypeLambda` and a `List` object holding the instances; it also exports
-the `List` type again, so one import gives you both:
+ListTypeLambda and an object, ListInstances, holding the instances:
 
 ```ts
-import { List } from './List.derived.ts'
+import { ListInstances } from './List.derived.ts'
+import type { List } from './List.ts'
 
 const xs: List<number> = { type: 'Cons', head: 1, tail: { type: 'Nil' } }
-List.Covariant.map(xs, n => n + 1)
-List.Foldable.reduce(xs, 0, (sum, n) => sum + n)
+ListInstances.Covariant.map(xs, n => n + 1)
+ListInstances.Foldable.reduce(xs, 0, (sum, n) => sum + n)
 ```
 
 The generated code:
@@ -59,7 +59,7 @@ function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
   }
 }
 
-export const List = {
+export const ListInstances = {
   Covariant: makeCovariant<ListTypeLambda>(mapList),
   Foldable: makeFoldable<ListTypeLambda>(reduceList),
   Traversable: makeTraversable<ListTypeLambda>(traverseList)
@@ -68,6 +68,9 @@ export const List = {
 
 The output is plain code that the TypeScript compiler checks like any other.
 Commit it, and run the tool with `--check` in CI to catch a stale file.
+
+Directives are `//` comment lines directly above the declaration, with no
+blank line in between. A JSDoc block may sit among them; it is not read.
 
 ### What it understands
 
@@ -81,14 +84,14 @@ Given the type parameter to derive over (the "hole"), each field may be:
 | nullable or optional                    | `A \| null`, `value?: A`                  |
 | a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
 | an array, record or Effect `Option`     | `A[]`, `Record<string, A>`, `Option<A>`   |
-| another of your generic types           | `Maybe<NonEmptyList<A>>`                  |
+| another of your generic types           | `Tree<NonEmptyList<A>>`                   |
 | a function result (Covariant only)      | `(r: R) => A`                             |
 
 These compose freely. Type aliases and interfaces are both supported, as are
-unions whose cases are declared separately (`type Either<L, R> = Left<L> | Right<R>`),
-mutually recursive types, and recursion at a different type argument
-(`Perfect<[A, A]>`). See [example/Shapes.ts](example/Shapes.ts) for one of
-everything.
+unions whose cases are declared separately
+(`type These<A, B> = This<A> | That<B> | Both<A, B>`), mutually recursive
+types, and recursion at a different type argument (`PerfectTree<[A, A]>`). See
+[example/Complex.ts](example/Complex.ts) for one of everything.
 
 When a field refers to another of your generic types, the tool derives a
 private helper for it in the same file. No registration is needed.
@@ -98,19 +101,19 @@ the tool never skips a field it does not understand.
 
 ### Choosing the type parameter
 
-The last type parameter is the hole by default. Use `over` for another, and
-repeat the tag to get both:
+The last type parameter is the hole by default, or the first with
+`--default-hole first`. Use `over` for another. The first hole you derive for
+a type takes the type's name; a second one must be named with `as`:
 
 ```ts
-/**
- * @derive Covariant, Foldable, Traversable
- * @derive Covariant, Foldable, Traversable over L
- */
-export type Either<L, R> = Left<L> | Right<R>
+// @derive Covariant, Foldable, Traversable
+// @derive Covariant, Foldable, Traversable over A as TheseLeft
+export type These<A, B> = This<A> | That<B> | Both<A, B>
 ```
 
-This exports `Either.Covariant` (right-biased) and `EitherOverL.Covariant`
-(left-biased), and likewise for the other classes.
+This exports TheseInstances and TheseTypeLambda (over `B`), and
+TheseLeftInstances and TheseLeftTypeLambda (over `A`). `as` may also rename
+the first hole.
 
 ### Supplying an instance
 
@@ -118,43 +121,41 @@ For a type the tool cannot see inside, such as a class or a type from a
 package, point it at an instance you have written:
 
 ```ts
-/**
- * @derive Covariant, Foldable
- * @instance Covariant, Foldable Box from "./Box.ts#BoxInstances"
- */
+// @derive Covariant, Foldable
+// @instance Covariant Box from "./Box.ts#BoxCovariant"
+// @instance Foldable Box from "./Box.ts#BoxFoldable"
 export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 ```
 
-The syntax is `@instance <Class>[, <Class>] <Type> [over <Param>] from "<module>#<export>"`.
-A relative module is resolved from the annotated file. The export may be a
-dotted path into an exported object, such as `"./Maybe.derived.ts#Maybe.Covariant"`. It must have
-the named classes' methods (`map`, `reduce`, `traverse`). An `@instance` tag
-applies to every derivation in its file, and takes precedence over built-in
+The syntax is `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
+one class per line. A relative module is resolved from the annotated file. The
+export may be a dotted path into an exported object, such as
+`"./List.derived.ts#ListInstances.Covariant"`. It must have the named class's
+method (`map`, `reduce` or `traverse`). An `@instance` directive applies to every derivation in its file, and takes precedence over built-in
 instances and derived helpers.
 
 ### Choosing the discriminator
 
 A union needs a property to switch on. The tool picks one whose literal values
-differ in every case, preferring `_tag`, `type`, `kind`, `tag` and `case`.
+differ in every case, preferring `_tag`, `type`, `kind`, `tag`, `case` and
+`__typename`.
 Override it with `@discriminator`:
 
 ```ts
-/**
- * @derive Covariant
- * @discriminator id
- */
+// @derive Covariant
+// @discriminator id
 export type Foo<A> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A }
 ```
 
 Recursion schemes
 -----------------
 
-`@derive BaseFunctor` declares the base functor of a recursive type: the same
+`// @derive BaseFunctor` declares the base functor of a recursive type: the same
 type with every recursive occurrence replaced by a new type parameter.
 `Recursive` and `Corecursive` add the instances that connect the two.
 
 ```ts
-/** @derive BaseFunctor, Recursive, Corecursive */
+// @derive BaseFunctor, Recursive, Corecursive
 export type Expr<Ann> =
   | { type: 'Lit'; ann: Ann; value: number }
   | { type: 'Var'; ann: Ann; name: string }
@@ -174,14 +175,15 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 ```
 
-along with `ExprF.Covariant`, `ExprF.Foldable`, `ExprF.Traversable`,
-`Expr.Recursive` and `Expr.Corecursive`. A fold is then one function per pass,
+along with `ExprFInstances.Covariant`, `ExprFInstances.Foldable`,
+`ExprFInstances.Traversable`, `ExprInstances.Recursive` and
+`ExprInstances.Corecursive`. A fold is then one function per pass,
 with no hand-written recursion:
 
 ```ts
 import { cata } from '@markandrus/effect-derive/typeclass/Recursive'
 
-const freeVariables = cata(Expr.Recursive<unknown>())<ReadonlySet<string>>(e => {
+const freeVariables = cata(ExprInstances.Recursive<unknown>())<ReadonlySet<string>>(e => {
   switch (e.type) {
     case 'Var':
       return new Set([e.name])
@@ -189,7 +191,7 @@ const freeVariables = cata(Expr.Recursive<unknown>())<ReadonlySet<string>>(e => 
       return new Set([...e.value, ...[...e.body].filter(name => name !== e.name)])
     default:
       // Every other node: the union of whatever its children found.
-      return ExprF.Foldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
+      return ExprFInstances.Foldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
   }
 })
 ```
@@ -201,7 +203,7 @@ pretty-printer written with `para`, Fibonacci with `histo`, and unfolding with
 
 `cata`, `para` and `histo` are in `typeclass/Recursive`; `ana` is in
 `typeclass/Corecursive`. `Recursive` is not tied to derived types: a `number`
-unrolls into `Maybe`, for instance.
+unrolls into Option, for instance.
 
 Command line
 ------------
@@ -210,7 +212,11 @@ Command line
 effect-derive [options] <file.ts>...
 
   --check                    Do not write; exit with status 1 if any output is missing or stale
-  --import-extension <ext>   Extension for imports of your sources: .ts (default), .js or none
+  --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
+  --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
+                             file's own first relative import uses, or .ts)
+  --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
+                             (default "{dir}/{name}.derived.ts")
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 ```

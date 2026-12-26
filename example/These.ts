@@ -1,0 +1,10 @@
+export type This<A> = { type: 'This'; a: A }
+
+export type That<B> = { type: 'That'; b: B }
+
+export type Both<A, B> = { type: 'Both'; a: A; b: B }
+
+/** The first hole derived takes the type's name; a second one is named with `as`. */
+// @derive Covariant, Foldable, Traversable
+// @derive Covariant, Foldable, Traversable over A as TheseLeft
+export type These<A, B> = This<A> | That<B> | Both<A, B>

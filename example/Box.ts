@@ -30,10 +30,8 @@ export const BoxTraversable: Traversable<BoxTypeLambda> = makeTraversable<BoxTyp
       F.map(f(self.value), b => new Box(b))
 )
 
-/**
- * @derive Covariant, Foldable, Traversable
- * @instance Covariant Box from "./Box.ts#BoxCovariant"
- * @instance Foldable Box from "./Box.ts#BoxFoldable"
- * @instance Traversable Box from "./Box.ts#BoxTraversable"
- */
+// @derive Covariant, Foldable, Traversable
+// @instance Covariant Box from "./Box.ts#BoxCovariant"
+// @instance Foldable Box from "./Box.ts#BoxFoldable"
+// @instance Traversable Box from "./Box.ts#BoxTraversable"
 export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }

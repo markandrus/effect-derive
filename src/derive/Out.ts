@@ -10,7 +10,25 @@ interface Binding {
 /** Accumulates the imports and declarations of one generated file. */
 export class Out {
   private readonly bindings = new Map<string, Binding>()
+  private readonly declared = new Set<string>()
   readonly chunks: Array<string> = []
+
+  /** Reserve a name that the generated file declares itself. */
+  declare(name: string): void {
+    if (this.declared.has(name) || this.bindings.has(name)) {
+      throw new DeriveError(
+        `The generated file would declare "${name}", which clashes with ${this.declared.has(name) ? 'another declaration' : 'an import'} of that name; rename one of them (see "as" in @derive)`
+      )
+    }
+    this.declared.add(name)
+  }
+
+  /** Whether `name` is free to be the local name of the export `name` of `module`. */
+  canImport(module: string, name: string): boolean {
+    const existing = this.bindings.get(name)
+    if (this.declared.has(name)) return false
+    return existing == null || (existing.kind === 'named' && existing.module === module && existing.exportName === name)
+  }
 
   addNamed(module: string, exportName: string, local = exportName, typeOnly = false): void {
     this.add(local, { module, kind: 'named', exportName, typeOnly })
@@ -25,6 +43,11 @@ export class Out {
   }
 
   private add(local: string, binding: Binding): void {
+    if (this.declared.has(local)) {
+      throw new DeriveError(
+        `The generated file would import "${local}" from "${binding.module}", which clashes with its own declaration of that name`
+      )
+    }
     const existing = this.bindings.get(local)
     if (existing == null) {
       this.bindings.set(local, binding)
@@ -44,6 +67,7 @@ export class Out {
 
   merge(other: Out): void {
     for (const [local, binding] of other.bindings) this.add(local, { ...binding })
+    for (const name of other.declared) this.declare(name)
     this.chunks.push(...other.chunks)
   }
 

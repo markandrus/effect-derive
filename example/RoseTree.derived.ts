@@ -5,10 +5,8 @@ import type { Applicative } from "../src/typeclass/Applicative.ts"
 import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
-import type { RoseTree as RoseTree_ } from "./RoseTree.ts"
+import type { RoseTree } from "./RoseTree.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
-
-export type RoseTree<A> = RoseTree_<A>
 
 export interface RoseTreeTypeLambda extends TypeLambda {
   readonly type: RoseTree<this["Target"]>
@@ -33,7 +31,7 @@ function traverseRoseTree<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const RoseTree = {
+export const RoseTreeInstances = {
   Covariant: makeCovariant<RoseTreeTypeLambda>(mapRoseTree),
   Foldable: makeFoldable<RoseTreeTypeLambda>(reduceRoseTree),
   Traversable: makeTraversable<RoseTreeTypeLambda>(traverseRoseTree)

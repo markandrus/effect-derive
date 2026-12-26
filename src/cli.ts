@@ -9,11 +9,15 @@ import { deriveFiles } from './derive/derive.ts'
 const usage = `\
 Usage: effect-derive [options] <file.ts>...
 
-Writes <file>.derived.ts next to every file that has a type with a @derive tag.
+Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive.
 
 Options:
   --check                    Do not write; exit with status 1 if any output is missing or stale
-  --import-extension <ext>   Extension for imports of your sources: .ts (default), .js or none
+  --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
+  --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
+                             file's own first relative import uses, or .ts)
+  --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
+                             (default "{dir}/{name}.derived.ts")
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 `
@@ -24,8 +28,10 @@ export function main(argv = process.argv.slice(2)): void {
     allowPositionals: true,
     options: {
       check: { type: 'boolean' },
+      'default-hole': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       'import-extension': { type: 'string' },
+      out: { type: 'string' },
       runtime: { type: 'string' },
       tsconfig: { type: 'string' }
     }
@@ -38,11 +44,19 @@ export function main(argv = process.argv.slice(2)): void {
   }
 
   const extension = values['import-extension']
+  const defaultHole = values['default-hole']
+  if (defaultHole != null && defaultHole !== 'first' && defaultHole !== 'last') {
+    process.stderr.write(`effect-derive: --default-hole must be "first" or "last", not "${defaultHole}"\n`)
+    process.exitCode = 1
+    return
+  }
   let results: ReturnType<typeof deriveFiles>
   try {
     results = deriveFiles(positionals, {
       runtime: values.runtime,
       importExtension: extension === 'none' ? '' : extension,
+      defaultHole,
+      out: values.out,
       tsConfigFilePath: values.tsconfig
     })
   } catch (error) {
@@ -55,6 +69,7 @@ export function main(argv = process.argv.slice(2)): void {
   for (const result of results) {
     const relative = path.relative(process.cwd(), result.path)
     if (!values.check) {
+      fs.mkdirSync(path.dirname(result.path), { recursive: true })
       fs.writeFileSync(result.path, result.contents)
       process.stdout.write(`wrote ${relative}\n`)
     } else if (!fs.existsSync(result.path) || fs.readFileSync(result.path, 'utf8') !== result.contents) {

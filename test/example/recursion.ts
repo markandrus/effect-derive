@@ -3,11 +3,13 @@ import { describe, test } from 'node:test'
 
 import * as Option from 'effect/Option'
 
-import { Expr, ExprF } from '../../example/Expr.derived.ts'
-import { List } from '../../example/List.derived.ts'
-import { Maybe, type MaybeTypeLambda } from '../../example/Maybe.derived.ts'
-import { Peano } from '../../example/Peano.derived.ts'
-import { OptionApplicative } from '../../src/instances/Option.ts'
+import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
+import type { Expr } from '../../example/Expr.ts'
+import { ListInstances } from '../../example/List.derived.ts'
+import type { List } from '../../example/List.ts'
+import { PeanoInstances } from '../../example/Peano.derived.ts'
+import type { Peano } from '../../example/Peano.ts'
+import { OptionApplicative, OptionCovariant } from '../../src/instances/Option.ts'
 import { ana } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { type Recursive, cata, histo, para } from '../../src/typeclass/Recursive.ts'
@@ -20,21 +22,21 @@ describe('List', () => {
   }
 
   test('to an array with cata', () => {
-    const toArray = cata(List.Recursive<number>())<Array<number>>(listF =>
+    const toArray = cata(ListInstances.Recursive<number>())<Array<number>>(listF =>
       listF.type === 'Nil' ? [] : [listF.head, ...listF.tail]
     )
     assert.deepStrictEqual(toArray(list), [1, 2, 3])
   })
 
   test('from an array with ana', () => {
-    const fromArray = ana(List.Corecursive<number>())<Array<number>>(as =>
+    const fromArray = ana(ListInstances.Corecursive<number>())<Array<number>>(as =>
       as.length === 0 ? { type: 'Nil' } : { type: 'Cons', head: as[0], tail: as.slice(1) }
     )
     assert.deepStrictEqual(fromArray([1, 2, 3]), list)
   })
 
   test('suffixes with para', () => {
-    const suffixes = para(List.Recursive<number>())<Array<List<number>>>(listF =>
+    const suffixes = para(ListInstances.Recursive<number>())<Array<List<number>>>(listF =>
       listF.type === 'Nil' ? [] : [listF.tail[0], ...listF.tail[1]]
     )
     assert.strictEqual(suffixes(list).length, 3)
@@ -46,28 +48,28 @@ describe('Peano', () => {
   const three: Peano = { type: 'S', succ: { type: 'S', succ: { type: 'S', succ: { type: 'Z' } } } }
 
   test('to a number with cata', () => {
-    const toNumber = cata(Peano.Recursive)<number>(peanoF => (peanoF.type === 'Z' ? 0 : peanoF.succ + 1))
+    const toNumber = cata(PeanoInstances.Recursive)<number>(peanoF => (peanoF.type === 'Z' ? 0 : peanoF.succ + 1))
     assert.strictEqual(toNumber(three), 3)
   })
 
   test('from a number with ana', () => {
-    const fromNumber = ana(Peano.Corecursive)<number>(n => (n <= 0 ? { type: 'Z' } : { type: 'S', succ: n - 1 }))
+    const fromNumber = ana(PeanoInstances.Corecursive)<number>(n => (n <= 0 ? { type: 'Z' } : { type: 'S', succ: n - 1 }))
     assert.deepStrictEqual(fromNumber(3), three)
   })
 })
 
 describe('natural numbers', () => {
-  // Recursive is about any type that can be unrolled, not only derived ones: a number unrolls into Maybe.
-  const NaturalRecursive: Recursive<number, MaybeTypeLambda> = {
-    F: Maybe.Covariant,
-    project: n => (n === 0 ? { type: 'Nothing' } : { type: 'Just', a: n - 1 })
+  // Recursive is about any type that can be unrolled, not only derived ones: a number unrolls into Option.
+  const NaturalRecursive: Recursive<number, Option.OptionTypeLambda> = {
+    F: OptionCovariant,
+    project: n => (n === 0 ? Option.none() : Option.some(n - 1))
   }
 
   test('Fibonacci with histo, which hands each step every earlier result', () => {
-    const fib = histo(NaturalRecursive)<number>(maybe => {
-      if (maybe.type === 'Nothing') return 1
-      const [previous, rest] = maybe.a
-      return rest.type === 'Nothing' ? 1 : previous + rest.a[0]
+    const fib = histo(NaturalRecursive)<number>(option => {
+      if (Option.isNone(option)) return 1
+      const [previous, rest] = option.value
+      return Option.isNone(rest) ? 1 : previous + rest.value[0]
     })
     assert.deepStrictEqual(
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(fib),
@@ -109,7 +111,7 @@ describe('Expr', () => {
   // One algebra per pass. None of them recurses by hand, and none of them mentions a node type it has nothing to
   // say about.
 
-  const freeVariables = cata(Expr.Recursive<unknown>())<ReadonlySet<string>>(e => {
+  const freeVariables = cata(ExprInstances.Recursive<unknown>())<ReadonlySet<string>>(e => {
     switch (e.type) {
       case 'Var':
         return new Set([e.name])
@@ -117,13 +119,13 @@ describe('Expr', () => {
         return new Set([...e.value, ...[...e.body].filter(name => name !== e.name)])
       default:
         // Every other node: the union of whatever its children found.
-        return ExprF.Foldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
+        return ExprFInstances.Foldable.reduce(e, new Set<string>(), (all, vars) => new Set([...all, ...vars]))
     }
   })
 
   type Env = Readonly<Record<string, number>>
 
-  const evaluate = cata(Expr.Recursive<unknown>())<(env: Env) => number>(e => env => {
+  const evaluate = cata(ExprInstances.Recursive<unknown>())<(env: Env) => number>(e => env => {
     switch (e.type) {
       case 'Lit':
         return e.value
@@ -147,7 +149,7 @@ describe('Expr', () => {
   })
 
   test('pretty-printing with para, which can also see the original subtree', () => {
-    const print = para(Expr.Recursive<unknown>())<string>(e => {
+    const print = para(ExprInstances.Recursive<unknown>())<string>(e => {
       switch (e.type) {
         case 'Lit':
           return String(e.value)
@@ -166,29 +168,29 @@ describe('Expr', () => {
   })
 
   test('annotations: map rewrites them, reduce collects them, in source order', () => {
-    const widths = Expr.Covariant.map(expr, span => span.to - span.from)
-    assert.deepStrictEqual(toArray(Expr.Foldable)(widths), [25, 5, 1, 1, 8, 5, 1, 1])
+    const widths = ExprInstances.Covariant.map(expr, span => span.to - span.from)
+    assert.deepStrictEqual(toArray(ExprInstances.Foldable)(widths), [25, 5, 1, 1, 8, 5, 1, 1])
   })
 
   test('annotations: traverse runs a check that can fail on every node', () => {
     const source = 'let x = 1 + 2 in -(x + y)'
     const slice = (span: Span): Option.Option<string> =>
       span.to <= source.length ? Option.some(source.slice(span.from, span.to)) : Option.none()
-    const traverse = Expr.Traversable.traverse(OptionApplicative)
+    const traverse = ExprInstances.Traversable.traverse(OptionApplicative)
 
     assert.deepStrictEqual(
-      Option.map(traverse(expr, slice), toArray(Expr.Foldable)),
+      Option.map(traverse(expr, slice), toArray(ExprInstances.Foldable)),
       Option.some(['let x = 1 + 2 in -(x + y)', '1 + 2', '1', '2', '-(x + y)', 'x + y', 'x', 'y'])
     )
     assert.deepStrictEqual(traverse({ ...expr, ann: { from: 0, to: 99 } }, slice), Option.none())
   })
 
   test('unfolding with ana', () => {
-    const countdown = ana(Expr.Corecursive<null>())<number>(
+    const countdown = ana(ExprInstances.Corecursive<null>())<number>(
       (n): ExprF<null, number> =>
         n === 0 ? { type: 'Lit', ann: null, value: 0 } : { type: 'Neg', ann: null, arg: n - 1 }
     )
     assert.strictEqual(evaluate(countdown(3))({}), -0)
-    assert.strictEqual(toArray(Expr.Foldable)(countdown(3)).length, 4)
+    assert.strictEqual(toArray(ExprInstances.Foldable)(countdown(3)).length, 4)
   })
 })

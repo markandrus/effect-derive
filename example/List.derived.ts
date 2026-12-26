@@ -6,10 +6,8 @@ import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import type { Recursive } from "../src/typeclass/Recursive.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
-import type { List as List_ } from "./List.ts"
+import type { List } from "./List.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
-
-export type List<A> = List_<A>
 
 export interface ListTypeLambda extends TypeLambda {
   readonly type: List<this["Target"]>
@@ -80,16 +78,16 @@ function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const ListF = {
+export const ListFInstances = {
   Covariant: makeCovariant<ListFTypeLambda>(mapListF),
   Foldable: makeFoldable<ListFTypeLambda>(reduceListF),
   Traversable: makeTraversable<ListFTypeLambda>(traverseListF)
 }
 
-export const List = {
+export const ListInstances = {
   Covariant: makeCovariant<ListTypeLambda>(mapList),
   Foldable: makeFoldable<ListTypeLambda>(reduceList),
   Traversable: makeTraversable<ListTypeLambda>(traverseList),
-  Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListF.Covariant, project: t => t }),
-  Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListF.Covariant, embed: t => t })
+  Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, embed: t => t })
 }

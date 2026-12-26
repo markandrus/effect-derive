@@ -11,13 +11,15 @@ import {
   isExternal,
   isReferenceTo,
   leftmost,
+  origins,
+  readTags,
   resolveDeclaration
 } from './analyze.ts'
 
 export type Class = 'Covariant' | 'Foldable' | 'Traversable'
 
 export interface InstanceTag {
-  classes: Array<string>
+  cls: string
   typeName: string
   over: string | undefined
   module: string
@@ -34,11 +36,8 @@ export interface EmitOptions {
   runtime: string
   /** Extension used when importing the user's own source files. */
   importExtension: string
-  /**
-   * Declarations that get a companion object of the same name in the generated file. The file imports them under
-   * an alias and re-exports the type, so that one import gives both the type and its instances.
-   */
-  companions: Set<Decl>
+  /** Which type parameter an `@instance` tag without `over` is about. */
+  defaultHole: 'first' | 'last'
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -116,9 +115,8 @@ export class Emitter {
   readonly out = new Out()
   private readonly done = new Set<string>()
   private readonly virtual = new Set<SourceFile>()
-  /** Members of the exported objects that hold the instances, by object name. */
-  private objects = new Map<string, Array<string>>()
-  private readonly reexported = new Set<Decl>()
+  /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
+  private objects = new Map<string, { owner: Decl; members: Array<string> }>()
   private readonly analyzer: Analyzer
   private readonly options: EmitOptions
 
@@ -156,35 +154,28 @@ export class Emitter {
     if (!decl.isExported()) {
       throw new DeriveError(`${decl.getName()} must be exported so that the generated file can import it`, decl)
     }
-    if (this.options.companions.has(decl)) this.companion(decl)
-    else this.out.addNamed(this.importSource(sourceFile), decl.getName(), decl.getName(), true)
+    this.out.addNamed(this.importSource(sourceFile), decl.getName(), decl.getName(), true)
   }
 
-  /** Import a type under an alias and export it again under its own name, next to its companion object. */
-  private companion(decl: Decl): void {
-    if (this.reexported.has(decl)) return
-    this.reexported.add(decl)
-    const name = decl.getName()
-    const typeParams = decl.getTypeParameters()
-    for (const p of typeParams) this.importNamesIn(p)
-    const declared = typeParams.length === 0 ? '' : `<${typeParams.map(p => p.getText()).join(', ')}>`
-    const applied = typeParams.length === 0 ? '' : `<${typeParams.map(p => p.getName()).join(', ')}>`
-    this.out.addNamed(this.importSource(decl.getSourceFile()), name, `${name}_`, true)
-    this.out.chunks.push(`export type ${name}${declared} = ${name}_${applied}`)
+  private member(object: string, owner: Decl, member: string): void {
+    const entry = this.objects.get(object) ?? { owner, members: [] }
+    if (entry.owner !== owner) {
+      throw new DeriveError(
+        `The generated file would declare "${object}" for both ${entry.owner.getName()} and ${owner.getName()}; name one of them with "as"`,
+        owner
+      )
+    }
+    entry.members.push(member)
+    this.objects.set(object, entry)
   }
 
-  private member(object: string, key: string, value: string): void {
-    const members = this.objects.get(object) ?? []
-    members.push(`${key}: ${value}`)
-    this.objects.set(object, members)
-  }
-
-  /** Emit the companion objects. Call once, after everything else has been generated. */
+  /** Emit the objects that hold the instances. Call once, after everything else has been generated. */
   finish(): void {
     // An object holding Recursive or Corecursive refers to its base functor's object, so those go last.
-    const late = (members: Array<string>): boolean => members.some(m => /^(Rec|Corec)ursive: /.test(m))
+    const late = (entry: { members: Array<string> }): boolean => entry.members.some(m => /^(Rec|Corec)ursive: /.test(m))
     const entries = [...this.objects].sort(([, a], [, b]) => Number(late(a)) - Number(late(b)))
-    for (const [name, members] of entries) {
+    for (const [name, { members }] of entries) {
+      this.out.declare(name)
       this.out.chunks.push(`export const ${name} = {\n${members.map(m => `  ${m}`).join(',\n')}\n}`)
     }
     this.objects = new Map()
@@ -220,12 +211,7 @@ export class Emitter {
       if (!decl.isExported()) {
         throw new DeriveError(`${id.getText()} must be exported so that the generated file can import it`, decl)
       }
-      if (
-        (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl)) &&
-        this.options.companions.has(decl)
-      ) {
-        this.companion(decl)
-      } else out.addNamed(this.importSource(sourceFile), id.getText(), id.getText(), true)
+      out.addNamed(this.importSource(sourceFile), id.getText(), id.getText(), true)
     }
   }
 
@@ -274,19 +260,21 @@ export class Emitter {
     const position = target.paramName == null ? '' : ` (over ${target.paramName})`
     throw new DeriveError(
       `No ${cls} instance is known for ${target.typeName}${position}. Supply one with:\n` +
-        `    @instance ${cls} ${target.typeName} from "<module>#<export>"`,
+        `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
       node
     )
   }
 
   private instance(cls: Class, target: Target, node: Node): string | undefined {
     for (const tag of this.options.instanceTags) {
-      if (!tag.classes.includes(cls) || tag.typeName !== target.typeName) continue
-      if (tag.over == null ? !target.isLastParam : tag.over !== target.paramName) continue
-      // A path into an object is imported under an alias: the object often shares its name with a type.
+      if (tag.cls !== cls || tag.typeName !== target.typeName) continue
+      const isDefault = this.options.defaultHole === 'first' ? target.paramIndex === 0 : target.isLastParam
+      if (tag.over == null ? !isDefault : tag.over !== target.paramName) continue
       const [root, ...rest] = tag.exportName.split('.')
-      const local = rest.length === 0 ? root : `${root}Instances`
-      this.out.addNamed(this.rebase(tag.module, this.options.inputFile), root, local)
+      const module = this.rebase(tag.module, this.options.inputFile)
+      // Imported under its own name, unless the generated file already uses that name for something else.
+      const local = this.out.canImport(module, root) ? root : `${root}_`
+      this.out.addNamed(module, root, local)
       return [local, ...rest].join('.')
     }
 
@@ -312,6 +300,7 @@ export class Emitter {
     if (this.done.has(id)) return name
     this.done.add(id)
 
+    this.out.declare(name)
     this.importDecl(d.decl)
     const s = this.scope(d)
     const params = d.params.join(', ')
@@ -651,10 +640,12 @@ export class Emitter {
 
   // Declarations ------------------------------------------------------------------------------------------------------
 
-  typeLambda(d: Derivation): string {
-    const name = `${d.name}TypeLambda`
-    if (this.done.has(name)) return name
-    this.done.add(name)
+  /** Declare the TypeLambda of a derivation. `stem` is the exported name without its `TypeLambda` suffix. */
+  typeLambda(d: Derivation, stem: string): string {
+    const name = `${stem}TypeLambda`
+    if (this.done.has(`TypeLambda:${d.name}`)) return name
+    this.done.add(`TypeLambda:${d.name}`)
+    this.out.declare(name)
 
     const others = d.params.length - 1
     if (others > 2) {
@@ -674,16 +665,16 @@ export class Emitter {
     return name
   }
 
-  /** Add an instance to the object named after the derivation, and return an expression for it. */
-  instanceOf(cls: Class, d: Derivation): string {
-    const name = `${d.name}.${cls}`
-    if (this.done.has(name)) return name
-    this.done.add(name)
+  /** Add an instance to the exported object `<stem>Instances`, and return an expression for it. */
+  instanceOf(cls: Class, d: Derivation, stem: string): string {
+    const name = `${stem}Instances.${cls}`
+    if (this.done.has(`${cls}Instance:${d.name}`)) return name
+    this.done.add(`${cls}Instance:${d.name}`)
 
-    const lambda = this.typeLambda(d)
+    const lambda = this.typeLambda(d, stem)
     const fn = this.ensureFunction(cls, d)
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    this.member(d.name, cls, `make${cls}<${lambda}>(${fn})`)
+    this.member(`${stem}Instances`, d.decl, `${cls}: make${cls}<${lambda}>(${fn})`)
     return name
   }
 
@@ -730,34 +721,38 @@ export class Emitter {
       definition = rewrite(typeNode, replace)
     }
     const alias = `export type ${name}<${[...params, X].join(', ')}> = ${definition}`
+    const discriminators = readTags(decl, 'discriminator').map(prop => `// @discriminator ${prop}\n`)
 
     // Analyse the new declaration in a scratch file next to the output, so that the same front end applies.
     const scratch = project.createSourceFile(
       path.join(this.options.outDir, `__effect-derive.${name}.ts`),
-      `${imports.renderImports()}\n\n${alias}\n`,
+      `${imports.renderImports()}\n\n${discriminators.join('')}${alias}\n`,
       { overwrite: true }
     )
     this.virtual.add(scratch)
+    origins.set(scratch, decl)
     const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), params.length)
 
     this.out.merge(imports)
+    this.out.declare(name)
     this.out.chunks.push(alias)
-    const covariant = this.instanceOf('Covariant', d)
+    const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
       const trial = new Emitter(this.analyzer, this.options)
       for (const sourceFile of this.virtual) trial.virtual.add(sourceFile)
       for (const id of this.done) trial.done.add(id)
       try {
-        trial.instanceOf(cls, d)
+        trial.instanceOf(cls, d, name)
       } catch (error) {
         if (error instanceof Unsupported) continue
         throw error
       }
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
-      for (const [object, members] of trial.objects)
-        for (const m of members) this.objects.set(object, [...(this.objects.get(object) ?? []), m])
+      for (const [object, { owner, members }] of trial.objects) {
+        for (const m of members) this.member(object, owner, m)
+      }
     }
 
     if (!wants.recursive && !wants.corecursive) return
@@ -771,9 +766,9 @@ export class Emitter {
       const type = `${cls}<${self}, ${name}TypeLambda${fill}>`
       const value = `{ F: ${covariant}, ${method}: t => t }`
       this.member(
-        typeName,
-        cls,
-        params.length === 0 ? `${value} satisfies ${type} as ${type}` : `${generics}(): ${type} => (${value})`
+        `${typeName}Instances`,
+        decl,
+        `${cls}: ${params.length === 0 ? `${value} satisfies ${type} as ${type}` : `${generics}(): ${type} => (${value})`}`
       )
     }
     if (wants.recursive) declare('Recursive', 'project')

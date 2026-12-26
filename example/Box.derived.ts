@@ -5,10 +5,8 @@ import type { Applicative } from "../src/typeclass/Applicative.ts"
 import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
-import { type Box, BoxCovariant, BoxFoldable, BoxTraversable, type Crate as Crate_ } from "./Box.ts"
+import { type Box, BoxCovariant, BoxFoldable, BoxTraversable, type Crate } from "./Box.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
-
-export type Crate<A> = Crate_<A>
 
 export interface CrateTypeLambda extends TypeLambda {
   readonly type: Crate<this["Target"]>
@@ -35,7 +33,7 @@ function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const Crate = {
+export const CrateInstances = {
   Covariant: makeCovariant<CrateTypeLambda>(mapCrate),
   Foldable: makeFoldable<CrateTypeLambda>(reduceCrate),
   Traversable: makeTraversable<CrateTypeLambda>(traverseCrate)

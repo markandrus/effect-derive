@@ -14,7 +14,8 @@ publishing.
 - `src/derive/emit.ts`: the back end. `map`, `reduce` and `traverse` are each
   one `switch` over `Shape`. Also declares TypeLambdas, instances and base
   functors.
-- `src/derive/derive.ts`: reads the JSDoc tags of a file and drives the rest.
+- `src/derive/derive.ts`: reads the `// @derive` directives of a file, names the exports and
+  drives the rest.
 - `src/typeclass`, `src/instances`, `src/data`: the runtime that generated
   code imports.
 
@@ -33,9 +34,3 @@ compiler lists them for you.
 `pnpm typecheck` matters as much as `pnpm test`: it is what proves the
 generated code in `example` is well typed. After changing the generators, run
 `pnpm generate` and read the diff.
-
-## WebStorm
-
-Use WebStorm 2024.3.4 or later, and in the default Node.js Test Runner
-configuration set "Loader" to "Manual setup in Node options" with
-`--experimental-transform-types` in "Node options".

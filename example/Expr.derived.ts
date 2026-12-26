@@ -7,10 +7,8 @@ import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import type { Recursive } from "../src/typeclass/Recursive.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
-import type { Expr as Expr_ } from "./Expr.ts"
+import type { Expr } from "./Expr.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
-
-export type Expr<Ann> = Expr_<Ann>
 
 export interface ExprTypeLambda extends TypeLambda {
   readonly type: Expr<this["Target"]>
@@ -130,16 +128,16 @@ function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export const ExprF = {
+export const ExprFInstances = {
   Covariant: makeCovariant<ExprFTypeLambda>(mapExprF),
   Foldable: makeFoldable<ExprFTypeLambda>(reduceExprF),
   Traversable: makeTraversable<ExprFTypeLambda>(traverseExprF)
 }
 
-export const Expr = {
+export const ExprInstances = {
   Covariant: makeCovariant<ExprTypeLambda>(mapExpr),
   Foldable: makeFoldable<ExprTypeLambda>(reduceExpr),
   Traversable: makeTraversable<ExprTypeLambda>(traverseExpr),
-  Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprF.Covariant, project: t => t }),
-  Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprF.Covariant, embed: t => t })
+  Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, project: t => t }),
+  Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, embed: t => t })
 }

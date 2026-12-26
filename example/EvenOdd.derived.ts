@@ -4,16 +4,12 @@ import type { Applicative } from "../src/typeclass/Applicative.ts"
 import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
-import type { Even as Even_, Odd as Odd_ } from "./EvenOdd.ts"
+import type { Even, Odd } from "./EvenOdd.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
-
-export type Even<A> = Even_<A>
 
 export interface EvenTypeLambda extends TypeLambda {
   readonly type: Even<this["Target"]>
 }
-
-export type Odd<A> = Odd_<A>
 
 function mapOdd<A, B>(self: Odd<A>, f: (a: A) => B): Odd<B> {
   return { ...self, head: f(self.head), tail: mapEven(self.tail, f) }
@@ -65,13 +61,13 @@ export interface OddTypeLambda extends TypeLambda {
   readonly type: Odd<this["Target"]>
 }
 
-export const Even = {
+export const EvenInstances = {
   Covariant: makeCovariant<EvenTypeLambda>(mapEven),
   Foldable: makeFoldable<EvenTypeLambda>(reduceEven),
   Traversable: makeTraversable<EvenTypeLambda>(traverseEven)
 }
 
-export const Odd = {
+export const OddInstances = {
   Covariant: makeCovariant<OddTypeLambda>(mapOdd),
   Foldable: makeFoldable<OddTypeLambda>(reduceOdd),
   Traversable: makeTraversable<OddTypeLambda>(traverseOdd)
