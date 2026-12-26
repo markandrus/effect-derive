@@ -1,0 +1,9 @@
+/** An expression tree where every node carries an annotation: a source span, an inferred type, anything. */
+// @derive Covariant, Foldable, Traversable
+// @derive BaseFunctor, Recursive, Corecursive
+export type Expr<Ann> =
+  | { type: 'Lit'; ann: Ann; value: number }
+  | { type: 'Var'; ann: Ann; name: string }
+  | { type: 'Neg'; ann: Ann; arg: Expr<Ann> }
+  | { type: 'Add'; ann: Ann; args: ReadonlyArray<Expr<Ann>> }
+  | { type: 'Let'; ann: Ann; name: string; value: Expr<Ann>; body: Expr<Ann> }

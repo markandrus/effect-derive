@@ -1,6 +1,0 @@
-{
-  "compilerOptions": {
-    "allowImportingTsExtensions": true
-  },
-  "references": [{ "path": ".." }]
-}

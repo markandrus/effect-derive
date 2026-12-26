@@ -1,5 +1,6 @@
-import type { Covariant } from '@effect/typeclass/Covariant'
 import type { Kind, TypeLambda } from 'effect/HKT'
+
+import type { Covariant } from '../typeclass/Covariant.ts'
 
 export type Cofree<F extends TypeLambda, R, O, E, A> = [A, Kind<F, R, O, E, Cofree<F, R, O, E, A>>]
 
@@ -43,7 +44,6 @@ export const mapComposition = <F extends TypeLambda>(
 export const distHisto = <F extends TypeLambda>(
   F: Covariant<F>
 ): (<R, O, E, A>(self: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => Cofree<F, R, O, E, Kind<F, R, O, E, A>>) => {
-  F
   return function distHisto<R, O, E, A>(
     self: Kind<F, R, O, E, Cofree<F, R, O, E, A>>
   ): Cofree<F, R, O, E, Kind<F, R, O, E, A>> {

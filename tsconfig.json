@@ -4,7 +4,7 @@
   "compilerOptions": {
     "declaration": true,
     "module": "preserve",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "rootDir": "src",
     "outDir": "lib",
     "allowImportingTsExtensions": true,
