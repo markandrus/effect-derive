@@ -4,6 +4,7 @@ import * as O from 'effect/Option'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
+import { type Monad, make as makeMonad } from '../typeclass/Monad.ts'
 import { type Traversable, make as makeTraversable } from '../typeclass/Traversable.ts'
 
 export const OptionCovariant: Covariant<O.OptionTypeLambda> = makeCovariant<O.OptionTypeLambda>((self, f) =>
@@ -25,3 +26,7 @@ export const OptionApplicative: Applicative<O.OptionTypeLambda> = {
   of: a => O.some(a),
   product: (self, that) => (O.isSome(self) && O.isSome(that) ? O.some([self.value, that.value]) : O.none())
 }
+
+export const OptionMonad: Monad<O.OptionTypeLambda> = makeMonad<O.OptionTypeLambda>(OptionApplicative, (self, f) =>
+  O.isSome(self) ? f(self.value) : O.none()
+)

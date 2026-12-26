@@ -1,0 +1,19 @@
+import type { TypeLambda } from 'effect/HKT'
+import * as fc from 'fast-check'
+
+import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
+import { type Monad, make as makeMonad } from '../../src/typeclass/Monad.ts'
+
+export interface ArbitraryTypeLambda extends TypeLambda {
+  readonly type: fc.Arbitrary<this['Target']>
+}
+
+/** fast-check's `Arbitrary` is a monad: `chain` picks the next generator from a generated value. */
+export const ArbitraryMonad: Monad<ArbitraryTypeLambda> = makeMonad<ArbitraryTypeLambda>(
+  {
+    ...makeCovariant<ArbitraryTypeLambda>((self, f) => self.map(f)),
+    of: a => fc.constant(a),
+    product: (self, that) => fc.tuple(self, that)
+  },
+  (self, f) => self.chain(f)
+)
