@@ -242,17 +242,26 @@ function membersOf(node: TypeNode): Array<TypeElementTypes> | undefined {
 interface Context {
   hole: TypeParameterDeclaration
   discriminator: string | undefined
-  /** `// @allow nullable-hole` is in effect. */
-  nullableHole: boolean
 }
 
-/** Reject the hole in a position that can also be `null` or `undefined`, unless the type opts in. */
-function checkNullableHole(node: Node, ctx: Context): void {
-  if (ctx.nullableHole) return
+const kindNames: Record<RuntimeKind | 'object', string> = {
+  null: 'null',
+  undefined: 'undefined',
+  string: 'a string',
+  number: 'a number',
+  boolean: 'a boolean',
+  bigint: 'a bigint',
+  symbol: 'a symbol',
+  array: 'an array',
+  object: 'an object'
+}
+
+/** The hole shares a position with values of `kinds`, which only the `lax` option accepts. */
+function unlawful(node: Node, kinds: Array<RuntimeKind>, ctx: Context): DeriveError {
   const hole = ctx.hole.getName()
-  throw new DeriveError(
-    `"${node.getText()}" is not a lawful functor position: when f returns null or undefined, a later map skips that value, so mapping twice differs from mapping once with the composed function. Wrap ${hole} (for example in Option), or opt in with:\n` +
-      '    // @allow nullable-hole',
+  const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
+  return new DeriveError(
+    `"${node.getText()}" is not a lawful functor position: when ${hole} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or run with --lax to accept this`,
     node
   )
 }
@@ -264,6 +273,12 @@ function checkNullableHole(node: Node, ctx: Context): void {
 export class Analyzer {
   private readonly cache = new Map<Decl, Map<number, Derivation>>()
   private readonly names = new Set<string>()
+  private readonly lax: boolean
+
+  /** With `lax`, the hole may share a position with null, undefined, primitives and arrays. */
+  constructor(lax = false) {
+    this.lax = lax
+  }
 
   derivation(decl: Decl, holeIndex: number): Derivation {
     let byHole = this.cache.get(decl)
@@ -306,14 +321,7 @@ export class Analyzer {
     // Register before analysing the body, so that recursive references find this entry.
     byHole.set(holeIndex, derivation)
 
-    const allow = readTags(decl, 'allow')
-    const unknown = allow.find(what => what !== 'nullable-hole')
-    if (unknown != null) throw new DeriveError(`Unknown @allow "${unknown}"; expected nullable-hole`, decl)
-    const ctx: Context = {
-      hole,
-      discriminator: readTags(decl, 'discriminator')[0],
-      nullableHole: allow.length > 0
-    }
+    const ctx: Context = { hole, discriminator: readTags(decl, 'discriminator')[0] }
     derivation.shape = Node.isInterfaceDeclaration(decl)
       ? this.struct(decl, decl.getMembers(), ctx)
       : this.shape(decl.getTypeNodeOrThrow(), ctx)
@@ -432,7 +440,7 @@ export class Analyzer {
 
       const typeNode = member.getTypeNodeOrThrow()
       const shape = this.shape(typeNode, ctx)
-      if (member.hasQuestionToken() && shape.kind === 'Hole') checkNullableHole(member, ctx)
+      if (member.hasQuestionToken() && shape.kind === 'Hole' && !this.lax) throw unlawful(member, ['undefined'], ctx)
       fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }
 
@@ -509,18 +517,21 @@ export class Analyzer {
     const rest = members.filter(member => !isNullish(member))
     const inner = rest.length === 1 ? this.shape(rest[0], ctx) : this.discriminate(node, rest, ctx)
     if (rest.length === members.length) return inner
-    if (inner.kind === 'Hole') checkNullableHole(node, ctx)
     const kinds = (['null', 'undefined'] as const).filter(text =>
       members.some(m => isNullish(m) && m.getText() === text)
     )
+    if (inner.kind === 'Hole' && !this.lax) throw unlawful(node, kinds, ctx)
     return { kind: 'Choice', node, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
   }
 
   /**
    * Tell the members of a union apart: by a literal-typed property when they are all objects, and otherwise by what
-   * they are at runtime, with the objects among them as what is left.
+   * they are at runtime, with the objects among them as what is left. With `lax` the hole itself may be what is left.
    */
-  private discriminate(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape {
+  private discriminate(node: TypeNode, all: Array<TypeNode>, ctx: Context): Shape {
+    const members = all.filter(member => !isReferenceTo(member, ctx.hole))
+    const bare = members.length < all.length
+    if (members.length === 0) return { kind: 'Hole' }
     const kinds = members.map(member => {
       const result = kindsOf(member, new Set())
       if (result == null) {
@@ -532,7 +543,14 @@ export class Analyzer {
       return result
     })
     const objects = members.filter((_, i) => kinds[i][0] === 'object')
-    if (objects.length === members.length) return this.taggedUnion(node, members, ctx)
+    if (bare) {
+      if (objects.length > 0) {
+        throw new DeriveError(
+          `Cannot tell the members of this union apart at runtime: ${ctx.hole.getName()} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${objects[0].getText()}"`,
+          objects[0]
+        )
+      }
+    } else if (objects.length === members.length) return this.taggedUnion(node, members, ctx)
 
     const cases: Choice['cases'] = []
     const unchanged = new Set<RuntimeKind>()
@@ -546,17 +564,20 @@ export class Analyzer {
     const clash = tested.find((kind, i) => tested.indexOf(kind) !== i || unchanged.has(kind))
     if (clash != null) {
       throw new DeriveError(
-        `Cannot tell the members of this union apart at runtime: more than one of them can be ${clash === 'array' ? 'an array' : clash}`,
+        `Cannot tell the members of this union apart at runtime: more than one of them can be ${kindNames[clash]}`,
         node
       )
     }
 
+    if (bare && !this.lax) throw unlawful(node, kinds.flat() as Array<RuntimeKind>, ctx)
+
     let rest: Shape = { kind: 'Const' }
-    if (objects.some(member => mentions(member, ctx.hole))) {
+    if (bare) rest = { kind: 'Hole' }
+    else if (objects.some(member => mentions(member, ctx.hole))) {
       rest = objects.length === 1 ? this.shape(objects[0], ctx) : this.taggedUnion(node, objects, ctx)
-      // What is left is rebuilt, so the members that stay as they are must be kept out of it.
-      if (unchanged.size > 0) cases.unshift({ kinds: [...unchanged], shape: { kind: 'Const' } })
     }
+    // What is left is rebuilt, so the members that stay as they are must be kept out of it.
+    if (rest.kind !== 'Const' && unchanged.size > 0) cases.unshift({ kinds: [...unchanged], shape: { kind: 'Const' } })
     return { kind: 'Choice', node, cases, rest }
   }
 

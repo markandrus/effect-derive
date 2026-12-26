@@ -23,7 +23,7 @@
     "build": "rm -rf lib && tsc",
     "check": "biome check",
     "fix": "biome check --fix",
-    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts",
+    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax example/lax/*.ts",
     "prepublishOnly": "rm -rf lib && tsc",
     "test": "node --test 'test/**/*.ts'",
     "typecheck": "tsc -p tsconfig.check.json"

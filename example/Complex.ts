@@ -2,7 +2,6 @@ import type * as Option from 'effect/Option'
 
 /** One field for each kind of shape the deriver understands. */
 // @derive Covariant, Foldable, Traversable
-// @allow nullable-hole
 export type Complex<A> = {
   plain: A
   untouched: string
@@ -10,8 +9,8 @@ export type Complex<A> = {
   labelled: readonly [label: string, value: A]
   nonEmpty: readonly [A, ...A[]]
   variadic: [first: string, ...middle: A[], last: A]
-  nullable: A | null
-  optional?: A
+  nullable: A[] | null
+  optional?: A[]
   nested: { deep: { deeper: A } }
   list: A[]
   matrix: ReadonlyArray<ReadonlyArray<A>>
@@ -19,7 +18,7 @@ export type Complex<A> = {
   axes: Record<'x' | 'y', A>
   index: { [key: string]: A }
   option: Option.Option<A>
-  inline: { kind: 'one'; value: A; fallback?: A } | { kind: 'many'; values: A[] } | { kind: 'none' }
+  inline: { kind: 'one'; value: A; fallback?: A[] } | { kind: 'many'; values: A[] } | { kind: 'none' }
   maybeNested: { inner: A } | null | undefined
   structural: string | A[] | { boxed: A }
   intersection: Meta & Labelled<A> & { extra: A }

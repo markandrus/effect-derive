@@ -33,12 +33,13 @@ type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) =
  * Check the functor laws on a sample, and that the three derived instances agree with each other: `map` is
  * `traverse` in the identity applicative, and `reduce` visits what `traverse` visits, in the same order.
  */
-export function checkLaws<F extends TypeLambda, R, O, E>(
+export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   { Covariant, Foldable, Traversable }: Instances<F>,
   sample: Kind<F, R, O, E, number>,
   view: View<F, R, O, E> = structure => structure,
-  f: (n: number) => string = n => `<${n}>`,
-  g: (s: string) => number = s => s.length
+  // The default only fits the default T; give both functions for another.
+  f: (n: number) => T = n => `<${n}>` as T,
+  g: (t: T) => number = t => String(t).length
 ): void {
   assert.deepStrictEqual(view(Covariant.map(sample, a => a)), view(sample), 'identity')
   assert.deepStrictEqual(
@@ -68,15 +69,16 @@ export function checkLaws<F extends TypeLambda, R, O, E>(
 
 /**
  * {@link checkLaws} as a property: on generated structures, with generated functions. fast-check's functions are
- * pure and total, and remember what they returned for each argument.
+ * pure and total, and remember what they returned for each argument. The first maps to strings, or to `middle`.
  */
-export function checkLawsOn<F extends TypeLambda, R, O, E>(
+export function checkLawsOn<F extends TypeLambda, R, O, E, T = string>(
   instances: Instances<F>,
   arbitrary: fc.Arbitrary<Kind<F, R, O, E, number>>,
-  view?: View<F, R, O, E>
+  view?: View<F, R, O, E>,
+  middle: fc.Arbitrary<T> = fc.string() as fc.Arbitrary<unknown> as fc.Arbitrary<T>
 ): Promise<void> {
   return fc.assert(
-    fc.property(arbitrary, fc.func(fc.string()), fc.func(fc.integer()), (sample, f, g) =>
+    fc.property(arbitrary, fc.func(middle), fc.func(fc.integer()), (sample, f, g) =>
       checkLaws(instances, sample, view, f, g)
     )
   )

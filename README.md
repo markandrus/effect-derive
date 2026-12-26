@@ -165,20 +165,6 @@ whose literal values differ in every case, preferring `_tag`, `type`, `kind`,
 export type Foo<A> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A }
 ```
 
-### @allow nullable-hole
-
-Accepts a field that is the hole itself or nothing, such as `A | null`,
-`A | undefined` or `value?: A`, which is otherwise an error:
-
-```ts
-// @derive Covariant
-// @allow nullable-hole
-export type Field<A> = { label: string; value: A | undefined }
-```
-
-[A hole that may be null](#a-hole-that-may-be-null-or-undefined) explains
-what you give up.
-
 What it understands
 -------------------
 
@@ -190,6 +176,7 @@ Given the hole, each field may be:
 | a nested object                         | `{ deep: { deeper: A } }`                 |
 | a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`, `[string, ...A[], A]` |
 | nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
+| the hole itself in a union, with `--lax` | `A \| null`, `value?: A`, `A \| string`   |
 | a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
 | a union without a tag                   | `string \| A[] \| { value: A }`           |
 | an intersection of object types         | `Meta & { value: A }`                     |
@@ -204,7 +191,25 @@ These compose freely. Type aliases and interfaces are both supported, as are
 unions whose cases are declared separately
 (`type These<A, B> = This<A> | That<B> | Both<A, B>`), mutually recursive
 types, and recursion at a different type argument (`PerfectTree<[A, A]>`). See
-[example/Complex.ts](example/Complex.ts) for one of everything.
+[example/Complex.ts](example/Complex.ts) for one of everything that derives
+without `--lax`. Two of the rows have a small example of their own: a tuple
+with a rest element is a non-empty array
+([example/NonEmptyArray.ts](example/NonEmptyArray.ts)),
+
+```ts
+// @derive Covariant, Foldable, Traversable
+export type NonEmptyArray<A> = readonly [A, ...A[]]
+```
+
+and an intersection attaches the same fields to every node of a tree
+([example/Located.ts](example/Located.ts)):
+
+```ts
+export type Span = { from: number; to: number }
+
+// @derive Covariant, Foldable, Traversable
+export type Located<A> = Span & { value: A; children: ReadonlyArray<Located<A>> }
+```
 
 Anything else is an error that names the offending type and its location;
 the tool never skips a field it does not understand.
@@ -282,7 +287,11 @@ export type Nested<A> = { leaf: A } | Nested<A>[] | null
 
 Two members that would pass the same test are an error, unless neither
 mentions the hole. So is a member that is the hole itself (`A | string`): at
-runtime an `A` could be anything.
+runtime an `A` could be anything, a string included. With `--lax` the hole is
+accepted as what is left when the value is none of the other members, which
+must then be `null`, `undefined`, primitives and arrays; next to an object
+type (`A | { x: number }`) it is an error with or without the flag. See
+[A hole that shares its position](#a-hole-that-shares-its-position).
 
 ### Functions
 
@@ -338,49 +347,72 @@ effect-derive: A occurs in the result of a function that takes parameters; Folda
 
 Derive Covariant alone for such a type.
 
-<a id="a-hole-that-may-be-null-or-undefined"></a>
-**A hole that may be null or undefined.**
+<a id="a-hole-that-shares-its-position"></a>
+**A hole that shares its position with other values.**
 
 ```ts
 // @derive Covariant
-export type Field<A> = { label: string; value: A | undefined }
-```
-
-```
-effect-derive: "A | undefined" is not a lawful functor position: when f returns null or undefined, a later map skips that value, so mapping twice differs from mapping once with the composed function. Wrap A (for example in Option), or opt in with:
-    // @allow nullable-hole
-    at /app/src/Field.ts:2
-```
-
-This is a form field that may not be filled in yet. The `map` you want leaves
-an empty field empty and applies `f` to a filled one, and that is what is
-derived once you opt in:
-
-```ts
-function mapField<A, B>(self: Field<A>, f: (a: A) => B): Field<B> {
-  return { ...self, value: (self.value === undefined ? undefined : f(self.value)) }
+export type Field<A> = {
+  label: string
+  value: A | undefined
+  initial?: A
+  draft: A | string
 }
 ```
 
-The price is the composition law, when `f` itself can return `undefined`:
+```
+effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or run with --lax to accept this
+    at /app/src/Field.ts:4
+```
+
+This is a form field: its value may not be filled in yet, its initial value
+may be absent, and its draft is either the text being typed or what that text
+parses to. All three positions are rejected, for the same reason. The `map`
+you want leaves an empty value empty and a text as it is, and applies `f` to
+anything else. That is what `--lax` derives:
+
+```ts
+function mapField<A, B>(self: Field<A>, f: (a: A) => B): Field<B> {
+  return { ...(self as Omit<typeof self, "initial">), value: (self.value === undefined ? undefined : f(self.value)), ...(self.initial === undefined ? {} : { initial: f(self.initial) }), draft: (typeof self.draft === "string" ? (self.draft as B | string) : f(self.draft)) }
+}
+```
+
+The price is the composition law, when `f` itself can return `undefined` or
+a string:
 
 ```ts
 const { map } = FieldInstances.Covariant
-const field: Field<string> = { label: 'age', value: 'abc' }
-const parse = (s: string): number | undefined => (/^\d+$/.test(s) ? Number(s) : undefined)
-const show = (n: number | undefined): string => (n === undefined ? 'invalid' : `${n} years`)
+const age: Field<number> = { label: 'age', value: 200, draft: 200 }
 
-map(map(field, parse), show).value // undefined: the second map takes the field for an empty one
-map(field, s => show(parse(s))).value // 'invalid'
+const check = (n: number): number | undefined => (n < 150 ? n : undefined)
+const orZero = (n: number | undefined): number => n ?? 0
+map(map(age, check), orZero).value // undefined: the second map takes the value for one not filled in
+map(age, n => orZero(check(n))).value // 0
+
+const digits = (n: number): string => String(n)
+const length = (s: string): number => s.length
+map(map(age, digits), length).draft // '200': the second map takes the draft for text
+map(age, n => length(digits(n))).draft // 3
 ```
 
-At runtime an `undefined` that `f` returned and an empty field are the same
-value. If your functions never return `undefined` or `null`, nothing goes
-wrong, and `// @allow nullable-hole` says that you accept this. Otherwise wrap
-the hole: `value: Option<A>` is lawful. Fields where something else is
-nullable, like `Tree<A> | null` or `values?: A[]`, are lawful and need
-nothing. The same rule holds for the recursive position of a base functor
-(`next: List | null`), and the directive on the type carries over to it.
+At runtime an `undefined` that `f` returned and a value not filled in are the
+same thing, and so are a string that `f` returned and a text. For the same
+reason a Field of strings never has its draft mapped at all. If `A` is never
+one of the other members and your functions never return one, nothing goes
+wrong; `--lax` says that you accept this, for every type of the run.
+Otherwise wrap the hole in an object: `value: Option<A>` and
+`draft: { type: 'text'; text: string } | { type: 'parsed'; value: A }` are
+lawful.
+
+`--lax` accepts the hole next to `null` and `undefined`, as an optional
+property, and next to primitives and arrays, which the generated code tests
+for first. It does not accept the hole next to an object type
+(`A | { x: number }`), which has no test of its own. Fields where something
+else is nullable, like `Tree<A> | null` or `values?: A[]`, are lawful and
+need no flag. The same rules hold for the recursive position of a base
+functor (`next: List | null`). [example/lax/Field.ts](example/lax/Field.ts)
+is this type, and [test/example/properties.ts](test/example/properties.ts)
+has the failures above as tests.
 
 **Union members that cannot be told apart.**
 
@@ -555,6 +587,8 @@ Options:
   --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
+  --lax                      Accept the type parameter where it cannot be told from the rest of a union at runtime:
+                             "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
@@ -585,10 +619,17 @@ are not imported from this package; `*` stands for the module, as in
 `typeclass/Covariant`. A pattern that starts with `.` is a path relative to
 the working directory, and is imported by a relative path.
 
+**Unlawful positions.** `--lax` is off by default; see
+[A hole that shares its position](#a-hole-that-shares-its-position) for what
+it accepts and what that costs. It applies to every file of the run, so keep
+the types that need it in files of their own and run the tool twice, as this
+repository does for `example/lax`.
+
 The same is available as a function, `deriveFiles(paths, options)`, and for
 one ts-morph source file at a time as `deriveSourceFile(sourceFile, options)`.
 The latter imports instances from other files only when they are passed as
-`options.files`.
+`options.files`. The options are those of the command line, in camel case
+(`lax`, `defaultHole`, `importExtension`).
 
 Limitations
 -----------
@@ -609,10 +650,16 @@ Limitations
   type with a base functor to two.
 - Classes are opaque. The tool does not look inside one; supply instances
   with `@instance`.
+- An object is rebuilt with a spread, so the result is always a plain object,
+  whatever the prototype of the original. An instance of a class passed where
+  an object type or interface is expected comes back with its own data mapped
+  and its methods gone; give the class its own type and instances with
+  `@instance`, as [example/Box.ts](example/Box.ts) does.
+- A mapped function field is called on its own, not as a method of its
+  object, so `this` is undefined in it and a function that reads `this`
+  throws. Use functions that close over what they need.
 - Functions without parameters are not memoised: `reduce` and `traverse` call
   one each time they run, and `map` wraps it without remembering its result.
-- An object is rebuilt with a spread, so the result is always a plain object,
-  whatever the prototype of the original.
 - Mapped types, conditional types, optional tuple elements and unions inside
   intersections are not understood where they mention the hole. An interface
   with an `extends` clause cannot be derived for at all.
@@ -624,7 +671,7 @@ Developing
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts
+pnpm generate    # regenerate example/*.derived.ts, and example/lax with --lax
 pnpm typecheck
 pnpm test
 pnpm check       # lint and format

@@ -25,6 +25,12 @@ export interface Options {
    */
   out?: string
   /**
+   * Accept the hole in a position it shares with other values that cannot be told from it at runtime: `A | null`,
+   * `A | undefined`, `value?: A`, and unions with primitives and arrays such as `A | string`. The derived `map` then
+   * breaks the composition law when `A` is, or `f` returns, such a value. The default is false: these are errors.
+   */
+  lax?: boolean
+  /**
    * The source files derived in the same run, with the same options. When a field refers to a type that one of them
    * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
    * instances from that file's output instead of deriving a private helper. {@link deriveFiles} sets this itself.
@@ -155,7 +161,7 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
 
   const project = sourceFile.getProject()
   const files = new Set(options.files)
-  const analyzer = new Analyzer()
+  const analyzer = new Analyzer(options.lax)
   const emitter = new Emitter(analyzer, {
     outDir: path.dirname(outputPath(sourceFile.getFilePath(), options.out)),
     inputFile: sourceFile,

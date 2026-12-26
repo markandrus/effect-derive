@@ -11,6 +11,9 @@ import { EvenInstances, OddInstances } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
 import { NestedInstances } from '../../example/Json.derived.ts'
 import type { Nested } from '../../example/Json.ts'
+import { LocatedInstances } from '../../example/Located.derived.ts'
+import type { Located } from '../../example/Located.ts'
+import { NonEmptyArrayInstances } from '../../example/NonEmptyArray.derived.ts'
 import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
 import { PerfectTreeInstances } from '../../example/PerfectTree.derived.ts'
@@ -20,6 +23,8 @@ import { LazyListInstances, StreamInstances } from '../../example/Stream.derived
 import type { LazyList, Stream } from '../../example/Stream.ts'
 import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.ts'
 import type { These } from '../../example/These.ts'
+import { FieldInstances } from '../../example/lax/Field.derived.ts'
+import type { Field } from '../../example/lax/Field.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionApplicative } from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
@@ -33,8 +38,8 @@ const complex: Complex<number> = {
   labelled: ['label', 4],
   nonEmpty: [23, 24, 25],
   variadic: ['first', 26, 27, 28],
-  nullable: 5,
-  optional: 6,
+  nullable: [5],
+  optional: [6],
   nested: { deep: { deeper: 7 } },
   list: [8, 9],
   matrix: [[10], [], [11, 12]],
@@ -42,7 +47,7 @@ const complex: Complex<number> = {
   axes: { x: 21, y: 22 },
   index: { c: 15 },
   option: Option.some(16),
-  inline: { kind: 'one', value: 17, fallback: 18 },
+  inline: { kind: 'one', value: 17, fallback: [18] },
   maybeNested: { inner: 19 },
   structural: [29, 30],
   intersection: { id: 1, label: 'both', value: 31, extra: 32 },
@@ -109,6 +114,48 @@ describe('laws', () => {
     }
     checkLaws(NonEmptyListInstances, list)
     assert.deepStrictEqual(toArray(NonEmptyListInstances.Foldable)(list), [1, 2])
+  })
+
+  test('NonEmptyArray is a tuple with a rest element', () => {
+    checkLaws(NonEmptyArrayInstances, [1])
+    checkLaws(NonEmptyArrayInstances, [1, 2, 3])
+    assert.deepStrictEqual(toArray(NonEmptyArrayInstances.Foldable)([1, 2, 3]), [1, 2, 3])
+    assert.deepStrictEqual(
+      NonEmptyArrayInstances.Covariant.map([1, 2, 3], n => n * 2),
+      [2, 4, 6]
+    )
+  })
+
+  test('Located is an intersection: the fields of the member without the hole are kept', () => {
+    const tree: Located<number> = {
+      from: 0,
+      to: 9,
+      value: 1,
+      children: [
+        { from: 0, to: 4, value: 2, children: [] },
+        { from: 5, to: 9, value: 3, children: [{ from: 6, to: 8, value: 4, children: [] }] }
+      ]
+    }
+    checkLaws(LocatedInstances, tree)
+    assert.deepStrictEqual(toArray(LocatedInstances.Foldable)(tree), [1, 2, 3, 4])
+    assert.deepStrictEqual(LocatedInstances.Covariant.map(tree.children[0], n => `${n}`), {
+      from: 0,
+      to: 4,
+      value: '2',
+      children: []
+    })
+  })
+
+  test('Field, derived with --lax, with functions that return neither undefined nor a string', () => {
+    const filled: Field<number> = { label: 'age', value: 1, initial: 2, draft: 3 }
+    const empty: Field<number> = { label: 'age', value: undefined, draft: '4' }
+    const f = (n: number): Array<number> => [n]
+    const g = (ns: Array<number>): number => ns.length
+    checkLaws(FieldInstances, filled, undefined, f, g)
+    checkLaws(FieldInstances, empty, undefined, f, g)
+    assert.deepStrictEqual(toArray(FieldInstances.Foldable)(filled), [1, 2, 3])
+    assert.deepStrictEqual(toArray(FieldInstances.Foldable)(empty), [])
+    assert.deepStrictEqual(FieldInstances.Covariant.map(empty, f), empty)
   })
 
   test('RoseTree goes through the built-in array instance', () => {

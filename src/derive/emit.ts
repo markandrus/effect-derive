@@ -433,6 +433,15 @@ export class Emitter {
   }
 
   /**
+   * A value that a test has found to be a member that stays as it is. Next to the hole itself (only with `lax`),
+   * TypeScript narrows the hole as well, to `A & string` for one, which a literal type such as `'none'` does not
+   * accept; so say what it is.
+   */
+  private same(shape: Extract<Shape, { kind: 'Choice' }>, x: string, type: () => string): string {
+    return shape.rest.kind === 'Hole' ? `(${x} as ${type()})` : x
+  }
+
+  /**
    * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
    * needs to be told their types again.
    */
@@ -490,7 +499,8 @@ export class Emitter {
         const rest = this.map(shape.rest, x, s)
         const branches = shape.cases.map(c => this.map(c.shape, x, s))
         if (rest == null && branches.every(e => e == null)) return null
-        const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? unchanged(x, c.kinds)} : `)
+        const same = this.same(shape, x, () => this.outText(shape.node, s))
+        const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? unchanged(same, c.kinds)} : `)
         return `(${head.join('')}${rest ?? x})`
       }
 
@@ -694,8 +704,9 @@ export class Emitter {
           c.shape.kind === 'Const' ? null : this.narrowed(x, s, y => this.traverse(c.shape, y, wide, s))
         )
         if (rest == null && branches.every(e => e == null)) return null
+        const same = this.same(shape, x, () => wide)
         const head = shape.cases.map(
-          (c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? this.of(wide, unchanged(x, c.kinds), s)} : `
+          (c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? this.of(wide, unchanged(same, c.kinds), s)} : `
         )
         return `(${head.join('')}${rest ?? this.of(wide, x, s)})`
       }
@@ -830,9 +841,7 @@ export class Emitter {
       const texts = nodes.map(node => rewrite(node, replace).replace(/[;,]$/, ''))
       const definition = Node.isInterfaceDeclaration(member) ? `{ ${texts.join('; ')} }` : texts[0]
       const copy = member === decl ? `${name}<${[...params, X].join(', ')}>` : copies.get(member)
-      const directives = ['discriminator', 'allow'].flatMap(tag =>
-        readTags(member, tag).map(text => `// @${tag} ${text}\n`)
-      )
+      const directives = readTags(member, 'discriminator').map(text => `// @discriminator ${text}\n`)
       return {
         name: copy!.replace(/<.*/, ''),
         directives: directives.join(''),

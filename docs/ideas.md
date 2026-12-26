@@ -202,7 +202,7 @@ and `map` returns a new function that recomputes on each call, so walking a
 mapped stream twice applies `f` twice. The generated `map` could wrap the
 function so that it computes once and remembers. That changes when and how
 often user code runs and keeps results alive, so it should be opt-in, for
-example `// @allow memoise`.
+example with a directive on the type.
 
 ## Inlining built-in array handling
 

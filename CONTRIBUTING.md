@@ -6,7 +6,7 @@ publishing.
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts
+pnpm generate    # regenerate example/*.derived.ts, and example/lax with --lax
 pnpm typecheck   # src, example and test
 pnpm test
 pnpm check       # lint and format; pnpm fix applies what it can
@@ -52,6 +52,15 @@ start reading. A Shape says how the hole occurs in a type:
 Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
 Each of its cases is recognised by a runtime test; `rest` is the one member
 that is whatever fails them all, which is where the objects go.
+
+With the `lax` option, `rest` may be the hole itself: `A | null`, `a?: A`
+and `A | string`. Nothing at runtime tells an `A` from the other members, so
+such a `map` is not lawful, and without the option `Analyzer.union`,
+`Analyzer.struct` and `Analyzer.discriminate` reject these positions. The
+hole next to an object type is rejected either way, since both would have to
+be `rest`. In the generated code a member that stays as it is next to the
+hole is cast to the output type (`Emitter.same`), because TypeScript narrows
+the hole too (`A & string`), which a literal type does not accept.
 
 ## References are kept, not expanded
 
@@ -101,8 +110,10 @@ reported at the user's declaration (`origins` in `analyze.ts`).
 3. Handle it in `map`, `reduce` and `traverse` in `emit.ts`. The compiler
    lists the three `switch` statements for you. `traverse` needs the exact
    output type of every sub-expression, which is what `outText` is for.
-4. Add a field to `example/Complex.ts`, run `pnpm generate` and read the
-   diff, then add samples to `test/example/laws.ts`, an arbitrary to
+4. Add a field to `example/Complex.ts` (or to `example/lax/Field.ts` when
+   it needs `--lax`; `pnpm generate` runs the tool once for each directory,
+   and so does the up-to-date check in `test/derive.ts`), run `pnpm generate`
+   and read the diff, then add samples to `test/example/laws.ts`, an arbitrary to
    `test/example/properties.ts`, and unit tests of the generated text and of
    every new error to `test/derive.ts`.
 
@@ -149,8 +160,8 @@ see `docs/ideas.md`), not by a new kind of field.
 - `test/example/properties.ts`: `checkLawsOn` for every example type and base
   functor and for the built-in instances. Recursive values are generated with
   `anaM` in fast-check's Arbitrary monad. It also holds the tests that
-  document two known failures: composition under `@allow nullable-hole`, and
-  prototypes not being kept.
+  document known failures: composition under `--lax`, prototypes and class
+  instances not being kept, and `this` in a mapped function field.
 - `test/example/recursion.ts`: recursion schemes over derived base functors.
 - `test/typeclass`: the runtime on hand-written instances, independent of the
   generator.

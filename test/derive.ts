@@ -503,10 +503,15 @@ export type Foo<A> = { value: A } & Named<A>`)!
     })
   })
 
-  describe('@allow nullable-hole', () => {
+  describe('lax', () => {
+    const lax = (source: string): string => derive(source, { lax: true })!
+
     test('accepts a hole that may be null, undefined or absent', () => {
-      const out = derive('// @derive Covariant\n// @allow nullable-hole\nexport type Foo<A> = { a?: A; b: A | null }')!
-      assert.match(out, /b: \(self\.b === null \? null : f\(self\.b\)\)/)
+      const out = lax('// @derive Covariant\nexport type Foo<A> = { a?: A; b: A | null }')
+      assert.match(
+        out,
+        /\.\.\.\(self\.a === undefined \? \{\} : \{ a: f\(self\.a\) \}\), b: \(self\.b === null \? null : f\(self\.b\)\)/
+      )
     })
 
     test('is not needed where something else is nullable', () => {
@@ -516,11 +521,50 @@ export type Foo<A> = { value: A } & Named<A>`)!
       assert.match(out, /b: \(self\.b === null \? null : mapFoo\(self\.b, f\)\)/)
     })
 
-    test('carries over to the base functor', () => {
-      const out = derive('// @derive BaseFunctor\n// @allow nullable-hole\nexport type Foo = { next: Foo | null }')!
-      assert.match(out, /export type FooF<X> = \{ next: X \| null \}/)
-      assert.match(out, /next: \(self\.next === null \? null : f\(self\.next\)\)/)
+    test('accepts the hole next to primitives and arrays, as what is left when it is none of them', () => {
+      const out = lax('// @derive Covariant, Foldable, Traversable\nexport type Foo<A> = A | string')
+      assert.match(out, /return \(typeof self === "string" \? \(self as B \| string\) : f\(self\)\)/)
+      assert.match(out, /if \(typeof self !== "string"\) \{\n {4}b = f\(b, self\)\n {2}\}/)
+      assert.match(
+        out,
+        /return \(typeof self === "string" \? F\.of<Foo<B>, R, O, E>\(\(self as Foo<B>\)\) : F\.map\(f\(self\), \(v1\): Foo<B> => v1\)\)/
+      )
     })
+
+    test('tests for every other member first, mapping those that mention the hole', () => {
+      const out = lax("// @derive Covariant\nexport type Foo<A> = { a: A | A[] | 'none' | number | null }")
+      assert.match(
+        out,
+        /a: \(self\.a === null \? null : \(\(typeof self\.a === "string" \|\| typeof self\.a === "number"\) \? \(self\.a as B \| B\[\] \| 'none' \| number \| null\) : isArray\(self\.a\) \? ArrayCovariant\.map\(self\.a, f\) : f\(self\.a\)\)\)/
+      )
+    })
+
+    test('applies to the recursive position of a base functor', () => {
+      const out = lax('// @derive BaseFunctor\nexport type Foo = { next: Foo | null; other: Foo | string }')
+      assert.match(out, /export type FooF<X> = \{ next: X \| null; other: X \| string \}/)
+      assert.match(out, /next: \(self\.next === null \? null : f\(self\.next\)\)/)
+      assert.match(
+        out,
+        /other: \(typeof self\.other === "string" \? \(self\.other as B \| string\) : f\(self\.other\)\)/
+      )
+    })
+
+    const rejected: Array<[name: string, type: string, message: RegExp]> = [
+      [
+        'the hole next to an object type',
+        'A | { x: number }',
+        /A can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "\{ x: number \}"/
+      ],
+      ['the hole next to members that clash', 'A | string[] | A[]', /more than one of them can be an array/],
+      ['another type parameter', 'A | B | string', /"B" is not an object type, a primitive or an array/]
+    ]
+    for (const [name, type, message] of rejected) {
+      test(`still rejects ${name}, as it is rejected without lax`, () => {
+        const source = `// @derive Covariant over A\nexport type Foo<A, B> = { a: ${type}; b: B }`
+        assert.throws(() => derive(source, { lax: true }), message)
+        assert.throws(() => derive(source), message)
+      })
+    }
   })
 
   describe('a base functor of mutually recursive types', () => {
@@ -571,11 +615,6 @@ export type Leaf<A> = { a: A }`)!
         /share no literal-typed property/
       ],
       [
-        'a union with a bare type parameter',
-        'export type Foo<A> = A | string',
-        /Cannot tell the members of this union apart at runtime: "A" is not an object type, a primitive or an array/
-      ],
-      [
         'a union with two arrays',
         'export type Foo<A> = A[] | readonly [string, string]',
         /more than one of them can be an array/
@@ -602,7 +641,6 @@ export type Leaf<A> = { a: A }`)!
         'export type Foo<A> = P<A> & Q<A>\nexport type P<T> = { p: T }\nexport type Q<T> = { q: T }',
         /More than one member of this intersection is a reference to a type that mentions A/
       ],
-      ['an unknown @allow', '// @allow everything\nexport type Foo<A> = { a: A }', /Unknown @allow "everything"/],
       ['a mapped type', 'export type Foo<A> = { [K in "x" | "y"]: A }', /Unsupported type syntax \(MappedType\)/],
       ['an unknown class', 'export type Foo<A> = { a: A }', /Unknown class "Functor"/],
       ['an unexported type', 'type Foo<A> = { a: A }', /must be exported/]
@@ -624,17 +662,36 @@ export type Leaf<A> = { a: A }`)!
       })
     }
 
-    const unlawful = /is not a lawful functor position: .*\n {4}\/\/ @allow nullable-hole\n {4}at \/Foo\.ts:2/
-    for (const field of ['a: A | null', 'a: A | undefined', 'a?: A', 'a: (A | null)[]', 'a?: A | null']) {
-      test(`a hole that may be null or undefined, without opting in: ${field}`, () => {
-        assert.throws(() => derive(`// @derive Covariant\nexport type Foo<A> = { ${field} }`), unlawful)
+    const unlawful = (what: string): RegExp =>
+      new RegExp(
+        `is not a lawful functor position: when A is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function\\. Wrap A in an object \\(for example Option\\), or run with --lax to accept this\\n {4}at /Foo\\.ts:2$`
+      )
+    const fields: Array<[field: string, what: string]> = [
+      ['a: A | null', 'null'],
+      ['a: A | undefined', 'undefined'],
+      ['a?: A', 'undefined'],
+      ['a: (A | null)[]', 'null'],
+      ['a?: A | null', 'null'],
+      ['a: A | null | undefined', 'null or undefined'],
+      ['a: A | string', 'a string'],
+      ['a: A | number | null', 'a number'],
+      ['a: A | string[]', 'an array'],
+      ["a: A | A[] | 'none' | boolean", 'an array or a string or a boolean']
+    ]
+    for (const [field, what] of fields) {
+      test(`a hole that cannot be told from the rest of its union, without lax: ${field}`, () => {
+        assert.throws(() => derive(`// @derive Covariant\nexport type Foo<A> = { ${field} }`), unlawful(what))
       })
     }
 
-    test('the recursive position of a base functor that may be null, without opting in', () => {
+    test('the recursive position of a base functor that may be null or a string, without lax', () => {
       assert.throws(
         () => derive('// @derive BaseFunctor\nexport type Foo = { next: Foo | null }'),
-        /"X \| null" is not a lawful functor position[\s\S]*at \/Foo\.ts:2/
+        /"X \| null" is not a lawful functor position: when X is itself null[\s\S]*at \/Foo\.ts:2/
+      )
+      assert.throws(
+        () => derive('// @derive BaseFunctor\nexport type Foo = { next: Foo | string }'),
+        /"X \| string" is not a lawful functor position: when X is itself a string[\s\S]*at \/Foo\.ts:2/
       )
     })
 
@@ -689,18 +746,30 @@ describe('outputPath', () => {
 describe('examples', () => {
   const dir = path.resolve(import.meta.dirname, '../example')
   const runtime = path.resolve(import.meta.dirname, '../src/*.ts')
-  // Everything in the directory, generated files included, as a glob on the command line would give.
-  const inputs = fs
-    .readdirSync(dir)
-    .filter(file => file.endsWith('.ts'))
-    .map(file => path.join(dir, file))
+  // Everything in a directory, generated files included, as a glob on the command line would give.
+  const inputs = (dir: string): Array<string> =>
+    fs
+      .readdirSync(dir)
+      .filter(file => file.endsWith('.ts'))
+      .map(file => path.join(dir, file))
 
-  test('the checked-in .derived.ts files are up to date', () => {
-    const results = deriveFiles(inputs, { runtime })
-    assert.strictEqual(results.length, 14)
-    for (const result of results) {
-      assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.basename(result.path))
-    }
+  // The two runs of `pnpm generate`: example/lax holds what only derives with the lax option.
+  const runs: Array<[dir: string, options: Options, outputs: number]> = [
+    [dir, { runtime }, 16],
+    [path.join(dir, 'lax'), { runtime, lax: true }, 1]
+  ]
+  for (const [dir, options, outputs] of runs) {
+    test(`the checked-in .derived.ts files are up to date${options.lax ? ', in example/lax' : ''}`, () => {
+      const results = deriveFiles(inputs(dir), options)
+      assert.strictEqual(results.length, outputs)
+      for (const result of results) {
+        assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.basename(result.path))
+      }
+    })
+  }
+
+  test('example/lax does not derive without the lax option', () => {
+    assert.throws(() => deriveFiles(inputs(path.join(dir, 'lax')), { runtime }), /run with --lax to accept this/)
   })
 
   test('a file derived on its own does not import the instances of another', () => {

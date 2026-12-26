@@ -14,6 +14,10 @@ import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.de
 import type { Expr } from '../../example/Expr.ts'
 import { type JsonF, JsonFInstances, NestedInstances } from '../../example/Json.derived.ts'
 import type { Nested } from '../../example/Json.ts'
+import { LocatedInstances } from '../../example/Located.derived.ts'
+import type { Located } from '../../example/Located.ts'
+import { NonEmptyArrayInstances } from '../../example/NonEmptyArray.derived.ts'
+import type { NonEmptyArray } from '../../example/NonEmptyArray.ts'
 import { type ListF, ListFInstances, ListInstances } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
 import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
@@ -30,6 +34,8 @@ import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.
 import type { These } from '../../example/These.ts'
 import { ZipperInstances } from '../../example/Zipper.derived.ts'
 import type { Zipper } from '../../example/Zipper.ts'
+import { FieldInstances } from '../../example/lax/Field.derived.ts'
+import type { Field } from '../../example/lax/Field.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionCovariant, OptionFoldable, OptionTraversable } from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
@@ -218,17 +224,36 @@ const crate: fc.Arbitrary<Crate<number>> = record({
 
 const dictionary = fc.dictionary(word, int, { maxKeys: 3, noNullPrototype: true })
 
+const nonEmptyArray: fc.Arbitrary<NonEmptyArray<number>> = fc
+  .tuple(int, ints)
+  .map(([first, rest]): NonEmptyArray<number> => [first, ...rest])
+
+const located: fc.Arbitrary<Located<number>> = fc.letrec<{ located: Located<number> }>(tie => ({
+  located: record({
+    from: int,
+    to: int,
+    value: int,
+    children: fc.oneof({ maxDepth: 3 }, fc.constant([]), fc.array(tie('located'), { maxLength: 3 }))
+  })
+})).located
+
+const field: fc.Arbitrary<Field<number>> = withOptional(
+  record({ label: word, value: fc.option(int, { nil: undefined }), draft: fc.oneof(int, word) }),
+  'initial',
+  int
+)
+
 const complex: fc.Arbitrary<Complex<number>> = withOptional(
   record({
     plain: int,
     untouched: word,
     pair: fc.tuple(int, int),
     labelled: fc.tuple(word, int),
-    nonEmpty: fc.tuple(int, ints).map(([first, rest]): readonly [number, ...Array<number>] => [first, ...rest]),
+    nonEmpty: nonEmptyArray,
     variadic: fc
       .tuple(word, ints, int)
       .map(([first, middle, last]): [string, ...Array<number>, number] => [first, ...middle, last]),
-    nullable: fc.option(int),
+    nullable: fc.option(ints),
     nested: record({ deep: record({ deeper: int }) }),
     list: ints,
     matrix: fc.array(ints, { maxLength: 3 }),
@@ -237,7 +262,7 @@ const complex: fc.Arbitrary<Complex<number>> = withOptional(
     index: dictionary,
     option: fc.option(int).map(Option.fromNullishOr),
     inline: fc.oneof(
-      withOptional(record({ kind: fc.constant('one' as const), value: int }), 'fallback', int),
+      withOptional(record({ kind: fc.constant('one' as const), value: int }), 'fallback', ints),
       record({ kind: fc.constant('many' as const), values: ints }),
       record({ kind: fc.constant('none' as const) })
     ),
@@ -247,7 +272,7 @@ const complex: fc.Arbitrary<Complex<number>> = withOptional(
     'quoted-name': int
   }),
   'optional',
-  int
+  ints
 )
 
 describe('laws, on generated values', () => {
@@ -273,7 +298,12 @@ describe('laws, on generated values', () => {
   test('Nested', () => checkLawsOn(NestedInstances, nested))
   test('Labelled', () => checkLawsOn(LabelledInstances, labelled))
   test('Crate', () => checkLawsOn(CrateInstances, crate))
-  test('Complex, with functions that never return null or undefined', () => checkLawsOn(ComplexInstances, complex))
+  test('Complex', () => checkLawsOn(ComplexInstances, complex))
+  test('NonEmptyArray', () => checkLawsOn(NonEmptyArrayInstances, nonEmptyArray))
+  test('Located', () => checkLawsOn(LocatedInstances, located))
+  test('Field, derived with --lax, with functions that return neither undefined nor a string', () => {
+    return checkLawsOn(FieldInstances, field, undefined, ints)
+  })
 
   test('LazyList, compared after forcing it', () => {
     return checkLawsOn(LazyListInstances, lazyList, toArray(LazyListInstances.Foldable))
@@ -382,38 +412,64 @@ describe('laws, on generated values', () => {
   })
 })
 
-describe('@allow nullable-hole', () => {
-  // Complex opts in with `// @allow nullable-hole` for its fields `nullable: A | null` and `optional?: A`. The
-  // derived map leaves a null alone, because it cannot tell a null that stands for "no value" from an A that
-  // happens to be null. So when f returns null, mapping with f and then with g keeps the null, while mapping once
-  // with their composition gives g(null): the composition law fails. That is why the deriver rejects such a field
-  // unless the type opts in, and this test documents the failure. It passes for as long as the law is broken.
-  const map = ComplexInstances.Covariant.map
+describe('--lax', () => {
+  // example/lax/Field.ts is derived with --lax, for `value: A | undefined`, `initial?: A` and `draft: A | string`.
+  // The derived map leaves an undefined alone, because it cannot tell one that stands for "no value" from an A that
+  // happens to be undefined; and likewise a string. So when f returns undefined, mapping with f and then with g
+  // keeps the undefined, while mapping once with their composition gives g(undefined): the composition law fails.
+  // That is why the deriver rejects such fields without the flag, and these tests document the failure. They pass
+  // for as long as the law is broken.
+  const map = FieldInstances.Covariant.map
+  const composition = <T>(f: fc.Arbitrary<T>): Promise<void> =>
+    fc.assert(
+      fc.property(field, fc.func(f), fc.func(int), (sample, f, g) => {
+        assert.deepStrictEqual(
+          map(map(sample, f), g),
+          map(sample, a => g(f(a)))
+        )
+      }),
+      { seed: 1 }
+    )
 
-  test('the composition law has a counterexample when f may return null', async () => {
-    const composition = fc.property(complex, fc.func(fc.option(word)), fc.func(int), (sample, f, g) => {
-      assert.deepStrictEqual(
-        map(map(sample, f), g),
-        map(sample, a => g(f(a)))
-      )
-    })
-    await assert.rejects(fc.assert(composition, { seed: 1 }), /Property failed/)
+  test('composition holds when f returns neither undefined nor a string', () => composition(ints))
+
+  test('composition has a counterexample when f may return undefined', async () => {
+    await assert.rejects(composition(fc.option(ints, { nil: undefined })), /Property failed/)
   })
 
-  test('one such counterexample, written out', async () => {
-    const [generated] = await fc.sample(complex, { seed: 1, numRuns: 1 })
-    const sample: Complex<number> = { ...generated, nullable: 5 }
-    const f = (_: number): string | null => null
-    const g = (s: string | null): number => (s === null ? 0 : s.length)
-    assert.strictEqual(map(map(sample, f), g).nullable, null, 'the second map skips the null that f returned')
-    assert.strictEqual(map(sample, a => g(f(a))).nullable, 0, 'the composed function is applied to it')
+  test('composition has a counterexample when f may return a string', async () => {
+    await assert.rejects(composition(word), /Property failed/)
+  })
+
+  // The example in the README.
+  const age: Field<number> = { label: 'age', value: 200, draft: 200 }
+
+  test('one counterexample for undefined, written out', () => {
+    const check = (n: number): number | undefined => (n < 150 ? n : undefined)
+    const orZero = (n: number | undefined): number => n ?? 0
+    assert.strictEqual(map(map(age, check), orZero).value, undefined, 'the second map skips what check returned')
+    assert.strictEqual(map(age, n => orZero(check(n))).value, 0, 'the composed function is applied to it')
+  })
+
+  test('one counterexample for a string, written out', () => {
+    const digits = (n: number): string => String(n)
+    const length = (s: string): number => s.length
+    assert.strictEqual(map(map(age, digits), length).draft, '200', 'the second map takes it for text being typed')
+    assert.strictEqual(map(age, n => length(digits(n))).draft, 3, 'the composed function is applied to it')
+  })
+
+  test('an A that is itself a string is never mapped', () => {
+    const name: Field<string> = { label: 'name', value: 'Ada', draft: 'Ada' }
+    assert.deepStrictEqual(
+      map(name, s => s.length),
+      { label: 'name', value: 3, draft: 'Ada' }
+    )
   })
 })
 
 describe('prototypes', () => {
   // Found by fast-check, whose records have no prototype by default: a derived function rebuilds an object with a
-  // spread, so what comes back is a plain object, whatever the prototype of what went in. For an instance of a
-  // class, supply an instance with @instance, as example/Box.ts does.
+  // spread, so what comes back is a plain object, whatever the prototype of what went in.
   test('are not kept: a rebuilt object is a plain object', () => {
     const bare: Labelled<number> = Object.assign(Object.create(null), { label: 'l', value: 1 })
     const mapped = LabelledInstances.Covariant.map(bare, n => n)
@@ -421,5 +477,63 @@ describe('prototypes', () => {
     assert.strictEqual(Object.getPrototypeOf(bare), null)
     assert.strictEqual(Object.getPrototypeOf(mapped), Object.prototype)
     assert.throws(() => assert.deepStrictEqual(mapped, bare), 'so the identity law fails for such a value')
+  })
+})
+
+describe('class instances', () => {
+  // The same, for an instance of a class where an object type is expected: its own data is mapped, and its methods,
+  // which live on the prototype, are gone. Hand-written instances given with @instance can rebuild the class.
+  class Token implements Located<number> {
+    readonly from: number
+    readonly to: number
+    readonly value: number
+    readonly children: ReadonlyArray<Located<number>> = []
+
+    constructor(from: number, to: number, value: number) {
+      this.from = from
+      this.to = to
+      this.value = value
+    }
+
+    width(): number {
+      return this.to - this.from
+    }
+  }
+
+  test('lose their methods: what comes back is a plain object with the mapped data', () => {
+    const token = new Token(2, 5, 1)
+    const tree: Located<number> = { from: 0, to: 9, value: 0, children: [token] }
+    const [mapped] = LocatedInstances.Covariant.map(tree, n => n + 1).children
+
+    assert.strictEqual(token.width(), 3)
+    assert.deepStrictEqual({ ...mapped }, { from: 2, to: 5, value: 2, children: [] })
+    assert.ok(!(mapped instanceof Token))
+    assert.strictEqual(Object.getPrototypeOf(mapped), Object.prototype)
+    assert.ok(!('width' in mapped), 'the method was on the prototype')
+  })
+})
+
+describe('this in a function field', () => {
+  // A mapped function field is a new function that calls the original one on its own, not as a method of the object
+  // it came from. So `this` is undefined in it.
+  type Counter = Reader<number, number> & { base: number }
+  const map = ReaderInstances.Covariant.map
+
+  test('is undefined once the field is mapped, so a function that reads it throws', () => {
+    const counter: Counter = {
+      base: 10,
+      run(n) {
+        return this.base + n
+      }
+    }
+    assert.strictEqual(counter.run(1), 11)
+    const mapped = map(counter, n => n * 2)
+    assert.throws(() => mapped.run(1), TypeError)
+  })
+
+  test('does not matter to a function that closes over what it needs', () => {
+    const base = 10
+    const counter: Counter = { base, run: n => base + n }
+    assert.strictEqual(map(counter, n => n * 2).run(1), 22)
   })
 })

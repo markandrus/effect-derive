@@ -17,6 +17,8 @@ Options:
   --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
+  --lax                      Accept the type parameter where it cannot be told from the rest of a union at runtime:
+                             "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
@@ -32,6 +34,7 @@ export function main(argv = process.argv.slice(2)): void {
       'default-hole': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       'import-extension': { type: 'string' },
+      lax: { type: 'boolean' },
       out: { type: 'string' },
       runtime: { type: 'string' },
       tsconfig: { type: 'string' }
@@ -57,6 +60,7 @@ export function main(argv = process.argv.slice(2)): void {
       runtime: values.runtime,
       importExtension: extension === 'none' ? '' : extension,
       defaultHole,
+      lax: values.lax,
       out: values.out,
       tsConfigFilePath: values.tsconfig
     })
