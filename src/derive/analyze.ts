@@ -400,6 +400,7 @@ export class Analyzer {
       isLastParam: isDecl ? paramIndex === typeParams.length - 1 : paramIndex === args.length - 1,
       external,
       sourcePath: decl?.getSourceFile().getFilePath(),
+      decl: isDecl && !external ? decl : null,
       local: isDecl && !external ? () => this.derivation(decl, paramIndex) : null
     }
 
@@ -618,6 +619,7 @@ function builtin(typeName: string, paramIndex = 0, arity = 1): Target {
     isLastParam: paramIndex === arity - 1,
     external: true,
     sourcePath: undefined,
+    decl: null,
     local: null
   }
 }

@@ -15,11 +15,9 @@ export interface RecordTypeLambda<K extends PropertyKey = string> extends TypeLa
 
 const keys = <K extends PropertyKey>(self: Record<K, unknown>): Array<K> => Object.keys(self) as Array<K>
 
-const map = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a: A) => B): Record<K, B> => {
-  const out = {} as Record<K, B>
-  for (const k of keys(self)) out[k] = f(self[k])
-  return out
-}
+// Object.fromEntries defines each property, so a key named `__proto__` is kept; assigning to it would be lost.
+const map = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a: A) => B): Record<K, B> =>
+  Object.fromEntries(keys(self).map(k => [k, f(self[k])])) as Record<K, B>
 
 const reduce = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B, a: A) => B): B => {
   for (const k of keys(self)) b = f(b, self[k])

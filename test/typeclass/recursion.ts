@@ -154,9 +154,9 @@ describe('anaM in Arbitrary', () => {
   const sized = <T>(gen: (size: number) => fc.Arbitrary<T>): fc.Arbitrary<[number, T]> =>
     fc.nat({ max: 30 }).chain(size => gen(size).map((t): [number, T] => [size, t]))
 
-  test('generated lists respect the size bound', () => {
+  test('generated lists respect the size bound', async () => {
     let longest = 0
-    fc.assert(
+    await fc.assert(
       fc.property(sized(arbitraryList(fc.integer())), ([size, list]) => {
         longest = Math.max(longest, length(list))
         return length(list) <= size
@@ -165,9 +165,9 @@ describe('anaM in Arbitrary', () => {
     assert.ok(longest > 0, 'some non-empty list was generated')
   })
 
-  test('generated trees respect the size bound', () => {
+  test('generated trees respect the size bound', async () => {
     let largest = 0
-    fc.assert(
+    await fc.assert(
       fc.property(sized(arbitraryTree(fc.integer())), ([size, tree]) => {
         largest = Math.max(largest, nodes(tree))
         return nodes(tree) <= size

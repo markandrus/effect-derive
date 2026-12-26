@@ -9,15 +9,15 @@ import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.de
 import type { Expr } from '../../example/Expr.ts'
 import { type JsonF, JsonFInstances, JsonInstances } from '../../example/Json.derived.ts'
 import type { Json } from '../../example/Json.ts'
-import { ListInstances } from '../../example/List.derived.ts'
+import { type ListF, ListFInstances, ListInstances } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
 import { PeanoInstances } from '../../example/Peano.derived.ts'
 import type { Peano } from '../../example/Peano.ts'
 import { TermFInstances, type TermF_Stmt, TermInstances } from '../../example/Stmt.derived.ts'
 import type { Term } from '../../example/Stmt.ts'
 import { StreamInstances } from '../../example/Stream.derived.ts'
-import { OptionApplicative, OptionCovariant } from '../../src/instances/Option.ts'
-import { ana } from '../../src/typeclass/Corecursive.ts'
+import { OptionApplicative, OptionCovariant, OptionMonad } from '../../src/instances/Option.ts'
+import { ana, anaM } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { type Recursive, cata, histo, para } from '../../src/typeclass/Recursive.ts'
 
@@ -40,6 +40,19 @@ describe('List', () => {
       as.length === 0 ? { type: 'Nil' } : { type: 'Cons', head: as[0], tail: as.slice(1) }
     )
     assert.deepStrictEqual(fromArray([1, 2, 3]), list)
+  })
+
+  test('counting down with anaM in Option, which fails on a negative seed', () => {
+    const countdown = anaM(
+      ListInstances.Corecursive<number>(),
+      ListFInstances.Traversable,
+      OptionMonad
+    )(
+      (n: number): Option.Option<ListF<number, number>> =>
+        n < 0 ? Option.none() : Option.some(n === 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 })
+    )
+    assert.deepStrictEqual(Option.map(countdown(3), toArray(ListInstances.Foldable)), Option.some([3, 2, 1]))
+    assert.deepStrictEqual(countdown(-1), Option.none())
   })
 
   test('suffixes with para', () => {
@@ -118,6 +131,11 @@ describe('Expr', () => {
   // One algebra per pass. None of them recurses by hand, and none of them mentions a node type it has nothing to
   // say about.
 
+  // The same for every node type: one for the node itself, plus what its children counted.
+  const size = cata(ExprInstances.Recursive<unknown>())<number>(e =>
+    ExprFInstances.Foldable.reduce(e, 1, (total, child) => total + child)
+  )
+
   const freeVariables = cata(ExprInstances.Recursive<unknown>())<ReadonlySet<string>>(e => {
     switch (e.type) {
       case 'Var':
@@ -145,6 +163,10 @@ describe('Expr', () => {
       case 'Let':
         return e.body({ ...env, [e.name]: e.value(env) })
     }
+  })
+
+  test('counting nodes with cata', () => {
+    assert.strictEqual(size(expr), 8)
   })
 
   test('free variables with cata', () => {

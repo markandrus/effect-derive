@@ -9,7 +9,8 @@ import { deriveFiles } from './derive/derive.ts'
 const usage = `\
 Usage: effect-derive [options] <file.ts>...
 
-Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive.
+Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive. The output for one file
+imports the instances that the other files given derive, so give the same files every time.
 
 Options:
   --check                    Do not write; exit with status 1 if any output is missing or stale

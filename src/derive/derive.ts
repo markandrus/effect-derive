@@ -4,7 +4,7 @@ import { Project, type SourceFile, ts } from 'ts-morph'
 
 import type { Decl } from './Shape.ts'
 import { Analyzer, DeriveError, readTags } from './analyze.ts'
-import { type Class, Emitter, type InstanceTag } from './emit.ts'
+import { Emitter, type InstanceTag } from './emit.ts'
 
 export interface Options {
   /**
@@ -24,6 +24,12 @@ export interface Options {
    * without the extension. The default is `{dir}/{name}.derived.ts`.
    */
   out?: string
+  /**
+   * The source files derived in the same run, with the same options. When a field refers to a type that one of them
+   * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
+   * instances from that file's output instead of deriving a private helper. {@link deriveFiles} sets this itself.
+   */
+  files?: ReadonlyArray<SourceFile>
 }
 
 const holeClasses = ['TypeLambda', 'Covariant', 'Foldable', 'Traversable']
@@ -67,6 +73,52 @@ function parseInstanceTag(text: string, decl: Decl): InstanceTag {
   }
 }
 
+interface Resolved {
+  tag: DeriveTag
+  /** The type parameter that the tag's Covariant, Foldable and Traversable are over, when it asks for any. */
+  holeIndex: number | undefined
+  /** The exported name of the instances over that hole, without its `Instances` or `TypeLambda` suffix. */
+  stem: string | undefined
+}
+
+/** Which hole each `@derive` directive of a declaration is about, and what the instances over it are called. */
+function resolveTags(decl: Decl, defaultHole: 'first' | 'last' = 'last'): Array<Resolved> {
+  const typeParams = decl.getTypeParameters()
+  const name = decl.getName()
+  /** The exported name of the instances over each hole. The first hole derived gets the type's own name. */
+  const stems = new Map<number, string>()
+
+  return readTags(decl, 'derive').map(text => {
+    const tag = parseDeriveTag(text, decl)
+    const wanted = tag.classes.filter(cls => holeClasses.includes(cls))
+    if (wanted.length === 0) return { tag, holeIndex: undefined, stem: undefined }
+    if (typeParams.length === 0) {
+      throw new DeriveError(`${name} has no type parameters, so ${wanted.join(', ')} cannot be derived`, decl)
+    }
+    const defaultIndex = defaultHole === 'first' ? 0 : typeParams.length - 1
+    const holeIndex = tag.over == null ? defaultIndex : typeParams.findIndex(p => p.getName() === tag.over)
+    if (holeIndex < 0) throw new DeriveError(`${name} has no type parameter named ${tag.over}`, decl)
+
+    const first = stems.keys().next().value
+    const stem = stems.get(holeIndex) ?? tag.as ?? (first == null ? name : undefined)
+    if (stem == null) {
+      throw new DeriveError(
+        `${name} already has instances over ${typeParams[first!].getName()}; name the ones over ${typeParams[holeIndex].getName()} with "as", for example:\n` +
+          `    // @derive ${tag.classes.join(', ')} over ${typeParams[holeIndex].getName()} as ${name}Over${typeParams[holeIndex].getName()}`,
+        decl
+      )
+    }
+    if (tag.as != null && tag.as !== stem) {
+      throw new DeriveError(
+        `${name}'s instances over ${typeParams[holeIndex].getName()} are already named ${stem}; they cannot also be named ${tag.as}`,
+        decl
+      )
+    }
+    stems.set(holeIndex, stem)
+    return { tag, holeIndex, stem }
+  })
+}
+
 const defaultOut = '{dir}/{name}.derived.ts'
 
 /** Where the derived code for a source file is written. */
@@ -98,13 +150,11 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
     (a, b) => a.getStart() - b.getStart()
   )
 
-  const roots = decls.flatMap(decl => {
-    const tags = readTags(decl, 'derive').map(text => parseDeriveTag(text, decl))
-    return tags.length === 0 ? [] : [{ decl, tags }]
-  })
+  const roots = decls.filter(decl => readTags(decl, 'derive').length > 0)
   if (roots.length === 0) return null
 
   const project = sourceFile.getProject()
+  const files = new Set(options.files)
   const analyzer = new Analyzer()
   const emitter = new Emitter(analyzer, {
     outDir: path.dirname(outputPath(sourceFile.getFilePath(), options.out)),
@@ -112,46 +162,26 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
     instanceTags: decls.flatMap(decl => readTags(decl, 'instance').map(text => parseInstanceTag(text, decl))),
     runtime: options.runtime ?? '@markandrus/effect-derive/*',
     importExtension: options.importExtension ?? importExtensionOf(sourceFile),
-    defaultHole: options.defaultHole ?? 'last'
+    defaultHole: options.defaultHole ?? 'last',
+    exported: (decl, holeIndex, cls) => {
+      if (!files.has(decl.getSourceFile())) return undefined
+      const found = resolveTags(decl, options.defaultHole).find(
+        ({ tag, holeIndex: theirs }) => theirs === holeIndex && tag.classes.includes(cls)
+      )
+      if (found == null) return undefined
+      return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), object: `${found.stem}Instances` }
+    }
   })
 
   try {
-    for (const { decl, tags } of roots) {
-      const typeParams = decl.getTypeParameters()
-      const name = decl.getName()
-      /** The exported name of the instances over each hole. The first hole derived gets the type's own name. */
-      const stems = new Map<number, string>()
-
-      for (const tag of tags) {
-        const wanted = tag.classes.filter(cls => holeClasses.includes(cls))
-        if (wanted.length > 0) {
-          if (typeParams.length === 0) {
-            throw new DeriveError(`${name} has no type parameters, so ${wanted.join(', ')} cannot be derived`, decl)
-          }
-          const defaultIndex = options.defaultHole === 'first' ? 0 : typeParams.length - 1
-          const holeIndex = tag.over == null ? defaultIndex : typeParams.findIndex(p => p.getName() === tag.over)
-          if (holeIndex < 0) throw new DeriveError(`${name} has no type parameter named ${tag.over}`, decl)
-
-          const first = stems.keys().next().value
-          const stem = stems.get(holeIndex) ?? tag.as ?? (first == null ? name : undefined)
-          if (stem == null) {
-            throw new DeriveError(
-              `${name} already has instances over ${typeParams[first!].getName()}; name the ones over ${typeParams[holeIndex].getName()} with "as", for example:\n` +
-                `    // @derive ${tag.classes.join(', ')} over ${typeParams[holeIndex].getName()} as ${name}Over${typeParams[holeIndex].getName()}`,
-              decl
-            )
-          }
-          if (tag.as != null && tag.as !== stem) {
-            throw new DeriveError(
-              `${name}'s instances over ${typeParams[holeIndex].getName()} are already named ${stem}; they cannot also be named ${tag.as}`,
-              decl
-            )
-          }
-          stems.set(holeIndex, stem)
-
+    for (const decl of roots) {
+      for (const { tag, holeIndex, stem } of resolveTags(decl, options.defaultHole)) {
+        if (holeIndex != null && stem != null) {
           const d = analyzer.derivation(decl, holeIndex)
           emitter.typeLambda(d, stem)
-          for (const cls of wanted) if (cls !== 'TypeLambda') emitter.instanceOf(cls as Class, d, stem)
+          for (const cls of tag.classes) {
+            if (cls === 'Covariant' || cls === 'Foldable' || cls === 'Traversable') emitter.instanceOf(cls, d, stem)
+          }
         }
 
         if (tag.classes.some(cls => baseClasses.includes(cls))) {
@@ -200,7 +230,7 @@ export function deriveFiles(
 
   const out: Array<{ path: string; contents: string }> = []
   for (const sourceFile of sourceFiles) {
-    const contents = deriveSourceFile(sourceFile, options)
+    const contents = deriveSourceFile(sourceFile, { ...options, files: sourceFiles })
     if (contents != null) out.push({ path: outputPath(sourceFile.getFilePath(), options.out), contents })
   }
   return out

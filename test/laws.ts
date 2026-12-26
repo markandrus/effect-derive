@@ -1,6 +1,7 @@
 import * as assert from 'node:assert'
 
 import type { Kind, TypeLambda } from 'effect/HKT'
+import * as fc from 'fast-check'
 
 import { IdentityApplicative } from '../src/instances/Identity.ts'
 import type { Applicative } from '../src/typeclass/Applicative.ts'
@@ -25,8 +26,8 @@ export interface Instances<F extends TypeLambda> {
   Traversable?: Traversable<F>
 }
 
-const f = (n: number): string => `<${n}>`
-const g = (s: string): number => s.length
+/** What to compare of two structures, for those that hold functions: the functions must be called first. */
+type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) => unknown
 
 /**
  * Check the functor laws on a sample, and that the three derived instances agree with each other: `map` is
@@ -35,8 +36,9 @@ const g = (s: string): number => s.length
 export function checkLaws<F extends TypeLambda, R, O, E>(
   { Covariant, Foldable, Traversable }: Instances<F>,
   sample: Kind<F, R, O, E, number>,
-  /** What to compare of two structures, for those that hold functions: the functions must be called first. */
-  view: <A>(structure: Kind<F, R, O, E, A>) => unknown = structure => structure
+  view: View<F, R, O, E> = structure => structure,
+  f: (n: number) => string = n => `<${n}>`,
+  g: (s: string) => number = s => s.length
 ): void {
   assert.deepStrictEqual(view(Covariant.map(sample, a => a)), view(sample), 'identity')
   assert.deepStrictEqual(
@@ -62,4 +64,20 @@ export function checkLaws<F extends TypeLambda, R, O, E>(
       'reduce visits what traverse visits'
     )
   }
+}
+
+/**
+ * {@link checkLaws} as a property: on generated structures, with generated functions. fast-check's functions are
+ * pure and total, and remember what they returned for each argument.
+ */
+export function checkLawsOn<F extends TypeLambda, R, O, E>(
+  instances: Instances<F>,
+  arbitrary: fc.Arbitrary<Kind<F, R, O, E, number>>,
+  view?: View<F, R, O, E>
+): Promise<void> {
+  return fc.assert(
+    fc.property(arbitrary, fc.func(fc.string()), fc.func(fc.integer()), (sample, f, g) =>
+      checkLaws(instances, sample, view, f, g)
+    )
+  )
 }

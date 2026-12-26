@@ -2,8 +2,10 @@
 
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "../src/instances/Array.ts"
 import type { Applicative } from "../src/typeclass/Applicative.ts"
+import type { Corecursive } from "../src/typeclass/Corecursive.ts"
 import { make as makeCovariant } from "../src/typeclass/Covariant.ts"
 import { make as makeFoldable } from "../src/typeclass/Foldable.ts"
+import type { Recursive } from "../src/typeclass/Recursive.ts"
 import { make as makeTraversable } from "../src/typeclass/Traversable.ts"
 import type { RoseTree } from "./RoseTree.ts"
 import type { Kind, TypeLambda } from "effect/HKT"
@@ -31,8 +33,37 @@ function traverseRoseTree<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export type RoseTreeF<A, X> = { rootLabel: A; subForest: ReadonlyArray<X> }
+
+export interface RoseTreeFTypeLambda extends TypeLambda {
+  readonly type: RoseTreeF<this["Out1"], this["Target"]>
+}
+
+function mapRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, f: (a: X) => B): RoseTreeF<A, B> {
+  return { ...self, subForest: ReadonlyArrayCovariant.map(self.subForest, f) }
+}
+
+function reduceRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
+  b = ReadonlyArrayFoldable.reduce(self.subForest, b, f)
+  return b
+}
+
+function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, X, B, R, O, E>(self: RoseTreeF<A, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, RoseTreeF<A, B>> {
+    return F.map(ReadonlyArrayTraversable.traverse(F)(self.subForest, f), (v1): RoseTreeF<A, B> => ({ ...self, subForest: v1 }))
+  }
+}
+
+export const RoseTreeFInstances = {
+  Covariant: makeCovariant<RoseTreeFTypeLambda>(mapRoseTreeF),
+  Foldable: makeFoldable<RoseTreeFTypeLambda>(reduceRoseTreeF),
+  Traversable: makeTraversable<RoseTreeFTypeLambda>(traverseRoseTreeF)
+}
+
 export const RoseTreeInstances = {
   Covariant: makeCovariant<RoseTreeTypeLambda>(mapRoseTree),
   Foldable: makeFoldable<RoseTreeTypeLambda>(reduceRoseTree),
-  Traversable: makeTraversable<RoseTreeTypeLambda>(traverseRoseTree)
+  Traversable: makeTraversable<RoseTreeTypeLambda>(traverseRoseTree),
+  Recursive: <A>(): Recursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, embed: t => t })
 }

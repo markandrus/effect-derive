@@ -38,6 +38,11 @@ export interface EmitOptions {
   importExtension: string
   /** Which type parameter an `@instance` tag without `over` is about. */
   defaultHole: 'first' | 'last'
+  /**
+   * Instances that another file of the same run derives itself: the path of that file's output and the name of the
+   * object it exports, when it holds `cls` for the type parameter of `decl` at `holeIndex`.
+   */
+  exported?: (decl: Decl, holeIndex: number, cls: Class) => { path: string; object: string } | undefined
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -103,6 +108,10 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
     const replacement = replace(n)
     if (replacement != null) edits.push([n.getStart() - start, n.getEnd() - start, replacement])
     else n.forEachChild(visit)
+    // Members separated only by a line break need a separator once the text is on one line.
+    if (Node.isTypeLiteral(n.getParent()) && n.getNextSibling() != null && !/[;,]$/.test(n.getText())) {
+      edits.push([n.getEnd() - start, n.getEnd() - start, ';'])
+    }
   }
   visit(node)
 
@@ -277,6 +286,16 @@ export class Emitter {
       const local = this.out.canImport(module, root) ? root : `${root}_`
       this.out.addNamed(module, root, local)
       return [local, ...rest].join('.')
+    }
+
+    // A type of another source file that derives this instance itself: use what that file's output exports.
+    if (target.decl != null && target.decl.getSourceFile() !== this.options.inputFile) {
+      const found = this.options.exported?.(target.decl, target.paramIndex, cls)
+      if (found != null) {
+        const file = found.path.replace(/\.tsx?$/, this.options.importExtension)
+        this.out.addNamed(relativeModule(this.options.outDir, file), found.object)
+        return `${found.object}.${cls}`
+      }
     }
 
     const entry = builtins[target.typeName]

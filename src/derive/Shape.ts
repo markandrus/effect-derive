@@ -102,7 +102,9 @@ export interface Target {
   external: boolean
   /** Path of the declaring file, when known. */
   sourcePath: string | undefined
-  /** Derive a helper for the target, when it is a type alias or interface in the user's sources. */
+  /** The target's declaration, when it is a type alias or interface in the user's sources. */
+  decl: Decl | null
+  /** Derive a helper for the target, when it has such a declaration. */
   local: (() => Derivation) | null
 }
 

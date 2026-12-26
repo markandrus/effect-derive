@@ -71,6 +71,12 @@ describe('laws', () => {
     assert.deepStrictEqual(doubled, { x: 2, y: 4 })
   })
 
+  test('built-in Record keeps a key named __proto__, as JSON.parse produces', () => {
+    const record: Record<string, number> = JSON.parse('{ "__proto__": 1, "a": 2 }')
+    checkLaws({ Covariant: RecordCovariant(), Foldable: RecordFoldable(), Traversable: RecordTraversable() }, record)
+    assert.deepStrictEqual(Object.keys(RecordCovariant().map(record, n => n + 1)), ['__proto__', 'a'])
+  })
+
   test('built-in ReadonlyArray, on the TypeLambda from effect/Array', () => {
     const instances = {
       Covariant: ReadonlyArrayCovariant,
