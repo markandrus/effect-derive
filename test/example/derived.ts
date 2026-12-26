@@ -1,17 +1,24 @@
-import * as recursive from './modes/recursive.ts'
-import * as trampoline from './modes/trampoline.ts'
-
-/** What the generated files of one mode export. That the other mode fits this type is part of what is checked. */
-export type Derived = typeof recursive
-
-export const modes: Record<'recursive' | 'trampoline', Derived> = { recursive, trampoline }
-
-/**
- * The generated code that the tests in this directory run against. `laws.ts`, `properties.ts` and `recursion.ts`
- * run against the recursive mode; `trampoline.ts` chooses the other and then imports those three.
- */
-export let derived: Derived = recursive
-
-export function use(mode: keyof typeof modes): void {
-  derived = modes[mode]
-}
+// Everything that `pnpm generate` writes.
+export * from '../../example/Box.derived.ts'
+export * from '../../example/Complex.derived.ts'
+export * from '../../example/EvenOdd.derived.ts'
+export * from '../../example/Expr.derived.ts'
+export * from '../../example/Forest.derived.ts'
+export * from '../../example/Json.derived.ts'
+export * from '../../example/Knot.derived.ts'
+export * from '../../example/List.derived.ts'
+export * from '../../example/Located.derived.ts'
+export * from '../../example/NonEmptyArray.derived.ts'
+export * from '../../example/NonEmptyList.derived.ts'
+export * from '../../example/Peano.derived.ts'
+export * from '../../example/PerfectTree.derived.ts'
+export * from '../../example/Ping.derived.ts'
+export * from '../../example/Pong.derived.ts'
+export * from '../../example/RoseTree.derived.ts'
+export * from '../../example/Sparse.derived.ts'
+export * from '../../example/Stmt.derived.ts'
+export * from '../../example/Stream.derived.ts'
+export * from '../../example/These.derived.ts'
+export * from '../../example/Wrapped.derived.ts'
+export * from '../../example/Zipper.derived.ts'
+export * from '../../example/lax/Field.derived.ts'

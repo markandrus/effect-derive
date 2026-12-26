@@ -33,13 +33,18 @@ import type { Chain } from '../../example/Wrapped.ts'
 import type { Zipper } from '../../example/Zipper.ts'
 import type { Field } from '../../example/lax/Field.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
-import { OptionCovariant, OptionFoldable, OptionTraversable } from '../../src/instances/Option.ts'
+import {
+  OptionApplicative,
+  OptionCovariant,
+  OptionFoldable,
+  OptionTraversable
+} from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
 import { anaM } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
-import { checkLawsOn } from '../laws.ts'
+import { checkLawsOn, checkRecursionLaws } from '../laws.ts'
 import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
-import { derived } from './derived.ts'
+import * as derived from './derived.ts'
 
 const {
   ChainFInstances,
@@ -512,6 +517,69 @@ describe('laws, on generated values', () => {
   })
 })
 
+describe('recursion scheme laws, on generated values', () => {
+  const seed = fc.nat({ max: 5 })
+
+  test('List', () =>
+    fc.assert(
+      fc.property(list, seed, (sample, n) =>
+        checkRecursionLaws(
+          ListInstances.Recursive<number>(),
+          ListInstances.Corecursive<number>(),
+          sample,
+          n,
+          (n: number): ListF<number, number> => (n === 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 }),
+          (listF: ListF<number, number>) => (listF.type === 'Nil' ? 0 : listF.head + listF.tail)
+        )
+      )
+    ))
+
+  test('RoseTree, whose layers hold an array', () =>
+    fc.assert(
+      fc.property(roseTree, seed, (sample, n) =>
+        checkRecursionLaws(
+          RoseTreeInstances.Recursive<number>(),
+          RoseTreeInstances.Corecursive<number>(),
+          sample,
+          n,
+          (n: number): RoseTreeF<number, number> => ({ rootLabel: n, subForest: n === 0 ? [] : [n - 1, n >> 1] }),
+          (treeF: RoseTreeF<number, number>) => treeF.subForest.reduce((x, y) => x + y, treeF.rootLabel)
+        )
+      )
+    ))
+
+  test('Expr', () =>
+    fc.assert(
+      fc.property(expr, seed, (sample, n) =>
+        checkRecursionLaws(
+          ExprInstances.Recursive<number>(),
+          ExprInstances.Corecursive<number>(),
+          sample,
+          n,
+          (n: number): ExprF<number, number> =>
+            n === 0
+              ? { type: 'Lit', ann: 0, value: 1 }
+              : n % 2 === 0
+                ? { type: 'Add', ann: n, args: [n - 1, n - 2, 0] }
+                : { type: 'Let', ann: n, name: 'x', value: n - 1, body: 0 },
+          (exprF: ExprF<number, number>): number => {
+            switch (exprF.type) {
+              case 'Lit':
+              case 'Var':
+                return 1
+              case 'Neg':
+                return 1 + exprF.arg
+              case 'Add':
+                return exprF.args.reduce((x, y) => x + y, 1)
+              case 'Let':
+                return 1 + exprF.value + exprF.body
+            }
+          }
+        )
+      )
+    ))
+})
+
 describe('--allow-unlawful', () => {
   // example/lax/Field.ts is derived with --allow-unlawful, for `value: A | undefined`, `initial?: A` and `draft: A | string`.
   // The derived map leaves an undefined alone, because it cannot tell one that stands for "no value" from an A that
@@ -558,12 +626,42 @@ describe('--allow-unlawful', () => {
     assert.strictEqual(map(age, n => length(digits(n))).draft, 3, 'the composed function is applied to it')
   })
 
+  test('traverse goes by the input as map does: an absent field stays absent, a present one gets what f returns', () => {
+    const traverse = FieldInstances.Traversable.traverse(OptionApplicative)
+    const toUndefined = (): Option.Option<number | undefined> => Option.some(undefined)
+    const present: Field<number> = { label: 'age', value: 1, initial: 2, draft: 3 }
+    assert.deepStrictEqual(
+      traverse(present, toUndefined),
+      Option.some(map(present, () => undefined))
+    )
+    assert.ok('initial' in Option.getOrThrow(traverse(present, toUndefined)))
+    const absent: Field<number> = { label: 'age', value: undefined, draft: 'typing' }
+    assert.ok(!('initial' in Option.getOrThrow(traverse(absent, toUndefined))))
+  })
+
   test('an A that is itself a string is never mapped', () => {
     const name: Field<string> = { label: 'name', value: 'Ada', draft: 'Ada' }
     assert.deepStrictEqual(
       map(name, s => s.length),
       { label: 'name', value: 3, draft: 'Ada' }
     )
+  })
+})
+
+describe('arrays with holes', () => {
+  // Arrays are assumed dense. With a hole, nothing throws, but the functions differ in what they do with it: map
+  // keeps the hole without calling f, as Array.prototype.map does, while reduce and traverse see undefined there.
+  // biome-ignore lint/suspicious/noSparseArray: the holes are the point
+  const holey: RoseTree<number> = { rootLabel: 0, subForest: [, { rootLabel: 1, subForest: [] }] as never }
+
+  test('map keeps a hole; reduce and traverse reach into it and fail on undefined', () => {
+    // biome-ignore lint/suspicious/noSparseArray: the holes are the point
+    const numbers: ReadonlyArray<number> = [1, , 3] as never
+    const mapped = ReadonlyArrayCovariant.map(numbers, n => n * 2)
+    assert.ok(!(1 in mapped))
+    assert.deepStrictEqual(ReadonlyArrayFoldable.reduce(numbers, [] as Array<unknown>, (b, a) => [...b, a]), [1, undefined, 3])
+    assert.throws(() => RoseTreeInstances.Covariant.map(holey, n => n + 1).subForest[0].rootLabel, TypeError)
+    assert.throws(() => RoseTreeInstances.Foldable.reduce(holey, 0, (b, a) => b + a), TypeError)
   })
 })
 

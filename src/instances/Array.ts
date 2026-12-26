@@ -21,9 +21,9 @@ const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => 
 }
 
 /** A list that grows at its end and shares everything before it: what `traverse` collects results in. */
-export type Snoc<B> = readonly [Snoc<B>, B] | null
+type Snoc<B> = readonly [Snoc<B>, B] | null
 
-export function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
+function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
   const bs: Array<B> = []
   for (let cur = snoc; cur !== null; cur = cur[0]) bs.push(cur[1])
   return bs.reverse()
@@ -34,7 +34,8 @@ const traverse =
   <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Array<B>> => {
     // Accumulate into a persistent snoc-list so that applicatives which run effects more than once stay correct.
     let acc: Kind<F, R, O, E, Snoc<B>> = F.of<Snoc<B>, R, O, E>(null)
-    for (const a of self) acc = F.map(F.product(acc, f(a)), (pair): Snoc<B> => pair)
+    // A pair of the list so far and one more is a longer list as it stands.
+    for (const a of self) acc = F.product(acc, f(a)) as Kind<F, R, O, E, Snoc<B>>
     return F.map(acc, fromSnoc)
   }
 

@@ -1,8 +1,9 @@
 // node bench/explicit/run.ts [--filter=text] [--runs=3] [--samples=15] [--list]
 //
-// Times the generated recursive code (example/), the generated trampoline code (example/trampoline/) and the
-// hand-written explicit-stack code of this directory on the same inputs. Every group (one operation on one input)
-// runs in a child process of its own, `--runs` times, each a fresh process. See README.md for the method.
+// Times the generated recursive code (example/) and the hand-written explicit-stack code of this directory on the
+// same inputs. Every group (one operation on one input) runs in a child process of its own, `--runs` times, each a
+// fresh process. See README.md for the method. results.txt also has a trampoline variant: the generated code of a
+// backend that was removed after commit 1fede36.
 
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -17,10 +18,6 @@ import { PingInstances } from '../../example/Ping.derived.ts'
 import type { PingTypeLambda } from '../../example/Ping.derived.ts'
 import { ChainInstances } from '../../example/Wrapped.derived.ts'
 import type { ChainTypeLambda } from '../../example/Wrapped.derived.ts'
-import { ExprInstances as ExprTramp } from '../../example/trampoline/Expr.derived.ts'
-import { ListInstances as ListTramp } from '../../example/trampoline/List.derived.ts'
-import { PingInstances as PingTramp } from '../../example/trampoline/Ping.derived.ts'
-import { ChainInstances as ChainTramp } from '../../example/trampoline/Wrapped.derived.ts'
 import { IdentityApplicative } from '../../src/instances/Identity.ts'
 import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
 import { make as makeFoldable } from '../../src/typeclass/Foldable.ts'
@@ -34,7 +31,7 @@ import { mapPing, reducePing, traversePing } from './PingPong.ts'
 import { buildChain, buildPing } from './data.ts'
 import { cata as cataExplicit } from './schemes.ts'
 
-// The explicit-stack functions wrapped the way generated code wraps its own, so that all three pay for `dual`.
+// The explicit-stack functions wrapped the way generated code wraps its own, so that both pay for `dual`.
 const ListExplicit = {
   Covariant: makeCovariant<ListTypeLambda>(mapList),
   Foldable: makeFoldable<ListTypeLambda>(reduceList),
@@ -58,19 +55,20 @@ const ChainExplicit = {
 const inc = (a: number): number => a + 1
 const add = (b: number, a: number): number => b + a
 
-type Variant = { name: 'recursive' | 'trampoline' | 'explicit'; run: () => unknown }
+type Impl = 'recursive' | 'explicit'
+type Variant = { name: Impl; run: () => unknown }
 type Group = { id: string; title: string; units: number; variants: () => Array<Variant> }
 
 /** Recursion deeper than this overflows the default stack somewhere, so the recursive variant is left out. */
 const RECURSIVE_LIMIT = 2_000
 
-function three<T>(
+function both<T>(
   id: string,
   title: string,
   units: number,
   depth: number,
   input: () => T,
-  run: (impl: 'recursive' | 'trampoline' | 'explicit', input: T) => unknown
+  run: (impl: Impl, input: T) => unknown
 ): Group {
   return {
     id,
@@ -78,7 +76,7 @@ function three<T>(
     units,
     variants: () => {
       const value = input()
-      const names = ['recursive', 'trampoline', 'explicit'] as const
+      const names = ['recursive', 'explicit'] as const
       return names
         .filter(name => name !== 'recursive' || depth <= RECURSIVE_LIMIT)
         .map(name => ({ name, run: () => run(name, value) }))
@@ -86,8 +84,7 @@ function three<T>(
   }
 }
 
-const pick = <I>(impl: 'recursive' | 'trampoline' | 'explicit', recursive: I, trampoline: I, explicit: I): I =>
-  impl === 'recursive' ? recursive : impl === 'trampoline' ? trampoline : explicit
+const pick = <I>(impl: Impl, recursive: I, explicit: I): I => (impl === 'recursive' ? recursive : explicit)
 
 const fmt = (n: number): string => n.toLocaleString('en-US')
 
@@ -96,28 +93,28 @@ const groups: Array<Group> = []
 for (const n of [10, 100, 1_000, 100_000, 1_000_000]) {
   const input = (): List<number> => buildList(n)
   groups.push(
-    three(`list-map-${n}`, `List map, n=${fmt(n)}`, n, n, input, (impl, list) =>
-      pick(impl, ListInstances, ListTramp, ListExplicit).Covariant.map(list, inc)
+    both(`list-map-${n}`, `List map, n=${fmt(n)}`, n, n, input, (impl, list) =>
+      pick(impl, ListInstances, ListExplicit).Covariant.map(list, inc)
     ),
-    three(`list-reduce-${n}`, `List reduce, n=${fmt(n)}`, n, n, input, (impl, list) =>
-      pick(impl, ListInstances, ListTramp, ListExplicit).Foldable.reduce(list, 0, add)
+    both(`list-reduce-${n}`, `List reduce, n=${fmt(n)}`, n, n, input, (impl, list) =>
+      pick(impl, ListInstances, ListExplicit).Foldable.reduce(list, 0, add)
     ),
-    three(`list-traverse-${n}`, `List traverse (Identity), n=${fmt(n)}`, n, n, input, (impl, list) =>
-      pick(impl, ListInstances, ListTramp, ListExplicit).Traversable.traverse(IdentityApplicative)(list, inc)
+    both(`list-traverse-${n}`, `List traverse (Identity), n=${fmt(n)}`, n, n, input, (impl, list) =>
+      pick(impl, ListInstances, ListExplicit).Traversable.traverse(IdentityApplicative)(list, inc)
     )
   )
 }
 
 function exprGroups(id: string, title: string, nodes: number, depth: number, input: () => Expr<number>): void {
   groups.push(
-    three(`${id}-map`, `${title}: map`, nodes, depth, input, (impl, expr) =>
-      pick(impl, ExprInstances, ExprTramp, ExprExplicit).Covariant.map(expr, inc)
+    both(`${id}-map`, `${title}: map`, nodes, depth, input, (impl, expr) =>
+      pick(impl, ExprInstances, ExprExplicit).Covariant.map(expr, inc)
     ),
-    three(`${id}-reduce`, `${title}: reduce`, nodes, depth, input, (impl, expr) =>
-      pick(impl, ExprInstances, ExprTramp, ExprExplicit).Foldable.reduce(expr, 0, add)
+    both(`${id}-reduce`, `${title}: reduce`, nodes, depth, input, (impl, expr) =>
+      pick(impl, ExprInstances, ExprExplicit).Foldable.reduce(expr, 0, add)
     ),
-    three(`${id}-traverse`, `${title}: traverse (Identity)`, nodes, depth, input, (impl, expr) =>
-      pick(impl, ExprInstances, ExprTramp, ExprExplicit).Traversable.traverse(IdentityApplicative)(expr, inc)
+    both(`${id}-traverse`, `${title}: traverse (Identity)`, nodes, depth, input, (impl, expr) =>
+      pick(impl, ExprInstances, ExprExplicit).Traversable.traverse(IdentityApplicative)(expr, inc)
     )
   )
 }
@@ -135,14 +132,14 @@ for (const depth of [1_000, 100_000]) {
 for (const n of [10, 1_000, 100_000]) {
   const input = () => buildPing(n)
   groups.push(
-    three(`ping-map-${n}`, `Ping/Pong map, n=${fmt(n)}`, n, n, input, (impl, ping) =>
-      pick(impl, PingInstances, PingTramp, PingExplicit).Covariant.map(ping, inc)
+    both(`ping-map-${n}`, `Ping/Pong map, n=${fmt(n)}`, n, n, input, (impl, ping) =>
+      pick(impl, PingInstances, PingExplicit).Covariant.map(ping, inc)
     ),
-    three(`ping-reduce-${n}`, `Ping/Pong reduce, n=${fmt(n)}`, n, n, input, (impl, ping) =>
-      pick(impl, PingInstances, PingTramp, PingExplicit).Foldable.reduce(ping, 0, add)
+    both(`ping-reduce-${n}`, `Ping/Pong reduce, n=${fmt(n)}`, n, n, input, (impl, ping) =>
+      pick(impl, PingInstances, PingExplicit).Foldable.reduce(ping, 0, add)
     ),
-    three(`ping-traverse-${n}`, `Ping/Pong traverse (Identity), n=${fmt(n)}`, n, n, input, (impl, ping) =>
-      pick(impl, PingInstances, PingTramp, PingExplicit).Traversable.traverse(IdentityApplicative)(ping, inc)
+    both(`ping-traverse-${n}`, `Ping/Pong traverse (Identity), n=${fmt(n)}`, n, n, input, (impl, ping) =>
+      pick(impl, PingInstances, PingExplicit).Traversable.traverse(IdentityApplicative)(ping, inc)
     )
   )
 }
@@ -152,26 +149,24 @@ for (const n of [10, 1_000, 100_000]) {
   const input = () => buildChain(n, 'mixed')
   const nodes = n + Math.floor((n + 3) / 6)
   groups.push(
-    three(`chain-map-${n}`, `Chain (through Slot, Record, Option) map, ${fmt(n)} deep`, nodes, n, input, (impl, c) =>
-      pick(impl, ChainInstances, ChainTramp, ChainExplicit).Covariant.map(c, inc)
+    both(`chain-map-${n}`, `Chain (through Slot, Record, Option) map, ${fmt(n)} deep`, nodes, n, input, (impl, c) =>
+      pick(impl, ChainInstances, ChainExplicit).Covariant.map(c, inc)
     ),
-    three(`chain-reduce-${n}`, `Chain reduce, ${fmt(n)} deep`, nodes, n, input, (impl, c) =>
-      pick(impl, ChainInstances, ChainTramp, ChainExplicit).Foldable.reduce(c, 0, add)
+    both(`chain-reduce-${n}`, `Chain reduce, ${fmt(n)} deep`, nodes, n, input, (impl, c) =>
+      pick(impl, ChainInstances, ChainExplicit).Foldable.reduce(c, 0, add)
     )
   )
 }
 
-// cata: src/typeclass's with the recursive instance (plain recursion), the same with the trampoline instance
-// (mapKK), and ./schemes.ts with the recursive instance and its Foldable.
+// cata: src/typeclass's (plain recursion) and ./schemes.ts's, both with the generated instance.
 const sumLayer = (layer: ListF<number, number>): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
 const cataList = {
   recursive: cataSrc(ListInstances.Recursive<number>())(sumLayer),
-  trampoline: cataSrc(ListTramp.Recursive<number>())(sumLayer),
   explicit: cataExplicit(ListInstances.Recursive<number>(), ListFInstances.Foldable)(sumLayer)
 }
 for (const n of [10, 1_000, 100_000]) {
   groups.push(
-    three(
+    both(
       `cata-list-${n}`,
       `cata (sum) over List, n=${fmt(n)}`,
       n,
@@ -198,12 +193,11 @@ const sizeLayer = (layer: ExprF<number, number>): number => {
 }
 const cataExpr = {
   recursive: cataSrc(ExprInstances.Recursive<number>())(sizeLayer),
-  trampoline: cataSrc(ExprTramp.Recursive<number>())(sizeLayer),
   explicit: cataExplicit(ExprInstances.Recursive<number>(), ExprFInstances.Foldable)(sizeLayer)
 }
 for (const n of [10, 1_000, 100_000]) {
   groups.push(
-    three(
+    both(
       `cata-expr-${n}`,
       `cata (size) over a balanced Expr, ${fmt(n)} nodes`,
       n,
@@ -296,8 +290,8 @@ if (childGroup !== undefined) {
   const selected = groups.filter(group => group.id.includes(filter))
   console.log(`node ${process.version}, ${process.arch}; ${runs} runs of ${sampleCount} samples per variant, each run`)
   console.log('a fresh process; GC forced before every sample. ns are per element or node: the median of the')
-  console.log('runs, each the median of its samples. "x rec" and "x tramp" are the time relative to the recursive')
-  console.log('and the trampoline variant, lowest and highest of the runs. IQR is the widest (q3 - q1) / median.')
+  console.log('runs, each the median of its samples. "x rec" is the time relative to the recursive variant, lowest')
+  console.log('and highest of the runs. IQR is the widest (q3 - q1) / median.')
   console.log('')
   const self = fileURLToPath(import.meta.url)
   for (const group of selected) {
@@ -318,7 +312,7 @@ if (childGroup !== undefined) {
       perRun.push(JSON.parse(child.stdout))
     }
     console.log(group.title)
-    console.log('  variant          ns   x rec          x tramp        IQR')
+    console.log('  variant          ns   x rec          IQR')
     const medians = (name: string): Array<number> | undefined => {
       if (!perRun[0].some(t => t.name === name)) return undefined
       return perRun.map(timings => median(timings.find(t => t.name === name)?.samples ?? []))
@@ -329,7 +323,6 @@ if (childGroup !== undefined) {
       return `${Math.min(...ratios).toFixed(2)}-${Math.max(...ratios).toFixed(2)}x`.padEnd(13)
     }
     const rec = medians('recursive')
-    const tramp = medians('trampoline')
     for (const { name } of perRun[0]) {
       const mine = medians(name) ?? []
       const iqr = Math.max(
@@ -339,7 +332,7 @@ if (childGroup !== undefined) {
         })
       )
       console.log(
-        `  ${name.padEnd(11)} ${sig(median(mine)).padStart(7)}   ${range(mine, rec)}  ${range(mine, tramp)}  ${(iqr * 100).toFixed(0)}%`
+        `  ${name.padEnd(11)} ${sig(median(mine)).padStart(7)}   ${range(mine, rec)}  ${(iqr * 100).toFixed(0)}%`
       )
     }
     console.log('')

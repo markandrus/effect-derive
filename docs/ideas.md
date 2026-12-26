@@ -52,47 +52,39 @@ Points to settle:
 - A config could also list the files of the project, so that the output for a
   file no longer depends on which files were named on the command line.
 
-## Stack safety, the rest of it
+## Stack safety
 
-`--recursion trampoline` generates `map`, `reduce` and `traverse` that do not
-recurse on the call stack, and the recursion schemes follow (see "Deep
-structures" in the README, and "Backends" in CONTRIBUTING.md). What is left:
+The generated functions and the recursion schemes recurse on the call stack.
+Three ways around that were looked at; none is in the tool today.
 
-- An explicit-stack backend with data frames. The trampoline allocates a
-  closure for every pending step and one for every continuation. Code written
-  by hand for one type and one operation does much better: it keeps what is
-  pending in arrays of plain values, and for some operations needs no stack
-  at all (`reduce` over a List is a `while` loop). `bench/impl.ts` has such
-  code for List and Expr, variant (b), next to a hand-written trampoline (c),
-  and `bench/README.md` has the measurements: on deep inputs (c) took 4x to
-  9x the time of (b) for List `map`, 6x to 7.5x for List `reduce`, 3.5x to
-  3.8x for `map` and 4.6x to 4.9x for `reduce` on a deep Expr, and 1.7x to
-  3.9x for `traverse`; on small inputs (b) was close to plain recursion, and
-  faster than it for `reduce`. The generated trampoline code measures the
-  same as (c).
+- **A trampoline backend** was built and then removed, to keep the tool
+  small. It is in the history up to commit 1fede36 (`--recursion
+  trampoline`; `git show 1fede36:src/derive/backend/trampoline.ts`). Every
+  function that could reach itself got a second form in continuation-passing
+  style, `mapList_K`, which returns its next step instead of taking it, and a
+  base functor got `mapListF_KK`, whose `f` takes a continuation too, so that
+  `cata`, `para`, `histo`, `ana` and `cataM` could run in steps. It covered
+  recursion that is direct, mutual, across files, and through arrays, tuples,
+  Option, Record, generic types of the user's and functions without
+  parameters. It took 1.1 to 4 times as long as the recursive code on inputs
+  that both could handle, and made the generated files 1.7 times as long.
+- **An explicit stack with typed data frames**, written by hand in
+  `bench/explicit` as what a generator would emit: one loop for each
+  operation, and a tagged record for each place where the walk is suspended.
+  It ran at about the speed of plain recursion, and in 0.1 to 0.45 times the
+  trampoline's time. But it does not compose function by function: the types
+  of a recursive group have to be inlined into one loop, across files too.
+- **A hybrid**: recurse as now while counting the depth, and switch to one of
+  the above once a budget is used up, so that shallow structures pay nothing.
 
-  Generating (b) mechanically means a frame type for each type and operation:
-  a tagged record for each place where the walk can be suspended, holding the
-  variables that are live there, with one loop that switches on the tag. The
-  generator then has to know the type of every variable it binds, so that the
-  frames are typed and the generated code needs no `any`; today it knows the
-  types of results only. An earlier attempt pushed closures onto an array
-  instead; that was the trampoline with another calling convention, cost the
-  same, and was removed. Recursion through Option, Record, generic types and
-  other files would need frames that can hold the frames of another type, or
-  one loop per group of types. It would be a third value for `--recursion`.
-- `traverse` in an applicative whose values are computations, whose result is
-  nested as deep as the structure whatever the traversal does. Only the
-  applicative can fix that.
-- `anaM`, which recurses through the monad's `flatMap`. A stack-safe version
-  needs something from the monad, such as the `chainRec` of fp-ts's
-  ChainRec, and a variant of the scheme that takes it.
-- An interface for `@instance` types. An instance that offered `KK` forms of
-  its methods, the way `OptionKK` does, could have recursion go through it in
-  trampoline mode without the call stack, where today it is called on the call
-  stack, with a warning (an error with `--fail-on-warning`). It would be a
-  second directive, or further optional members on the instance.
-- Choosing the mode per type, with a directive, instead of per run.
+Limits that any of them has: a type whose instance an `@instance` directive
+supplies calls back on the call stack, since the generator cannot see into
+it; recursion at a different type argument (`PerfectTree<[A, A]>`) has no
+finite set of frame types; an applicative or monad whose values are
+computations still nests them as deep as the structure; and `anaM` recurses
+through the monad's `flatMap`, so it needs something from the monad, such as
+the `chainRec` of fp-ts or the `tailRecM` of Cats, and a variant of the
+scheme that takes it.
 
 ## A lazy fold
 
@@ -176,21 +168,6 @@ mapped stream twice applies `f` twice. The generated `map` could wrap the
 function so that it computes once and remembers. That changes when and how
 often user code runs and keeps results alive, so it should be opt-in, for
 example with a directive on the type.
-
-## Inlining built-in array handling
-
-In `recursive` mode, generated code handles an array field by calling the
-array instance, whose `map` calls back into the derived function for each
-element. Writing the loop into the generated function saves a frame per level
-and the call through the instance. In `bench/README.md` this variant ("a2")
-ran Expr `map` at 0.86x to 0.97x of the time and `reduce` at 0.90x to 0.99x
-in all but one group, and `map` survived 5,859 levels of nesting instead of
-4,790. That is a few percent to about 14%, consistent in sign and close to
-the benchmark's noise floor. For plain arrays of numbers, a loop into a
-preallocated array took 0.91x to 0.97x of the instance's time up to length
-1,000, while a loop with `push` was slower than `Array.prototype.map`. The
-cost is longer generated code and a second code path for arrays. The other
-two modes already write the loop out, for arrays of a recursive type only.
 
 ## Smaller things
 

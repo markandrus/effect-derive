@@ -178,10 +178,7 @@ function traversePingPong<F extends TypeLambda, A, B, R, O, E>(
       case 'Ping.next': {
         const { self } = frame
         retPing = F.map(
-          F.product(
-            frame.value,
-            F.map(retPong, (v3): Pong<B> | null => v3)
-          ),
+          F.product(frame.value, retPong as Kind<F, R, O, E, Pong<B> | null>),
           ([v1, v4]): Ping<B> => ({ ...self, value: v1, next: v4 })
         )
         continue
@@ -189,10 +186,7 @@ function traversePingPong<F extends TypeLambda, A, B, R, O, E>(
       case 'Pong.next': {
         const { self } = frame
         retPong = F.map(
-          F.product(
-            frame.value,
-            F.map(retPing, (v3): Ping<B> | null => v3)
-          ),
+          F.product(frame.value, retPing as Kind<F, R, O, E, Ping<B> | null>),
           ([v1, v4]): Pong<B> => ({ ...self, value: v1, next: v4 })
         )
         continue

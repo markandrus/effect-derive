@@ -5,8 +5,16 @@
 import type { Kind, TypeLambda } from 'effect/HKT'
 
 import type { Expr } from '../../example/Expr.ts'
-import { type Snoc, fromSnoc } from '../../src/instances/Array.ts'
 import type { Applicative } from '../../src/typeclass/Applicative.ts'
+
+/** A list that grows at its end and shares everything before it: what `traverse` collects the `Add` arguments in. */
+type Snoc<B> = readonly [Snoc<B>, B] | null
+
+function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
+  const bs: Array<B> = []
+  for (let cur = snoc; cur !== null; cur = cur[0]) bs.push(cur[1])
+  return bs.reverse()
+}
 
 type Neg<Ann> = Extract<Expr<Ann>, { type: 'Neg' }>
 type Add<Ann> = Extract<Expr<Ann>, { type: 'Add' }>
@@ -193,7 +201,7 @@ export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
           }
           case 'Add.args': {
             const node = frame.self
-            frame.args = F.map(F.product(frame.args, ret), (pair): Snoc<Expr<B>> => pair)
+            frame.args = F.product(frame.args, ret) as Kind<F, R, O, E, Snoc<Expr<B>>>
             if (++frame.i < node.args.length) {
               stack.push(frame)
               self = node.args[frame.i]

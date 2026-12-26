@@ -4,7 +4,8 @@
 // to be handed a function, and the recursion would be on the call stack inside it. So the walk of each wrapper is
 // written out here, inside Chain's loop, specialised to "the element is a Chain". For Option and Record that means
 // the generator knows what those instances do; for Slot it means inlining Slot's shape at every type that recurs
-// through it. (The trampoline backend calls one shared `mapSlot_KK`, `OptionKK.map`, `RecordKK.map` instead.)
+// through it. (The trampoline backend, removed after commit 1fede36, called one shared continuation-passing `map`
+// for each of Slot, Option and Record instead.)
 //
 // This is also the general form of the loop. A node of Chain has three places where it may or may not suspend, and
 // what follows each is reached both from the call side (nothing to wait for: an Empty slot, an empty record, a None)

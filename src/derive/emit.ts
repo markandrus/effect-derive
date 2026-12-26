@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 
-import { type Identifier, Node, type Project, type SourceFile, SyntaxKind } from 'ts-morph'
+import { type ExportableNode, type Identifier, Node, type Project, type SourceFile, SyntaxKind } from 'ts-morph'
 
 import { Out } from './Out.ts'
 import type { Decl, Derivation, Target } from './Shape.ts'
@@ -12,20 +12,11 @@ import {
   isReferenceTo,
   leftmost,
   origins,
-  readTags,
+  readDirectives,
   resolveDeclaration
 } from './analyze.ts'
-import { type Backend, type Class, type Context, type Derived, type Resolved, methods } from './backend/Backend.ts'
-
-export type { Class }
-
-export interface InstanceTag {
-  cls: string
-  typeName: string
-  over: string | undefined
-  module: string
-  exportName: string
-}
+import type { InstanceTag } from './directives.ts'
+import { type Class, Printer, type Resolved, methods } from './print.ts'
 
 export interface EmitOptions {
   /** Directory the generated file is written to; import paths are relative to it. */
@@ -44,18 +35,6 @@ export interface EmitOptions {
    * object it exports, when it holds `cls` for the type parameter of `decl` at `holeIndex`.
    */
   exported?: (decl: Decl, holeIndex: number, cls: Class) => { path: string; object: string } | undefined
-  /**
-   * Variants of functions that the files of a run need from each other's output: `add` when this file needs one,
-   * `has` for whether another file needs one of this file's. See `Demands` in `derive.ts`.
-   */
-  demands?: {
-    add: (decl: Decl, holeIndex: number, cls: Class, variant: string) => void
-    has: (decl: Decl, holeIndex: number, cls: Class, variant: string) => boolean
-  }
-  /** Generates the bodies of `map`, `reduce` and `traverse`. */
-  backend: Backend
-  /** Throw a warning instead of collecting it. */
-  failOnWarning?: boolean
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -63,14 +42,6 @@ const builtins: Record<string, [module: string, prefix: string]> = {
   ReadonlyArray: ['instances/Array', 'ReadonlyArray'],
   Record: ['instances/Record', 'Record'],
   Option: ['instances/Option', 'Option']
-}
-
-/**
- * The name of a function: `mapList`, or `mapList_K` for a variant. The underscore keeps a variant of one type from
- * being taken for the function of another, such as a type named ListK.
- */
-function functionName(cls: Class, suffix: string, variant: string): string {
-  return `${methods[cls]}${suffix}${variant === '' ? '' : `_${variant}`}`
 }
 
 function fresh(base: string, taken: Array<string>): string {
@@ -101,8 +72,6 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
 
 export class Emitter {
   readonly out = new Out()
-  /** What the backend warned about, once for each message. With the `failOnWarning` option there are none: they are thrown. */
-  readonly warnings: Array<DeriveError> = []
   private readonly done = new Set<string>()
   private readonly virtual = new Set<SourceFile>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
@@ -118,11 +87,6 @@ export class Emitter {
   /** Remove the scratch source files that base functors are analysed in. */
   dispose(project: Project): void {
     for (const sourceFile of this.virtual) project.removeSourceFile(sourceFile)
-  }
-
-  private warn(warning: DeriveError): void {
-    if (this.options.failOnWarning) throw warning
-    if (!this.warnings.some(earlier => earlier.message === warning.message)) this.warnings.push(warning)
   }
 
   // Imports -----------------------------------------------------------------------------------------------------------
@@ -146,10 +110,24 @@ export class Emitter {
   private importDecl(decl: Decl): void {
     const sourceFile = decl.getSourceFile()
     if (this.virtual.has(sourceFile)) return
-    if (!decl.isExported()) {
-      throw new DeriveError(`${decl.getName()} must be exported so that the generated file can import it`, decl)
+    this.importExported(decl, decl.getName(), this.out)
+  }
+
+  /** Import a declaration of the user's under the name it has in its own file, as a type. */
+  private importExported(decl: Node & ExportableNode, name: string, out: Out): void {
+    const module = this.importSource(decl.getSourceFile())
+    // The name it is exported under: its own, "default", or another one from `export { T as U }`.
+    const symbol = decl.getSymbol()
+    const exported = decl
+      .getSourceFile()
+      .getExportSymbols()
+      .find(candidate => (candidate.getAliasedSymbol() ?? candidate) === symbol)
+      ?.getName()
+    if (exported == null) {
+      throw new DeriveError(`${name} must be exported so that the generated file can import it`, decl)
     }
-    this.out.addNamed(this.importSource(sourceFile), decl.getName(), decl.getName(), true)
+    if (exported === 'default') out.addDefault(module, name, true)
+    else out.addNamed(module, exported, name, true)
   }
 
   private member(object: string, owner: Decl, member: string): void {
@@ -204,10 +182,7 @@ export class Emitter {
     } else if (Node.isExportable(decl) && Node.isSourceFile(decl.getParent())) {
       const sourceFile = decl.getSourceFile()
       if (this.virtual.has(sourceFile) || isExternal(sourceFile)) return
-      if (!decl.isExported()) {
-        throw new DeriveError(`${id.getText()} must be exported so that the generated file can import it`, decl)
-      }
-      out.addNamed(this.importSource(sourceFile), id.getText(), id.getText(), true)
+      this.importExported(decl, id.getText(), out)
     }
   }
 
@@ -242,25 +217,12 @@ export class Emitter {
     if (target.decl != null && target.decl.getSourceFile() !== this.options.inputFile) {
       const found = this.options.exported?.(target.decl, target.paramIndex, cls)
       if (found != null) {
-        const decl = target.decl
         const module = relativeModule(this.options.outDir, found.path.replace(/\.tsx?$/, this.options.importExtension))
         const expr = (): string => {
           this.out.addNamed(module, found.object)
           return `${found.object}.${cls}`
         }
-        const derived: Derived = {
-          refersTo: other => other === decl || reachable(decl).has(other),
-          variant: variant => {
-            // That file exports the function under the name the type has there, whatever else is called the same.
-            const suffix = target.isLastParam ? target.typeName : `${target.typeName}Over${target.paramName}`
-            const name = functionName(cls, suffix, variant)
-            const local = this.out.canImport(module, name) ? name : `${name}_`
-            this.options.demands?.add(decl, target.paramIndex, cls, variant)
-            this.out.addNamed(module, name, local)
-            return local
-          }
-        }
-        return { kind: 'instance', builtin: undefined, derived, expr }
+        return { kind: 'instance', builtin: undefined, expr }
       }
     }
 
@@ -287,12 +249,14 @@ export class Emitter {
 
     if (target.local != null) return { kind: 'local', d: target.local() }
 
-    const position = target.paramName == null ? '' : ` (over ${target.paramName})`
+    // `over` is only needed for a parameter that an @instance directive would not take to be meant.
+    const isDefault = this.options.defaultHole === 'first' ? target.paramIndex === 0 : target.isLastParam
+    const over = isDefault || target.paramName == null ? '' : ` over ${target.paramName}`
     return {
       kind: 'unknown',
       error: new DeriveError(
-        `No ${cls} instance is known for ${target.typeName}${position}. Supply one with:\n` +
-          `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
+        `No ${cls} instance is known for ${target.typeName}${over === '' ? '' : `${over}, its type parameter number ${target.paramIndex + 1}`}. Supply one with:\n` +
+          `    // @instance ${cls} ${target.typeName}${over} from "<module>#<export>"`,
         node
       )
     }
@@ -300,32 +264,19 @@ export class Emitter {
 
   // Functions ---------------------------------------------------------------------------------------------------------
 
-  /**
-   * Generate the function of `d` for `cls`, unless it exists already, and return its name. A variant that another
-   * file of the run needs is exported, under a name that file can work out.
-   */
-  ensureFunction(cls: Class, d: Derivation, variant = ''): string {
-    const exported = variant !== '' && this.options.demands?.has(d.decl, d.holeIndex, cls, variant) === true
-    const own = d.holeIndex === d.params.length - 1 ? d.typeName : `${d.typeName}Over${d.hole.getName()}`
-    const name = functionName(cls, exported ? own : d.name, variant)
-    const id = `${cls}:${d.name}${variant === '' ? '' : `:${variant}`}`
+  /** Generate the function of `d` for `cls`, unless it exists already, and return its name. */
+  ensureFunction(cls: Class, d: Derivation): string {
+    const name = `${methods[cls]}${d.name}`
+    const id = `${cls}:${d.name}`
     if (this.done.has(id)) return name
     this.done.add(id)
 
-    this.out.declare(name, 'value', exported)
+    this.out.declare(name, 'value', false)
     this.importDecl(d.decl)
-    const text = this.options.backend.emit(cls, this.context(name, d, variant))
-    this.out.chunks.push(exported ? `export ${text}` : text)
-    return name
-  }
-
-  /** What a backend sees of this emitter while it generates the function `name` for `d`. */
-  private context(name: string, d: Derivation, variant: string): Context {
     const taken = [...d.params]
     let locals = 0
-    return {
+    const printer = new Printer({
       name,
-      variant,
       d,
       typeParam: base => {
         const picked = fresh(base, taken)
@@ -339,12 +290,12 @@ export class Emitter {
         return rewrite(node, n => (isReferenceTo(n, d.hole) ? replacement : undefined))
       },
       resolve: (cls, target, node) => this.resolve(cls, target, node),
-      ensure: (cls, other, variant) => this.ensureFunction(cls, other, variant),
-      declare: other => this.out.declare(other, 'value', false),
+      ensure: (cls, other) => this.ensureFunction(cls, other),
       import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
-      runtime: module => this.runtime(module),
-      warn: (message, node) => this.warn(new DeriveError(message, node))
-    }
+      runtime: module => this.runtime(module)
+    })
+    this.out.chunks.push(printer.emit(cls))
+    return name
   }
 
   // Declarations ------------------------------------------------------------------------------------------------------
@@ -374,11 +325,8 @@ export class Emitter {
     return name
   }
 
-  /**
-   * Add an instance to the exported object `<stem>Instances`, and return an expression for it. That of a base functor
-   * also gets the function in the backend's continuation-passing variant, if it has one, for the recursion schemes.
-   */
-  instanceOf(cls: Class, d: Derivation, stem: string, baseFunctor = false): string {
+  /** Add an instance to the exported object `<stem>Instances`, and return an expression for it. */
+  instanceOf(cls: Class, d: Derivation, stem: string): string {
     const name = `${stem}Instances.${cls}`
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
@@ -386,9 +334,7 @@ export class Emitter {
     const lambda = this.typeLambda(d, stem)
     const fn = this.ensureFunction(cls, d)
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    const variant = baseFunctor && cls !== 'Foldable' ? this.options.backend.schemeVariant : undefined
-    const fns = variant == null ? fn : `${fn}, ${this.ensureFunction(cls, d, variant)}`
-    this.member(`${stem}Instances`, d.decl, `${cls}: make${cls}<${lambda}>(${fns})`)
+    this.member(`${stem}Instances`, d.decl, `${cls}: make${cls}<${lambda}>(${fn})`)
     return name
   }
 
@@ -409,7 +355,8 @@ export class Emitter {
         decl
       )
     }
-    const X = fresh('X', params)
+    const used = decl.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText())
+    const X = fresh('X', [...params, ...used])
 
     // The other types that the recursion goes through. Each gets a copy in which the recursion is cut as well.
     const family = [...reachable(decl)].filter(member => member !== decl && reachable(member).has(decl))
@@ -445,8 +392,9 @@ export class Emitter {
       const texts = nodes.map(node => rewrite(node, replace).replace(/[;,]$/, ''))
       const definition = Node.isInterfaceDeclaration(member) ? `{ ${texts.join('; ')} }` : texts[0]
       const copy = member === decl ? `${name}<${[...params, X].join(', ')}>` : copies.get(member)
-      const directives = readTags(member, 'discriminator').map(text => `// @discriminator ${text}\n`)
+      const directives = readDirectives(member, 'discriminator').map(text => `// @discriminator ${text}\n`)
       return {
+        source: member,
         name: copy!.replace(/<.*/, ''),
         directives: directives.join(''),
         text: `export type ${copy} = ${definition}`
@@ -460,7 +408,29 @@ export class Emitter {
       { overwrite: true }
     )
     this.virtual.add(scratch)
-    origins.set(scratch, decl)
+    const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
+    origins.set(scratch, {
+      typeName,
+      recursion: self,
+      original: node => {
+        const alias = node.getFirstAncestorByKind(SyntaxKind.TypeAliasDeclaration)
+        const source = aliases.find(a => a.name === alias?.getName())?.source ?? decl
+        if (alias == null) return source
+        // The copy has the syntax tree of the source, except below the references that were replaced.
+        const path: Array<number> = []
+        for (let n = node; n !== alias.getTypeNodeOrThrow(); n = n.getParentOrThrow()) {
+          if (n === alias) return source
+          path.unshift(n.getParentOrThrow().forEachChildAsArray().indexOf(n))
+        }
+        let cur: Node = Node.isInterfaceDeclaration(source) ? source : source.getTypeNodeOrThrow()
+        for (const i of path) {
+          const next = (Node.isInterfaceDeclaration(cur) ? cur.getMembers() : cur.forEachChildAsArray())[i]
+          if (next == null) break
+          cur = next
+        }
+        return cur
+      }
+    })
     const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), params.length)
 
     this.out.merge(imports)
@@ -468,27 +438,18 @@ export class Emitter {
       this.out.declare(alias.name, 'type')
       this.out.chunks.push(alias.text)
     }
-    const covariant = this.instanceOf('Covariant', d, name, true)
+    const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
-      // What it asks of other files, and what it warns about, counts only if it succeeds.
-      const asked: Array<Parameters<NonNullable<EmitOptions['demands']>['add']>> = []
-      const outer = this.options.demands
-      const demands: EmitOptions['demands'] = outer && {
-        has: (...args) => outer.has(...args),
-        add: (...args) => void asked.push(args)
-      }
-      const trial = new Emitter(this.analyzer, { ...this.options, demands })
+      const trial = new Emitter(this.analyzer, this.options)
       for (const sourceFile of this.virtual) trial.virtual.add(sourceFile)
       for (const id of this.done) trial.done.add(id)
       try {
-        trial.instanceOf(cls, d, name, true)
+        trial.instanceOf(cls, d, name)
       } catch (error) {
         if (error instanceof Unsupported) continue
         throw error
       }
-      for (const args of asked) this.options.demands?.add(...args)
-      for (const warning of trial.warnings) this.warn(warning)
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
       for (const [object, { owner, members }] of trial.objects) {
@@ -499,7 +460,6 @@ export class Emitter {
     if (!wants.recursive && !wants.corecursive) return
 
     this.importDecl(decl)
-    const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
     const fill = params.length === 0 ? '' : `, ${['never', 'never', 'never', ...params].slice(-3).join(', ')}`
     const generics = params.length === 0 ? '' : `<${params.join(', ')}>`
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
@@ -533,7 +493,7 @@ function reachable(from: Decl): Set<Decl> {
   return seen
 }
 
-function relativeModule(fromDir: string, file: string): string {
+export function relativeModule(fromDir: string, file: string): string {
   const relative = path.relative(fromDir, file).split(path.sep).join('/')
   return relative.startsWith('.') ? relative : `./${relative}`
 }

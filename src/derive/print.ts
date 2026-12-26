@@ -1,74 +1,118 @@
 import type { Node } from 'ts-morph'
 
-import type { RuntimeKind, Shape, Target } from '../Shape.ts'
-import { Unsupported } from '../analyze.ts'
-import { type Backend, type Class, type Context, methods } from './Backend.ts'
+import type { Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
+import { type DeriveError, Unsupported } from './analyze.ts'
+
+export type Class = 'Covariant' | 'Foldable' | 'Traversable'
+
+export const methods = { Covariant: 'map', Foldable: 'reduce', Traversable: 'traverse' } as const
+
+/** What stands behind a referenced type. */
+export type Resolved =
+  /** An instance object, and whether it is one of the built-in ones. `expr` imports it and returns an expression. */
+  | { kind: 'instance'; builtin: string | undefined; expr: () => string }
+  /** One of the user's own types, to be derived as a private function. */
+  | { kind: 'local'; d: Derivation }
+  /** Nothing; `error` says how to supply an instance. */
+  | { kind: 'unknown'; error: DeriveError }
+
+/** What a {@link Printer} asks of the emitter while it writes one function. */
+export interface Context {
+  /** The name of the function, for example `mapList`. */
+  readonly name: string
+  readonly d: Derivation
+  /** A type parameter name that the type's own parameters, and earlier calls, do not use. */
+  typeParam(base: string): string
+  /** A name for a local variable that nothing else in this function uses. */
+  local(base: string): string
+  /** The type at `node` as written. Whatever it names is imported. */
+  inText(node: Node): string
+  /** The type at `node` with the type parameter the function is over replaced by `replacement`. */
+  outText(node: Node, replacement: string): string
+  resolve(cls: Class, target: Target, node: Node): Resolved
+  /** Generate the function of another type, unless it exists already, and return its name. */
+  ensure(cls: Class, d: Derivation): string
+  import(module: string, name: string, typeOnly?: boolean): void
+  /** The module specifier of a module of this package's runtime, for example of `typeclass/Applicative`. */
+  runtime(module: string): string
+}
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 
-export function isIdentifier(x: string): boolean {
-  return identifier.test(x)
-}
-
-export function access(x: string, name: string): string {
+function access(x: string, name: string): string {
   return identifier.test(name) ? `${x}.${name}` : `${x}[${JSON.stringify(name)}]`
 }
 
-export function key(name: string): string {
+/** A property name in an object literal. Written plainly, `__proto__` would set the prototype. */
+function key(name: string): string {
+  if (name === '__proto__') return '["__proto__"]'
   return identifier.test(name) ? name : JSON.stringify(name)
 }
 
-export function body(expr: string): string {
+function body(expr: string): string {
   return expr.startsWith('{') ? `(${expr})` : expr
 }
 
-export function indent(lines: Array<string>, by = '  '): Array<string> {
+function indent(lines: Array<string>, by = '  '): Array<string> {
   return lines.map(line => by + line)
 }
 
 /** A union with `undefined`, parenthesising types that would otherwise swallow it. */
-export function orUndefined(type: string): string {
+function orUndefined(type: string): string {
   return /=>|\?/.test(type) ? `(${type}) | undefined` : `${type} | undefined`
 }
 
 /** A value known to be one of `kinds`, as an expression: the literal when there is only one, otherwise `x`. */
-export function unchanged(x: string, kinds: Array<RuntimeKind>): string {
+function unchanged(x: string, kinds: Array<RuntimeKind>): string {
   return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : x
 }
 
 /**
- * Generates code that recurses on the call stack: `map` and `traverse` as one expression, `reduce` as statements
- * that update an accumulator. The trampoline backend uses it for every part of a type that does not lead back to
- * the type.
+ * End the statements of a `reduce` by returning the accumulator `b`: the value that the last of them assigns to it,
+ * when it is an assignment.
  */
-export class Recursive {
-  readonly ctx: Context
-  /** The output type parameter, and the applicative's parameters in `traverse`. */
-  readonly B: string
-  readonly R: string
-  readonly O: string
-  readonly E: string
-  readonly F: string
-  /** Whether the code is inside the function `go` that `traverse` returns, which is then how it calls itself. */
-  private readonly go: boolean
+function returning(lines: Array<string>, b: string): Array<string> {
+  const last = lines.findLastIndex(line => !/^[\s})]/.test(line))
+  if (last < 0 || !lines[last].startsWith(`${b} = `)) return [...lines, `return ${b}`]
+  return [...lines.slice(0, last), `return ${lines[last].slice(b.length + 3)}`, ...lines.slice(last + 1)]
+}
 
-  constructor(ctx: Context, go: boolean) {
+const arrays = ['Array', 'ReadonlyArray']
+
+/**
+ * Writes the function that maps, reduces or traverses one type, as three folds over its {@link Shape}: `map` and
+ * `traverse` as one expression, `reduce` as statements that update an accumulator.
+ */
+export class Printer {
+  private readonly ctx: Context
+  /** The output type parameter, and the applicative's parameters in `traverse`. */
+  private readonly B: string
+  private readonly R: string
+  private readonly O: string
+  private readonly E: string
+  private readonly F: string
+  /**
+   * The `traverse` of each built-in instance that the function uses, by the expression for the instance: a constant
+   * declared once, outside the function `go` that calls it at every node.
+   */
+  private readonly hoisted = new Map<string, string>()
+
+  constructor(ctx: Context) {
     this.ctx = ctx
     this.B = ctx.typeParam('B')
     this.R = ctx.typeParam('R')
     this.O = ctx.typeParam('O')
     this.E = ctx.typeParam('E')
     this.F = ctx.typeParam('F')
-    this.go = go
   }
 
   /** The type at `node` after mapping: the hole replaced by the output type parameter. */
-  outText(node: Node): string {
+  private outText(node: Node): string {
     return this.ctx.outText(node, this.B)
   }
 
   /** The input type, the output type and the type parameter the function is over. */
-  types(): { params: string; A: string; input: string; output: string } {
+  private types(): { params: string; A: string; input: string; output: string } {
     const { d } = this.ctx
     return {
       params: d.params.join(', '),
@@ -78,15 +122,8 @@ export class Recursive {
     }
   }
 
-  kind(target: string): string {
+  private kind(target: string): string {
     return `Kind<${this.F}, ${this.R}, ${this.O}, ${this.E}, ${target}>`
-  }
-
-  /** Import what the signature of `traverse` mentions. */
-  importApplicative(): void {
-    this.ctx.import(this.ctx.runtime('typeclass/Applicative'), 'Applicative', true)
-    this.ctx.import('effect/HKT', 'Kind', true)
-    this.ctx.import('effect/HKT', 'TypeLambda', true)
   }
 
   emit(cls: Class): string {
@@ -95,7 +132,7 @@ export class Recursive {
 
     switch (cls) {
       case 'Covariant': {
-        const lines = this.root(ctx.d.shape, shape => `return ${this.map(shape, 'self') ?? 'self'}`)
+        const lines = this.root(ctx.d.shape, shape => [`return ${this.map(shape, 'self') ?? 'self'}`])
         return [
           `function ${ctx.name}<${params}, ${B}>(self: ${input}, f: (a: ${A}) => ${B}): ${output} {`,
           ...indent(lines),
@@ -103,21 +140,23 @@ export class Recursive {
         ].join('\n')
       }
       case 'Foldable': {
-        const lines = this.reduce(ctx.d.shape, 'self', 'b')
+        const lines = this.root(ctx.d.shape, shape => returning(this.reduce(shape, 'self', 'b'), 'b'))
         return [
           `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: ${B}, f: (b: ${B}, a: ${A}) => ${B}): ${B} {`,
-          ...indent([...lines, 'return b']),
+          ...indent(lines),
           '}'
         ].join('\n')
       }
       case 'Traversable': {
-        this.importApplicative()
-        const lines = this.root(
-          ctx.d.shape,
-          shape => `return ${this.traverse(shape, 'self', output) ?? this.of(output, 'self')}`
-        )
+        ctx.import(ctx.runtime('typeclass/Applicative'), 'Applicative', true)
+        ctx.import('effect/HKT', 'Kind', true)
+        ctx.import('effect/HKT', 'TypeLambda', true)
+        const lines = this.root(ctx.d.shape, shape => [
+          `return ${this.traverse(shape, 'self', output) ?? this.of(output, 'self')}`
+        ])
         return [
           `function ${ctx.name}<${this.F} extends TypeLambda>(F: Applicative<${this.F}>) {`,
+          ...[...this.hoisted].map(([instance, name]) => `  const ${name} = ${instance}.traverse(F)`),
           `  return function go<${params}, ${B}, ${this.R}, ${this.O}, ${this.E}>(self: ${input}, f: (a: ${A}) => ${this.kind(B)}): ${this.kind(output)} {`,
           ...indent(lines, '    '),
           '  }',
@@ -127,15 +166,31 @@ export class Recursive {
     }
   }
 
+  /** Whether `target` is an array that nothing but the built-in instance stands behind, so that it can be looped over. */
+  private isArray(cls: Class, target: Target, node: Node): boolean {
+    const resolved = this.ctx.resolve(cls, target, node)
+    return resolved.kind === 'instance' && resolved.builtin != null && arrays.includes(resolved.builtin)
+  }
+
   /** An expression for the function that maps, reduces or traverses through `target`. */
-  callee(cls: Class, target: Target, node: Node): string {
+  private callee(cls: Class, target: Target, node: Node): string {
     const resolved = this.ctx.resolve(cls, target, node)
     switch (resolved.kind) {
-      case 'instance':
-        return cls === 'Traversable' ? `${resolved.expr()}.traverse(F)` : `${resolved.expr()}.${methods[cls]}`
+      case 'instance': {
+        const instance = resolved.expr()
+        if (cls !== 'Traversable') return `${instance}.${methods[cls]}`
+        if (resolved.builtin == null) return `${instance}.traverse(F)`
+        const taken = [...this.hoisted.values()]
+        let name = this.hoisted.get(instance) ?? `traverse${resolved.builtin}`
+        for (let i = 2; !this.hoisted.has(instance) && taken.includes(name); i++)
+          name = `traverse${resolved.builtin}${i}`
+        this.hoisted.set(instance, name)
+        return name
+      }
       case 'local': {
         const name = this.ctx.ensure(cls, resolved.d)
-        if (cls === 'Traversable') return this.go && resolved.d === this.ctx.d ? 'go' : `${name}(F)`
+        // Inside the function `go` that `traverse` returns, that is how it calls itself.
+        if (cls === 'Traversable') return resolved.d === this.ctx.d ? 'go' : `${name}(F)`
         return name
       }
       case 'unknown':
@@ -143,17 +198,17 @@ export class Recursive {
     }
   }
 
-  /** A function body: a `switch` when the type is a union at the top, one statement otherwise. */
-  private root(shape: Shape, statement: (shape: Shape) => string): Array<string> {
-    if (shape.kind !== 'Union') return [statement(shape)]
+  /** A function body: a `switch` when the type is a union at the top, and otherwise the statements for the type. */
+  private root(shape: Shape, statements: (shape: Shape) => Array<string>): Array<string> {
+    if (shape.kind !== 'Union') return statements(shape)
     return [
       `switch (${access('self', shape.tag)}) {`,
-      ...shape.cases.flatMap(c => [...c.values.map(v => `  case ${v}:`), `    ${statement(c.shape)}`]),
+      ...shape.cases.flatMap(c => [...c.values.map(v => `  case ${v}:`), ...indent(statements(c.shape), '    ')]),
       '}'
     ]
   }
 
-  condition(x: string, tag: string, values: Array<string>): string {
+  private condition(x: string, tag: string, values: Array<string>): string {
     const tests = values.map(v => `${access(x, tag)} === ${v}`)
     return tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`
   }
@@ -171,7 +226,7 @@ export class Recursive {
    * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
    * keeping the old value.
    */
-  spread(shape: Extract<Shape, { kind: 'Struct' }>, x: string): string {
+  private spread(shape: Extract<Shape, { kind: 'Struct' }>, x: string): string {
     const rebuilt = shape.fields.flatMap(field => {
       if (field.name == null) return [`keyof ${this.ctx.inText(field.node)}`]
       return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
@@ -183,15 +238,16 @@ export class Recursive {
    * Narrowing a property path such as `self.a.b` does not carry into closures, so hand the narrowed value to a
    * function parameter when the continuation needs it.
    */
-  narrowed(x: string, k: (x: string) => string | null): string | null {
+  private narrowed(x: string, k: (x: string) => string | null): string | null {
     if (identifier.test(x)) return k(x)
     const v = this.ctx.local('x')
     const e = k(v)
-    return e == null ? null : `(${v} => ${body(e)})(${x})`
+    if (e == null) return null
+    return e.includes('=>') ? `(${v} => ${body(e)})(${x})` : e.replace(new RegExp(`\\b${v}\\b`, 'g'), x)
   }
 
   /** A test for `x` being one of `kinds` at runtime, or with `negate` none of them. */
-  is(x: string, kinds: Array<RuntimeKind>, negate = false): string {
+  private is(x: string, kinds: Array<RuntimeKind>, negate = false): string {
     const eq = negate ? '!==' : '==='
     const tests = kinds.map(kind => {
       if (kind === 'null' || kind === 'undefined') return `${x} ${eq} ${kind}`
@@ -208,7 +264,7 @@ export class Recursive {
    * TypeScript narrows the hole as well, to `A & string` for one, which a literal type such as `'none'` does not
    * accept; so say what it is.
    */
-  same(shape: Extract<Shape, { kind: 'Choice' }>, x: string, type: () => string): string {
+  private same(shape: Extract<Shape, { kind: 'Choice' }>, x: string, type: () => string): string {
     return shape.rest.kind === 'Hole' ? `(${x} as ${type()})` : x
   }
 
@@ -216,7 +272,7 @@ export class Recursive {
    * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
    * needs to be told their types again.
    */
-  elems(shape: Extract<Shape, { kind: 'Tuple' }>, x: string): Array<string> {
+  private elems(shape: Extract<Shape, { kind: 'Tuple' }>, x: string): Array<string> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
     return shape.elems.map((elem, i) => {
@@ -232,7 +288,7 @@ export class Recursive {
   // map ---------------------------------------------------------------------------------------------------------------
 
   /** An expression for `x` with `f` applied at every hole, or `null` when `x` would be returned unchanged. */
-  map(shape: Shape, x: string): string | null {
+  private map(shape: Shape, x: string): string | null {
     switch (shape.kind) {
       case 'Const':
         return null
@@ -244,8 +300,7 @@ export class Recursive {
         const parts: Array<string> = []
         for (const field of shape.fields) {
           if (field.name == null) {
-            // Spread first: it may carry stale copies of the fields that follow.
-            parts.unshift(`...${this.map(field.shape, x) ?? x}`)
+            parts.push(`...${this.map(field.shape, x) ?? x}`)
             continue
           }
           const fx = access(x, field.name)
@@ -285,8 +340,11 @@ export class Recursive {
         )
       }
 
-      case 'App':
+      case 'App': {
+        // Never `f` itself: `Array.prototype.map` would hand it the index too.
+        if (this.isArray('Covariant', shape.target, shape.node)) return `${x}.map(${this.mapper(shape.arg, true)})`
         return `${this.callee('Covariant', shape.target, shape.node)}(${x}, ${this.mapper(shape.arg)})`
+      }
 
       case 'Fn': {
         const r = this.ctx.local('r')
@@ -298,9 +356,12 @@ export class Recursive {
     }
   }
 
-  /** The function to hand to another type's `map`: `f` itself, or one that maps what that type is applied to. */
-  mapper(arg: Shape): string {
-    if (arg.kind === 'Hole') return 'f'
+  /**
+   * The function to hand to another type's `map`: `f` itself, unless it has to be `wrapped`, or one that maps what
+   * that type is applied to.
+   */
+  private mapper(arg: Shape, wrapped = false): string {
+    if (arg.kind === 'Hole') return wrapped ? 'a => f(a)' : 'f'
     const v = this.ctx.local('x')
     return `${v} => ${body(this.map(arg, v) ?? v)}`
   }
@@ -308,7 +369,7 @@ export class Recursive {
   // reduce ------------------------------------------------------------------------------------------------------------
 
   /** Statements that fold every hole in `x` into the accumulator variable `b`, left to right. */
-  reduce(shape: Shape, x: string, b: string): Array<string> {
+  private reduce(shape: Shape, x: string, b: string): Array<string> {
     switch (shape.kind) {
       case 'Const':
         return []
@@ -352,6 +413,12 @@ export class Recursive {
       }
 
       case 'App': {
+        if (this.isArray('Foldable', shape.target, shape.node)) {
+          const v = shape.arg.kind === 'Hole' ? 'a' : this.ctx.local('x')
+          const lines = this.reduce(shape.arg, v, b)
+          if (lines.length === 1) return [`for (const ${v} of ${x}) ${lines[0]}`]
+          return lines.length === 0 ? [] : [`for (const ${v} of ${x}) {`, ...indent(lines), '}']
+        }
         const fn = this.callee('Foldable', shape.target, shape.node)
         const [first, ...rest] = this.reducer(shape.arg)
         return [`${b} = ${fn}(${x}, ${b}, ${first}`, ...rest].map((line, i, all) =>
@@ -369,14 +436,16 @@ export class Recursive {
   }
 
   /** The function to hand to another type's `reduce`, as lines: `f` itself, or one that folds what it is applied to. */
-  reducer(arg: Shape): Array<string> {
+  private reducer(arg: Shape): Array<string> {
     if (arg.kind === 'Hole') return ['f']
     const b1 = this.ctx.local('b')
     const x1 = this.ctx.local('x')
-    return [`(${b1}, ${x1}) => {`, ...indent([...this.reduce(arg, x1, b1), `return ${b1}`]), '}']
+    const lines = returning(this.reduce(arg, x1, b1), b1)
+    if (lines.length === 1) return [`(${b1}, ${x1}) => ${lines[0].slice('return '.length)}`]
+    return [`(${b1}, ${x1}) => {`, ...indent(lines), '}']
   }
 
-  needsArguments(cls: Class, node: Node): Unsupported {
+  private needsArguments(cls: Class, node: Node): Unsupported {
     return new Unsupported(
       `${this.ctx.d.hole.getName()} occurs in the result of a function that takes parameters; ${cls} cannot be derived`,
       node
@@ -385,7 +454,7 @@ export class Recursive {
 
   // traverse ----------------------------------------------------------------------------------------------------------
 
-  of(type: string, x: string): string {
+  private of(type: string, x: string): string {
     return `F.of<${type}, ${this.R}, ${this.O}, ${this.E}>(${x})`
   }
 
@@ -405,18 +474,16 @@ export class Recursive {
    * no holes.
    *
    * `Kind<F, ...>` is invariant in its last argument for an abstract `F`, so the expression's type must be exact:
-   * `type` when given, otherwise the mapped type of the shape's own syntax node.
+   * `type` when given, otherwise the mapped type of the shape's own syntax node. Where an expression is of a
+   * narrower type than asked for, such as one member of a union, it is cast: every applicative is covariant.
    */
-  traverse(shape: Shape, x: string, type: string | null): string | null {
+  private traverse(shape: Shape, x: string, type: string | null): string | null {
     switch (shape.kind) {
       case 'Const':
         return null
 
-      case 'Hole': {
-        if (type == null) return `f(${x})`
-        const v = this.ctx.local('v')
-        return `F.map(f(${x}), (${v}): ${type} => ${v})`
-      }
+      case 'Hole':
+        return type == null ? `f(${x})` : `(f(${x}) as ${this.kind(type)})`
 
       case 'Struct': {
         const effects: Array<string> = []
@@ -427,8 +494,7 @@ export class Recursive {
             const v = this.ctx.local('v')
             effects.push(this.traverse(field.shape, x, null) ?? this.of(this.outText(field.node), x))
             vars.push(v)
-            // Spread first: it may carry stale copies of the fields that follow.
-            parts.unshift(`...${v}`)
+            parts.push(`...${v}`)
             continue
           }
           const fx = access(x, field.name)
@@ -447,7 +513,8 @@ export class Recursive {
           const v = this.ctx.local('v')
           effects.push(`(${fx} === undefined ? ${this.of(optional, 'undefined')} : ${e})`)
           vars.push(v)
-          parts.push(`...(${v} === undefined ? {} : { ${key(field.name)}: ${v} })`)
+          // Whether the property is there is decided on the input, as in `map`, not on what `f` returned.
+          parts.push(`...(${fx} === undefined ? {} : { ${key(field.name)}: ${v} })`)
         }
         if (effects.length === 0) return null
         return this.combine(
@@ -503,9 +570,7 @@ export class Recursive {
       case 'App': {
         const fn = this.callee('Traversable', shape.target, shape.node)
         const e = `${fn}(${x}, ${this.traverser(shape)})`
-        if (type == null) return e
-        const v = this.ctx.local('v')
-        return `F.map(${e}, (${v}): ${type} => ${v})`
+        return type == null ? e : `(${e} as ${this.kind(type)})`
       }
 
       case 'Fn': {
@@ -521,14 +586,9 @@ export class Recursive {
   }
 
   /** The function to hand to another type's `traverse`: `f` itself, or one that traverses what it is applied to. */
-  traverser(shape: Extract<Shape, { kind: 'App' }>): string {
+  private traverser(shape: Extract<Shape, { kind: 'App' }>): string {
     if (shape.arg.kind === 'Hole') return 'f'
     const v = this.ctx.local('x')
     return `${v} => ${this.traverse(shape.arg, v, null) ?? this.of(this.outText(shape.node), v)}`
   }
-}
-
-/** Recursion on the call stack. */
-export const recursive: Backend = {
-  emit: (cls, ctx) => new Recursive(ctx, true).emit(cls)
 }

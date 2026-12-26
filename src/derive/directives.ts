@@ -1,0 +1,138 @@
+import { type SourceFile, SyntaxKind } from 'ts-morph'
+
+import type { Decl } from './Shape.ts'
+import { DeriveError, type Place, commentsAbove } from './analyze.ts'
+
+export const holeClasses = ['TypeLambda', 'Covariant', 'Foldable', 'Traversable']
+export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
+
+const tags = ['derive', 'instance', 'discriminator']
+
+const literals = new Set<SyntaxKind | undefined>([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateHead,
+  SyntaxKind.TemplateMiddle,
+  SyntaxKind.TemplateTail
+])
+
+export interface DeriveTag {
+  classes: Array<string>
+  over: string | undefined
+  as: string | undefined
+}
+
+export interface InstanceTag {
+  cls: string
+  typeName: string
+  over: string | undefined
+  module: string
+  exportName: string
+}
+
+/** `text` is what follows `@derive`. */
+export function parseDeriveTag(text: string, at: Place): DeriveTag {
+  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+))?(?:\s+as\s+([\w$]+))?$/.exec(text)
+  if (match == null) {
+    throw new DeriveError(
+      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>] [as <Name>]`,
+      at
+    )
+  }
+  const classes = match[1].split(/\s*,\s*/)
+  for (const cls of classes) {
+    if (!holeClasses.includes(cls) && !baseClasses.includes(cls)) {
+      throw new DeriveError(
+        `Unknown class "${cls}" in @derive; expected one of ${[...holeClasses, ...baseClasses].join(', ')}`,
+        at
+      )
+    }
+  }
+  return { classes, over: match[2], as: match[3] }
+}
+
+/** `text` is what follows `@instance`. */
+export function parseInstanceTag(text: string, at: Place): InstanceTag {
+  const match = /^(\w+)\s+([\w$]+)(?:\s+over\s+([\w$]+))?\s+from\s+["']([^"'#]+)#([\w$]+(?:\.[\w$]+)*)["']$/.exec(text)
+  if (match == null) {
+    throw new DeriveError(
+      `Cannot parse "${`// @instance ${text}`.trim()}"; expected: // @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
+      at
+    )
+  }
+  return { cls: match[1], typeName: match[2], over: match[3], module: match[4], exportName: match[5] }
+}
+
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    row = next
+  }
+  return row[b.length]
+}
+
+/**
+ * The directives of a file that would otherwise be passed over in silence: one that is not where directives are
+ * read, one that cannot be parsed, and a tag that is nearly the name of one.
+ */
+export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Decl>): Array<DeriveError> {
+  const errors: Array<DeriveError> = []
+  const attempt = (run: () => void): void => {
+    try {
+      run()
+    } catch (error) {
+      if (!(error instanceof DeriveError)) throw error
+      errors.push(error)
+    }
+  }
+
+  const read = new Set<number>()
+  for (const decl of decls) {
+    for (const { pos, text } of commentsAbove(decl)) {
+      read.add(pos)
+      const match = /^\/\/\s*@(\w+)(.*)$/.exec(text)
+      if (match == null) continue
+      const [, tag, rest] = match
+      const at = { sourceFile, pos }
+      if (tag === 'derive') attempt(() => parseDeriveTag(rest.trim(), at))
+      else if (tag === 'instance') attempt(() => parseInstanceTag(rest.trim(), at))
+      else if (tag === 'discriminator') {
+        if (!/^\s+\S+$/.test(rest)) {
+          errors.push(new DeriveError(`Cannot parse "${text}"; expected: // @discriminator <property>`, at))
+        }
+      } else {
+        const meant = tags.find(known => distance(tag, known) <= 2)
+        if (meant != null) errors.push(new DeriveError(`Unknown directive "@${tag}"; did you mean "@${meant}"?`, at))
+      }
+    }
+  }
+
+  const source = sourceFile.getFullText()
+  const inLiteral = (pos: number): boolean => literals.has(sourceFile.getDescendantAtPos(pos)?.getKind())
+  const known = tags.join('|')
+  for (const match of source.matchAll(new RegExp(`^[ \\t]*(//[ \\t]*@(?:${known})\\b.*)$`, 'gm'))) {
+    const pos = match.index + match[0].indexOf('//')
+    if (read.has(pos) || inLiteral(pos)) continue
+    errors.push(
+      new DeriveError(
+        `"${match[1].trim()}" is not read: a directive goes on the lines directly above a type alias or an interface at the top level of the file, with no blank line in between`,
+        { sourceFile, pos }
+      )
+    )
+  }
+  for (const match of source.matchAll(/\/\*[\s\S]*?\*\//g)) {
+    const tag = new RegExp(`(?:^/\\*+|\\n[ \\t]*\\*?)[ \\t]*@(${known})\\b`).exec(match[0])
+    if (tag == null || inLiteral(match.index)) continue
+    errors.push(
+      new DeriveError(
+        `@${tag[1]} in a block comment is not read; write the directive as a line comment: // @${tag[1]} ...`,
+        { sourceFile, pos: match.index + tag.index + tag[0].indexOf('@') }
+      )
+    )
+  }
+  return errors
+}

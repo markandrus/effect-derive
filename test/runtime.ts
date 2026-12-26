@@ -39,7 +39,7 @@ describe('the effect package', () => {
       ...fs.globSync('src/**/*.ts', { cwd: root }),
       ...fs.globSync('example/**/*.derived.ts', { cwd: root })
     ].filter(file => !allowed.has(file))
-    assert.ok(files.includes('src/typeclass/Covariant.ts') && files.includes('example/trampoline/List.derived.ts'))
+    assert.ok(files.includes('src/typeclass/Covariant.ts') && files.includes('example/lax/Field.derived.ts'))
     const offending = files.flatMap(file =>
       (fs.readFileSync(path.join(root, file), 'utf8').match(valueImport) ?? []).map(found => `${file}: ${found}`)
     )

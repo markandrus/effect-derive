@@ -1,6 +1,6 @@
 /**
  * The type itself in every kind of position the deriver finds it in: what example/Complex.ts is for fields, this is
- * for recursion. With `--recursion trampoline`, each of these is a place where the walk is suspended.
+ * for recursion.
  */
 // @derive Covariant, Foldable, Traversable
 export type Knot<A> = {
@@ -17,5 +17,5 @@ export type Knot<A> = {
   last: A
 }
 
-/** Reached from Knot and leading back to it, so the two are walked by one loop. */
+/** Reached from Knot and leading back to it. */
 export type Tied<A> = { tie: A; back: Knot<A> | null }

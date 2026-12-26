@@ -18,7 +18,7 @@ import { OptionApplicative, OptionCovariant, OptionMonad } from '../../src/insta
 import { ana, anaM } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { type Recursive, cata, histo, para } from '../../src/typeclass/Recursive.ts'
-import { derived } from './derived.ts'
+import * as derived from './derived.ts'
 
 const {
   EvenInstances,

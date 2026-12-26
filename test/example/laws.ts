@@ -18,7 +18,7 @@ import { OptionApplicative } from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { checkLaws } from '../laws.ts'
-import { derived } from './derived.ts'
+import * as derived from './derived.ts'
 
 const {
   ComplexInstances,

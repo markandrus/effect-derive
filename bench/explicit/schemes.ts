@@ -1,5 +1,5 @@
-// The recursion schemes on an explicit stack, for any base functor: no generated members (`mapKK`, `traverseKK`)
-// and no continuation-passing code, only the base functor's ordinary Covariant, Foldable and Traversable.
+// The recursion schemes on an explicit stack, for any base functor: nothing generated for the purpose and no
+// continuation-passing code, only the base functor's ordinary Covariant, Foldable and Traversable.
 //
 // One layer of a base functor is a shape with some children in it. `reduce` lists the children in order, and `map`
 // with a function that hands out results one by one, in the same order, puts results where the children were. So a

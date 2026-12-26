@@ -1,20 +1,22 @@
 import * as assert from 'node:assert'
+import * as path from 'node:path'
 import { describe, test } from 'node:test'
 
 import { Project } from 'ts-morph'
 
-import { DeriveError } from '../src/derive/analyze.ts'
-import type { Backend } from '../src/derive/backend/index.ts'
-import { type Options, type Output, deriveSourceFile, deriveSourceFiles, outputPath } from '../src/derive/derive.ts'
+import { DeriveError, DeriveErrors } from '../src/derive/analyze.ts'
+import { type Options, deriveSourceFile, outputPath } from '../src/derive/derive.ts'
 
-/** The generated file and the warnings about it. */
-function deriveOutput(source: string, options?: Options): Output | null {
-  const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
-  return deriveSourceFile(project.createSourceFile('/Foo.ts', source), options)
-}
+/** Generated code on one line, as it is before long lines are broken. */
+const flat = (code: string): string =>
+  code
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/([([]) /g, '$1')
+    .replace(/ ([)\]])/g, '$1')
 
 function derive(source: string, options?: Options): string | null {
-  return deriveOutput(source, options)?.contents ?? null
+  const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
+  return deriveSourceFile(project.createSourceFile('/Foo.ts', source), options)
 }
 
 const these = (directives: string): string => `${directives}\nexport type These<A, B> = { a: A; b: B }`
@@ -39,8 +41,16 @@ describe('deriveSourceFile', () => {
   })
 
   describe('directives', () => {
-    test('are not read from JSDoc', () => {
-      assert.strictEqual(derive('/** @derive Covariant */\nexport type Foo<A> = { a: A }'), null)
+    test('in a JSDoc or other block comment are an error', () => {
+      assert.throws(
+        () => derive('/** @derive Covariant */\nexport type Foo<A> = { a: A }'),
+        /@derive in a block comment is not read; write the directive as a line comment: \/\/ @derive \.\.\.\n {4}at \/Foo\.ts:1:5/
+      )
+      assert.throws(
+        () => derive('/**\n * Doc.\n * @instance Covariant Box from "./x.ts#y"\n */\nexport type Foo = 1'),
+        /@instance in a block comment/
+      )
+      assert.strictEqual(derive('/** Put `// @derive Covariant` above a type. */\nexport type Foo<A> = { a: A }'), null)
     })
 
     test('may have a JSDoc block before, between or after them', () => {
@@ -54,8 +64,54 @@ describe('deriveSourceFile', () => {
       }
     })
 
-    test('end at a blank line', () => {
-      assert.strictEqual(derive('// @derive Covariant\n\n// A remark.\nexport type Foo<A> = { a: A }'), null)
+    const misplaced =
+      /"\/\/ @derive Covariant" is not read: a directive goes on the lines directly above a type alias or an interface at the top level of the file, with no blank line in between\n {4}at \/Foo\.ts:1:1/
+    test('end at a blank line, and one above it is an error', () => {
+      assert.throws(() => derive('// @derive Covariant\n\n// A remark.\nexport type Foo<A> = { a: A }'), misplaced)
+    })
+
+    test('above anything but a type alias or an interface are an error', () => {
+      assert.throws(() => derive('// @derive Covariant\nexport class Foo<A> { a!: A }'), misplaced)
+      assert.throws(
+        () => derive('// @derive Covariant\nexport namespace N { export type Foo<A> = { a: A } }'),
+        misplaced
+      )
+      assert.throws(
+        () => derive('export type Foo<A> = { a: A }\n// @discriminator type'),
+        /"\/\/ @discriminator type" is not read/
+      )
+      assert.strictEqual(derive('export const text = `\n// @derive Covariant\n`\n// see @derive in the README'), null)
+    })
+
+    const malformed: Array<[directive: string, message: RegExp]> = [
+      [
+        '// @derive',
+        /Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>\] \[as <Name>\]\n {4}at \/Foo\.ts:1:1/
+      ],
+      ['// @derive: Covariant', /Cannot parse "\/\/ @derive : Covariant"/],
+      ['// @derive Covariant // why', /Cannot parse "\/\/ @derive Covariant \/\/ why"/],
+      ['// @derive Covariant as Bar over A', /Cannot parse "\/\/ @derive Covariant as Bar over A"/],
+      [
+        '// @derive Covariant\n// @discriminator',
+        /Cannot parse "\/\/ @discriminator"; expected: \/\/ @discriminator <property>\n {4}at \/Foo\.ts:2:1/
+      ],
+      ['// @derrive Covariant', /Unknown directive "@derrive"; did you mean "@derive"\?\n {4}at \/Foo\.ts:1:1/],
+      [
+        '// @derive Covariant\n// @instances Covariant Box from "./x.ts#y"',
+        /Unknown directive "@instances"; did you mean "@instance"\?/
+      ]
+    ]
+    for (const [directive, message] of malformed) {
+      test(`that cannot be read are an error: ${directive.split('\n').at(-1)}`, () => {
+        assert.throws(() => derive(`${directive}\nexport type Foo<A> = { a: A }`), message)
+      })
+    }
+
+    test('other tags above a type are left alone', () => {
+      assert.match(
+        derive('// @deprecated\n// @internal\n// @derive Covariant\nexport type Foo<A> = { a: A }')!,
+        /mapFoo/
+      )
     })
 
     test('@discriminator picks between candidate tags', () => {
@@ -142,7 +198,10 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       assert.match(out, /export type NatF<X> =/)
       assert.match(out, /export interface NatFTypeLambda/)
       assert.match(out, /export const NatFInstances = \{/)
-      assert.match(out, /export const NatInstances = \{\n {2}Recursive: \{ F: NatFInstances\.Covariant,/)
+      assert.match(
+        flat(out),
+        /export const NatInstances = \{ Recursive: \{ F: NatFInstances\.Covariant, project: t => t \} satisfies/
+      )
     })
 
     const clashes: Array<[name: string, source: string, message: RegExp]> = [
@@ -215,7 +274,7 @@ export class Box<A> { constructor(readonly value: A) {} }
 // @derive Covariant
 // @instance Covariant, Foldable Box from "./Box.ts#BoxInstances"
 export type Foo<A> = { box: Box<A> }`),
-        /Cannot parse "@instance Covariant, Foldable Box/
+        /Cannot parse "\/\/ @instance Covariant, Foldable Box/
       )
     })
 
@@ -232,9 +291,9 @@ export type Foo<A> = { first: Pair<A, string> }`
 
   describe('imports', () => {
     test('the runtime comes from the package by default', () => {
-      const out = derive('// @derive Covariant\nexport type Foo<A> = { a: A[] }')!
+      const out = derive('// @derive Covariant\nexport type Foo<A> = { a: Record<string, A> }')!
       assert.match(out, /from "@markandrus\/effect-derive\/typeclass\/Covariant"/)
-      assert.match(out, /import \{ ArrayCovariant \} from "@markandrus\/effect-derive\/instances\/Array"/)
+      assert.match(out, /import \{ RecordCovariant \} from "@markandrus\/effect-derive\/instances\/Record"/)
     })
 
     test("the extension is that of the source file's first relative import", () => {
@@ -267,7 +326,7 @@ export type Foo<A> = { first: Pair<A, string> }`
         `${directives}\nexport type Maybe<E, A> = { type: 'Nothing'; why: E } | { type: 'Just'; value: A }`
       )
       const sourceFile = project.createSourceFile('/Foo.ts', `import type { Maybe } from './lib/Maybe.ts'\n${foo}`)
-      return deriveSourceFile(sourceFile, alone ? options : { ...options, files: [maybe, sourceFile] })!.contents
+      return deriveSourceFile(sourceFile, alone ? options : { ...options, files: [maybe, sourceFile] })!
     }
     const foo = '// @derive Covariant, Foldable\nexport type Foo<A> = { maybe: Maybe<string, A>; again: Foo<A> | null }'
 
@@ -289,10 +348,7 @@ export type Foo<A> = { first: Pair<A, string> }`
         '// @derive Traversable',
         '// @derive Traversable\nexport type Foo<A> = Maybe<string, A>[]'
       )
-      assert.match(
-        out,
-        /ArrayTraversable\.traverse\(F\)\(self, x1 => MaybeInstances\.Traversable\.traverse\(F\)\(x1, f\)\)/
-      )
+      assert.match(out, /traverseArray\(self, x1 => MaybeInstances\.Traversable\.traverse\(F\)\(x1, f\)\)/)
     })
 
     test('derives a helper for a class that file does not derive', () => {
@@ -396,10 +452,10 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
   describe('unions without a tag', () => {
     test('are told apart by typeof and by being an array, with one object type as what is left', () => {
       const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = string | A[] | { value: A }')!
-      assert.match(out, /import \{ ArrayCovariant, ArrayFoldable, isArray \} from/)
+      assert.match(out, /import \{ isArray \} from/)
       assert.match(
         out,
-        /return \(typeof self === "string" \? self : isArray\(self\) \? ArrayCovariant\.map\(self, f\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/
+        /return \(typeof self === "string" \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/
       )
       assert.match(
         out,
@@ -409,7 +465,7 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
 
     test('need no test for members that stay as they are, when what is left does too', () => {
       const out = derive("// @derive Covariant\nexport type Foo<A> = 'none' | 1 | true | { fixed: string } | A[]")!
-      assert.match(out, /return \(isArray\(self\) \? ArrayCovariant\.map\(self, f\) : self\)/)
+      assert.match(out, /return \(isArray\(self\) \? self\.map\(a => f\(a\)\) : self\)/)
     })
 
     test('several objects among the members are told apart by their tag', () => {
@@ -417,7 +473,7 @@ export type Expr = { type: 'Lit'; n: number } | { type: 'Sum'; xs: ReadonlyArray
         "// @derive Covariant\nexport type Foo<A> = string | { type: 'a'; a: A } | { type: 'b' } | null"
       )!
       assert.match(
-        out,
+        flat(out),
         /return \(self === null \? null : \(typeof self === "string" \? self : \(self\.type === "a" \? \{ \.\.\.self, a: f\(self\.a\) \} : self\)\)\)/
       )
     })
@@ -429,8 +485,8 @@ export type Box<T> = { value: T }
 // @derive Covariant
 export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
       assert.match(
-        out,
-        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? ReadonlyArrayCovariant\.map\(self, f\) : mapBox\(self, f\)\)/
+        flat(out),
+        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : mapBox\(self, f\)\)/
       )
     })
 
@@ -444,10 +500,10 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
   describe('functions without parameters', () => {
     test('are called by reduce, and by traverse, which hands back a function returning the result', () => {
       const out = derive('// @derive Foldable, Traversable\nexport type Foo<A> = { run: () => A[] }')!
-      assert.match(out, /\{\n {4}const r1 = self\.run\(\)\n {4}b = ArrayFoldable\.reduce\(r1, b, f\)\n {2}\}/)
+      assert.match(out, /\{\n {4}const r1 = self\.run\(\)\n {4}for \(const a of r1\) b = f\(b, a\)\n {2}\}/)
       assert.match(
         out,
-        /\(r1 => F\.map\(ArrayTraversable\.traverse\(F\)\(r1, f\), \(v2\): \(\(\) => B\[\]\) => \(\) => v2\)\)\(self\.run\(\)\)/
+        /\(r1 => F\.map\(traverseArray\(r1, f\), \(v2\): \(\(\) => B\[\]\) => \(\) => v2\)\)\(self\.run\(\)\)/
       )
     })
 
@@ -459,19 +515,19 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
     })
   })
 
-  test('a rest element in a tuple goes through the array instances, wherever it is', () => {
+  test('a rest element in a tuple is handled as an array, wherever it is', () => {
     const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = [first: A, ...middle: A[], last: string]')!
     assert.match(
-      out,
-      /return \(\[f\(self\[0\]\), \.\.\.ArrayCovariant\.map\(\(self\.slice\(1, -1\) as A\[\]\), f\), \(self\[self\.length - 1\] as string\)\] satisfies \[first: B, \.\.\.middle: B\[\], last: string\]\)/
+      flat(out),
+      /return \(\[f\(self\[0\]\), \.\.\.\(self\.slice\(1, -1\) as A\[\]\)\.map\(a => f\(a\)\), \(self\[self\.length - 1\] as string\)\] satisfies \[first: B, \.\.\.middle: B\[\], last: string\]\)/
     )
     assert.match(
       out,
-      /b = f\(b, self\[0\]\)\n {2}b = ArrayFoldable\.reduce\(\(self\.slice\(1, -1\) as A\[\]\), b, f\)\n {2}return b/
+      /b = f\(b, self\[0\]\)\n {2}for \(const a of \(self\.slice\(1, -1\) as A\[\]\)\) b = f\(b, a\)\n {2}return b/
     )
     assert.match(
       derive('// @derive Covariant\nexport type Foo<A> = readonly [string, ...A[]]')!,
-      /\[self\[0\], \.\.\.ArrayCovariant\.map\(\(self\.slice\(1\) as A\[\]\), f\)\] satisfies readonly \[string, \.\.\.B\[\]\]/
+      /\[self\[0\], \.\.\.\(self\.slice\(1\) as A\[\]\)\.map\(a => f\(a\)\)\] satisfies readonly \[string, \.\.\.B\[\]\]/
     )
   })
 
@@ -481,22 +537,24 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
 export interface Meta { id: number }
 // @derive Covariant, Foldable
 export type Foo<A> = Meta & { value: A } & { more: A[] }`)!
-      assert.match(out, /return \{ \.\.\.self, value: f\(self\.value\), more: ArrayCovariant\.map\(self\.more, f\) \}/)
-      assert.match(out, /b = f\(b, self\.value\)\n {2}b = ArrayFoldable\.reduce\(self\.more, b, f\)/)
+      assert.match(out, /return \{ \.\.\.self, value: f\(self\.value\), more: self\.more\.map\(a => f\(a\)\) \}/)
+      assert.match(out, /b = f\(b, self\.value\)\n {2}for \(const a of self\.more\) b = f\(b, a\)/)
     })
 
-    test('may have one member that is another generic type, which is rebuilt first', () => {
+    test('may have one member that is another generic type, which every function visits first', () => {
       const out = derive(`\
 export type Named<T> = { name: T }
-// @derive Covariant, Traversable
+// @derive Covariant, Foldable, Traversable
 export type Foo<A> = { value: A } & Named<A>`)!
+      assert.match(out, /b = reduceNamed\(self, b, f\)\n {2}return f\(b, self\.value\)/)
+      assert.match(out, /F\.product\(traverseNamed\(F\)\(self, f\), f\(self\.value\)\)/)
       assert.match(
         out,
         /return \{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.mapNamed\(self, f\), value: f\(self\.value\) \}/
       )
       assert.match(
         out,
-        /\(\[v1, v2\]\): Foo<B> => \(\{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.v2, value: v1 \}\)/
+        /\(\[v1, v2\]\): Foo<B> => \(\{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.v1, value: v2 \}\)/
       )
     })
 
@@ -514,7 +572,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
     test('accepts a hole that may be null, undefined or absent', () => {
       const out = unlawful('// @derive Covariant\nexport type Foo<A> = { a?: A; b: A | null }')
       assert.match(
-        out,
+        flat(out),
         /\.\.\.\(self\.a === undefined \? \{\} : \{ a: f\(self\.a\) \}\), b: \(self\.b === null \? null : f\(self\.b\)\)/
       )
     })
@@ -532,15 +590,15 @@ export type Foo<A> = { value: A } & Named<A>`)!
       assert.match(out, /if \(typeof self !== "string"\) \{\n {4}b = f\(b, self\)\n {2}\}/)
       assert.match(
         out,
-        /return \(typeof self === "string" \? F\.of<Foo<B>, R, O, E>\(\(self as Foo<B>\)\) : F\.map\(f\(self\), \(v1\): Foo<B> => v1\)\)/
+        /return \(typeof self === "string" \? F\.of<Foo<B>, R, O, E>\(\(self as Foo<B>\)\) : \(f\(self\) as Kind<F, R, O, E, Foo<B>>\)\)/
       )
     })
 
     test('tests for every other member first, mapping those that mention the hole', () => {
       const out = unlawful("// @derive Covariant\nexport type Foo<A> = { a: A | A[] | 'none' | number | null }")
       assert.match(
-        out,
-        /a: \(self\.a === null \? null : \(\(typeof self\.a === "string" \|\| typeof self\.a === "number"\) \? \(self\.a as B \| B\[\] \| 'none' \| number \| null\) : isArray\(self\.a\) \? ArrayCovariant\.map\(self\.a, f\) : f\(self\.a\)\)\)/
+        flat(out),
+        /a: \(self\.a === null \? null : \(\(typeof self\.a === "string" \|\| typeof self\.a === "number"\) \? \(self\.a as B \| B\[\] \| 'none' \| number \| null\) : isArray\(self\.a\) \? self\.a\.map\(a => f\(a\)\) : f\(self\.a\)\)\)/
       )
     })
 
@@ -596,7 +654,7 @@ export type Leaf<A> = { a: A }`)!
     })
 
     test('derives private helpers for the copies, and exports instances only for the base functor', () => {
-      assert.match(out, /bars: ReadonlyArrayCovariant\.map\(self\.bars, x1 => mapFooF_Bar\(x1, f\)\)/)
+      assert.match(out, /bars: self\.bars\.map\(x1 => mapFooF_Bar\(x1, f\)\)/)
       assert.match(out, /function mapFooF_Baz<A, X, B>\(self: FooF_Baz<A, X>, f: \(a: X\) => B\): FooF_Baz<A, B>/)
       assert.deepStrictEqual(out.match(/export const \w+/g), [
         'export const FooFInstances',
@@ -669,7 +727,7 @@ export type Leaf<A> = { a: A }`)!
 
     const unlawful = (what: string): RegExp =>
       new RegExp(
-        `is not a lawful functor position: when A is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function\\. Wrap A in an object \\(for example Option\\), or run with --allow-unlawful to accept this\\n {4}at /Foo\\.ts:2$`
+        `is not a lawful functor position: when A is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function\\. Wrap A in an object \\(for example Option\\), or run with --allow-unlawful to accept this\\n {4}at /Foo\\.ts:2:\\d+$`
       )
     const fields: Array<[field: string, what: string]> = [
       ['a: A | null', 'null'],
@@ -689,14 +747,38 @@ export type Leaf<A> = { a: A }`)!
       })
     }
 
-    test('the recursive position of a base functor that may be null or a string, without allowUnlawful', () => {
+    test('the recursive position of a base functor that may be null or a string, in terms of the type as written', () => {
       assert.throws(
         () => derive('// @derive BaseFunctor\nexport type Foo = { next: Foo | null }'),
-        /"X \| null" is not a lawful functor position: when X is itself null[\s\S]*at \/Foo\.ts:2/
+        /^DeriveErrors: In the base functor of Foo, field "next": "Foo \| null" is not a lawful functor position: when what stands in for Foo is itself null[^\n]* Wrap Foo in an object [^\n]*\n {4}at \/Foo\.ts:2:27$/
       )
       assert.throws(
         () => derive('// @derive BaseFunctor\nexport type Foo = { next: Foo | string }'),
-        /"X \| string" is not a lawful functor position: when X is itself a string[\s\S]*at \/Foo\.ts:2/
+        /"Foo \| string" is not a lawful functor position: when what stands in for Foo is itself a string/
+      )
+    })
+
+    test('a field of a base functor, named as written and at its own line, without the type parameter that stands in', () => {
+      const source = `\
+// @derive BaseFunctor
+export type Expr<Ann> =
+  | { type: 'Lit'; ann: Ann }
+  | {
+      type: 'If'
+      then: Expr<Ann>
+      else?: Expr<Ann>
+    }`
+      assert.throws(
+        () => derive(source),
+        (error: Error) =>
+          error.message.startsWith('In the base functor of Expr, field "else": "else?: Expr<Ann>" is not a lawful') &&
+          error.message.endsWith('at /Foo.ts:7:7') &&
+          !/\bX\b/.test(error.message)
+      )
+      // A type of the user's that is called X does not get in the way.
+      assert.match(
+        derive('export type X = string\n// @derive BaseFunctor\nexport type Foo = { x: X; next: Foo[] }')!,
+        /export type FooF<X1> = \{ x: X; next: X1\[\] \}/
       )
     })
 
@@ -724,7 +806,9 @@ export type Leaf<A> = { a: A }`)!
             "// A remark.\n\n// @derive BaseFunctor\nexport type Foo = { type: 'a' } | { type: 'b'; next: Set<Foo> }"
           ),
         (error: Error) =>
-          /No Covariant instance is known for Set/.test(error.message) && error.message.endsWith('at /Foo.ts:4')
+          error.message.startsWith(
+            'In the base functor of Foo, field "next": No Covariant instance is known for Set.'
+          ) && error.message.endsWith('at /Foo.ts:4:54')
       )
     })
 
@@ -737,559 +821,182 @@ export type Leaf<A> = { a: A }`)!
   })
 })
 
-describe('recursion', () => {
-  const list =
-    "// @derive Covariant, Foldable, Traversable\nexport type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }"
-  const tree =
-    '// @derive Covariant, Foldable, Traversable\nexport type Tree<A> = { value: A; tags: A[]; children: Tree<A>[] }'
-  const recursion = 'trampoline'
-  /** The chunks of a generated file that the modes must agree on: what it exports, but for step functions. */
-  const exported = (out: string): Array<string> =>
-    out.split('\n\n').filter(chunk => chunk.startsWith('export ') && !chunk.startsWith('export function '))
+describe('errors', () => {
+  const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
+  const errorsOf = (source: string): ReadonlyArray<DeriveError> => {
+    try {
+      deriveSourceFile(project.createSourceFile('/src/Foo.ts', source, { overwrite: true }))
+    } catch (error) {
+      if (error instanceof DeriveErrors) return error.errors
+      throw error
+    }
+    return []
+  }
 
-  test('is recursive unless it is given', () => {
-    assert.strictEqual(derive(list), derive(list, { recursion: 'recursive' }))
-    assert.match(derive(list)!, /tail: mapList\(self\.tail, f\)/)
+  test('have the file, line and column of what they are about, and the message without them', () => {
+    const [error] = errorsOf('// @derive Covariant\nexport type Foo<A> = { set: Set<A> }')
+    assert.ok(error instanceof DeriveError)
+    assert.deepStrictEqual([error.file, error.line, error.column], ['/src/Foo.ts', 2, 29])
+    assert.match(error.reason, /^No Covariant instance is known for Set\./)
+    assert.strictEqual(error.message, `${error.reason}\n    at /src/Foo.ts:2:29`)
   })
 
-  test('an unknown mode is an error that names the modes there are', () => {
+  test('are all reported, one for each declaration that fails', () => {
+    const errors = errorsOf(`\
+// @derive Covariant
+export type Foo<A> = { set: Set<A> }
+// @derive Covariant
+export type Fine<A> = { a: A }
+// @derive Covariant, Foldable
+export type Bar<A> = { map: Map<string, A> }
+// @derive Covariant
+type Hidden<A> = { a: A }`)
+    assert.deepStrictEqual(
+      errors.map(error => `${error.line}: ${error.reason.split(/[.;(]/)[0]}`),
+      [
+        '2: No Covariant instance is known for Set',
+        '6: No Covariant instance is known for Map',
+        '8: Hidden must be exported so that the generated file can import it'
+      ]
+    )
+  })
+})
+
+describe('inputs that used to be accepted wrongly', () => {
+  test('the hole behind an alias, next to null or as an optional property', () => {
+    const source = (field: string): string =>
+      `export type Id<T> = T\nexport type Id2<T> = Id<T>\n// @derive Covariant\nexport type Foo<A> = { ${field} }`
+    assert.throws(() => derive(source('v: Id<A> | null')), /"Id<A> \| null" is not a lawful functor position/)
+    assert.throws(() => derive(source('w?: Id<A>')), /"w\?: Id<A>" is not a lawful functor position/)
+    assert.throws(() => derive(source('w?: Id2<Id<A>>')), /is not a lawful functor position/)
+    assert.match(derive(source('v: Id<A[]> | null; w?: Id<{ a: A }>'))!, /mapId/)
+    assert.match(derive(source('v: Id<A> | null; w?: Id<A>'), { allowUnlawful: true })!, /mapId/)
+  })
+
+  test('traverse of an optional hole goes by the input, like map, when f returns undefined', () => {
+    const out = derive('// @derive Covariant, Traversable\nexport type Foo<A> = { a?: A; n: number }', {
+      allowUnlawful: true
+    })!
+    assert.match(out, /\.\.\.\(self\.a === undefined \? \{\} : \{ a: f\(self\.a\) \}\)/)
+    assert.match(flat(out), /\.\.\.\(self\.a === undefined \? \{\} : \{ a: v\d \}\)/)
+    assert.doesNotMatch(out, /v\d === undefined/)
+  })
+
+  test('a property named __proto__ is defined, not assigned', () => {
+    const out = derive('// @derive Covariant, Foldable, Traversable\nexport type Foo<A> = { __proto__: A; b: A }')!
+    assert.match(out, /return \{ \.\.\.self, \["__proto__"\]: f\(self\.__proto__\), b: f\(self\.b\) \}/)
+    assert.match(out, /=> \(\{ \.\.\.self, \["__proto__"\]: v1, b: v2 \}\)/)
+  })
+
+  test('an interface declared more than once', () => {
     assert.throws(
-      () => derive(list, { recursion: 'stack' as 'trampoline' }),
-      /Unknown recursion mode "stack"; expected one of recursive, trampoline/
+      () => derive('// @derive Covariant\nexport interface Foo<A> { a: A }\nexport interface Foo<A> { b: A }'),
+      /Foo is declared more than once, and the declarations merge; write it as one declaration\n {4}at \/Foo\.ts:2:1/
     )
   })
 
-  test('trampoline: a step function before each function, and the runtime that runs it', () => {
-    const out = derive(list, { recursion })!
-    assert.match(out, /import \{ type Bounce, done, run \} from "@markandrus\/effect-derive\/runtime\/Trampoline"/)
-    assert.match(out, /return run\(mapList_K\(self, f, done<List<B>>\)\)/)
-    assert.match(out, /return \(\) => mapList_K\(self\.tail, f, \(v\d+: List<B>\) => \(\) => k\(/)
-    // A recursive call that is the last thing done is passed the continuation as it is.
-    assert.match(out, /return \(\) => reduceList_K\(self\.tail, b, f, k\)/)
-    assert.doesNotMatch(out, /mapList\(self\.tail|\bany\b|\bunknown\b/)
-    assert.doesNotMatch(out, /export function/, 'no step function is exported unless another file needs it')
-  })
-
-  test("a type parameter named like the trampoline's own is not captured", () => {
-    const out = derive('// @derive Covariant\nexport type Foo<T, A> = { t: T; a: A; next: Foo<T, A> | null }', {
-      recursion
-    })!
-    assert.match(
-      out,
-      /function mapFoo_K<T, A, B, T1>\(self: Foo<T, A>, f: \(a: A\) => B, k: \(r: Foo<T, B>\) => Bounce<T1>\)/
+  test('a type in a namespace, which an @instance can still stand in for', () => {
+    const source = (directive: string): string =>
+      `export namespace N { export type Inner<T> = { t: T } }\n// @derive Covariant${directive}\nexport type Foo<A> = { x: N.Inner<A>; n: N.Inner<string> }`
+    assert.throws(
+      () => derive(source('')),
+      /N\.Inner<A> is declared inside a namespace, where the generated file cannot reach it\. Move Inner to the top level of its file, or supply an instance with @instance\n {4}at \/Foo\.ts:3:27/
     )
+    const out = derive(source('\n// @instance Covariant Inner from "./inner.ts#InnerCovariant"'))!
+    assert.match(out, /x: InnerCovariant\.map\(self\.x, f\)/)
   })
 
-  test('the instances exported are the same in both modes', () => {
-    for (const source of [list, tree]) {
-      const recursive = exported(derive(source)!)
-      assert.ok(recursive.length > 1)
-      assert.deepStrictEqual(exported(derive(source, { recursion })!), recursive)
+  test('a type that is the default export is imported as that', () => {
+    for (const source of ['type Foo<A> = { a: A }\nexport default Foo', 'export default interface Foo<A> { a: A }']) {
+      const out = derive(`// @derive Covariant\n${source}`)!
+      assert.match(out, /import type Foo from "\.\/Foo\.ts"/)
+      assert.doesNotMatch(out, /\{ Foo \}/)
     }
   })
 
-  test('a type that does not recur is generated as in recursive mode', () => {
-    const source = `\
-// @derive Covariant, Foldable, Traversable
-export type Foo<A> = { a: A; pair: [A, A]; list: A[]; bar: Bar<A> | null; lazy: () => A }
-export type Bar<A> = { type: 'one'; a: A } | { type: 'many'; as: ReadonlyArray<A> }`
-    assert.strictEqual(derive(source, { recursion }), derive(source))
+  test('a type that is exported apart from its declaration is imported under the name it is exported as', () => {
+    const source = (exports: string): string => `// @derive Covariant\ntype Foo<A> = { a: A }\nexport { ${exports} }`
+    assert.match(derive(source('Foo'))!, /import type \{ Foo \} from "\.\/Foo\.ts"/)
+    assert.match(derive(source('Foo as Bar'))!, /import type \{ Bar as Foo \} from "\.\/Foo\.ts"/)
+    assert.match(derive(source('Foo as default'))!, /import type Foo from "\.\/Foo\.ts"/)
+    assert.throws(() => derive('// @derive Covariant\ntype Foo<A> = { a: A }'), /Foo must be exported/)
   })
 
-  test('an array of the type itself is looped over in place, and an array of holes is left to its instance', () => {
-    const out = derive(tree, { recursion })!
-    assert.match(out, /const v\d+ = ArrayCovariant\.map\(self\.tags, f\)/)
-    assert.match(out, /b = ArrayFoldable\.reduce\(self\.tags, b, f\)/)
-    assert.match(out, /ArrayTraversable\.traverse\(F\)\(self\.tags, f\)/)
-    assert.doesNotMatch(out, /\(self\.children,/)
-    assert.match(out, /const xs\d+ = self\.children\n/)
-    assert.match(out, /import \{[^}]*type Snoc[^}]*\} from "@markandrus\/effect-derive\/instances\/Array"/)
-  })
-
-  test("types that recur through each other call each other's step functions", () => {
-    const out = derive(
-      "// @derive Covariant\nexport type Even<A> = { type: 'Zero' } | { type: 'Succ'; head: A; tail: Odd<A> }\nexport type Odd<A> = { head: A; tail: Even<A> }",
-      { recursion }
-    )!
-    assert.match(out, /mapOdd_K\(self\.tail, f, /)
-    assert.match(out, /mapEven_K\(self\.tail, f, /)
-  })
-
-  test('a type that is only referred to is called through its own function, which is a run of its own', () => {
-    const out = derive(`${list}\n// @derive Covariant\nexport type Zipper<A> = { before: List<A>; after: List<A> }`, {
-      recursion
-    })!
-    assert.match(out, /\{ \.\.\.self, before: mapList\(self\.before, f\), after: mapList\(self\.after, f\) \}/)
-    assert.doesNotMatch(out, /mapZipper_K/)
-  })
-
-  test('recursion at another type argument is in steps, with the function for the argument handed along', () => {
-    const out = derive(
-      "// @derive Covariant\nexport type Perfect<A> = { type: 'Leaf'; a: A } | { type: 'Succ'; next: Perfect<[A, A]> }",
-      { recursion }
-    )!
-    assert.match(out, /mapPerfect_K\(self\.next, x\d+ => \(\[f\(x\d+\[0\]\), f/)
-  })
-
-  describe('recursion through another type constructor', () => {
-    /** Derive for a source that imports Effect's Option, which the in-memory project has a stand-in for. */
-    function deriveWithOption(source: string, options?: Options): string {
-      const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
-      project.createSourceFile(
-        '/node_modules/effect/Option.d.ts',
-        "export type Option<A> = { _tag: 'None' } | { _tag: 'Some'; value: A }"
+  test('a utility type is an unsupported type, not a missing instance', () => {
+    // The standard library has to be there for these names to resolve.
+    const project = new Project({ compilerOptions: { strict: true } })
+    for (const type of ['Partial<{ a: A }>', 'Pick<{ a: A; b: string }, "a">', 'NonNullable<A>']) {
+      const sourceFile = project.createSourceFile(
+        '/Util.ts',
+        `// @derive Covariant\nexport type Foo<A> = { p: ${type} }`,
+        { overwrite: true }
       )
-      const file = project.createSourceFile(
-        '/Foo.ts',
-        `import type { Option } from './node_modules/effect/Option'\n${source}`
-      )
-      return deriveSourceFile(file, options)!.contents
-    }
-
-    test('Option and Record: the continuation-passing functions of the runtime, handed one that goes on in steps', () => {
-      const out = deriveWithOption(
-        `// @derive Covariant, Foldable, Traversable
-export type Foo<A> = { a: A; next: Option<Foo<A>>; named: Record<string, Foo<A>>; index: { [key: string]: Foo<A> } }`,
-        { recursion }
-      )
-      assert.match(
-        out,
-        /return \(\) => OptionKK\.map\(self\.next, <T1>\(x\d+: Foo<A>, k\d+: \(r: Foo<B>\) => Bounce<T1>\): Bounce<T1> => \(\) => mapFoo_K\(x\d+, f, k\d+\), \(v\d+: Option<Foo<B>>\) => \(\) => /
-      )
-      assert.match(out, /=> \(\) => RecordKK\.map\(self\.named, <T\d>\(x\d+: Foo<A>, /)
-      assert.match(out, /=> \(\) => RecordKK\.map\(self\.index, <T\d>\(x\d+: Foo<A>, /)
-      assert.match(out, /OptionKK\.reduce\(self\.next, b, <T1>\(b\d+: B, x\d+: Foo<A>, k\d+: \(r: B\) => Bounce<T1>\)/)
-      assert.match(
-        out,
-        /OptionKK\.traverse\(F, self\.next, <T1>\(x\d+: Foo<A>, k\d+: \(r: Kind<F, R, O, E, Foo<B>>\) =>/
-      )
-      assert.match(
-        out,
-        /RecordKK\.reduce\(self\.index, b, .*, k\)\n/,
-        'the last call is given the continuation as it is'
-      )
-      assert.doesNotMatch(out, /Option(Covariant|Foldable|Traversable)|Record(Covariant|Foldable|Traversable)/)
-      assert.doesNotMatch(out, /mapFoo\(x|reduceFoo\(x|go\(x/)
-    })
-
-    test('Option and Record of the type parameter alone are left to their instances', () => {
-      const out = deriveWithOption(
-        `// @derive Covariant
-export type Foo<A> = { a: Option<A>; named: Record<string, A>; next: Foo<A> | null }`,
-        { recursion }
-      )
-      assert.match(out, /const v\d+ = OptionCovariant\.map\(self\.a, f\)/)
-      assert.match(out, /const v\d+ = RecordCovariant<string>\(\)\.map\(self\.named, f\)/)
-      assert.doesNotMatch(out, /KK/)
-    })
-
-    const rose =
-      '// @derive Covariant, Foldable, Traversable\nexport type Rose<A> = { value: A; kids: Wrapper<Rose<A>> }\nexport type Wrapper<X> = { items: X[] }'
-
-    test('a generic type of the file: its function takes a continuation-passing f, and gets one that goes on in steps', () => {
-      const out = derive(rose, { recursion })!
-      assert.match(
-        out,
-        /function mapWrapper_KK<X, B, T>\(self: Wrapper<X>, f: <T1>\(a: X, k: \(r: B\) => Bounce<T1>\) => Bounce<T1>, k: \(r: Wrapper<B>\) => Bounce<T>\): Bounce<T> \{/
-      )
-      assert.match(
-        out,
-        /return f\(x\d+, \(v\d+: B\) => \(\) => \{\n\s+out\d+\.push\(v\d+\)\n\s+return loop\d+\(i\d+ \+ 1\)/
-      )
-      assert.match(
-        out,
-        /return \(\) => mapWrapper_KK\(self\.kids, <T1>\(x\d+: Rose<A>, k\d+: \(r: Rose<B>\) => Bounce<T1>\): Bounce<T1> => \(\) => mapRose_K\(x\d+, f, k\d+\), \(v\d+: Wrapper<Rose<B>>\) => \(\) => k\(/
-      )
-      assert.match(
-        out,
-        /function reduceWrapper_KK<X, B, T>\(self: Wrapper<X>, b: B, f: <T1>\(b: B, a: X, k: \(r: B\) => Bounce<T1>\) => Bounce<T1>, /
-      )
-      assert.match(out, /return f\(b, x\d+, \(b\d+: B\) => \(\) => \{\n\s+b = b\d+\n/)
-      assert.match(
-        out,
-        /function traverseWrapper_KK<F extends TypeLambda, X, B, R, O, E, T>\(F: Applicative<F>, self: Wrapper<X>, f: <T1>\(a: X, k: \(r: Kind<F, R, O, E, B>\) => Bounce<T1>\) => Bounce<T1>, /
-      )
-      // Nothing calls the functions of recursive mode: neither Rose's own nor a plain one for Wrapper.
-      assert.doesNotMatch(out, /function mapWrapper<|mapRose\(x|mapWrapper\(/)
-    })
-
-    test('the same type gets no such function in recursive mode', () => {
-      const out = derive(rose)!
-      assert.match(out, /kids: mapWrapper\(self\.kids, x1 => mapRose\(x1, f\)\)/)
-      assert.doesNotMatch(out, /_K|Bounce/)
-    })
-
-    test('the type itself, applied to itself', () => {
-      const out = derive('// @derive Covariant\nexport type Foo<A> = { a: A; kids: Foo<Foo<A>> | null }', {
-        recursion
-      })!
-      assert.match(
-        out,
-        /function mapFoo_KK<A, B, T>\(self: Foo<A>, f: <T1>\(a: A, k: \(r: B\) => Bounce<T1>\) => Bounce<T1>,/
-      )
-      // In mapFoo_KK every hole is a place to stop, and the function for the inner Foo passes f on as it is.
-      assert.match(out, /return f\(self\.a, \(v\d+: B\) => \(\) => \{/)
-      assert.match(out, /=> \(\) => mapFoo_KK\(x\d+, f, k\d+\), \(v\d+: Foo<Foo<B>>\) => \(\) => k\d+\(v\d+\)\)/)
-      assert.match(out, /=> \(\) => mapFoo_K\(x\d+, f, k\d+\), \(v\d+: Foo<Foo<B>>\) => \(\) => k\d+\(v\d+\)\)/)
-    })
-  })
-
-  describe('functions', () => {
-    test('map leaves a function uncalled; the one that replaces it starts a run of its own when it is called', () => {
-      const out = derive(
-        '// @derive Covariant\nexport type Foo<A> = { a: A; get: (n: number) => Foo<A> | null; next: () => Foo<A> }',
-        { recursion }
-      )!
-      assert.match(
-        out,
-        /const t\d+ = \(\): Bounce<Foo<B>> => \{\n\s+const r\d+ = x\d+\(\)\n\s+return \(\) => mapFoo_K\(r\d+, f, done\)\n/
-      )
-      assert.match(out, /next: \(\) => run\(t\d+\(\)\)/)
-      assert.match(
-        out,
-        /const t\d+ = \(\.\.\.args: Parameters<\(n: number\) => Foo<A> \| null>\): Bounce<Foo<B> \| null> => \{/
-      )
-      assert.match(out, /\(\.\.\.args: Parameters<\(n: number\) => Foo<A> \| null>\) => run\(t\d+\(\.\.\.args\)\)/)
-      assert.doesNotMatch(out, /mapFoo\(r/)
-    })
-
-    test('reduce and traverse call a function without parameters inside the run', () => {
-      const out = derive('// @derive Foldable, Traversable\nexport type Foo<A> = { a: A; next: () => Foo<A> | null }', {
-        recursion
-      })!
-      assert.match(out, /const (r\d+) = self\.next\(\)\n(.*\n)*? {2}return \(\) => reduceFoo_K\(\1, b, f, k\)/)
-      assert.match(out, /const (r\d+) = self\.next\(\)\n(.*\n)*? {2}return \(\) => traverseFoo_K\(F, \1, f, /)
-    })
-  })
-
-  describe('an @instance, which the generator cannot see into', () => {
-    const bag = (cls: string): string => `// @instance ${cls} Bag from "./mine.ts#Bag${cls}"\n`
-    const decl = 'export declare class Bag<A> { a: A }\n'
-
-    test('is called as it is when what it is applied to does not lead back', () => {
-      const out = derive(
-        `${bag('Covariant')}// @derive Covariant\nexport type Foo<A> = { a: Bag<A>; other: Bag<Bar<A>>; next: Foo<A> | null }\nexport type Bar<A> = { a: A }\n${decl}`,
-        { recursion }
-      )!
-      assert.match(out, /const v\d+ = BagCovariant\.map\(self\.a, f\)/)
-      assert.match(out, /const v\d+ = BagCovariant\.map\(self\.other, x\d+ => mapBar\(x\d+, f\)\)/)
-      assert.match(out, /return \(\) => mapFoo_K\(x\d+, f, \(v\d+: Foo<B>\) => \(\) => k\d+\(v\d+\)\)/)
-    })
-
-    const rest =
-      'The generator cannot see into that instance, so this recursion stays on the call stack: a structure that is deep through Bag can overflow it, as with --recursion recursive\\. '
-    const cases: Record<string, [source: string, warnings: Array<RegExp>, generated: RegExp]> = {
-      'applied to the type itself': [
-        `${bag('Covariant')}// @derive Covariant\nexport type Foo<A> = { a: A; next: Bag<Foo<A>> }\n${decl}`,
-        [
-          new RegExp(
-            `^Foo\\.next: --recursion trampoline does not make Covariant stack-safe here\\. Bag<Foo<A>> goes through the Covariant instance of Bag, which an @instance directive supplies; it is applied to Foo<A>, which leads back to Foo, and the instance calls back into the derived code for it\\. ${rest}Everything else in Foo is stack-safe\\. To take it off the call stack, remove the @instance directive so that the generator handles Bag itself, if Bag can be derived\\.\n {4}at /Foo\\.ts:3$`
-          )
-        ],
-        // The function that Bag is handed starts a run of its own for each Foo, and the result goes to k as usual.
-        /const (t\d+) = \((x\d+): Foo<A>\): Bounce<Foo<B>> => \{\n {4}return \(\) => mapFoo_K\(\2, f, done\)\n {2}\}\n {2}return k\(\{ \.\.\.self, a: v\d+, next: BagCovariant\.map\(self\.next, \2 => run\(\1\(\2\)\)\) \}\)/
-      ],
-      'applied to a type that leads back': [
-        `${bag('Foldable')}// @derive Foldable\nexport type Foo<A> = { a: A; deep: { more: Bag<Bar<A>[]> } }\nexport type Bar<A> = { foo: Foo<A> | null }\n${decl}`,
-        [
-          /^Foo\.deep\.more: --recursion trampoline does not make Foldable stack-safe here\. Bag<Bar<A>\[\]> goes through the Foldable instance of Bag, which an @instance directive supplies; it is applied to Bar<A>\[\], which leads back to Foo,/
-        ],
-        // What Bag is applied to is walked in steps inside that run.
-        /return \(\) => reduceBar_K\(x\d+, b\d+, f, [^\n]*\n(.*\n)*? {2}b = BagFoldable\.reduce\(self\.deep\.more, b, \((b\d+), (x\d+)\) => run\(t\d+\(\2, \3\)\)\)\n {2}return k\(b\)/
-      ],
-      'for arrays, in place of the built-in one': [
-        `// @instance Traversable Array from "./mine.ts#Mine"\n// @derive Traversable\nexport type Foo<A> = { a: A; next: Foo<A>[] }`,
-        [
-          /^Foo\.next: --recursion trampoline does not make Traversable stack-safe here\. Foo<A>\[\] goes through the Traversable instance of Array, which an @instance directive supplies; it is applied to Foo<A>, which leads back to Foo/
-        ],
-        /return \(\) => traverseFoo_K\(F, x\d+, f, done\)\n {2}\}\n {2}return k\(F\.map\(F\.product\(p\d+, Mine\.traverse\(F\)\(self\.next, (x\d+) => run\(t\d+\(\1\)\)\)\), /
-      ],
-      'inside a generic type that is applied to the type itself': [
-        `${bag('Covariant')}// @derive Covariant\nexport type Foo<A> = { a: A; kids: Wrap<Foo<A>> }\nexport type Wrap<X> = { deep: { bag: Bag<X> } }\n${decl}`,
-        [
-          /^Wrap\.deep\.bag: --recursion trampoline does not make Covariant stack-safe here\. Bag<X> goes through the Covariant instance of Bag, which an @instance directive supplies; mapWrap_KK is the map of Wrap for when Wrap is applied to a type that recurs, or is a base functor: its f is where the recursion goes on, and the instance calls it\. [^\n]*Everything else in Wrap is stack-safe\./
-        ],
-        // There f takes a continuation, and the function that Bag is handed runs it to its end.
-        /bag: BagCovariant\.map\(self\.deep\.bag, (x\d+) => run\(f\(\1, done<B>\)\)\)/
-      ],
-      'in a base functor, where a recursion scheme goes through it': [
-        `${bag('Covariant')}${bag('Foldable')}${bag('Traversable')}// @derive Recursive\nexport type Foo = { n: number; kids: Bag<Foo> }\n${decl}`,
-        [
-          /^FooF\.kids: --recursion trampoline does not make Covariant stack-safe here\. Bag<X> goes through the Covariant instance of Bag, which an @instance directive supplies; mapFooF_KK is the map of FooF for when FooF is applied to a type that recurs, or is a base functor: [^\n]*\n {4}at \/Foo\.ts:5$/,
-          /^FooF\.kids: --recursion trampoline does not make Traversable stack-safe here\. [^\n]*; traverseFooF_KK is the traverse of FooF /
-        ],
-        /function traverseFooF_KK<[^\n]*\n {2}return k\(F\.map\(BagTraversable\.traverse\(F\)\(self\.kids, (x\d+) => run\(f\(\1, done<Kind<F, R, O, E, B>>\)\)\), /
-      ]
-    }
-    for (const [name, [source, warnings, generated]] of Object.entries(cases)) {
-      test(`${name}: called on the call stack with a warning, an error with failOnWarning, and no warning with recursive`, () => {
-        const output = deriveOutput(source, { recursion })!
-        assert.strictEqual(output.warnings.length, warnings.length)
-        for (const [i, warning] of warnings.entries()) {
-          assert.ok(output.warnings[i] instanceof DeriveError)
-          assert.match(output.warnings[i].message, warning)
-        }
-        assert.match(output.contents, generated)
-
-        assert.throws(
-          () => derive(source, { recursion, failOnWarning: true }),
-          (thrown: unknown) => {
-            assert.ok(thrown instanceof DeriveError)
-            assert.strictEqual(thrown.message, output.warnings[0].message)
-            return true
-          }
-        )
-
-        for (const failOnWarning of [false, true]) {
-          const plain = deriveOutput(source, { failOnWarning })!
-          assert.deepStrictEqual(plain.warnings, [])
-          assert.match(plain.contents, /(Bag\w+|Mine)\.(map|reduce|traverse)\b/)
-          assert.doesNotMatch(plain.contents, /\brun\(/)
-        }
-      })
-    }
-
-    test('one place is warned about once for each class, whichever functions go through it', () => {
-      // Wrap is needed in both forms: applied to A, which is plain, and to Foo<A>, where its Bag is on the call stack.
-      const output = deriveOutput(
-        `${bag('Covariant')}${bag('Foldable')}// @derive Covariant, Foldable\nexport type Foo<A> = { a: Wrap<A>; kids: Wrap<Foo<A>>; more: Wrap<Foo<A>> }\nexport type Wrap<X> = { bag: Bag<X> }\n${decl}`,
-        { recursion }
-      )!
-      assert.deepStrictEqual(
-        output.warnings.map(warning => warning.message.slice(0, warning.message.indexOf(' stack-safe'))),
-        [
-          'Wrap.bag: --recursion trampoline does not make Covariant',
-          'Wrap.bag: --recursion trampoline does not make Foldable'
-        ]
-      )
-    })
-
-    test('with failOnWarning, a type that needs no warning derives as without it', () => {
-      const source = `${bag('Covariant')}// @derive Covariant\nexport type Foo<A> = { a: Bag<A>; next: Foo<A> | null }\n${decl}`
-      assert.deepStrictEqual(
-        deriveOutput(source, { recursion, failOnWarning: true }),
-        deriveOutput(source, { recursion })
-      )
-      assert.deepStrictEqual(deriveOutput(source, { recursion })!.warnings, [])
-    })
-
-    test('a base functor derived on its own is warned about as well: a Recursive instance written by hand folds on it', () => {
-      const directives = `${bag('Covariant')}${bag('Foldable')}${bag('Traversable')}`
-      const declarations = `export type Foo = { n: number; kids: Bag<Foo> }\n${decl}`
-      const alone = deriveOutput(`${directives}// @derive BaseFunctor\n${declarations}`, { recursion })!
-      const withRecursive = deriveOutput(`${directives}// @derive Recursive\n${declarations}`, { recursion })!
-      assert.match(alone.contents, /Covariant: makeCovariant<FooFTypeLambda>\(mapFooF, mapFooF_KK\),/)
-      assert.strictEqual(alone.warnings.length, 2)
-      assert.deepStrictEqual(
-        alone.warnings.map(warning => warning.message),
-        withRecursive.warnings.map(warning => warning.message)
-      )
-    })
-  })
-
-  describe('recursion schemes', () => {
-    const source = `${list}\n// @derive Recursive, Corecursive\nexport type Tree = { kids: Tree[]; lazy: (n: number) => Tree }`
-
-    test("trampoline: the base functor's instances carry its continuation-passing functions", () => {
-      const out = derive(source.replace('Foldable, Traversable', 'Foldable, Traversable, Recursive, Corecursive'), {
-        recursion
-      })!
-      assert.match(
-        out,
-        /function mapListF_KK<A, X, B, T>\(self: ListF<A, X>, f: <T1>\(a: X, k: \(r: B\) => Bounce<T1>\) => Bounce<T1>, k: \(r: ListF<A, B>\) => Bounce<T>\): Bounce<T> \{/
-      )
-      assert.match(out, /return f\(self\.tail, \(v\d+: B\) => \(\) => k\(\{ \.\.\.self, tail: v\d+ \}\)\)/)
-      assert.match(out, /\n {2}Covariant: makeCovariant<ListFTypeLambda>\(mapListF, mapListF_KK\),/)
-      // reduce has no such form: no recursion scheme folds with it.
-      assert.match(out, /\n {2}Foldable: makeFoldable<ListFTypeLambda>\(reduceListF\),/)
-      assert.match(out, /\n {2}Traversable: makeTraversable<ListFTypeLambda>\(traverseListF, traverseListF_KK\)\n/)
-      // Recursive and Corecursive are what they are in recursive mode: the schemes ask the base functor.
-      assert.match(
-        out,
-        /Recursive: <A>\(\): Recursive<List<A>, ListFTypeLambda, never, never, A> => \(\{ F: ListFInstances\.Covariant, project: t => t \}\)/
-      )
-      assert.match(
-        out,
-        /Corecursive: <A>\(\): Corecursive<List<A>, ListFTypeLambda, never, never, A> => \(\{ F: ListFInstances\.Covariant, embed: t => t \}\)/
-      )
-      // TreeF has a function for a field, so it is not Traversable, and there is no traverseKK to carry.
-      assert.match(
-        out,
-        /export const TreeFInstances = \{\n {2}Covariant: makeCovariant<TreeFTypeLambda>\(mapTreeF, mapTreeF_KK\)\n\}/
-      )
-      assert.match(out, /Recursive: \{ F: TreeFInstances\.Covariant, project: t => t \} satisfies/)
-      assert.match(out, /\(\.\.\.args: Parameters<\(n: number\) => X>\) => run\(t\d+\(\.\.\.args\)\)/)
-      // The functions the instances hold for the base functor do not recurse, and are those of recursive mode.
-      assert.match(out, /function mapListF<A, X, B>\(self: ListF<A, X>, f: \(a: X\) => B\): ListF<A, B> \{\n {2}switch/)
-    })
-
-    test('recursive: they do not', () => {
-      const out = derive(source.replace('Foldable, Traversable', 'Foldable, Traversable, Recursive, Corecursive'))!
-      assert.doesNotMatch(out, /KK|Bounce/)
-    })
-
-    test('a base functor copies the types the recursion goes through, and so do its functions', () => {
-      const out = derive(
-        "// @derive Recursive\nexport type Even = { type: 'Zero' } | { type: 'Succ'; pred: Odd }\nexport type Odd = { pred: Even }",
-        { recursion }
-      )!
-      assert.match(out, /function mapEvenF_Odd_KK<X, B, T>\(/)
-      assert.match(out, /return \(\) => mapEvenF_Odd_KK\(self\.pred, f, /)
-    })
-  })
-
-  describe('a type that another file of the run derives for', () => {
-    /** The outputs of a run over `/List.ts`, which has `list`, and `/Foo.ts`. */
-    function outputs(foo: string, options?: Options, listDirectives = ''): [list: Output, foo: Output] {
-      const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
-      const files = [
-        project.createSourceFile('/List.ts', `import type { Foo } from './Foo.ts'\n${listDirectives}${list}`),
-        project.createSourceFile('/Foo.ts', `import type { List } from './List.ts'\n${foo}`)
-      ]
-      const [first, second] = deriveSourceFiles(files, { ...options, files })
-      // deriveSourceFile gives what the file gets in such a run.
-      assert.deepStrictEqual(deriveSourceFile(files[1], { ...options, files }), second)
-      assert.deepStrictEqual(deriveSourceFile(files[0], { ...options, files }), first)
-      return [first!, second!]
-    }
-    function run(foo: string, options?: Options, listDirectives = ''): [list: string, foo: string] {
-      const [first, second] = outputs(foo, options, listDirectives)
-      return [first.contents, second.contents]
-    }
-
-    test('applied to the type itself: its continuation-passing functions are exported there and called here', () => {
-      const tree = '// @derive Covariant, Foldable\nexport type Foo<A> = { a: A; kids: List<Foo<A>> }'
-      const [inList, inFoo] = run(tree, { recursion })
-      assert.match(inFoo, /import \{ mapList_KK, reduceList_KK \} from "\.\/List\.derived\.ts"/)
-      assert.match(
-        inFoo,
-        /return \(\) => mapList_KK\(self\.kids, <T1>\(x\d+: Foo<A>, k\d+: \(r: Foo<B>\) => Bounce<T1>\): Bounce<T1> => \(\) => mapFoo_K\(x\d+, f, k\d+\), /
-      )
-      assert.match(inFoo, /return \(\) => reduceList_KK\(self\.kids, b, <T1>\(/)
-      assert.doesNotMatch(inFoo, /ListInstances|function \w+List/)
-      assert.match(inList, /\nexport function mapList_KK<A, B, T>\(self: List<A>, f: <T1>\(a: A, /)
-      assert.match(inList, /\nexport function reduceList_KK<A, B, T>\(/)
-      // Only what is asked for: Foo does not derive Traversable, and calls no step function of List's own.
-      assert.doesNotMatch(inList, /traverseList_KK|export function \w+_K\b/)
-
-      const [recursiveList, recursiveFoo] = run(tree)
-      assert.match(recursiveFoo, /kids: ListInstances\.Covariant\.map\(self\.kids, x1 => mapFoo\(x1, f\)\)/)
-      assert.doesNotMatch(recursiveList, /export function/)
-      assert.deepStrictEqual(exported(inList), exported(recursiveList))
-      assert.deepStrictEqual(exported(inFoo), exported(recursiveFoo))
-    })
-
-    test('applied to the type parameter, and not leading back: called through its instances, as in recursive mode', () => {
-      const zipper =
-        '// @derive Covariant\nexport type Foo<A> = { before: List<A>; after: List<A>; next: Foo<A> | null }'
-      const [inList, inFoo] = run(zipper, { recursion })
-      assert.match(inFoo, /const v\d+ = ListInstances\.Covariant\.map\(self\.before, f\)/)
-      assert.match(inFoo, /return \(\) => mapFoo_K\(x\d+, f, \(v\d+: Foo<B>\) => \(\) => k\d+\(v\d+\)\)/)
-      assert.doesNotMatch(inList, /export function/)
-    })
-
-    test("leading back to the type: the two files call each other's step functions", () => {
-      const directives = '// @derive Covariant\nexport type Back<A> = { foo: Foo<A> | null; list: List<A> }\n'
-      const foo =
-        "// @derive Covariant\nexport type Foo<A> = { a: A; back: Back<A> }\nimport type { Back } from './List.ts'"
-      const [inList, inFoo] = run(foo, { recursion }, directives)
-      assert.match(inFoo, /import \{ mapBack_K \} from "\.\/List\.derived\.ts"/)
-      assert.match(inFoo, /return \(\) => mapBack_K\(self\.back, f, /)
-      assert.match(inFoo, /\nexport function mapFoo_K<A, B, T>\(/)
-      assert.match(inList, /import \{ mapFoo_K \} from "\.\/Foo\.derived\.ts"/)
-      assert.match(inList, /\nexport function mapBack_K<A, B, T>\(/)
-      assert.match(inList, /return \(\) => mapFoo_K\(x\d+, f, /)
-      // List does not lead to Foo, so Back calls it as a type of its own file is called.
-      assert.match(inList, /list: mapList\(self\.list, f\)/)
-    })
-
-    test('in a base functor: the recursion scheme goes through the exported function', () => {
-      const [inList, inFoo] = run('// @derive Recursive\nexport type Foo = { n: number; kids: List<Foo> }', {
-        recursion
-      })
-      assert.match(inFoo, /kids: ListInstances\.Covariant\.map\(self\.kids, f\)/)
-      assert.match(inFoo, /function mapFooF_KK<X, B, T>\([^\n]*\n {2}return \(\) => mapList_KK\(self\.kids, f, /)
-      assert.match(inFoo, /traverseList_KK\(F, self\.kids, f, /)
-      assert.match(inList, /\nexport function mapList_KK</)
-      assert.match(inList, /\nexport function traverseList_KK</)
-    })
-
-    test('an @instance in its place is called on the call stack where the recursion goes through it, with a warning', () => {
-      const foo =
-        '// @instance Covariant List from "./mine.ts#Mine"\n// @derive Covariant\nexport type Foo<A> = { a: A; kids: List<Foo<A>> }'
-      const [inList, inFoo] = outputs(foo, { recursion })
-      assert.deepStrictEqual(inList.warnings, [])
-      assert.strictEqual(inFoo.warnings.length, 1)
-      assert.match(
-        inFoo.warnings[0].message,
-        /^Foo\.kids: --recursion trampoline does not make Covariant stack-safe here\. List<Foo<A>> goes through the Covariant instance of List, which an @instance directive supplies/
-      )
-      assert.match(inFoo.contents, /Mine\.map\(self\.kids, x\d+ => run\(t\d+\(x\d+\)\)\)/)
       assert.throws(
-        () => outputs(foo, { recursion, failOnWarning: true }),
-        /^DeriveError: Foo\.kids: --recursion trampoline does not make Covariant stack-safe here\./
+        () => deriveSourceFile(sourceFile),
+        (error: Error) =>
+          error.message.includes(
+            `${type.split('<')[0]} computes a type from its arguments, so the positions of A in it are not known from the syntax; write the type out`
+          ) &&
+          error.message.startsWith('Unsupported type: ') &&
+          !error.message.includes('@instance')
       )
-    })
-
-    test('a file that is generated again because another asks more of it warns once', () => {
-      // Foo needs List's continuation-passing functions, so both files are generated a second time.
-      const [inList, inFoo] = outputs(
-        '// @instance Covariant Bag from "./mine.ts#BagCovariant"\n// @derive Covariant\nexport type Foo<A> = { a: A; kids: List<Foo<A>>; bag: Bag<Foo<A>> }\nexport declare class Bag<A> { a: A }',
-        { recursion }
-      )
-      assert.match(inList.contents, /\nexport function mapList_KK</)
-      assert.deepStrictEqual(inList.warnings, [])
-      assert.strictEqual(inFoo.warnings.length, 1)
-      assert.match(inFoo.warnings[0].message, /^Foo\.bag: [^\n]*\n {4}at \/Foo\.ts:4$/)
-    })
+    }
   })
 
-  test("a backend of your own is called for every function, with the emitter's names", () => {
-    const calls: Array<string> = []
-    const backend: Backend = {
-      emit: (cls, ctx) => {
-        calls.push(`${cls} ${ctx.d.typeName} ${ctx.name}`)
-        return `declare const ${ctx.name}: any // from my backend`
+  test('a missing instance names a type parameter of the library only as the "over" of the directive to add', () => {
+    const project = new Project({ compilerOptions: { strict: true } })
+    const reasonFor = (type: string): string => {
+      const sourceFile = project.createSourceFile(
+        '/Lib.ts',
+        `// @derive Covariant\nexport type Foo<A> = { p: ${type} }`,
+        { overwrite: true }
+      )
+      try {
+        deriveSourceFile(sourceFile)
+      } catch (error) {
+        return (error as DeriveErrors).errors[0].reason
       }
+      return ''
     }
-    const out = derive(list, { recursion: backend })!
-    assert.deepStrictEqual(calls, [
-      'Covariant List mapList',
-      'Foldable List reduceList',
-      'Traversable List traverseList'
-    ])
-    assert.match(out, /declare const mapList: any \/\/ from my backend\n\ndeclare const reduceList/)
-    assert.match(out, /Covariant: makeCovariant<ListTypeLambda>\(mapList\)/)
+    assert.strictEqual(
+      reasonFor('Set<A>'),
+      'No Covariant instance is known for Set. Supply one with:\n    // @instance Covariant Set from "<module>#<export>"'
+    )
+    assert.strictEqual(
+      reasonFor('Map<A, string>'),
+      'No Covariant instance is known for Map over K, its type parameter number 1. Supply one with:\n    // @instance Covariant Map over K from "<module>#<export>"'
+    )
   })
+})
 
-  test("a backend of your own can have variants of a function, and put one in a base functor's instances", () => {
-    const calls: Array<string> = []
-    const backend: Backend = {
-      emit: (cls, ctx) => {
-        calls.push(`${ctx.name} "${ctx.variant}"`)
-        if (ctx.variant === '' && ctx.d.typeName === 'List') ctx.ensure(cls, ctx.d, 'Loop')
-        return `declare const ${ctx.name}: any`
-      },
-      schemeVariant: 'Loop'
-    }
+describe('layout', () => {
+  test('no line of a generated file is longer than 120 columns, and short ones stay on one line', () => {
+    const fields = Array.from({ length: 12 }, (_, i) => `field${i}: A; other${i}: Array<Foo<A>>`).join('; ')
     const out = derive(
-      `${list}\n// @derive Recursive, Corecursive\nexport type Nat = { type: 'Z' } | { type: 'S'; pred: Nat }`,
-      {
-        recursion: backend
-      }
+      `// @derive Covariant, Foldable, Traversable\n// @derive BaseFunctor\nexport type Foo<A> = { type: 'a'; ${fields} } | { type: 'b'; b: A }`
     )!
-    assert.deepStrictEqual(calls.slice(0, 2), ['mapList ""', 'mapList_Loop "Loop"'])
-    assert.match(out, /Covariant: makeCovariant<NatFTypeLambda>\(mapNatF, mapNatF_Loop\),/)
-    assert.match(out, /Traversable: makeTraversable<NatFTypeLambda>\(traverseNatF, traverseNatF_Loop\)/)
-    // Only a base functor's: List is not one here.
-    assert.match(out, /Covariant: makeCovariant<ListTypeLambda>\(mapList\),/)
-    assert.match(out, /Recursive: \{ F: NatFInstances\.Covariant, project: t => t \} satisfies/)
+    assert.deepStrictEqual(
+      out.split('\n').filter(line => line.length > 120),
+      []
+    )
+    assert.match(out, /return \{\n {8}\.\.\.self,\n {8}field0: f\(self\.field0\),\n/)
+    assert.match(out, /export type FooF<A, X> =\n {2}\| \{\n {6}type: 'a'\n {6}field0: A\n/)
+    assert.match(out, /\n {2}\| \{ type: 'b'; b: A \}\n/)
+    assert.match(out, /case "b":\n {6}return \{ \.\.\.self, b: f\(self\.b\) \}/)
+  })
+
+  test('the header names the source and switches ESLint off for the file', () => {
+    assert.match(
+      derive('// @derive Covariant\nexport type Foo<A> = { a: A }', { out: '{dir}/gen/{name}.ts' })!,
+      /^\/\/ @generated by effect-derive from \.\.\/Foo\.ts\. Do not edit\.\n\/\* eslint-disable \*\/\n\n/
+    )
   })
 })
 
 describe('outputPath', () => {
   test('fills in the directory and the name of the source file', () => {
     assert.strictEqual(outputPath('/src/model/List.ts'), '/src/model/List.derived.ts')
+    assert.strictEqual(outputPath('List.ts'), path.resolve('List.derived.ts'))
     assert.strictEqual(
       outputPath('/src/model/List.ts', '{dir}/__generated__/{name}.ts'),
       '/src/model/__generated__/List.ts'

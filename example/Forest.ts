@@ -1,9 +1,8 @@
 import type { List } from './List.ts'
 
 /**
- * A tree whose children are a List, which List.ts declares and derives for. The code generated for Tree uses what
- * List.derived.ts exports: ListInstances, and with `--recursion trampoline` the functions for List in
- * continuation-passing style, which List.derived.ts then exports because this file needs them.
+ * A tree whose children are a List, which List.ts declares and derives for. The code generated for Tree uses the
+ * ListInstances that List.derived.ts exports.
  */
 // @derive Covariant, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive

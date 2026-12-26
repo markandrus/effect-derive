@@ -2,8 +2,12 @@
 //
 // 1. On small inputs every explicit-stack function returns what the generated recursive one returns, and makes the
 //    same calls in the same order: to `f`, and for `traverse` to the applicative's `of`, `map` and `product` too.
-// 2. On deep inputs it does not overflow, and agrees with the generated trampoline code.
-// 3. The places where it is not stack-safe, each shown to overflow, next to the trampoline code doing the same.
+// 2. On deep inputs, where the generated code overflows, it does not. List and Expr are compared with the
+//    hand-written trampoline of ../impl.ts; the other types have no second stack-safe implementation, so their
+//    results are checked against what the input builders make them (sums, counts, a list built by a loop).
+//
+// Until commit 1fede36 part 2 compared against the generated code of the trampoline backend, and a part 3 showed
+// both overflowing on recursion through an @instance type (Parcel). Both went with that backend.
 
 import assert from 'node:assert/strict'
 
@@ -14,31 +18,32 @@ import { ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
 import { ListFInstances, ListInstances } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
-import { ParcelInstances } from '../../example/Parcel.derived.ts'
 import { PingInstances } from '../../example/Ping.derived.ts'
 import { PongInstances } from '../../example/Pong.derived.ts'
 import { LazyListInstances } from '../../example/Stream.derived.ts'
 import { type ChainF, ChainFInstances, ChainInstances } from '../../example/Wrapped.derived.ts'
-import { ExprInstances as ExprTramp } from '../../example/trampoline/Expr.derived.ts'
-import { ListInstances as ListTramp } from '../../example/trampoline/List.derived.ts'
-import { ParcelInstances as ParcelTramp } from '../../example/trampoline/Parcel.derived.ts'
-import { PingInstances as PingTramp } from '../../example/trampoline/Ping.derived.ts'
-import { LazyListInstances as LazyListTramp } from '../../example/trampoline/Stream.derived.ts'
-import { ChainInstances as ChainTramp } from '../../example/trampoline/Wrapped.derived.ts'
 import type { IdentityTypeLambda } from '../../src/instances/Identity.ts'
 import { OptionMonad } from '../../src/instances/Option.ts'
 import type { Applicative } from '../../src/typeclass/Applicative.ts'
 import { ana as anaRec } from '../../src/typeclass/Corecursive.ts'
 import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
 import { cataM as cataMRec, cata as cataRec } from '../../src/typeclass/Recursive.ts'
-import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList } from '../data.ts'
+import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList, measureExpr } from '../data.ts'
+import {
+  IdentityApplicative as identityOfImpl,
+  mapExprTramp,
+  mapListTramp,
+  reduceExprTramp,
+  reduceListTramp,
+  traverseExprTramp,
+  traverseListTramp
+} from '../impl.ts'
 import { mapChain, reduceChain } from './Chain.ts'
 import { mapExpr, reduceExpr, traverseExpr } from './Expr.ts'
 import { mapLazyList, reduceLazyList, traverseLazyList } from './LazyList.ts'
 import { mapList, reduceList, traverseList } from './List.ts'
-import { mapParcel, reduceParcel } from './Parcel.ts'
 import { mapPing, mapPong, reducePing, reducePong, traversePing, traversePong } from './PingPong.ts'
-import { buildChain, buildLazyList, buildParcel, buildPing, lazyListToArray } from './data.ts'
+import { buildChain, buildLazyList, buildPing, lazyListToArray } from './data.ts'
 import { ana, cata, cataM } from './schemes.ts'
 
 type Log = Array<string>
@@ -182,21 +187,6 @@ for (const through of ['next', 'named', 'other', 'mixed'] as const) {
   }
 }
 
-for (const through of ['next', 'inside', 'padded', 'mixed'] as const) {
-  for (let n = 1; n <= 9; n++) {
-    const { map, reduce } = generated(ParcelInstances)
-    checkThree(
-      `Parcel through ${through} n=${n}`,
-      buildParcel(n, through),
-      { map, reduce },
-      {
-        map: mapParcel,
-        reduce: reduceParcel
-      }
-    )
-  }
-}
-
 for (let n = 0; n <= 6; n++) {
   // A mapped LazyList calls `f` when its tails are called, so the view walks it, which the log then covers too.
   checkThree(
@@ -307,11 +297,11 @@ for (const through of ['next', 'named', 'other', 'mixed'] as const) {
 
 console.log(`   ok (${comparisons} comparisons)\n`)
 
-console.log('2. Deep inputs: no overflow, and the same result as the generated trampoline code')
+console.log('2. Deep inputs: no overflow, and the expected result')
 
-function deep(label: string, explicit: () => unknown, trampoline: () => unknown): void {
+function deep(label: string, explicit: () => unknown, expected: () => unknown): void {
   const actual = explicit()
-  assertDeepEqualIterative(actual, trampoline(), label)
+  assertDeepEqualIterative(actual, expected(), label)
   console.log(`   ok ${label}`)
 }
 
@@ -327,6 +317,7 @@ function overflows(run: () => unknown): boolean {
 
 const plus1 = (a: number): number => a + 1
 const plus = (b: number, a: number): number => b + a
+const count = (b: number): number => b + 1
 const identity: Applicative<IdentityTypeLambda> = {
   ...makeCovariant<IdentityTypeLambda>((self, f) => f(self)),
   of: a => a,
@@ -341,17 +332,17 @@ assert.ok(
 deep(
   'List n=1,000,000 map',
   () => mapList(million, plus1),
-  () => ListTramp.Covariant.map(million, plus1)
+  () => mapListTramp(million, plus1)
 )
 deep(
   'List n=1,000,000 reduce',
   () => reduceList(million, 0, plus),
-  () => ListTramp.Foldable.reduce(million, 0, plus)
+  () => reduceListTramp(million, 0, plus)
 )
 deep(
   'List n=1,000,000 traverse',
   () => traverseList(identity)(million, plus1),
-  () => ListTramp.Traversable.traverse(identity)(million, plus1)
+  () => traverseListTramp(identityOfImpl)(million, plus1)
 )
 
 const deepExpr: Expr<number> = buildDeepExpr(200_000)
@@ -362,90 +353,103 @@ assert.ok(
 deep(
   'Expr depth=200,000 map',
   () => mapExpr(deepExpr, plus1),
-  () => ExprTramp.Covariant.map(deepExpr, plus1)
+  () => mapExprTramp(deepExpr, plus1)
 )
 deep(
   'Expr depth=200,000 reduce',
   () => reduceExpr(deepExpr, 0, plus),
-  () => ExprTramp.Foldable.reduce(deepExpr, 0, plus)
+  () => reduceExprTramp(deepExpr, 0, plus)
 )
 deep(
   'Expr depth=200,000 traverse',
   () => traverseExpr(identity)(deepExpr, plus1),
-  () => ExprTramp.Traversable.traverse(identity)(deepExpr, plus1)
+  () => traverseExprTramp(identityOfImpl)(deepExpr, plus1)
 )
 
-const deepPing = buildPing(1_000_000)
-deep(
-  'Ping n=1,000,000 map',
-  () => mapPing(deepPing, plus1),
-  () => PingTramp.Covariant.map(deepPing, plus1)
+// buildPing(n) holds the numbers below n.
+const pings = 1_000_000
+const deepPing = buildPing(pings)
+const sumBelow = (n: number): number => (n * (n - 1)) / 2
+assert.ok(
+  overflows(() => PingInstances.Covariant.map(deepPing, plus1)),
+  'recursive Ping map should overflow'
 )
 deep(
   'Ping n=1,000,000 reduce',
   () => reducePing(deepPing, 0, plus),
-  () => PingTramp.Foldable.reduce(deepPing, 0, plus)
+  () => sumBelow(pings)
 )
 deep(
-  'Ping n=1,000,000 traverse',
+  'Ping n=1,000,000 map (summed)',
+  () => reducePing(mapPing(deepPing, plus1), 0, plus),
+  () => sumBelow(pings) + pings
+)
+deep(
+  'Ping n=1,000,000 traverse (against map)',
   () => traversePing(identity)(deepPing, plus1),
-  () => PingTramp.Traversable.traverse(identity)(deepPing, plus1)
+  () => mapPing(deepPing, plus1)
 )
 
+// A chain of n nodes holds the numbers below n and, through `named`, the leaves -i for every even i below n - 1.
+const links = 300_000
 for (const through of ['next', 'named', 'other', 'mixed'] as const) {
-  const chain = buildChain(300_000, through)
-  deep(
-    `Chain n=300,000 through ${through}, map`,
-    () => mapChain(chain, plus1),
-    () => ChainTramp.Covariant.map(chain, plus1)
-  )
+  const chain = buildChain(links, through)
+  let leaves = 0
+  let leafSum = 0
+  for (let i = links - 2; i >= 0; i--) {
+    const where = through === 'mixed' ? (['next', 'named', 'other'] as const)[i % 3] : through
+    if (where === 'named' && i % 2 === 0) {
+      leaves++
+      leafSum -= i
+    }
+  }
   deep(
     `Chain n=300,000 through ${through}, reduce`,
-    () => reduceChain(chain, 0, plus),
-    () => ChainTramp.Foldable.reduce(chain, 0, plus)
+    () => [reduceChain(chain, 0, plus), reduceChain(chain, 0, count)],
+    () => [sumBelow(links) + leafSum, links + leaves]
+  )
+  deep(
+    `Chain n=300,000 through ${through}, map (summed)`,
+    () => reduceChain(mapChain(chain, plus1), 0, plus),
+    () => sumBelow(links) + leafSum + links + leaves
   )
 }
 
-const longParcel = buildParcel(1_000_000, 'next')
-deep(
-  'Parcel n=1,000,000 through next, map',
-  () => mapParcel(longParcel, plus1),
-  () => ParcelTramp.Covariant.map(longParcel, plus1)
-)
-deep(
-  'Parcel n=1,000,000 through next, reduce',
-  () => reduceParcel(longParcel, 0, plus),
-  () => ParcelTramp.Foldable.reduce(longParcel, 0, plus)
-)
-
-const longLazy = buildLazyList(1_000_000)
+const lazies = 1_000_000
+const longLazy = buildLazyList(lazies)
 deep(
   'LazyList n=1,000,000 reduce',
   () => reduceLazyList(longLazy, 0, plus),
-  () => LazyListTramp.Foldable.reduce(longLazy, 0, plus)
+  () => sumBelow(lazies)
 )
 deep(
   'LazyList n=1,000,000 traverse (walked)',
   () => lazyListToArray(traverseLazyList(identity)(longLazy, plus1)),
-  () => lazyListToArray(LazyListTramp.Traversable.traverse(identity)(longLazy, plus1))
+  () => Array.from({ length: lazies }, (_, i) => i + 1)
 )
 
-// The schemes, against src/typeclass's with the trampoline instances (which carry mapKK and traverseKK).
+// The schemes. src/typeclass's recurse, so they overflow here too.
 type ListLayer = { type: 'Nil' } | { type: 'Cons'; head: number; tail: number }
 const sumLayer = (layer: ListLayer): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
-const listTR = ListTramp.Recursive<number>()
-const listTC = ListTramp.Corecursive<number>()
+assert.ok(
+  overflows(() => cataRec(listR)(sumLayer)(million)),
+  'recursive List cata should overflow'
+)
 deep(
   'List n=1,000,000 cata',
   () => cata(listR, ListFInstances.Foldable)(sumLayer)(million),
-  () => cataRec(listTR)(sumLayer)(million)
+  () => reduceList(million, 0, plus)
 )
 const countdown = (seed: number): ListLayer =>
   seed === 0 ? { type: 'Nil' } : { type: 'Cons', head: seed, tail: seed - 1 }
 deep(
   'List n=1,000,000 ana',
   () => ana(listC, ListFInstances.Foldable)(countdown)(1_000_000),
-  () => anaRec(listTC)(countdown)(1_000_000)
+  () => {
+    let expected: List<number> = { type: 'Nil' }
+    for (let i = 1; i <= 1_000_000; i++) expected = { type: 'Cons', head: i, tail: expected }
+    return expected
+  }
 )
 deep(
   'List n=1,000,000 cataM (Option)',
@@ -455,23 +459,12 @@ deep(
       { ...ListFInstances.Traversable, ...ListFInstances.Foldable },
       OptionMonad
     )((layer: ListLayer) => O.some(sumLayer(layer)))(million),
-  () =>
-    cataMRec(listTR, ListFInstances.Traversable, OptionMonad)((layer: ListLayer) => O.some(sumLayer(layer)))(million)
+  () => O.some(reduceList(million, 0, plus))
 )
-const exprTR = ExprTramp.Recursive<number>()
 deep(
   'Expr depth=200,000 cata',
   () => cata(exprR, ExprFInstances.Foldable)(size([]))(deepExpr),
-  () => cataRec(exprTR)(size([]))(deepExpr)
+  () => measureExpr(deepExpr).nodes
 )
-
-console.log('\n3. Not stack-safe in either mode: recursion through an @instance type (Box)')
-for (const through of ['inside', 'padded'] as const) {
-  const parcel = buildParcel(100_000, through)
-  const explicit = overflows(() => mapParcel(parcel, plus1))
-  const trampoline = overflows(() => ParcelTramp.Covariant.map(parcel, plus1))
-  assert.ok(explicit && trampoline, `Parcel through ${through} was expected to overflow in both`)
-  console.log(`   Parcel n=100,000 through ${through}: explicit stack overflows, trampoline overflows`)
-}
 
 console.log('\nall checks passed')

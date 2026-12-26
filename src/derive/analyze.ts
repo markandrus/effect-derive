@@ -13,14 +13,74 @@ import {
 
 import type { Choice, Decl, Derivation, Elem, Field, RuntimeKind, Shape, Target } from './Shape.ts'
 
-/** Scratch source files, mapped to the declaration they were made from. Errors point there instead. */
-export const origins = new WeakMap<SourceFile, Node>()
+/**
+ * A scratch source file that a base functor is analysed in, where the recursive references of the user's type are a
+ * type parameter. An error raised there is reported in the user's terms.
+ */
+export interface Origin {
+  /** The type the base functor is of. */
+  typeName: string
+  /** What the type parameter stands in for, as the user wrote it: `Expr<Ann>`. */
+  recursion: string
+  /** The node of the user's source that a node of the scratch file was made from. */
+  original(node: Node): Node
+}
+
+export const origins = new WeakMap<SourceFile, Origin>()
+
+function original(node: Node): Node {
+  return origins.get(node.getSourceFile())?.original(node) ?? node
+}
+
+/** The text of a node as the user wrote it, for a message. */
+function written(node: Node): string {
+  return original(node).getText()
+}
+
+/** A place in a source file: a node, or a position, for what is not a node, such as a comment. */
+export type Place = Node | { sourceFile: SourceFile; pos: number }
 
 export class DeriveError extends Error {
-  constructor(message: string, node?: Node) {
-    const at = node && (origins.get(node.getSourceFile()) ?? node)
-    super(at == null ? message : `${message}\n    at ${at.getSourceFile().getFilePath()}:${at.getStartLineNumber()}`)
+  /** The message without the location that `message` ends with. */
+  readonly reason: string
+  /** The absolute path of the source file the error is in, when it is about a place in one. */
+  readonly file: string | undefined
+  /** Counted from 1, as is `column`. */
+  readonly line: number | undefined
+  readonly column: number | undefined
+
+  constructor(reason: string, at?: Place) {
+    let file: string | undefined
+    let position: { line: number; column: number } | undefined
+    if (at != null) {
+      const origin = Node.isNode(at) ? origins.get(at.getSourceFile()) : undefined
+      if (Node.isNode(at) && origin != null) {
+        at = origin.original(at)
+        const field = at.getFirstAncestorByKind(SyntaxKind.PropertySignature) ?? at
+        const where = Node.isPropertySignature(field) ? `, field "${field.getName()}"` : ''
+        reason = `In the base functor of ${origin.typeName}${where}: ${reason}`
+      }
+      const sourceFile = Node.isNode(at) ? at.getSourceFile() : at.sourceFile
+      file = sourceFile.getFilePath()
+      position = sourceFile.getLineAndColumnAtPos(Node.isNode(at) ? at.getStart() : at.pos)
+    }
+    super(position == null ? reason : `${reason}\n    at ${file}:${position.line}:${position.column}`)
     this.name = 'DeriveError'
+    this.reason = reason
+    this.file = file
+    this.line = position?.line
+    this.column = position?.column
+  }
+}
+
+/** What a run throws: every error found in the files given, which is also what its message lists. */
+export class DeriveErrors extends Error {
+  readonly errors: ReadonlyArray<DeriveError>
+
+  constructor(errors: ReadonlyArray<DeriveError>) {
+    super(errors.map(error => error.message).join('\n'))
+    this.name = 'DeriveErrors'
+    this.errors = errors
   }
 }
 
@@ -62,22 +122,28 @@ export function mentions(node: Node, param: TypeParameterDeclaration): boolean {
   )
 }
 
-/**
- * Read `// @tag rest of line` directives from the block of comment lines directly above a declaration. A blank line
- * ends the block; JSDoc and other block comments inside it are skipped.
- */
-export function readTags(decl: Decl, tag: string): Array<string> {
-  const out: Array<string> = []
+/** The comments directly above a declaration, last first. A blank line ends the block. */
+export function commentsAbove(decl: Decl): Array<{ pos: number; text: string }> {
+  const out: Array<{ pos: number; text: string }> = []
   const text = decl.getSourceFile().getFullText()
-  const re = new RegExp(`^//\\s*@${tag}\\s+(.*?)\\s*$`)
   let next = decl.getStart()
   for (const range of decl.getLeadingCommentRanges().toReversed()) {
     if (text.slice(range.getEnd(), next).split('\n').length > 2) break
     next = range.getPos()
-    const match = re.exec(range.getText())
-    if (match != null) out.unshift(match[1])
+    out.push({ pos: next, text: range.getText() })
   }
   return out
+}
+
+/**
+ * What follows `// @tag` in each such line of the comments directly above a declaration, in order. JSDoc and other
+ * block comments among them are skipped.
+ */
+export function readDirectives(decl: Decl, tag: string): Array<string> {
+  const re = new RegExp(`^//\\s*@${tag}\\b(.*)$`)
+  return commentsAbove(decl)
+    .flatMap(comment => re.exec(comment.text)?.[1].trim() ?? [])
+    .reverse()
 }
 
 function propertyName(member: TypeElementTypes): string | undefined {
@@ -244,6 +310,16 @@ interface Context {
   discriminator: string | undefined
 }
 
+const computedKinds = new Set([
+  SyntaxKind.MappedType,
+  SyntaxKind.ConditionalType,
+  SyntaxKind.IndexedAccessType,
+  SyntaxKind.TypeOperator,
+  SyntaxKind.IntrinsicKeyword,
+  // NonNullable<T> is T & {}.
+  SyntaxKind.IntersectionType
+])
+
 const kindNames: Record<RuntimeKind | 'object', string> = {
   null: 'null',
   undefined: 'undefined',
@@ -256,12 +332,18 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
   object: 'an object'
 }
 
+/** The hole as the user wrote it: its name, or for a base functor the recursive reference it stands in for. */
+function holeName(hole: TypeParameterDeclaration): string {
+  return origins.get(hole.getSourceFile())?.recursion ?? hole.getName()
+}
+
 /** The hole shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
 function unlawful(node: Node, kinds: Array<RuntimeKind>, ctx: Context): DeriveError {
-  const hole = ctx.hole.getName()
+  const hole = holeName(ctx.hole)
+  const value = origins.has(node.getSourceFile()) ? `what stands in for ${hole}` : hole
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${node.getText()}" is not a lawful functor position: when ${hole} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or run with --allow-unlawful to accept this`,
+    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or run with --allow-unlawful to accept this`,
     node
   )
 }
@@ -296,13 +378,19 @@ export class Analyzer {
     for (const typeParam of typeParams) {
       if (typeParam.getConstraint() != null) {
         throw new DeriveError(
-          `${typeName}: constrained type parameters are not supported (${typeParam.getText()})`,
+          `${typeName}: constrained type parameters are not supported (${written(typeParam)})`,
           typeParam
         )
       }
     }
     if (Node.isInterfaceDeclaration(decl) && decl.getExtends().length > 0) {
       throw new DeriveError(`${typeName}: interfaces with an extends clause are not supported`, decl)
+    }
+    if ((decl.getSymbol()?.getDeclarations().length ?? 1) > 1) {
+      throw new DeriveError(
+        `${typeName} is declared more than once, and the declarations merge; write it as one declaration`,
+        decl
+      )
     }
 
     let name = holeIndex === typeParams.length - 1 ? typeName : `${typeName}Over${hole.getName()}`
@@ -321,7 +409,7 @@ export class Analyzer {
     // Register before analysing the body, so that recursive references find this entry.
     byHole.set(holeIndex, derivation)
 
-    const ctx: Context = { hole, discriminator: readTags(decl, 'discriminator')[0] }
+    const ctx: Context = { hole, discriminator: readDirectives(decl, 'discriminator')[0] }
     derivation.shape = Node.isInterfaceDeclaration(decl)
       ? this.struct(decl, decl.getMembers(), ctx)
       : this.shape(decl.getTypeNodeOrThrow(), ctx)
@@ -367,7 +455,7 @@ export class Analyzer {
       for (const param of node.getParameters()) {
         if (mentions(param, ctx.hole)) {
           throw new DeriveError(
-            `${ctx.hole.getName()} occurs in a function parameter (a contravariant position); no Covariant, Foldable or Traversable instance exists`,
+            `${holeName(ctx.hole)} occurs in a function parameter (a contravariant position); no Covariant, Foldable or Traversable instance exists`,
             param
           )
         }
@@ -380,7 +468,7 @@ export class Analyzer {
       }
     }
 
-    throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${node.getText()}`, node)
+    throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}`, node)
   }
 
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
@@ -390,7 +478,7 @@ export class Analyzer {
     const indices = args.flatMap((arg, i) => (mentions(arg, ctx.hole) ? [i] : []))
     if (indices.length !== 1) {
       throw new DeriveError(
-        `${ctx.hole.getName()} occurs in ${indices.length} type arguments of ${node.getText()}; only one is supported`,
+        `${holeName(ctx.hole)} occurs in ${indices.length} type arguments of ${written(node)}; only one is supported`,
         node
       )
     }
@@ -400,19 +488,49 @@ export class Analyzer {
     const isDecl = decl != null && (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl))
     const typeParams = isDecl ? decl.getTypeParameters() : []
     const external = decl == null || isExternal(decl.getSourceFile())
+    const typeName = isDecl ? decl.getName() : node.getTypeName().getText().split('.').pop()!
 
+    // Partial, Pick, NonNullable and the like: where the hole ends up depends on what they are applied to.
+    const computed =
+      Node.isTypeAliasDeclaration(decl) && external && computedKinds.has(decl.getTypeNodeOrThrow().getKind())
+    if (computed && typeName !== 'Record') {
+      throw new DeriveError(
+        `Unsupported type: "${written(node)}". ${typeName} computes a type from its arguments, so the positions of ${holeName(ctx.hole)} in it are not known from the syntax; write the type out`,
+        node
+      )
+    }
+
+    const own = isDecl && !external
+    // The generated file can import a declaration only from the top level of its file.
+    const nested = own && !Node.isSourceFile(decl.getParent())
     const target: Target = {
-      typeName: isDecl ? decl.getName() : node.getTypeName().getText().split('.').pop()!,
+      typeName,
       paramIndex,
       paramName: typeParams[paramIndex]?.getName(),
       isLastParam: isDecl ? paramIndex === typeParams.length - 1 : paramIndex === args.length - 1,
       external,
       sourcePath: decl?.getSourceFile().getFilePath(),
-      decl: isDecl && !external ? decl : null,
-      local: isDecl && !external ? () => this.derivation(decl, paramIndex) : null
+      decl: own && !nested ? decl : null,
+      local: !own
+        ? null
+        : () => {
+            if (!nested) return this.derivation(decl, paramIndex)
+            throw new DeriveError(
+              `${written(node)} is declared inside a namespace, where the generated file cannot reach it. Move ${typeName} to the top level of its file, or supply an instance with @instance`,
+              node
+            )
+          }
     }
 
     return { kind: 'App', node, target, arg: this.shape(args[paramIndex], ctx) }
+  }
+
+  /** Whether a shape is the hole itself, also when it is written through an alias such as `type Id<A> = A`. */
+  private isHole(shape: Shape, seen = new Set<Shape>()): boolean {
+    if (shape.kind === 'Hole') return true
+    if (shape.kind !== 'App' || shape.target.local == null || seen.has(shape)) return false
+    seen.add(shape)
+    return this.isHole(shape.arg, seen) && this.isHole(shape.target.local().shape, seen)
   }
 
   private struct(node: Node, members: Array<TypeElementTypes>, ctx: Context): Shape {
@@ -433,15 +551,16 @@ export class Analyzer {
       const name = propertyName(member)
       if (!Node.isPropertySignature(member) || name == null) {
         throw new DeriveError(
-          `Unsupported member (${member.getKindName()}); use a property with a plain name: ${member.getText()}`,
+          `Unsupported member (${member.getKindName()}); use a property with a plain name: ${written(member)}`,
           member
         )
       }
 
       const typeNode = member.getTypeNodeOrThrow()
       const shape = this.shape(typeNode, ctx)
-      if (member.hasQuestionToken() && shape.kind === 'Hole' && !this.allowUnlawful)
+      if (member.hasQuestionToken() && this.isHole(shape) && !this.allowUnlawful) {
         throw unlawful(member, ['undefined'], ctx)
+      }
       fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }
 
@@ -451,6 +570,7 @@ export class Analyzer {
   /**
    * An intersection of object types is one Struct with the fields of them all. A member that is a reference to
    * another type that mentions the hole is not looked into: it becomes a field without a name, rebuilt as a whole.
+   * It is the first field wherever it is written, because the rebuilt object has to be spread before the others.
    */
   private intersection(node: IntersectionTypeNode, ctx: Context): Shape {
     const fields: Array<Field> = []
@@ -460,18 +580,18 @@ export class Analyzer {
       const props = membersOf(member)
       if (props == null || props.some(prop => propertyName(prop) == null)) {
         throw new DeriveError(
-          `Unsupported member of an intersection: "${member.getText()}"; only object types, interfaces and aliases of them, with plainly named properties, can be intersected`,
+          `Unsupported member of an intersection: "${written(member)}"; only object types, interfaces and aliases of them, with plainly named properties, can be intersected`,
           member
         )
       }
 
-      const written = Node.isTypeLiteral(unparenthesize(member))
+      const literal = Node.isTypeLiteral(unparenthesize(member))
       for (const prop of props) {
         const name = propertyName(prop)!
-        const holey = mentions(written ? prop : member, ctx.hole)
+        const holey = mentions(literal ? prop : member, ctx.hole)
         if (names.has(name) && (holey || names.get(name))) {
           throw new DeriveError(
-            `Property "${name}" is in more than one member of this intersection, and ${ctx.hole.getName()} occurs in it; such an overlap is not supported`,
+            `Property "${name}" is in more than one member of this intersection, and ${holeName(ctx.hole)} occurs in it; such an overlap is not supported`,
             member
           )
         }
@@ -480,12 +600,12 @@ export class Analyzer {
 
       const shape = this.shape(member, ctx)
       if (shape.kind === 'Struct') fields.push(...shape.fields)
-      else if (shape.kind !== 'Const') fields.push({ name: null, optional: false, node: member, shape })
+      else if (shape.kind !== 'Const') fields.unshift({ name: null, optional: false, node: member, shape })
     }
 
     if (fields.filter(field => field.name == null).length > 1) {
       throw new DeriveError(
-        `More than one member of this intersection is a reference to a type that mentions ${ctx.hole.getName()}; write all but one of them out as object types`,
+        `More than one member of this intersection is a reference to a type that mentions ${holeName(ctx.hole)}; write all but one of them out as object types`,
         node
       )
     }
@@ -521,7 +641,7 @@ export class Analyzer {
     const kinds = (['null', 'undefined'] as const).filter(text =>
       members.some(m => isNullish(m) && m.getText() === text)
     )
-    if (inner.kind === 'Hole' && !this.allowUnlawful) throw unlawful(node, kinds, ctx)
+    if (this.isHole(inner) && !this.allowUnlawful) throw unlawful(node, kinds, ctx)
     return { kind: 'Choice', node, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
   }
 
@@ -537,7 +657,7 @@ export class Analyzer {
       const result = kindsOf(member, new Set())
       if (result == null) {
         throw new DeriveError(
-          `Cannot tell the members of this union apart at runtime: "${member.getText()}" is not an object type, a primitive or an array`,
+          `Cannot tell the members of this union apart at runtime: "${written(member)}" is not an object type, a primitive or an array`,
           member
         )
       }
@@ -547,7 +667,7 @@ export class Analyzer {
     if (bare) {
       if (objects.length > 0) {
         throw new DeriveError(
-          `Cannot tell the members of this union apart at runtime: ${ctx.hole.getName()} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${objects[0].getText()}"`,
+          `Cannot tell the members of this union apart at runtime: ${holeName(ctx.hole)} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${written(objects[0])}"`,
           objects[0]
         )
       }
@@ -587,7 +707,7 @@ export class Analyzer {
       const result = tagsOf(member, new Set())
       if (result == null) {
         throw new DeriveError(
-          `Cannot tell the members of this union apart at runtime: "${member.getText()}" is not an object type`,
+          `Cannot tell the members of this union apart at runtime: "${written(member)}" is not an object type`,
           member
         )
       }
