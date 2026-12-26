@@ -10,6 +10,7 @@ export {
 } from './derive/backend/index.ts'
 export {
   type Options,
+  type Output,
   createProject,
   deriveFiles,
   deriveSourceFile,

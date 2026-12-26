@@ -1,8 +1,7 @@
 import { Node } from 'ts-morph'
 
 import type { Derivation, Shape } from '../Shape.ts'
-import { DeriveError } from '../analyze.ts'
-import { type Backend, type Class, type Context, methods } from './Backend.ts'
+import { type Backend, type Class, type Context, type Resolved, methods } from './Backend.ts'
 import { Recursive, access, body, indent, isIdentifier, key, orUndefined, unchanged } from './recursive.ts'
 
 type Lines = Array<string>
@@ -127,6 +126,9 @@ function pathOf(node: Node, root: string): string {
  * Only the parts of a shape that lead back are written that way. For every other part it prints what
  * {@link Recursive} generates, bound to a variable where the order of evaluation would otherwise change; all of
  * that goes through {@link Steps.plain}, which refuses a part that leads back.
+ *
+ * There is one exception, and it is not silent: a part that leads back through an instance the generator did not
+ * write is an ordinary call of that instance, on the call stack, and a warning. That is {@link Steps.onStack}.
  */
 class Steps {
   private readonly cls: Class
@@ -191,7 +193,10 @@ class Steps {
     }
   }
 
-  /** The text of {@link Recursive} for a part of the shape, which must be one that does not lead back. */
+  /**
+   * The text of {@link Recursive} for a part of the shape, which must be one that does not lead back. The code for
+   * {@link onStack} is not that text and does not come through here.
+   */
   private plain<T>(shape: Shape, text: (rec: Recursive) => T): T {
     if (this.leads(shape)) {
       throw new Error(`effect-derive: recursive code for a part of ${this.ctx.d.typeName} that leads back to it`)
@@ -330,11 +335,12 @@ class Steps {
   }
 
   /**
-   * How to go through the type that `shape` applies: `null` for an array, which is looped over in place; otherwise
-   * the step function to call. When what the type is applied to leads back, that is the `KK` form, which is given a
-   * function in continuation-passing style ({@link callback}); when only the type itself does, the `K` form.
+   * How to go through the type that `shape` applies: `null` for an array, which is looped over in place; the step
+   * function to call; or, for an instance that has none, that instance, to be called on the call stack
+   * ({@link onStack}). When what the type is applied to leads back, the step function is the `KK` form, which is
+   * given a function in continuation-passing style ({@link callback}); when only the type itself does, the `K` form.
    */
-  private callee(shape: Extract<Shape, { kind: 'App' }>): { name: string; kk: boolean } | null {
+  private callee(shape: Extract<Shape, { kind: 'App' }>): { name: string; kk: boolean } | { onStack: string } | null {
     const { cls, ctx } = this
     const kk = this.leads(shape.arg)
     const variant = kk ? 'KK' : 'K'
@@ -352,32 +358,84 @@ class Steps {
           ctx.import(ctx.runtime(module), `${resolved.builtin}KK`)
           return { name: `${resolved.builtin}KK.${methods[cls]}`, kk }
         }
-        throw this.opaque(shape, resolved.builtin)
+        return { onStack: this.onStack(shape, resolved) }
       }
     }
   }
 
-  /** The error for recursion that would go through an instance the generator did not write. */
-  private opaque(shape: Extract<Shape, { kind: 'App' }>, builtin: string | undefined): DeriveError {
+  /**
+   * The exception to what this class is for: recursion that goes through an instance the generator did not write,
+   * so that there is no step function to call. The instance's own method is called instead, on the call stack, with
+   * an ordinary function that comes back into the derived code by starting a run of its own ({@link reentry}); every
+   * level of the structure that goes through the instance is one such run inside another. Everything around it stays
+   * in steps.
+   *
+   * This is the only place where a part of a shape that leads back is not walked in steps, and it warns every time,
+   * which with the `strict` option is an error. Returns an expression for the instance.
+   */
+  private onStack(shape: Extract<Shape, { kind: 'App' }>, resolved: Extract<Resolved, { kind: 'instance' }>): string {
     const { cls, ctx, form } = this
     const { typeName } = ctx.d
+    const { builtin } = resolved
     const target = shape.target.typeName
     const arg = shape.arg.kind === 'Hole' || shape.arg.kind === 'Const' ? null : shape.arg.node.getText()
     const reason =
       arg == null
-        ? `${ctx.name} is the ${methods[cls]} of ${typeName} for when ${typeName} is applied to a type that recurs, or is a base functor: its f is where the recursion goes on, and the instance would call it`
-        : `it is applied to ${arg}, which ${form === 'KK' ? 'holds what the recursion goes on in' : `leads back to ${typeName}`}, and the instance would call back into the derived code for it`
+        ? `${ctx.name} is the ${methods[cls]} of ${typeName} for when ${typeName} is applied to a type that recurs, or is a base functor: its f is where the recursion goes on, and the instance calls it`
+        : `it is applied to ${arg}, which ${form === 'KK' ? 'holds what the recursion goes on in' : `leads back to ${typeName}`}, and the instance calls back into the derived code for it`
     const advice =
       builtin == null
-        ? `Remove the @instance directive so that the generator handles ${target} itself, or, if ${target} cannot be derived, use --recursion recursive.`
-        : 'Use --recursion recursive.'
-    return new DeriveError(
-      `${pathOf(shape.node, typeName)}: --recursion trampoline cannot make ${cls} stack-safe here. ` +
+        ? ` To take it off the call stack, remove the @instance directive so that the generator handles ${target} itself, if ${target} can be derived.`
+        : ''
+    ctx.warn(
+      `${pathOf(shape.node, typeName)}: --recursion trampoline does not make ${cls} stack-safe here. ` +
         `${shape.node.getText()} goes through the ${cls} instance of ${target}, ` +
         `which ${builtin == null ? 'an @instance directive supplies' : 'is built in'}; ${reason}. ` +
-        `The generator cannot see into that instance, so this recursion would stay on the call stack. ${advice}`,
+        `The generator cannot see into that instance, so this recursion stays on the call stack: a structure that is deep through ${target} can overflow it, as with --recursion recursive. ` +
+        `Everything else in ${typeName} is stack-safe.${advice}`,
       shape.node
     )
+    return resolved.expr()
+  }
+
+  /** The continuation that a run of its own ends with: `done`, which is one of those in {@link given}. */
+  private finish(value: (v: string | null) => string): K {
+    return Object.assign((v: string | null): Lines => [`return done(${value(v)})`], { cheap: true })
+  }
+
+  /**
+   * The ordinary function to hand to an instance that is called on the call stack ({@link onStack}), for what the
+   * type is applied to. Every call of it is a run of its own: of `f`, when `f` is where the recursion goes on, and
+   * otherwise of the steps that `walk` generates, which go into a local function that `before` declares. `params`
+   * are the function's parameters and their types, and `result` is the type of what it returns.
+   */
+  private reentry(
+    arg: Shape,
+    params: Array<[name: string, type: string]>,
+    result: string,
+    walk: () => Lines
+  ): { before: Lines; fn: string } {
+    const { ctx } = this
+    ctx.import(ctx.runtime('runtime/Trampoline'), 'done')
+    ctx.import(ctx.runtime('runtime/Trampoline'), 'run')
+    const names = params.map(([name]) => name).join(', ')
+    const head = params.length === 1 ? names : `(${names})`
+    if (arg.kind === 'Hole') return { before: [], fn: `${head} => run(f(${names}, done<${result}>))` }
+
+    const t = ctx.local('t')
+    const bounce = `Bounce<${result}>`
+    const outer = { bounce: this.bounce, acc: this.acc }
+    this.bounce = bounce
+    try {
+      const typed = params.map(([name, type]) => `${name}: ${type}`).join(', ')
+      return {
+        before: [`const ${t} = (${typed}): ${bounce} => {`, ...indent(walk()), '}'],
+        fn: `${head} => run(${t}(${names}))`
+      }
+    } finally {
+      this.bounce = outer.bounce
+      this.acc = outer.acc
+    }
   }
 
   /**
@@ -646,6 +704,18 @@ class Steps {
 
       case 'App': {
         const callee = this.callee(shape)
+        if (callee != null && 'onStack' in callee) {
+          const [input, output] = this.types(shape.arg)
+          const y = ctx.local('x')
+          const { before, fn } = this.reentry(shape.arg, [[y, input]], output, () =>
+            this.map(
+              shape.arg,
+              y,
+              this.finish(v => v ?? y)
+            )
+          )
+          return [...before, ...k(`${callee.onStack}.map(${x}, ${fn})`, false)]
+        }
         if (callee != null) {
           const v = ctx.local('v')
           const fn = callee.kk ? this.callback(shape.arg) : [this.plain(shape.arg, rec => rec.mapper(shape.arg))]
@@ -759,6 +829,23 @@ class Steps {
 
       case 'App': {
         const callee = this.callee(shape)
+        if (callee != null && 'onStack' in callee) {
+          const b = ctx.local('b')
+          const y = ctx.local('x')
+          const params: Array<[string, string]> = [
+            [b, rec.B],
+            [y, this.types(shape.arg)[0]]
+          ]
+          const { before, fn } = this.reentry(shape.arg, params, rec.B, () => {
+            this.acc = b
+            const end = Object.assign(
+              this.finish(() => b),
+              { final: 'done' }
+            )
+            return this.reduce(shape.arg, y, end)
+          })
+          return [...before, `${acc} = ${callee.onStack}.reduce(${x}, ${acc}, ${fn})`, ...k(null, false)]
+        }
         if (callee != null) {
           const fn = callee.kk ? this.callback(shape.arg) : this.plain(shape.arg, rec => rec.reducer(shape.arg))
           return this.call(callee.name, [x, acc], fn, then())
@@ -959,6 +1046,19 @@ class Steps {
       case 'App': {
         const result = rec.outText(shape.node)
         const callee = this.callee(shape)
+        if (callee != null && 'onStack' in callee) {
+          const [input, output] = this.types(shape.arg)
+          const y = ctx.local('x')
+          const { before, fn } = this.reentry(shape.arg, [[y, input]], rec.kind(output), () =>
+            this.traverse(
+              shape.arg,
+              y,
+              null,
+              this.finish(e => e ?? rec.of(output, y))
+            )
+          )
+          return [...before, ...k(exact(`${callee.onStack}.traverse(F)(${x}, ${fn})`), false)]
+        }
         if (callee != null) {
           const v = ctx.local('v')
           const fn = callee.kk ? this.callback(shape.arg) : [this.plain(shape.arg, rec => rec.traverser(shape))]

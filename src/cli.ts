@@ -25,6 +25,7 @@ Options:
   --recursion <how>          How the derived functions and the recursion schemes recurse: recursive, on the call
                              stack (default), or trampoline, which is stack-safe on deep structures
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
+  --strict                   Treat warnings as errors: write nothing and exit with status 1
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 `
 
@@ -41,6 +42,7 @@ export function main(argv = process.argv.slice(2)): void {
       out: { type: 'string' },
       recursion: { type: 'string' },
       runtime: { type: 'string' },
+      strict: { type: 'boolean' },
       tsconfig: { type: 'string' }
     }
   })
@@ -68,6 +70,7 @@ export function main(argv = process.argv.slice(2)): void {
       out: values.out,
       // Checked by deriveFiles, which names the modes there are.
       recursion: values.recursion as Recursion | undefined,
+      strict: values.strict,
       tsConfigFilePath: values.tsconfig
     })
   } catch (error) {
@@ -76,6 +79,10 @@ export function main(argv = process.argv.slice(2)): void {
     process.exitCode = 1
     return
   }
+
+  // Two outputs can hold code for the same place in a source, and then both warn about it.
+  const warnings = new Set(results.flatMap(result => result.warnings.map(warning => warning.message)))
+  for (const warning of warnings) process.stderr.write(`effect-derive: warning: ${warning}\n`)
 
   for (const result of results) {
     const relative = path.relative(process.cwd(), result.path)

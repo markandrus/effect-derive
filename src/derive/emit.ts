@@ -54,6 +54,8 @@ export interface EmitOptions {
   }
   /** Generates the bodies of `map`, `reduce` and `traverse`. */
   backend: Backend
+  /** Throw a warning instead of collecting it. */
+  strict?: boolean
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -99,6 +101,8 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
 
 export class Emitter {
   readonly out = new Out()
+  /** What the backend warned about, once for each message. With the `strict` option there are none: they are thrown. */
+  readonly warnings: Array<DeriveError> = []
   private readonly done = new Set<string>()
   private readonly virtual = new Set<SourceFile>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
@@ -114,6 +118,11 @@ export class Emitter {
   /** Remove the scratch source files that base functors are analysed in. */
   dispose(project: Project): void {
     for (const sourceFile of this.virtual) project.removeSourceFile(sourceFile)
+  }
+
+  private warn(warning: DeriveError): void {
+    if (this.options.strict) throw warning
+    if (!this.warnings.some(earlier => earlier.message === warning.message)) this.warnings.push(warning)
   }
 
   // Imports -----------------------------------------------------------------------------------------------------------
@@ -333,7 +342,8 @@ export class Emitter {
       ensure: (cls, other, variant) => this.ensureFunction(cls, other, variant),
       declare: other => this.out.declare(other, 'value', false),
       import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
-      runtime: module => this.runtime(module)
+      runtime: module => this.runtime(module),
+      warn: (message, node) => this.warn(new DeriveError(message, node))
     }
   }
 
@@ -457,7 +467,7 @@ export class Emitter {
     const classes = new Set<Class>(['Covariant'])
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
-      // What it asks of other files counts only if it succeeds.
+      // What it asks of other files, and what it warns about, counts only if it succeeds.
       const asked: Array<Parameters<NonNullable<EmitOptions['demands']>['add']>> = []
       const outer = this.options.demands
       const demands: EmitOptions['demands'] = outer && {
@@ -475,6 +485,7 @@ export class Emitter {
       }
       classes.add(cls)
       for (const args of asked) this.options.demands?.add(...args)
+      for (const warning of trial.warnings) this.warn(warning)
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
       for (const [object, { owner, members }] of trial.objects) {

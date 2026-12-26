@@ -6,7 +6,8 @@ publishing.
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts and example/lax, and example/trampoline from the same sources
+pnpm generate    # regenerate example/*.derived.ts and example/lax, and example/trampoline from the same sources;
+                 # the warnings about example/Parcel.ts in trampoline mode are expected
 pnpm generate:check   # the same commands with --check: fails when a checked-in output is missing or stale
 pnpm typecheck   # src, example and test
 pnpm test
@@ -124,8 +125,9 @@ fresh type parameter and local variable names; the text of a type as written
 (`inText`) and with the hole replaced (`outText`); `resolve`, which says
 whether a referenced type is an instance object or one of the file's own
 types; `ensure`, which has the function of such a type generated and returns
-its name; `declare`, to reserve the name of a further private function; and
-`import` and `runtime` for imports. Everything else, including the names and
+its name; `declare`, to reserve the name of a further private function;
+`import` and `runtime` for imports; and `warn`, for a warning about the
+generated code. Everything else, including the names and
 types of what a file exports, is the emitter's and is the same for every
 backend.
 
@@ -169,9 +171,28 @@ used for a part of a shape that cannot lead back to the function being
 generated.** `Steps.leads` decides that (the type itself, a type that reaches
 it, in this file or another, and in `KK` form the hole), and every use of the
 recursive generator goes through `Steps.plain`, which throws an internal
-error for a part that leads back. A part that leads back and cannot be
-written in steps, which today means it goes through an `@instance`, is a
-`DeriveError` (`Steps.opaque`). There is no third case, and no fallback.
+error for a part that leads back.
+
+There is one exception, and it is a case of its own in the code, not a gap in
+that check: a part that leads back and cannot be written in steps, which
+today means it goes through an `@instance`. `Steps.callee` returns
+`{ onStack }` for it, from `Steps.onStack`, which is the only place that
+decides this and which warns every time (`ctx.warn`). The three walks then
+call the instance's own method with an ordinary function from
+`Steps.reentry`: one that starts a run of its own, of `f` in `KK` form and
+otherwise of steps generated for what the type is applied to. None of that
+text comes from the recursive generator, and none of it goes through
+`Steps.plain`. The recursion is on the call stack at that place and nowhere
+else. There is no silent fallback: code that does not go through
+`Steps.plain` or `Steps.onStack` for a part that leads back is a bug.
+
+Warnings are collected by the emitter (`Emitter.warnings`, one for each
+message) and returned with a file's output; with the `strict` option the
+emitter throws them instead, as the `DeriveError` they are. A base functor's
+trial emitter hands its warnings on only when the trial succeeds, like its
+demands. `deriveSourceFiles` returns the warnings of the last time round its
+loop, so generating a file again does not repeat them, and the command line
+prints each message once for a run.
 
 Things in `trampoline.ts` that are easy to get wrong:
 
@@ -210,8 +231,9 @@ shape that need no special treatment. Then add it to `backends` in
 look names up, and extend `pnpm generate` and `generate:check`, the `runs` in
 `test/derive.ts` and `test/example/derived.ts` so that the examples are
 generated and tested in the new mode. A backend must not handle a shape by
-silently doing something that has other properties than it advertises; throw
-a `DeriveError` for what it cannot do.
+silently doing something that has other properties than it advertises: throw
+a `DeriveError` for what it cannot do, and call `ctx.warn` where the code it
+generates is correct but falls short of what the mode promises.
 
 # Adding a kind of field
 
@@ -238,7 +260,8 @@ A type that only needs an instance, not new syntax, is a smaller change: an
 entry in `builtins` in `emit.ts` and a module in `src/instances`. For
 trampoline mode the module also needs a `KK` object like `OptionKK`, listed
 in `builtinKK` in `backend/trampoline.ts`; without one, a type that recurs
-through the new instance is rejected in that mode.
+through the new instance does so on the call stack in that mode, with a
+warning.
 
 Things that could be added this way:
 
@@ -293,7 +316,8 @@ see `docs/ideas.md`), not by a new kind of field.
   trampoline mode handles structures on which recursive mode throws a
   RangeError, one for every way a type gets back to itself; that the call
   stack is no deeper for a larger structure; and the cases that stay on the
-  call stack, each with a test that shows it.
+  call stack, each with a test that shows it, among them recursion through an
+  `@instance` (`example/Parcel.ts`), which the generator warns about.
 - `test/typeclass`: the runtime on hand-written instances, independent of the
   generator.
 

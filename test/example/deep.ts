@@ -6,6 +6,7 @@ import { describe, test } from 'node:test'
 import type { Kind, TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 
+import { Box } from '../../example/Box.ts'
 import type { Even, Odd } from '../../example/EvenOdd.ts'
 import type { Expr } from '../../example/Expr.ts'
 import type { Tree } from '../../example/Forest.ts'
@@ -13,6 +14,7 @@ import type { Json, Nested } from '../../example/Json.ts'
 import type { Knot } from '../../example/Knot.ts'
 import type { List } from '../../example/List.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
+import type { Parcel } from '../../example/Parcel.ts'
 import type { Ping } from '../../example/Ping.ts'
 import type { Pong } from '../../example/Pong.ts'
 import type { Sparse } from '../../example/Sparse.ts'
@@ -109,6 +111,28 @@ const chain3: Chain<number> = {
     ['a', link(6)]
   ]),
   other: Option.some({ ...link(7), named: { only: link(8) } })
+}
+
+/** The end of a Parcel: nothing in any of its three recursive positions. */
+const parcel = (label: number): Parcel<number> => ({ label, inside: null, padded: null, next: null })
+
+/** `depth` parcels above an end, each holding the next one in the same position. Box is a class with an `@instance`. */
+function parcels(position: 'a Box' | 'a generic type that holds a Box' | 'the type itself', depth: number): Parcel<number> {
+  let acc = parcel(depth)
+  for (let level = depth - 1; level >= 0; level--) {
+    if (position === 'a Box') acc = { ...parcel(level), inside: new Box(acc) }
+    else if (position === 'a generic type that holds a Box') acc = { ...parcel(level), padded: { layers: level, content: new Box(acc) } }
+    else acc = { ...parcel(level), next: acc }
+  }
+  return acc
+}
+
+/** A Parcel with something in all three positions, and more inside each of those. */
+const parcel3: Parcel<number> = {
+  label: 0,
+  inside: new Box({ ...parcel(1), inside: new Box(parcel(2)), next: parcel(3) }),
+  padded: { layers: 2, content: new Box({ ...parcel(4), padded: { layers: 1, content: new Box(parcel(5)) }, next: parcel(6) }) },
+  next: { ...parcel(7), inside: new Box(parcel(8)), padded: { layers: 1, content: new Box(parcel(9)) } }
 }
 
 function listOf<A>(items: ReadonlyArray<A>): List<A> {
@@ -340,7 +364,11 @@ const traces: Record<string, (derived: Derived) => unknown> = {
   'Tree, recursion through the List of another file': derived => trace(derived.TreeInstances, { label: 0, children: listOf([tree(2), bush(3), tree(0)]) }),
   'TreeF, its base functor': derived => trace(derived.TreeFInstances, { label: 'a', children: list(3) }),
   'Ping and Pong, which recur through each other from two files': derived => trace(derived.PingInstances, pingPong(3)),
-  'Pong, entered from the other side': derived => trace(derived.PongInstances, { type: 'Pong', value: 0, next: pingPong(2) })
+  'Pong, entered from the other side': derived => trace(derived.PongInstances, { type: 'Pong', value: 0, next: pingPong(2) }),
+  // Where trampoline mode calls an instance it was given on the call stack, with a function that starts a run.
+  'Parcel, recursion through an @instance, a generic type that holds one, and the type itself at once': derived => trace(derived.ParcelInstances, parcel3),
+  'Parcel, through the @instance alone': derived => trace(derived.ParcelInstances, parcels('a Box', 4)),
+  'Parcel, through the generic type that holds one alone': derived => trace(derived.ParcelInstances, parcels('a generic type that holds a Box', 4))
 }
 
 describe('the two modes make the same calls in the same order, with the same results', () => {
@@ -364,6 +392,10 @@ describe('laws, for the type in every kind of position', () => {
       checkLaws(modes[mode].TreeInstances, { label: 0, children: listOf([tree(2), bush(3), tree(0)]) })
       checkLaws(modes[mode].PingInstances, pingPong(3))
       checkLaws(modes[mode].PongInstances, { type: 'Pong', value: 0, next: pingPong(2) })
+    })
+    test(`Parcel, which recurs through an @instance: ${mode}`, () => {
+      checkLaws(modes[mode].ParcelInstances, parcel3)
+      checkLaws(modes[mode].ParcelInstances, parcel(0))
     })
   }
 
@@ -920,6 +952,30 @@ const EvalMonad: Monad<EvalTypeLambda> = makeMonad<EvalTypeLambda>(
 
 describe('what trampoline mode does not take off the call stack', () => {
   const { ListInstances, ListFInstances, LazyListInstances } = modes.trampoline
+
+  test('recursion through an @instance, which the generator warns about, is as deep as the structure is through it', () => {
+    const { Covariant, Foldable, Traversable } = modes.trampoline.ParcelInstances
+    const count = (n: number): number => n + 1
+    for (const position of ['a Box', 'a generic type that holds a Box'] as const) {
+      // Every level is a call of Box's method, and inside it a run of its own.
+      const deep = parcels(position, 100_000)
+      assert.throws(() => Covariant.map(deep, box), RangeError, position)
+      assert.throws(() => Foldable.reduce(deep, 0, count), RangeError, position)
+      assert.throws(() => Traversable.traverse(IdentityApplicative)(deep, box), RangeError, position)
+      const shallow = parcels(position, 100)
+      assert.strictEqual(Foldable.reduce(Covariant.map(shallow, box), 0, count), 101)
+    }
+    // The same type through its own field, which is in steps like any other: only the one place is on the call stack.
+    checkDeep(modes.trampoline.ParcelInstances, parcels('the type itself', 200_000), 200_001)
+    assert.throws(
+      () => checkDeep(modes.recursive.ParcelInstances, parcels('the type itself', 200_000), 200_001),
+      RangeError
+    )
+    // Wide through Box and deep through the type itself: each Box is one run, which ends before the next level.
+    let mixed = parcel(200_000)
+    for (let level = 199_999; level >= 0; level--) mixed = { ...parcel(level), inside: new Box(parcel(-1)), next: mixed }
+    assert.strictEqual(Foldable.reduce(Covariant.map(mixed, box), 0, count), 400_001)
+  })
 
   test('traverse puts a value of the applicative together in steps; running a lazy one is up to the applicative', () => {
     const traverse = ListInstances.Traversable.traverse

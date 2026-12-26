@@ -21,7 +21,8 @@ export interface Backend {
    * - Traversable: `(F)`, returning a function of `(self, f)`
    *
    * It may be followed by other functions it needs, whose names it reserves with `ctx.declare`. For a shape it
-   * cannot handle it throws a DeriveError; it never falls back to something with other properties without saying so.
+   * cannot handle it throws a DeriveError. It never falls back to something with other properties without saying so:
+   * where the code it generates falls short of what the backend is for, it says where and why with `ctx.warn`.
    *
    * A backend may also generate a function in other variants, which it asks for by name with `ctx.ensure` and
    * `Derived.variant`; `ctx.variant` then says which one this call is for, and the parameters are the backend's own
@@ -72,6 +73,11 @@ export interface Context {
   import(module: string, name: string, typeOnly?: boolean): void
   /** The module specifier of a module of this package's runtime, for example of `typeclass/Applicative`. */
   runtime(module: string): string
+  /**
+   * Report something about the generated code that its user should know, at `node`. The run goes on and returns the
+   * warning with the output, unless the `strict` option is set: then this throws it, as a DeriveError.
+   */
+  warn(message: string, node: Node): void
 }
 
 export type Resolved =

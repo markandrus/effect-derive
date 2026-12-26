@@ -89,7 +89,8 @@ structures" in the README, and "Backends" in CONTRIBUTING.md). What is left:
   ChainRec, and a variant of the scheme that takes it.
 - An interface for `@instance` types. An instance that offered `KK` forms of
   its methods, the way `OptionKK` does, could have recursion go through it in
-  trampoline mode, where today that is an error. It would be a second
+  trampoline mode without the call stack, where today it is called on the
+  call stack, with a warning (an error with `--strict`). It would be a second
   directive, or further optional members on the instance.
 - Choosing the mode per type, with a directive, instead of per run.
 

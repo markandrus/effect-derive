@@ -37,6 +37,11 @@ export interface Options {
    */
   recursion?: Recursion | Backend
   /**
+   * Treat warnings as errors: throw the first as a DeriveError instead of returning it with the output. The default
+   * is false.
+   */
+  strict?: boolean
+  /**
    * The source files derived in the same run, with the same options. When a field refers to a type that one of them
    * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
    * instances from that file's output instead of deriving a private helper. {@link deriveFiles} sets this itself.
@@ -188,33 +193,45 @@ function importExtensionOf(sourceFile: SourceFile): string {
   return first == null ? '.ts' : (/\.[jt]s$/.exec(first)?.[0] ?? '')
 }
 
+/** What is generated for one source file. */
+export interface Output {
+  /** The text of the derived file. */
+  contents: string
+  /**
+   * What the generated code falls short in, each with the place in the source that it is about at the end of its
+   * message. They are not thrown, unless the `strict` option is set; then this is empty.
+   */
+  warnings: Array<DeriveError>
+}
+
 /**
- * Generate the contents of the derived file for every `@derive` directive in a source file, or `null` when the file
- * has none. With `options.files`, it is what the file gets in a run over those files.
+ * Generate the derived file for every `@derive` directive in a source file, or `null` when the file has none. With
+ * `options.files`, it is what the file gets in a run over those files.
  */
-export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}): string | null {
+export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}): Output | null {
   const files = [...new Set([...(options.files ?? []), sourceFile])]
   return deriveSourceFiles(files, options)[files.indexOf(sourceFile)]
 }
 
 /**
- * Generate the contents of the derived file of each source file, or `null` for one without a `@derive` directive.
- * The files are derived again for as long as one of them asks another to export something more; that only happens
- * for a backend with variants, and what is asked for only grows, so it ends.
+ * Generate the derived file of each source file, or `null` for one without a `@derive` directive. The files are
+ * derived again for as long as one of them asks another to export something more; that only happens for a backend
+ * with variants, and what is asked for only grows, so it ends. The warnings are those of the last time round, which
+ * is the one whose output is returned.
  */
-export function deriveSourceFiles(sourceFiles: ReadonlyArray<SourceFile>, options: Options = {}): Array<string | null> {
+export function deriveSourceFiles(sourceFiles: ReadonlyArray<SourceFile>, options: Options = {}): Array<Output | null> {
   const demands = new Demands()
   const reuse = options.files != null
   for (;;) {
     const before = demands.size
-    const contents = sourceFiles.map(sourceFile =>
+    const outputs = sourceFiles.map(sourceFile =>
       deriveOne(sourceFile, { ...options, files: reuse ? sourceFiles : undefined }, demands)
     )
-    if (demands.size === before) return contents
+    if (demands.size === before) return outputs
   }
 }
 
-function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): string | null {
+function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): Output | null {
   const decls: Array<Decl> = [...sourceFile.getTypeAliases(), ...sourceFile.getInterfaces()].sort(
     (a, b) => a.getStart() - b.getStart()
   )
@@ -233,6 +250,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): 
     importExtension: options.importExtension ?? importExtensionOf(sourceFile),
     defaultHole: options.defaultHole ?? 'last',
     backend: backendFor(options.recursion),
+    strict: options.strict,
     demands,
     exported: (decl, holeIndex, cls) => {
       if (!files.has(decl.getSourceFile())) return undefined
@@ -271,7 +289,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): 
     emitter.dispose(project)
   }
 
-  return emitter.out.toString()
+  return { contents: emitter.out.toString(), warnings: emitter.warnings }
 }
 
 /** A project that resolves the imports of the files added to it. */
@@ -291,20 +309,20 @@ export function createProject(tsConfigFilePath?: string): Project {
   })
 }
 
-/** Derive for files on disk. Returns the path and contents of each file to write. */
+/** Derive for files on disk. Returns the path and contents of each file to write, and the warnings about it. */
 export function deriveFiles(
   filePaths: Array<string>,
   options: Options & { tsConfigFilePath?: string } = {}
-): Array<{ path: string; contents: string }> {
+): Array<{ path: string } & Output> {
   const project = createProject(options.tsConfigFilePath)
   const sourceFiles = filePaths
     .filter(filePath => !isOutput(filePath, options.out))
     .map(filePath => project.addSourceFileAtPath(path.resolve(filePath)))
   project.resolveSourceFileDependencies()
 
-  const contents = deriveSourceFiles(sourceFiles, { ...options, files: sourceFiles })
+  const outputs = deriveSourceFiles(sourceFiles, { ...options, files: sourceFiles })
   return sourceFiles.flatMap((sourceFile, i) => {
-    const text = contents[i]
-    return text == null ? [] : [{ path: outputPath(sourceFile.getFilePath(), options.out), contents: text }]
+    const output = outputs[i]
+    return output == null ? [] : [{ path: outputPath(sourceFile.getFilePath(), options.out), ...output }]
   })
 }

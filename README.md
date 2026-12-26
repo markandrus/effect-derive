@@ -658,21 +658,41 @@ An instance written by hand, without that member, works as before, by
 recursion.
 
 To be reached without the call stack, a type's functions have to be generated
-by this tool. Where the recursion would go through an instance that an
+by this tool. Where the recursion goes through an instance that an
 `@instance` directive supplies, the generator cannot see what that instance
-does with the function it is handed, and it stops with an error that names
-the field instead of generating code that is stack-safe only in part:
+does with the function it is handed. It generates the code all the same, and
+prints a warning that names the field:
 
 ```
-Foo.next: --recursion trampoline cannot make Covariant stack-safe here. Bag<Foo<A>> goes through the Covariant
-instance of Bag, which an @instance directive supplies; it is applied to Foo<A>, which leads back to Foo, and the
-instance would call back into the derived code for it. ...
+effect-derive: warning: Foo.next: --recursion trampoline does not make Covariant stack-safe here. Bag<Foo<A>> goes
+through the Covariant instance of Bag, which an @instance directive supplies; it is applied to Foo<A>, which leads
+back to Foo, and the instance calls back into the derived code for it. The generator cannot see into that instance,
+so this recursion stays on the call stack: a structure that is deep through Bag can overflow it, as with --recursion
+recursive. Everything else in Foo is stack-safe. To take it off the call stack, remove the @instance directive so
+that the generator handles Bag itself, if Bag can be derived.
+    at /path/to/Foo.ts:3
 ```
+
+At that one place the generated code calls the instance's own `map`, `reduce`
+or `traverse`, with an ordinary function that comes back into the derived
+code by starting a run of its own. The results and the order of the calls are
+those of recursive mode, and so is the use of the call stack there: every
+level of the structure that goes through `Bag` is a call inside the one
+before. Everything else in the type, and in the types around it, is in steps
+as usual. [example/Parcel.ts](example/Parcel.ts) is such a type, with a field
+of its own type next to the one inside a `Box`:
+[test/example/deep.ts](test/example/deep.ts) overflows the call stack through
+the second and goes 200,000 levels deep through the first.
+
+With `--strict` a warning is an error: the tool writes nothing and exits with
+status 1. Use it where the output must be stack-safe throughout, and in CI.
 
 An `@instance` type applied to the type parameter alone, or to a type that
-does not lead back (`Bag<A>`, `Bag<Other<A>>`), is fine: it is called as in
-recursive mode. A base functor with such a type around a recursive position
-(`kids: Bag<Tree>`) is rejected in the same way.
+does not lead back (`Bag<A>`, `Bag<Other<A>>`), needs no warning: it is called
+as in recursive mode, and nothing comes back through it. A base functor with
+such a type around a recursive position (`kids: Bag<Tree>`) is warned about in
+the same way, and a recursion scheme over it uses the call stack at that
+position.
 
 When another file of the run needs a type's continuation-passing functions,
 the output for the type's own file exports them, as `mapList_KK` or
@@ -681,6 +701,8 @@ interface.
 
 ### What still uses the call stack
 
+- **Recursion through an `@instance`**, as described above. The generator
+  warns about each such place, and `--strict` makes the warning an error.
 - **Running what `traverse` built.** `traverse` and `cataM` build the
   applicative's value without growing the stack, and for an applicative whose
   values are data (Option, Either, arrays) that is all there is. An
@@ -741,6 +763,7 @@ Options:
   --recursion <how>          How the derived functions and the recursion schemes recurse: recursive, on the call
                              stack (default), or trampoline, which is stack-safe on deep structures
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
+  --strict                   Treat warnings as errors: write nothing and exit with status 1
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 ```
 
@@ -774,6 +797,12 @@ every file of the run. Give the tool all your files at once in this mode: a
 type that recurs through a type of another file needs that file's output to
 export more than it otherwise would.
 
+**Warnings.** Where the generated code falls short of what was asked for,
+which today means recursion that `--recursion trampoline` has to leave on the
+call stack, the tool prints a line starting `effect-derive: warning:` to
+standard error, writes its output and exits with status 0. `--strict` turns
+every warning into an error.
+
 **Unlawful positions.** `--lax` is off by default; see
 [A hole that shares its position](#a-hole-that-shares-its-position) for what
 it accepts and what that costs. It applies to every file of the run, so keep
@@ -784,8 +813,11 @@ The same is available as a function, `deriveFiles(paths, options)`, and for
 one ts-morph source file at a time as `deriveSourceFile(sourceFile, options)`.
 The latter imports instances from other files only when they are passed as
 `options.files`; `deriveSourceFiles(sourceFiles, options)` derives for
-several at once. The options are those of the command line, in camel case
-(`lax`, `defaultHole`, `importExtension`). `recursion` also accepts an object
+several at once. Each output is an object with the text of the file as
+`contents` and its `warnings`, a list of `DeriveError`s that were not thrown;
+`deriveFiles` adds the `path` to write to, and a source file without a
+`@derive` directive gives `null`. The options are those of the command line,
+in camel case (`lax`, `defaultHole`, `importExtension`, `strict`). `recursion` also accepts an object
 in place of a name: a backend of your own, which is given each type's shape
 and returns the text of its function (see `Backend` in
 [CONTRIBUTING.md](CONTRIBUTING.md#backends)).
@@ -797,9 +829,10 @@ Limitations
   thousand levels deep overflows. `--recursion trampoline` generates
   stack-safe code, at a cost in speed; see
   [Deep structures](#deep-structures) for what still uses the call stack.
-- With `--recursion trampoline`, a type cannot recur through a type whose
-  instance an `@instance` directive supplies; that is an error. `anaM` is not
-  stack-safe in either mode.
+- With `--recursion trampoline`, recursion through a type whose instance an
+  `@instance` directive supplies stays on the call stack. The tool warns
+  about each such place; `--strict` makes that an error, which is what to use
+  in CI. `anaM` is not stack-safe in either mode.
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
   is by GHC.
 - A hole in a function parameter is rejected: there is no Contravariant,
