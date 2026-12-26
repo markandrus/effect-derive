@@ -5,6 +5,8 @@
 //                             node bench/run.ts --no-gc             (child processes, but no forced GC between samples)
 //                             node bench/run.ts --samples=31
 //
+//                             node bench/run.ts --filter=gen-       (only the generated code of the two modes)
+//
 // A "group" is one operation on one input; its variants are timed in the same process, round-robin, so that drift
 // (thermal, GC state, background load) lands on all of them alike. Groups are isolated from each other in separate
 // processes so that the type feedback V8 collects in one group does not change the code it generates for the next.
@@ -13,10 +15,18 @@ import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 
+import * as recursiveExpr from '../example/Expr.derived.ts'
+import * as recursiveList from '../example/List.derived.ts'
+import * as trampolineExpr from '../example/trampoline/Expr.derived.ts'
+import * as trampolineList from '../example/trampoline/List.derived.ts'
+import type { Applicative as DerivedApplicative } from '../src/typeclass/Applicative.ts'
+import { cata } from '../src/typeclass/Recursive.ts'
 import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList, measureExpr } from './data.ts'
 import {
   IdentityApplicative,
+  type IdentityTypeLambda,
   OptionApplicative,
+  type OptionTypeLambda,
   arrayMapInstance,
   arrayMapLoopPrealloc,
   arrayMapLoopPush,
@@ -170,6 +180,123 @@ function exprGroups(
   ]
 }
 
+// The generated code of the two --recursion modes, as checked in under example/, called through the instance objects
+// as a user calls it. The hand-written (b) and (c) are timed in the same group, to see what generating costs. Every
+// variant gets this file's applicatives, whose `map` is a plain function; the generated code only calls it data-first.
+const identity = IdentityApplicative as unknown as DerivedApplicative<IdentityTypeLambda>
+const option = OptionApplicative as unknown as DerivedApplicative<OptionTypeLambda>
+
+const GR = 'generated, recursive'
+const GT = 'generated, trampoline'
+const HB = 'hand-written (b) explicit stack'
+const HC = 'hand-written (c) trampoline'
+
+function generatedListGroups(n: number, stackMb?: number): Array<Group> {
+  const [rec, tramp] = [recursiveList, trampolineList].map(m => m.ListInstances)
+  const hand = listGroups(n, stackMb)
+  const variants = (xs: ReturnType<typeof buildList>): Array<ReadonlyArray<Variant>> => [
+    [
+      [GR, () => rec.Covariant.map(xs, inc)],
+      [GT, () => tramp.Covariant.map(xs, inc)],
+      [HB, () => mapListStack(xs, inc)],
+      [HC, () => mapListTramp(xs, inc)]
+    ],
+    [
+      [GR, () => rec.Foldable.reduce(xs, 0, add)],
+      [GT, () => tramp.Foldable.reduce(xs, 0, add)],
+      [HB, () => reduceListStack(xs, 0, add)],
+      [HC, () => reduceListTramp(xs, 0, add)]
+    ],
+    [
+      [GR, () => rec.Traversable.traverse(identity)(xs, inc)],
+      [GT, () => tramp.Traversable.traverse(identity)(xs, inc)],
+      [HB, () => traverseListStack(IdentityApplicative)(xs, inc)],
+      [HC, () => traverseListTramp(IdentityApplicative)(xs, inc)]
+    ],
+    [
+      [GR, () => rec.Traversable.traverse(option)(xs, incSome)],
+      [GT, () => tramp.Traversable.traverse(option)(xs, incSome)],
+      [HB, () => traverseListStack(OptionApplicative)(xs, incSome)],
+      [HC, () => traverseListTramp(OptionApplicative)(xs, incSome)]
+    ]
+  ]
+  return hand.map((group, op) => ({
+    ...group,
+    id: `gen-${group.id}`,
+    title: `Generated: ${group.title}`,
+    setup: () => ({ units: n, variants: variants(buildList(n))[op] })
+  }))
+}
+
+/** `cata` over a List, summing it: the scheme recurses in recursive mode and runs on the trampoline in the other. */
+function generatedCataGroup(n: number, stackMb?: number): Group {
+  const sum = (layer: recursiveList.ListF<number, number>): number =>
+    layer.type === 'Nil' ? 0 : layer.head + layer.tail
+  const recursive = cata(recursiveList.ListInstances.Recursive<number>())(sum)
+  const trampoline = cata(trampolineList.ListInstances.Recursive<number>())(sum)
+  return {
+    id: `gen-list-cata-${n}${stackMb === undefined ? '' : `-stack${stackMb}`}`,
+    title: `Generated: List cata (sum), n=${n.toLocaleString('en-US')}${stackMb === undefined ? '' : ` [${stackMb} MB stack]`}`,
+    stackMb,
+    setup: () => {
+      const xs = buildList(n)
+      return {
+        units: n,
+        variants: [
+          [GR, () => recursive(xs)],
+          [GT, () => trampoline(xs)],
+          ['generated, trampoline: reduce, for scale', () => trampolineList.ListInstances.Foldable.reduce(xs, 0, add)]
+        ]
+      }
+    }
+  }
+}
+
+function generatedExprGroups(
+  shape: string,
+  label: string,
+  build: () => ReturnType<typeof buildDeepExpr>,
+  stackMb?: number
+): Array<Group> {
+  const [rec, tramp] = [recursiveExpr, trampolineExpr].map(m => m.ExprInstances)
+  const hand = exprGroups(shape, label, build, stackMb)
+  const variants = (e: ReturnType<typeof buildDeepExpr>): Array<ReadonlyArray<Variant>> => [
+    [
+      [GR, () => rec.Covariant.map(e, inc)],
+      [GT, () => tramp.Covariant.map(e, inc)],
+      [HB, () => mapExprStack(e, inc)],
+      [HC, () => mapExprTramp(e, inc)]
+    ],
+    [
+      [GR, () => rec.Foldable.reduce(e, 0, add)],
+      [GT, () => tramp.Foldable.reduce(e, 0, add)],
+      [HB, () => reduceExprStack(e, 0, add)],
+      [HC, () => reduceExprTramp(e, 0, add)]
+    ],
+    [
+      [GR, () => rec.Traversable.traverse(identity)(e, inc)],
+      [GT, () => tramp.Traversable.traverse(identity)(e, inc)],
+      [HB, () => traverseExprStack(IdentityApplicative)(e, inc)],
+      [HC, () => traverseExprTramp(IdentityApplicative)(e, inc)]
+    ],
+    [
+      [GR, () => rec.Traversable.traverse(option)(e, incSome)],
+      [GT, () => tramp.Traversable.traverse(option)(e, incSome)],
+      [HB, () => traverseExprStack(OptionApplicative)(e, incSome)],
+      [HC, () => traverseExprTramp(OptionApplicative)(e, incSome)]
+    ]
+  ]
+  return hand.map((group, op) => ({
+    ...group,
+    id: `gen-${group.id}`,
+    title: `Generated: ${group.title}`,
+    setup: () => {
+      const e = build()
+      return { ...group.setup(), variants: variants(e)[op] }
+    }
+  }))
+}
+
 function arrayGroup(arrays: number, length: number): Group {
   return {
     id: `array-map-${arrays}x${length}`,
@@ -216,7 +343,28 @@ const groups: ReadonlyArray<Group> = [
   ...exprGroups('deep-200k', 'deep and narrow, spine depth 200,000', () => buildDeepExpr(200_000), BIG_STACK_MB),
   arrayGroup(25_000, 4),
   arrayGroup(100, 1_000),
-  arrayGroup(1, 100_000)
+  arrayGroup(1, 100_000),
+  ...generatedListGroups(10),
+  ...generatedListGroups(1_000),
+  ...generatedListGroups(100_000),
+  ...generatedListGroups(1_000_000),
+  ...generatedListGroups(100_000, BIG_STACK_MB),
+  ...generatedListGroups(1_000_000, BIG_STACK_MB),
+  generatedCataGroup(10),
+  generatedCataGroup(1_000),
+  generatedCataGroup(100_000),
+  generatedCataGroup(1_000_000),
+  generatedCataGroup(1_000_000, BIG_STACK_MB),
+  ...generatedExprGroups('balanced-1k', 'balanced, ~1,000 nodes', () => buildBalancedExpr(1_000, 11)),
+  ...generatedExprGroups('balanced-100k', 'balanced, ~100,000 nodes', () => buildBalancedExpr(100_000, 12)),
+  ...generatedExprGroups('deep-2k', 'deep and narrow, spine depth 2,000', () => buildDeepExpr(2_000)),
+  ...generatedExprGroups('deep-200k', 'deep and narrow, spine depth 200,000', () => buildDeepExpr(200_000)),
+  ...generatedExprGroups(
+    'deep-200k',
+    'deep and narrow, spine depth 200,000',
+    () => buildDeepExpr(200_000),
+    BIG_STACK_MB
+  )
 ]
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -373,7 +521,7 @@ function report(result: GroupResult, samples: number): string {
   const body = lines
     .map(line => line.map((cell, c) => (c === 0 ? cell.padEnd(widths[c]) : cell.padStart(widths[c]))).join('  '))
     .map(line => '  ' + line.trimEnd())
-  const unit = result.id.startsWith('list') || result.id.startsWith('array') ? 'element' : 'node'
+  const unit = /^(gen-)?(list|array)/.test(result.id) ? 'element' : 'node'
   const header = `${result.title}   (ns per ${unit}, ${samples} samples${result.note ? '; ' + result.note : ''})`
   return [header, ...body].join('\n')
 }

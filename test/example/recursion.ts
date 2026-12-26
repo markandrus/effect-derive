@@ -3,23 +3,36 @@ import { describe, test } from 'node:test'
 
 import * as Option from 'effect/Option'
 
-import { type EvenF, EvenInstances } from '../../example/EvenOdd.derived.ts'
+import type { EvenF } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
-import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
+import type { ExprF } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
-import { type JsonF, JsonFInstances, JsonInstances } from '../../example/Json.derived.ts'
+import type { JsonF } from '../../example/Json.derived.ts'
 import type { Json } from '../../example/Json.ts'
-import { type ListF, ListFInstances, ListInstances } from '../../example/List.derived.ts'
+import type { ListF } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
-import { PeanoInstances } from '../../example/Peano.derived.ts'
 import type { Peano } from '../../example/Peano.ts'
-import { TermFInstances, type TermF_Stmt, TermInstances } from '../../example/Stmt.derived.ts'
+import type { TermF_Stmt } from '../../example/Stmt.derived.ts'
 import type { Term } from '../../example/Stmt.ts'
-import { StreamInstances } from '../../example/Stream.derived.ts'
 import { OptionApplicative, OptionCovariant, OptionMonad } from '../../src/instances/Option.ts'
 import { ana, anaM } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { type Recursive, cata, histo, para } from '../../src/typeclass/Recursive.ts'
+import { derived } from './derived.ts'
+
+const {
+  EvenInstances,
+  ExprFInstances,
+  ExprInstances,
+  JsonFInstances,
+  JsonInstances,
+  ListFInstances,
+  ListInstances,
+  PeanoInstances,
+  StreamInstances,
+  TermFInstances,
+  TermInstances
+} = derived
 
 describe('List', () => {
   const list: List<number> = {

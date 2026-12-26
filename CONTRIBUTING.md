@@ -6,7 +6,8 @@ publishing.
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts, and example/lax with --lax
+pnpm generate    # regenerate example/*.derived.ts and example/lax, and example/trampoline from the same sources
+pnpm generate:check   # the same commands with --check: fails when a checked-in output is missing or stale
 pnpm typecheck   # src, example and test
 pnpm test
 pnpm check       # lint and format; pnpm fix applies what it can
@@ -24,14 +25,16 @@ A source file goes through four steps.
 2. `src/derive/analyze.ts`, the front end, turns a declaration and one of its
    type parameters (the hole) into a Shape. It works on syntax, through
    ts-morph, and uses the type checker only to resolve names.
-3. `src/derive/emit.ts`, the back end, generates `map`, `reduce` and
-   `traverse` from a Shape, each as one `switch` over its variants. It also
-   declares TypeLambdas, the exported instance objects and base functors.
+3. `src/derive/emit.ts`, the back end, names the functions, resolves the
+   types a shape refers to, and declares TypeLambdas, the exported instance
+   objects and base functors. The body of each `map`, `reduce` and `traverse`
+   comes from a backend in `src/derive/backend`, chosen with `--recursion`;
+   see [Backends](#backends).
 4. `src/derive/Out.ts` collects the imports and declarations of one output
    file, checks that no two names clash, and renders the file.
 
-`src/typeclass`, `src/instances` and `src/data` are the runtime that
-generated code imports.
+`src/typeclass`, `src/instances`, `src/data` and `src/runtime` are the
+runtime that generated code imports.
 
 ## Shape
 
@@ -59,7 +62,7 @@ such a `map` is not lawful, and without the option `Analyzer.union`,
 `Analyzer.struct` and `Analyzer.discriminate` reject these positions. The
 hole next to an object type is rejected either way, since both would have to
 be `rest`. In the generated code a member that stays as it is next to the
-hole is cast to the output type (`Emitter.same`), because TypeScript narrows
+hole is cast to the output type (`Recursive.same`), because TypeScript narrows
 the hole too (`A & string`), which a literal type does not accept.
 
 ## References are kept, not expanded
@@ -69,7 +72,7 @@ When a field refers to another generic type, such as `Maybe<A>` or
 records an App node with a Target: the type's name, its declaration when it
 is one of the user's, and which of its parameters carries the hole. The
 emitter resolves the Target when it generates code, in this order
-(`Emitter.callee` and `Emitter.instance`):
+(`Emitter.resolve`):
 
 1. an `@instance` directive of the file;
 2. the instances exported by another file of the run, when the target is
@@ -101,24 +104,141 @@ copies. Foldable and Traversable are tried in a scratch emitter and dropped
 when the shape does not allow them. Errors raised in the scratch file are
 reported at the user's declaration (`origins` in `analyze.ts`).
 
+# Backends
+
+A backend generates the function for one type and one class. It is the only
+part that knows how the function recurses.
+
+```ts
+interface Backend {
+  /** The source text of the function named `ctx.name`, and of any others it needs. */
+  emit(cls: 'Covariant' | 'Foldable' | 'Traversable', ctx: Context): string
+  /** Members to add to a derived Recursive or Corecursive instance. */
+  readonly schemeMembers?: ReadonlyArray<SchemeMember>
+}
+```
+
+`Context` (`src/derive/backend/Backend.ts`) is what a backend may ask of the
+emitter: the name to define and the derivation (`ctx.d`, with its Shape);
+fresh type parameter and local variable names; the text of a type as written
+(`inText`) and with the hole replaced (`outText`); `resolve`, which says
+whether a referenced type is an instance object or one of the file's own
+types; `ensure`, which has the function of such a type generated and returns
+its name; `declare`, to reserve the name of a further private function; and
+`import` and `runtime` for imports. Everything else, including the names and
+types of what a file exports, is the emitter's and is the same for every
+backend.
+
+A backend may need the function of a type in more than one form. It asks for
+a *variant* by name, with `ctx.ensure(cls, d, variant)` for a type of the
+file and `resolved.derived.variant(variant)` for a type that another file of
+the run derives; the emitter names the function (`mapList_K` for the variant
+`K`), calls the backend again with `ctx.variant` set, and for the other file
+has that file's output export it. Because a file's exports then depend on
+what other files ask of it, `deriveSourceFiles` in `derive.ts` generates all
+files of a run again until nobody asks for anything new (`Demands`).
+`schemeMembers` names the variants of a base functor's functions that go into
+the Recursive and Corecursive instances.
+
+There are two backends, in `src/derive/backend`:
+
+- `recursive.ts` generates `map` and `traverse` as one expression and
+  `reduce` as statements, calling the functions of other types directly. Its
+  output for the examples is what `example/*.derived.ts` holds.
+- `trampoline.ts` generates stack-safe code. For a type that cannot reach
+  itself it returns what `recursive.ts` generates. For one that can, the
+  function the instance holds only starts a run, and the work is in a *step
+  function* in continuation-passing style, which exists in two variants:
+  - `K` takes the same `f` as the plain function, and a continuation `k` for
+    its result. Wherever the walk enters a value of a type that leads back,
+    it returns a function that makes the call, and `run`
+    (`src/runtime/Trampoline.ts`) calls those one after the other.
+  - `KK` is for when `f` itself is where the recursion comes back in: a
+    generic type applied to something that recurs (`Slot<Chain<A>>`), or a
+    base functor, whose `f` is the fold. There `f` takes a continuation too,
+    and is polymorphic in the answer type so that the same `f` serves nested
+    runs. Option and Record have hand-written `KK` forms in `src/instances`
+    (`OptionKK`, `RecordKK`); arrays are looped over in place.
+
+  The schemes in `src/typeclass/Recursive.ts` and `Corecursive.ts` use the
+  `mapKK` and `traverseKK` members when an instance has them, and recurse
+  plainly when it does not.
+
+The invariant of `trampoline.ts`: **text from the recursive generator is only
+used for a part of a shape that cannot lead back to the function being
+generated.** `Steps.leads` decides that (the type itself, a type that reaches
+it, in this file or another, and in `KK` form the hole), and every use of the
+recursive generator goes through `Steps.plain`, which throws an internal
+error for a part that leads back. A part that leads back and cannot be
+written in steps, which today means it goes through an `@instance`, is a
+`DeriveError` (`Steps.opaque`). There is no third case, and no fallback.
+
+Things in `trampoline.ts` that are easy to get wrong:
+
+- Order of evaluation. The recursive code is one expression, evaluated left
+  to right. Once part of it happens after a suspension, everything written
+  before that part has to be computed before it too, so `sequence` and
+  `product` bind a value to a variable whenever something later suspends.
+  `test/example/deep.ts` compares the order of every call across the modes.
+- Repetition. The code after a union would be printed once in every branch,
+  and so on for every union after it. `join` gives it a name instead.
+- Calling a continuation. A continuation that the code was handed (`k`,
+  `done`) returns to the trampoline before it does anything, so it may be
+  called, or passed on as it is in a tail call, from anywhere. One that
+  `join` named does its work when called; passing it on as some other
+  function's `k` makes a chain of direct calls as long as the structure on
+  the way back. `Steps.call` therefore passes a continuation on by name only
+  when it is in `given`, and wraps any other in a function that returns a
+  step.
+- Loops. An array is walked by a local function that is called again for the
+  next element. From a continuation that the trampoline called, it calls
+  itself; from anywhere else it returns a step that does, because an element
+  that did not suspend would otherwise add a level of nesting for every
+  element before it. The `direct` flag on a continuation says which case it
+  is.
+
+`test/example/deep.ts` measures the depth of the call stack inside `f`, the
+applicative and the algebras for two sizes of every example structure, and
+fails if the larger one is deeper; a mistake of the last two kinds shows up
+there, and on the structures a few hundred thousand levels deep in the same
+file.
+
+To add a backend, implement `Backend`: `recursive.ts` shows the smallest
+complete one, and its `Recursive` class can be reused for the parts of a
+shape that need no special treatment. Then add it to `backends` in
+`backend/index.ts`, which is where `--recursion` and the `recursion` option
+look names up, and extend `pnpm generate` and `generate:check`, the `runs` in
+`test/derive.ts` and `test/example/derived.ts` so that the examples are
+generated and tested in the new mode. A backend must not handle a shape by
+silently doing something that has other properties than it advertises; throw
+a `DeriveError` for what it cannot do.
+
 # Adding a kind of field
 
 1. Add a variant to Shape, or a field to an existing one.
 2. Produce it in `Analyzer.shape` in `analyze.ts`. Reject what cannot be
    handled with a DeriveError that names the node; never fall through to
    Const for something that mentions the hole.
-3. Handle it in `map`, `reduce` and `traverse` in `emit.ts`. The compiler
-   lists the three `switch` statements for you. `traverse` needs the exact
-   output type of every sub-expression, which is what `outText` is for.
+3. Handle it in `map`, `reduce` and `traverse` in `backend/recursive.ts`,
+   and in the three of the same names in `backend/trampoline.ts`, as well as
+   in `reaches` there, which has to know whether a value of the new kind can
+   contain the type being derived. The compiler lists the `switch` statements
+   for you. `traverse` needs the exact output type of every sub-expression,
+   which is what `outText` is for.
 4. Add a field to `example/Complex.ts` (or to `example/lax/Field.ts` when
    it needs `--lax`; `pnpm generate` runs the tool once for each directory,
    and so does the up-to-date check in `test/derive.ts`), run `pnpm generate`
    and read the diff, then add samples to `test/example/laws.ts`, an arbitrary to
    `test/example/properties.ts`, and unit tests of the generated text and of
-   every new error to `test/derive.ts`.
+   every new error to `test/derive.ts`. Those two test files run once for
+   each `--recursion` mode; if the new kind can hold a recursive value, add a
+   sample to `test/example/deep.ts` as well.
 
 A type that only needs an instance, not new syntax, is a smaller change: an
-entry in `builtins` in `emit.ts` and a module in `src/instances`.
+entry in `builtins` in `emit.ts` and a module in `src/instances`. For
+trampoline mode the module also needs a `KK` object like `OptionKK`, listed
+in `builtinKK` in `backend/trampoline.ts`; without one, a type that recurs
+through the new instance is rejected in that mode.
 
 Things that could be added this way:
 
@@ -163,6 +283,17 @@ see `docs/ideas.md`), not by a new kind of field.
   document known failures: composition under `--lax`, prototypes and class
   instances not being kept, and `this` in a mapped function field.
 - `test/example/recursion.ts`: recursion schemes over derived base functors.
+- `test/example/trampoline.ts`: the three files above again, against the
+  code in `example/trampoline`. Each test file runs in a process of its own,
+  so it chooses the mode in `test/example/derived.ts` and then imports the
+  three. `test/example/modes` re-exports what the generated files of each
+  mode export.
+- `test/example/deep.ts`: that the two modes make the same calls in the same
+  order, for `map`, `reduce`, `traverse` and the recursion schemes; that
+  trampoline mode handles structures on which recursive mode throws a
+  RangeError, one for every way a type gets back to itself; that the call
+  stack is no deeper for a larger structure; and the cases that stay on the
+  call stack, each with a test that shows it.
 - `test/typeclass`: the runtime on hand-written instances, independent of the
   generator.
 
@@ -176,13 +307,17 @@ generated code in `example` is well typed. After changing the generators, run
 # Benchmarks
 
 `bench` holds hand-written recursive, explicit-stack and trampolined versions
-of `map`, `reduce` and `traverse` for List and Expr. It imports nothing from
-`src` or `example`; its recursive variants are copies of the generated code,
-so update them when the generators change what they emit for those two types.
+of `map`, `reduce` and `traverse` for List and Expr. `bench/impl.ts`,
+`data.ts` and `check.ts` import nothing from `src` or `example`; the recursive
+variants there are copies of the generated code, so update them when the
+generators change what they emit for those two types. `bench/run.ts` also
+times the generated code itself, in both modes, in the groups whose id
+starts with `gen-`; those import `example` and `example/trampoline`.
 
 ```
 node bench/check.ts                 # the variants agree; where the recursive ones overflow (about 5 s)
-node bench/run.ts                   # every group (about 5 minutes)
+node bench/run.ts                   # every group (about 15 minutes)
+node bench/run.ts --filter=gen-     # only the generated code of the two modes
 node bench/run.ts --list            # group ids
 node bench/run.ts --filter=expr-map # only groups whose id contains the text
 ```

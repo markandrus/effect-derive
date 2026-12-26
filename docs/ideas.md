@@ -52,74 +52,46 @@ Points to settle:
 - A config could also list the files of the project, so that the output for a
   file no longer depends on which files were named on the command line.
 
-## Stack safety
+## Stack safety, the rest of it
 
-The derived functions, `cata` and `ana` recurse on the call stack and
-overflow on deep structures (a few thousand levels; see the README's
-limitations). Two ways to generate `map` for List without that, both taken
-from `bench/impl.ts`.
+`--recursion trampoline` generates `map`, `reduce` and `traverse` that do not
+recurse on the call stack, and the recursion schemes follow (see "Deep
+structures" in the README, and "Backends" in CONTRIBUTING.md). What is left:
 
-An explicit stack: walk down, keeping what is needed to rebuild, then rebuild
-from the bottom up.
+- An explicit-stack backend with data frames. The trampoline allocates a
+  closure for every pending step and one for every continuation. Code written
+  by hand for one type and one operation does much better: it keeps what is
+  pending in arrays of plain values, and for some operations needs no stack
+  at all (`reduce` over a List is a `while` loop). `bench/impl.ts` has such
+  code for List and Expr, variant (b), next to a hand-written trampoline (c),
+  and `bench/README.md` has the measurements: on deep inputs (c) took 4x to
+  9x the time of (b) for List `map`, 6x to 7.5x for List `reduce`, 3.5x to
+  3.8x for `map` and 4.6x to 4.9x for `reduce` on a deep Expr, and 1.7x to
+  3.9x for `traverse`; on small inputs (b) was close to plain recursion, and
+  faster than it for `reduce`. The generated trampoline code measures the
+  same as (c).
 
-    function mapListStack<A, B>(self: List<A>, f: (a: A) => B): List<B> {
-      const nodes: Array<{ type: 'Cons'; head: A; tail: List<A> }> = []
-      const heads: Array<B> = []
-      let cur = self
-      while (cur.type === 'Cons') {
-        nodes.push(cur)
-        heads.push(f(cur.head))
-        cur = cur.tail
-      }
-      let acc: List<B> = cur
-      for (let i = nodes.length - 1; i >= 0; i--) acc = { ...nodes[i], head: heads[i], tail: acc }
-      return acc
-    }
-
-A trampoline: continuation-passing style in which every call and every
-continuation returns a thunk, and a loop runs thunks until it gets a result.
-
-    // Done is a class that holds the final value; done(value) makes one.
-    type Bounce<T> = Done<T> | (() => Bounce<T>)
-
-    function run<T>(start: Bounce<T>): T {
-      let b = start
-      while (typeof b === 'function') b = b()
-      return b.value
-    }
-
-    function mapListK<A, B, T>(self: List<A>, f: (a: A) => B, k: (r: List<B>) => Bounce<T>): Bounce<T> {
-      switch (self.type) {
-        case 'Nil':
-          return k(self)
-        case 'Cons': {
-          const head = f(self.head)
-          return () => mapListK(self.tail, f, tail => () => k({ ...self, head, tail }))
-        }
-      }
-    }
-
-    function mapListTramp<A, B>(self: List<A>, f: (a: A) => B): List<B> {
-      return run(mapListK(self, f, done<List<B>>))
-    }
-
-The trampoline is the mechanical translation and works for any Shape. The
-explicit stack needs a frame layout per type; for a type with several
-recursive fields, such as Expr, it is a real state machine.
-
-`bench/README.md` measures both against the recursive code for List and Expr,
-on one machine, in three runs. Where the recursive code can run at all, the
-trampoline was slower than it in every group and run, by 1.8x to 3.3x for
-`map`. The explicit stack was faster for `reduce` and close to the recursive
-code for `map` and `traverse`, a little faster or up to about 1.5x slower
-depending on the input. Absolute times moved by up to a factor of two between
-runs, and differences under about 10% are not reliable; memory use, cold code
-and lazy applicatives were not measured.
-
-Open questions: whether to generate the explicit-stack form always or behind
-a directive; what to do about `traverse` in a lazy applicative, whose result
-is itself a deep nest of closures whatever the traversal does; and `cata` and
-`ana`, which would need the same treatment in the runtime.
+  Generating (b) mechanically means a frame type for each type and operation:
+  a tagged record for each place where the walk can be suspended, holding the
+  variables that are live there, with one loop that switches on the tag. The
+  generator then has to know the type of every variable it binds, so that the
+  frames are typed and the generated code needs no `any`; today it knows the
+  types of results only. An earlier attempt pushed closures onto an array
+  instead; that was the trampoline with another calling convention, cost the
+  same, and was removed. Recursion through Option, Record, generic types and
+  other files would need frames that can hold the frames of another type, or
+  one loop per group of types. It would be a third value for `--recursion`.
+- `traverse` in an applicative whose values are computations, whose result is
+  nested as deep as the structure whatever the traversal does. Only the
+  applicative can fix that.
+- `anaM`, which recurses through the monad's `flatMap`. A stack-safe version
+  needs something from the monad, such as the `chainRec` of fp-ts's
+  ChainRec, and a variant of the scheme that takes it.
+- An interface for `@instance` types. An instance that offered `KK` forms of
+  its methods, the way `OptionKK` does, could have recursion go through it in
+  trampoline mode, where today that is an error. It would be a second
+  directive, or further optional members on the instance.
+- Choosing the mode per type, with a directive, instead of per run.
 
 ## A lazy fold
 
@@ -206,17 +178,18 @@ example with a directive on the type.
 
 ## Inlining built-in array handling
 
-Generated code handles an array field by calling the array instance, whose
-`map` calls back into the derived function for each element. Writing the loop
-into the generated function saves a frame per level and the call through the
-instance. In `bench/README.md` this variant ("a2") ran Expr `map` at 0.86x to
-0.97x of the time and `reduce` at 0.90x to 0.99x in all but one group, and
-`map` survived 5,859 levels of nesting instead of 4,790. That is a few
-percent to about 14%, consistent in sign and close to the benchmark's noise
-floor. For plain arrays of numbers, a loop into a preallocated array took
-0.91x to 0.97x of the instance's time up to length 1,000, while a loop with
-`push` was slower than `Array.prototype.map`. The cost is longer generated
-code and a second code path for arrays.
+In `recursive` mode, generated code handles an array field by calling the
+array instance, whose `map` calls back into the derived function for each
+element. Writing the loop into the generated function saves a frame per level
+and the call through the instance. In `bench/README.md` this variant ("a2")
+ran Expr `map` at 0.86x to 0.97x of the time and `reduce` at 0.90x to 0.99x
+in all but one group, and `map` survived 5,859 levels of nesting instead of
+4,790. That is a few percent to about 14%, consistent in sign and close to
+the benchmark's noise floor. For plain arrays of numbers, a loop into a
+preallocated array took 0.91x to 0.97x of the instance's time up to length
+1,000, while a loop with `push` was slower than `Array.prototype.map`. The
+cost is longer generated code and a second code path for arrays. The other
+two modes already write the loop out, for arrays of a recursive type only.
 
 ## Smaller things
 

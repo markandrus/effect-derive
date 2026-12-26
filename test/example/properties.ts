@@ -4,37 +4,33 @@ import { describe, test } from 'node:test'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
-import { CrateInstances } from '../../example/Box.derived.ts'
 import { Box, type Crate } from '../../example/Box.ts'
-import { ComplexInstances, LabelledInstances, ReaderInstances } from '../../example/Complex.derived.ts'
 import type { Complex, Labelled, Reader } from '../../example/Complex.ts'
-import { type EvenF, EvenFInstances, EvenInstances, OddInstances } from '../../example/EvenOdd.derived.ts'
+import type { EvenF } from '../../example/EvenOdd.derived.ts'
 import type { Even, Odd } from '../../example/EvenOdd.ts'
-import { type ExprF, ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
+import type { ExprF } from '../../example/Expr.derived.ts'
+import type { TreeF } from '../../example/Forest.derived.ts'
+import type { Tree } from '../../example/Forest.ts'
 import type { Expr } from '../../example/Expr.ts'
-import { type JsonF, JsonFInstances, NestedInstances } from '../../example/Json.derived.ts'
+import type { JsonF } from '../../example/Json.derived.ts'
 import type { Nested } from '../../example/Json.ts'
-import { LocatedInstances } from '../../example/Located.derived.ts'
 import type { Located } from '../../example/Located.ts'
-import { NonEmptyArrayInstances } from '../../example/NonEmptyArray.derived.ts'
 import type { NonEmptyArray } from '../../example/NonEmptyArray.ts'
-import { type ListF, ListFInstances, ListInstances } from '../../example/List.derived.ts'
+import type { ListF } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
-import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
-import { type PeanoF, PeanoFInstances } from '../../example/Peano.derived.ts'
-import { PerfectTreeInstances } from '../../example/PerfectTree.derived.ts'
+import type { Ping } from '../../example/Ping.ts'
+import type { Pong } from '../../example/Pong.ts'
+import type { PeanoF } from '../../example/Peano.derived.ts'
 import type { PerfectTree } from '../../example/PerfectTree.ts'
-import { type RoseTreeF, RoseTreeFInstances, RoseTreeInstances } from '../../example/RoseTree.derived.ts'
+import type { RoseTreeF } from '../../example/RoseTree.derived.ts'
 import type { RoseTree } from '../../example/RoseTree.ts'
-import { type TermF, TermFInstances, type TermF_Stmt } from '../../example/Stmt.derived.ts'
-import { LazyListInstances, StreamInstances } from '../../example/Stream.derived.ts'
+import type { TermF, TermF_Stmt } from '../../example/Stmt.derived.ts'
 import type { LazyList, Stream } from '../../example/Stream.ts'
-import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.ts'
 import type { These } from '../../example/These.ts'
-import { ZipperInstances } from '../../example/Zipper.derived.ts'
+import type { ChainF } from '../../example/Wrapped.derived.ts'
+import type { Chain } from '../../example/Wrapped.ts'
 import type { Zipper } from '../../example/Zipper.ts'
-import { FieldInstances } from '../../example/lax/Field.derived.ts'
 import type { Field } from '../../example/lax/Field.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionCovariant, OptionFoldable, OptionTraversable } from '../../src/instances/Option.ts'
@@ -43,6 +39,43 @@ import { anaM } from '../../src/typeclass/Corecursive.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { checkLawsOn } from '../laws.ts'
 import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
+import { derived } from './derived.ts'
+
+const {
+  ChainFInstances,
+  ChainInstances,
+  ComplexInstances,
+  CrateInstances,
+  EvenFInstances,
+  EvenInstances,
+  ExprFInstances,
+  ExprInstances,
+  FieldInstances,
+  JsonFInstances,
+  LabelledInstances,
+  LazyListInstances,
+  ListFInstances,
+  ListInstances,
+  LocatedInstances,
+  NestedInstances,
+  NonEmptyArrayInstances,
+  NonEmptyListInstances,
+  OddInstances,
+  PeanoFInstances,
+  PerfectTreeInstances,
+  PingInstances,
+  PongInstances,
+  ReaderInstances,
+  RoseTreeFInstances,
+  RoseTreeInstances,
+  StreamInstances,
+  TermFInstances,
+  TheseInstances,
+  TheseLeftInstances,
+  TreeFInstances,
+  TreeInstances,
+  ZipperInstances
+} = derived
 
 // The laws of test/laws.ts on generated values, with generated functions; 100 runs each, fast-check's default.
 //
@@ -165,7 +198,62 @@ const even: fc.Arbitrary<Even<number>> = unfolded(
   6
 )
 
+/** The seed is the depth that is left. A Chain is in a generic type, in the values of a Record and in an Option. */
+const chain: fc.Arbitrary<Chain<number>> = unfolded(
+  anaM(
+    ChainInstances.Corecursive<number>(),
+    ChainFInstances.Traversable,
+    ArbitraryMonad
+  )((depth: number) => {
+    const below = depth - 1
+    const more = depth > 0
+    return fc
+      .tuple(int, word, fc.boolean(), fc.array(word, { maxLength: more ? 2 : 0 }), fc.boolean())
+      .map(
+        ([value, note, full, names, some]): ChainF<number, number> => ({
+          value,
+          next: more && full ? { type: 'Full', item: below, note } : { type: 'Empty' },
+          named: Object.fromEntries(names.map(name => [name, below])),
+          other: more && some ? Option.some(below) : Option.none()
+        })
+      )
+  }),
+  3
+)
+
+/** The seed is the depth that is left. The children are in the List that List.ts declares. */
+const tree: fc.Arbitrary<Tree<number>> = unfolded(
+  anaM(
+    TreeInstances.Corecursive<number>(),
+    TreeFInstances.Traversable,
+    ArbitraryMonad
+  )((depth: number) =>
+    fc.tuple(int, fc.nat({ max: depth === 0 ? 0 : 3 })).map(
+      ([label, width]): TreeF<number, number> => ({
+        label,
+        children: Array.from({ length: width }).reduce<TreeF<number, number>['children']>(
+          tail => ({ type: 'Cons', head: depth - 1, tail }),
+          { type: 'Nil' }
+        )
+      })
+    )
+  ),
+  3
+)
+
 // The rest, with fast-check's own combinators -----------------------------------------------------------------------
+
+/** A Ping, then a Pong, and so on: the two types are in two files. */
+const ping: fc.Arbitrary<Ping<number>> = fc.tuple(int, ints).map(([first, rest]) => {
+  const turns = rest.reduceRight<Ping<number> | Pong<number> | null>(
+    (next, value, i) =>
+      i % 2 === 0
+        ? { type: 'Pong', value, next: next as Ping<number> | null }
+        : { type: 'Ping', value, next: next as Pong<number> | null },
+    null
+  )
+  return { type: 'Ping', value: first, next: turns as Pong<number> | null }
+})
 
 const odd: fc.Arbitrary<Odd<number>> = record({ type: fc.constant('SuccOdd' as const), head: int, tail: even })
 
@@ -289,6 +377,15 @@ describe('laws, on generated values', () => {
     await checkLawsOn(TheseLeftInstances, these)
   })
   test('NonEmptyList', () => checkLawsOn(NonEmptyListInstances, nonEmptyList))
+  test('Chain, which recurs through a generic type, a Record and an Option', () => checkLawsOn(ChainInstances, chain))
+  test('Tree, which recurs through the List of another file', () => checkLawsOn(TreeInstances, tree))
+  test('Ping and Pong, which recur through each other from two files', async () => {
+    await checkLawsOn(PingInstances, ping)
+    await checkLawsOn(
+      PongInstances,
+      record<Pong<number>>({ type: fc.constant('Pong' as const), value: int, next: fc.option(ping, { nil: null }) })
+    )
+  })
   test('PerfectTree', () => {
     return checkLawsOn(
       PerfectTreeInstances,

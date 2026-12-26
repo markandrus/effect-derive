@@ -23,7 +23,8 @@
     "build": "rm -rf lib && tsc",
     "check": "biome check",
     "fix": "biome check --fix",
-    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax example/lax/*.ts",
+    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --lax --out 'example/trampoline/lax/{name}.derived.ts' example/lax/*.ts",
+    "generate:check": "node src/cli.ts --runtime './src/*.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax --check example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --lax --out 'example/trampoline/lax/{name}.derived.ts' --check example/lax/*.ts",
     "prepublishOnly": "rm -rf lib && tsc",
     "test": "node --test 'test/**/*.ts'",
     "typecheck": "tsc -p tsconfig.check.json"

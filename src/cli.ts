@@ -4,6 +4,7 @@ import * as url from 'node:url'
 import * as util from 'node:util'
 
 import { DeriveError } from './derive/analyze.ts'
+import type { Recursion } from './derive/backend/index.ts'
 import { deriveFiles } from './derive/derive.ts'
 
 const usage = `\
@@ -21,6 +22,8 @@ Options:
                              "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
+  --recursion <how>          How the derived functions and the recursion schemes recurse: recursive, on the call
+                             stack (default), or trampoline, which is stack-safe on deep structures
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 `
@@ -36,6 +39,7 @@ export function main(argv = process.argv.slice(2)): void {
       'import-extension': { type: 'string' },
       lax: { type: 'boolean' },
       out: { type: 'string' },
+      recursion: { type: 'string' },
       runtime: { type: 'string' },
       tsconfig: { type: 'string' }
     }
@@ -62,6 +66,8 @@ export function main(argv = process.argv.slice(2)): void {
       defaultHole,
       lax: values.lax,
       out: values.out,
+      // Checked by deriveFiles, which names the modes there are.
+      recursion: values.recursion as Recursion | undefined,
       tsConfigFilePath: values.tsconfig
     })
   } catch (error) {

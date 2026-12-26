@@ -3,33 +3,42 @@ import { describe, test } from 'node:test'
 
 import * as Option from 'effect/Option'
 
-import { CrateInstances } from '../../example/Box.derived.ts'
 import { Box, type Crate } from '../../example/Box.ts'
-import { ComplexInstances, LabelledInstances, ReaderInstances } from '../../example/Complex.derived.ts'
 import type { Complex } from '../../example/Complex.ts'
-import { EvenInstances, OddInstances } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
-import { NestedInstances } from '../../example/Json.derived.ts'
 import type { Nested } from '../../example/Json.ts'
-import { LocatedInstances } from '../../example/Located.derived.ts'
 import type { Located } from '../../example/Located.ts'
-import { NonEmptyArrayInstances } from '../../example/NonEmptyArray.derived.ts'
-import { NonEmptyListInstances } from '../../example/NonEmptyList.derived.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
-import { PerfectTreeInstances } from '../../example/PerfectTree.derived.ts'
 import type { PerfectTree } from '../../example/PerfectTree.ts'
-import { RoseTreeInstances } from '../../example/RoseTree.derived.ts'
-import { LazyListInstances, StreamInstances } from '../../example/Stream.derived.ts'
 import type { LazyList, Stream } from '../../example/Stream.ts'
-import { TheseInstances, TheseLeftInstances } from '../../example/These.derived.ts'
 import type { These } from '../../example/These.ts'
-import { FieldInstances } from '../../example/lax/Field.derived.ts'
 import type { Field } from '../../example/lax/Field.ts'
 import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '../../src/instances/Array.ts'
 import { OptionApplicative } from '../../src/instances/Option.ts'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '../../src/instances/Record.ts'
 import { toArray } from '../../src/typeclass/Foldable.ts'
 import { checkLaws } from '../laws.ts'
+import { derived } from './derived.ts'
+
+const {
+  ComplexInstances,
+  CrateInstances,
+  EvenInstances,
+  FieldInstances,
+  LabelledInstances,
+  LazyListInstances,
+  LocatedInstances,
+  NestedInstances,
+  NonEmptyArrayInstances,
+  NonEmptyListInstances,
+  OddInstances,
+  PerfectTreeInstances,
+  ReaderInstances,
+  RoseTreeInstances,
+  StreamInstances,
+  TheseInstances,
+  TheseLeftInstances
+} = derived
 
 const complex: Complex<number> = {
   plain: 1,

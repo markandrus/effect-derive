@@ -566,12 +566,159 @@ lazy, and possibly infinite:
 export type Stream<A> = { head: A; tail: () => Stream<A> }
 ```
 
-`map` and `ana` do no work until a tail is called, so they are safe on an
+`map` and `ana` do no work until a tail is called, so they work on an
 infinite stream, and walking the result does not grow the stack. `reduce`,
 `traverse` and a `cata` with a strict result visit everything and do not
 terminate on one; `cata` is lazy when its result is itself a function. See
 [example/Stream.ts](example/Stream.ts) and the Stream tests in
 [test/example/recursion.ts](test/example/recursion.ts).
+
+Deep structures
+---------------
+
+By default the derived functions recurse on the call stack, and a structure
+that is deep enough overflows it. On the machine the benchmarks ran on (Node
+23.6 with its default stack) that happened on a List of somewhere between
+about 4,500 and 8,800 elements, and on an Expr nested between about 2,800 and
+6,600 levels deep, depending on the operation and on how warm the code was.
+Width does not matter, only depth.
+
+`--recursion` chooses how the derived functions, and the recursion schemes
+that use them, recurse:
+
+| `--recursion`         | What is generated                                              |
+|:--------------------- |:-------------------------------------------------------------- |
+| `recursive` (default) | Plain recursion: the shortest and fastest code, as deep as the call stack allows. |
+| `trampoline`          | Stack-safe code. A function that would call itself gets a second form in continuation-passing style, which returns its next step instead of taking it; `run`, from this package's `runtime/Trampoline`, takes the steps in a loop. |
+
+With `--recursion trampoline`, `map` for the List at the top of this page
+becomes:
+
+```ts
+function mapList_K<A, B, T>(self: List<A>, f: (a: A) => B, k: (r: List<B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Nil": {
+      return k(self)
+    }
+    case "Cons": {
+      const v1 = f(self.head)
+      return () => mapList_K(self.tail, f, (v2: List<B>) => () => k({ ...self, head: v1, tail: v2 }))
+    }
+  }
+}
+
+function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
+  return run(mapList_K(self, f, done<List<B>>))
+}
+```
+
+The instance objects have the same names and types in both modes, so
+switching changes none of your code. The results are the same too, `f` is
+called in the same order, and `traverse` makes the same calls of the
+applicative's `of`, `map` and `product` in the same order.
+[example/trampoline](example/trampoline) holds what the mode generates for
+every example.
+
+### What is stack-safe
+
+In trampoline mode, `map`, `reduce` and `traverse` of a derived type do not
+grow the call stack with the depth or the size of the structure, whichever
+way the type gets back to itself:
+
+- directly, or through other derived types, in the same file or in other
+  files of the run ([example/Forest.ts](example/Forest.ts),
+  [example/Ping.ts](example/Ping.ts) and [example/Pong.ts](example/Pong.ts));
+- through arrays and the rest of a tuple, which are looped over in place;
+- through Option and Record, for which the runtime has functions in
+  continuation-passing style ([example/NonEmptyList.ts](example/NonEmptyList.ts));
+- through a generic type of yours applied to something that recurs
+  (`Slot<Chain<A>>` in [example/Wrapped.ts](example/Wrapped.ts)), or applied
+  to itself (`Foo<Foo<A>>`);
+- through a function without parameters, where `reduce` and `traverse` call
+  it.
+
+[example/Knot.ts](example/Knot.ts) has the type itself in each kind of
+position, and [test/example/deep.ts](test/example/deep.ts) runs every one of
+these on structures between 20,000 and 1,000,000 levels deep, and checks
+that the recursive code throws a RangeError on the same structure.
+
+The recursion schemes follow the mode of the instance they are given. A
+Recursive or Corecursive instance that was generated in trampoline mode
+carries the base functor's `map` in continuation-passing style, and `cata`,
+`para`, `histo`, `cataM` and `ana` use it when it is there:
+
+```ts
+const sum = cata(ListInstances.Recursive<number>())<number>(layer =>
+  layer.type === 'Nil' ? 0 : layer.head + layer.tail
+)
+sum(aListOfAMillionNumbers) // fine when List.derived.ts was generated with --recursion trampoline
+```
+
+An instance written by hand, without that member, works as before, by
+recursion.
+
+To be reached without the call stack, a type's functions have to be generated
+by this tool. Where the recursion would go through an instance that an
+`@instance` directive supplies, the generator cannot see what that instance
+does with the function it is handed, and it stops with an error that names
+the field instead of generating code that is stack-safe only in part:
+
+```
+Foo.next: --recursion trampoline cannot make Covariant stack-safe here. Bag<Foo<A>> goes through the Covariant
+instance of Bag, which an @instance directive supplies; it is applied to Foo<A>, which leads back to Foo, and the
+instance would call back into the derived code for it. ...
+```
+
+An `@instance` type applied to the type parameter alone, or to a type that
+does not lead back (`Bag<A>`, `Bag<Other<A>>`), is fine: it is called as in
+recursive mode. A base functor with such a type around a recursive position
+(`kids: Bag<Tree>`) is rejected in the same way.
+
+When another file of the run needs a type's continuation-passing functions,
+the output for the type's own file exports them, as `mapList_KK` or
+`mapPing_K`. They are for generated code; the instance objects are the
+interface.
+
+### What still uses the call stack
+
+- **Running what `traverse` built.** `traverse` and `cataM` build the
+  applicative's value without growing the stack, and for an applicative whose
+  values are data (Option, Either, arrays) that is all there is. An
+  applicative whose values are computations to be run later (a reader, a
+  state transformer, a parser, a lazy `Effect`-like type written as plain
+  functions) gets a value nested as deep as the structure, and running it
+  recurses inside that applicative. Only the applicative can do something
+  about that.
+- **A mapped function field starts a run of its own.** `map` does not call a
+  function field in any mode; it wraps it, and the wrapper, when it is called
+  later, runs its own trampoline. Walking a mapped LazyList therefore does not
+  nest: each tail is one short run. But a field that has been mapped `n` times
+  is `n` wrappers around the original, and calling it goes `n` calls deep:
+  the number of maps, not the size of the structure.
+- **`anaM`** is not trampolined, because it cannot be in general: it has to
+  hand the monad's `flatMap` a function that unfolds the next layer, and when
+  the monad calls that function at once (Option, Either, Identity) each layer
+  is a call inside the one before. With a monad that defers the call, the
+  depth is that monad's business, as in the first point. `cataM` is different:
+  its recursion is in `traverse`, which the generated code controls, so it is
+  stack-safe up to running the monad's value.
+- **The static nesting of types.** A type that does not lead back to the one
+  being derived for (the two List fields of a Zipper) is handled by calling
+  its instance, which runs to its end inside the current step. That adds a
+  fixed number of frames for each such type in the declaration, and nothing
+  for the size of the data.
+
+### What it costs
+
+Trampoline mode is slower wherever the recursive code would also have worked.
+The last section of [bench/README.md](bench/README.md) has measurements of
+the generated code for List and Expr: on inputs that both modes can handle,
+the trampolined functions took between about 1.1 and 3.6 times as long as
+the recursive ones for `map`, `reduce` and `traverse` (least for `traverse`,
+most on a List of ten elements), and `cata` over a List 3 to 4 times as
+long. Those are two runs on one machine. The generated files are also
+longer, 1.7 times over this repository's examples, and import
+`runtime/Trampoline`.
 
 Command line
 ------------
@@ -591,6 +738,8 @@ Options:
                              "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
+  --recursion <how>          How the derived functions and the recursion schemes recurse: recursive, on the call
+                             stack (default), or trampoline, which is stack-safe on deep structures
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 ```
@@ -619,6 +768,12 @@ are not imported from this package; `*` stands for the module, as in
 `typeclass/Covariant`. A pattern that starts with `.` is a path relative to
 the working directory, and is imported by a relative path.
 
+**Deep structures.** `--recursion trampoline` generates stack-safe functions;
+see [Deep structures](#deep-structures) for what that covers. It applies to
+every file of the run. Give the tool all your files at once in this mode: a
+type that recurs through a type of another file needs that file's output to
+export more than it otherwise would.
+
 **Unlawful positions.** `--lax` is off by default; see
 [A hole that shares its position](#a-hole-that-shares-its-position) for what
 it accepts and what that costs. It applies to every file of the run, so keep
@@ -628,19 +783,23 @@ repository does for `example/lax`.
 The same is available as a function, `deriveFiles(paths, options)`, and for
 one ts-morph source file at a time as `deriveSourceFile(sourceFile, options)`.
 The latter imports instances from other files only when they are passed as
-`options.files`. The options are those of the command line, in camel case
-(`lax`, `defaultHole`, `importExtension`).
+`options.files`; `deriveSourceFiles(sourceFiles, options)` derives for
+several at once. The options are those of the command line, in camel case
+(`lax`, `defaultHole`, `importExtension`). `recursion` also accepts an object
+in place of a name: a backend of your own, which is given each type's shape
+and returns the text of its function (see `Backend` in
+[CONTRIBUTING.md](CONTRIBUTING.md#backends)).
 
 Limitations
 -----------
 
-- The recursion is on the call stack. On the machine the benchmarks ran on
-  (Node 23.6 with its default stack), the derived functions overflowed on a
-  List of somewhere between about 4,500 and 8,800 elements, and on an Expr
-  nested between about 2,800 and 6,600 levels deep, depending on the operation
-  and on how warm the code was. Width does not matter, only depth. See
-  [bench/README.md](bench/README.md) for the measurements and
-  [docs/ideas.md](docs/ideas.md) for what stack safety would cost.
+- By default the recursion is on the call stack, which a structure a few
+  thousand levels deep overflows. `--recursion trampoline` generates
+  stack-safe code, at a cost in speed; see
+  [Deep structures](#deep-structures) for what still uses the call stack.
+- With `--recursion trampoline`, a type cannot recur through a type whose
+  instance an `@instance` directive supplies; that is an error. `anaM` is not
+  stack-safe in either mode.
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
   is by GHC.
 - A hole in a function parameter is rejected: there is no Contravariant,
@@ -671,7 +830,8 @@ Developing
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts, and example/lax with --lax
+pnpm generate    # regenerate example/*.derived.ts, example/lax with --lax, and both again under example/trampoline
+pnpm generate:check   # fail if any of those is missing or stale
 pnpm typecheck
 pnpm test
 pnpm check       # lint and format

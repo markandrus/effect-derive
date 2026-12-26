@@ -4,6 +4,7 @@ import { Project, type SourceFile, ts } from 'ts-morph'
 
 import type { Decl } from './Shape.ts'
 import { Analyzer, DeriveError, readTags } from './analyze.ts'
+import { type Backend, type Class, type Recursion, backendFor } from './backend/index.ts'
 import { Emitter, type InstanceTag } from './emit.ts'
 
 export interface Options {
@@ -31,11 +32,51 @@ export interface Options {
    */
   lax?: boolean
   /**
+   * How the derived functions recurse: `recursive`, on the call stack (the default), or `trampoline`, which is
+   * stack-safe. A {@link Backend} of your own is accepted in place of a name.
+   */
+  recursion?: Recursion | Backend
+  /**
    * The source files derived in the same run, with the same options. When a field refers to a type that one of them
    * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
    * instances from that file's output instead of deriving a private helper. {@link deriveFiles} sets this itself.
+   *
+   * What a file's output exports can depend on what the others need of it, so the output is that of a run over all
+   * of them: derive for the same files every time.
    */
   files?: ReadonlyArray<SourceFile>
+}
+
+/**
+ * What the outputs of a run need from each other besides the instance objects: a function of a type, in a variant
+ * that only its backend knows (see `Backend.emit`). The file that declares the type exports what is asked for here.
+ */
+class Demands {
+  private readonly all = new Map<string, { decl: Decl; holeIndex: number; cls: Class; variant: string }>()
+
+  private key(decl: Decl, holeIndex: number, cls: Class, variant: string): string {
+    return [decl.getSourceFile().getFilePath(), decl.getName(), holeIndex, cls, variant].join('\0')
+  }
+
+  get size(): number {
+    return this.all.size
+  }
+
+  add(decl: Decl, holeIndex: number, cls: Class, variant: string): void {
+    this.all.set(this.key(decl, holeIndex, cls, variant), { decl, holeIndex, cls, variant })
+  }
+
+  has(decl: Decl, holeIndex: number, cls: Class, variant: string): boolean {
+    return this.all.has(this.key(decl, holeIndex, cls, variant))
+  }
+
+  /** Those for types that `sourceFile` declares, in an order that does not depend on who asked first. */
+  of(sourceFile: SourceFile): Array<{ decl: Decl; holeIndex: number; cls: Class; variant: string }> {
+    return [...this.all]
+      .filter(([, demand]) => demand.decl.getSourceFile() === sourceFile)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, demand]) => demand)
+  }
 }
 
 const holeClasses = ['TypeLambda', 'Covariant', 'Foldable', 'Traversable']
@@ -149,9 +190,31 @@ function importExtensionOf(sourceFile: SourceFile): string {
 
 /**
  * Generate the contents of the derived file for every `@derive` directive in a source file, or `null` when the file
- * has none.
+ * has none. With `options.files`, it is what the file gets in a run over those files.
  */
 export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}): string | null {
+  const files = [...new Set([...(options.files ?? []), sourceFile])]
+  return deriveSourceFiles(files, options)[files.indexOf(sourceFile)]
+}
+
+/**
+ * Generate the contents of the derived file of each source file, or `null` for one without a `@derive` directive.
+ * The files are derived again for as long as one of them asks another to export something more; that only happens
+ * for a backend with variants, and what is asked for only grows, so it ends.
+ */
+export function deriveSourceFiles(sourceFiles: ReadonlyArray<SourceFile>, options: Options = {}): Array<string | null> {
+  const demands = new Demands()
+  const reuse = options.files != null
+  for (;;) {
+    const before = demands.size
+    const contents = sourceFiles.map(sourceFile =>
+      deriveOne(sourceFile, { ...options, files: reuse ? sourceFiles : undefined }, demands)
+    )
+    if (demands.size === before) return contents
+  }
+}
+
+function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): string | null {
   const decls: Array<Decl> = [...sourceFile.getTypeAliases(), ...sourceFile.getInterfaces()].sort(
     (a, b) => a.getStart() - b.getStart()
   )
@@ -169,6 +232,8 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
     runtime: options.runtime ?? '@markandrus/effect-derive/*',
     importExtension: options.importExtension ?? importExtensionOf(sourceFile),
     defaultHole: options.defaultHole ?? 'last',
+    backend: backendFor(options.recursion),
+    demands,
     exported: (decl, holeIndex, cls) => {
       if (!files.has(decl.getSourceFile())) return undefined
       const found = resolveTags(decl, options.defaultHole).find(
@@ -197,6 +262,9 @@ export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}):
           })
         }
       }
+    }
+    for (const { decl, holeIndex, cls, variant } of demands.of(sourceFile)) {
+      emitter.ensureFunction(cls, analyzer.derivation(decl, holeIndex), variant)
     }
     emitter.finish()
   } finally {
@@ -234,10 +302,9 @@ export function deriveFiles(
     .map(filePath => project.addSourceFileAtPath(path.resolve(filePath)))
   project.resolveSourceFileDependencies()
 
-  const out: Array<{ path: string; contents: string }> = []
-  for (const sourceFile of sourceFiles) {
-    const contents = deriveSourceFile(sourceFile, { ...options, files: sourceFiles })
-    if (contents != null) out.push({ path: outputPath(sourceFile.getFilePath(), options.out), contents })
-  }
-  return out
+  const contents = deriveSourceFiles(sourceFiles, { ...options, files: sourceFiles })
+  return sourceFiles.flatMap((sourceFile, i) => {
+    const text = contents[i]
+    return text == null ? [] : [{ path: outputPath(sourceFile.getFilePath(), options.out), contents: text }]
+  })
 }

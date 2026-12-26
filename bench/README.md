@@ -1,15 +1,21 @@
 # Stack-safety benchmark
 
 Hand-written `map`, `reduce` and `traverse` for two data types, in several control-flow styles, to put numbers on
-what stack-safe generated code would cost. Nothing here imports from `src/` or `example/`; the "recursive" variants
+what stack-safe generated code would cost. `impl.ts`, `data.ts` and `check.ts` import nothing from `src/` or
+`example/`; the "recursive" variants
 are copies of what the generator emits today (`example/List.derived.ts`, `example/Expr.derived.ts`,
 `src/instances/Array.ts`, including the `dual` wrapper that `make` puts around instance methods).
+
+The generator has since been given a stack-safe mode, `--recursion trampoline`. The last section,
+[Generated code](#generated-code-the-two---recursion-modes), times what it actually generates. Everything before
+that section is about the hand-written variants and is as it was written before the mode existed.
 
 ## Running
 
 ```sh
 node bench/check.ts                      # correctness, about 5 s
-node bench/run.ts                        # every group, 4.5 to 6 minutes
+node bench/run.ts                        # every group: 4.5 to 6 minutes hand-written, about 9 more generated
+node bench/run.ts --filter=gen-          # only the generated code of the two --recursion modes
 node bench/run.ts --list                 # group ids
 node bench/run.ts --filter=expr-map      # only groups whose id contains the text
 node bench/run.ts --samples=31           # timed samples per variant (default 21)
@@ -25,7 +31,8 @@ Node 23 runs the `.ts` files directly. There are no dependencies beyond Node its
 - `impl.ts`: the types, two applicatives (Identity and an Option), and every variant.
 - `data.ts`: input builders (all iterative or of bounded depth) and a non-recursive structural equality.
 - `check.ts`: asserts the variants agree, and finds where the recursive ones overflow.
-- `run.ts`: the timing harness.
+- `run.ts`: the timing harness. It also imports the generated List and Expr instances from `example/` and
+  `example/trampoline/` for the groups whose id starts with `gen-`.
 
 ## Types
 
@@ -758,3 +765,708 @@ Arrays of small integers mapped with `x => x + 1`; absolute times drifted 10% to
 - Lazy or asynchronous applicatives (see "Traverse with an explicit stack"), and any applicative that
   short-circuits.
 - Other engines, other CPUs, other Node versions.
+
+---
+
+## Generated code: the two `--recursion` modes
+
+Added after the generator learned `--recursion`. The sections above measure code written by hand to decide what to
+build; this one measures what was built. `node bench/run.ts --filter=gen-` runs it.
+
+### What is timed
+
+The `map`, `reduce` and `traverse` groups have four variants, sampled round-robin in one process as before:
+
+- `generated, recursive` and `generated, trampoline`: the checked-in output for `example/List.ts` and
+  `example/Expr.ts` in `example/` and `example/trampoline/`, called through the exported instance objects
+  (`ListInstances.Covariant.map` and so on), the way a user calls them. That includes the `dual` wrapper around each
+  method.
+- `hand-written (b) explicit stack` and `hand-written (c) trampoline`: the variants of the sections above, in the
+  same process, for reference.
+
+The `cata` groups fold a List of numbers to its sum with `cata` from `src/typeclass/Recursive.ts` and the generated
+Recursive instance of each mode: the instance of trampoline mode carries `mapKK`, so there the scheme runs on the
+trampoline. Their third row is the generated trampoline `reduce` computing the same sum, for scale; nothing
+hand-written corresponds to them.
+
+Same inputs, sizes, harness and settings as above. Things that differ from the hand-written groups and that a
+comparison has to keep in mind:
+
+- The generated code gets the benchmark's own Identity and Option applicatives (passed with a cast), so that all
+  variants call the same applicative. Their `map` is a plain function, not `dual`.
+- The recursive mode handles Expr's array field through the array instance, as (a) does. The trampoline mode loops
+  over the array in place, because the elements are where the recursion is.
+- The hand-written explicit stack (b) was written for each type and operation: `reduce` over a List is a `while`
+  loop over the tails, `map` collects into arrays and rebuilds. The generator has no mode that produces such code;
+  (b) is in these tables as the mark that a specialised backend could aim for (see `docs/ideas.md`).
+
+An earlier version of the generator also had a `stack` mode, which kept the trampoline's continuations in an array.
+It was the same algorithm with another calling convention, measured about the same as the trampoline on inputs the
+recursive code can handle, and was removed; its measurements are not kept here.
+
+### Results
+
+Apple M2 (8 cores), Node v23.6.0, macOS (darwin), other processes running; the power source was not recorded. Two
+full runs of the 49 groups, one after the other, about 9 minutes each, 21 timed samples per variant. The first,
+unedited:
+
+```
+node v23.6.0, Apple M2, 8 cores, darwin
+21 timed samples per variant after warm-up; one child process per group; GC: forced before every sample
+Columns are ns per element/node. "time vs first" is median time relative to the first timed row,
+so 2.00x means twice as slow as that row and 0.50x twice as fast.
+
+Generated: List map, n=10   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first   reps
+  generated, recursive               13.0  12.9  13.0  13.2  13.9     1.5%          1.00x  23953
+  generated, trampoline              41.5  40.7  41.4  41.9  45.1     1.4%          3.18x  19185
+  hand-written (b) explicit stack    18.5  18.3  18.4  18.7  20.8     1.7%          1.42x  38462
+  hand-written (c) trampoline        41.1  40.5  40.9  41.4  44.5     1.2%          3.15x  19185
+
+Generated: List reduce, n=10   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first   reps
+  generated, recursive               4.15  4.14  4.15  4.22  4.98     1.9%          1.00x  32000
+  generated, trampoline              14.8  14.6  14.7  15.1  16.2     2.7%          3.57x  38462
+  hand-written (b) explicit stack    2.05  2.04  2.05  2.07  2.53     1.3%          0.49x  96386
+  hand-written (c) trampoline        16.3  15.7  16.1  16.5  17.8     2.5%          3.93x  47905
+
+Generated: List traverse (Identity), n=10   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first   reps
+  generated, recursive               22.9  21.9  22.6  23.4  24.1     3.5%          1.00x  21334
+  generated, trampoline              50.6  47.9  50.1  51.0  52.2     1.7%          2.21x  17468
+  hand-written (b) explicit stack    25.7  24.5  25.5  26.1  26.8     2.5%          1.12x  27492
+  hand-written (c) trampoline        52.5  50.2  52.0  52.9  53.2     1.6%          2.29x  17430
+
+Generated: List traverse (Option), n=10   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first   reps
+  generated, recursive               31.5  30.9  31.3  31.7  34.0     1.3%          1.00x  19231
+  generated, trampoline              60.0  58.8  59.8  60.6  62.6     1.4%          1.90x  14761
+  hand-written (b) explicit stack    33.5  32.9  33.2  33.7  34.9     1.6%          1.06x  24025
+  hand-written (c) trampoline        61.8  60.8  61.1  62.2  68.3     1.8%          1.96x  14761
+
+Generated: List map, n=1,000   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               15.7  15.6  15.7  15.8  16.0     0.7%          1.00x   524
+  generated, trampoline              35.3  35.0  35.2  35.5  35.7     0.8%          2.24x   261
+  hand-written (b) explicit stack    14.7  14.5  14.6  14.7  14.9     0.8%          0.93x   548
+  hand-written (c) trampoline        35.6  35.0  35.3  35.8  36.0     1.3%          2.26x   255
+
+Generated: List reduce, n=1,000   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               9.26  9.11  9.21  9.27  9.35     0.6%          1.00x   858
+  generated, trampoline              12.3  11.2  12.1  12.5  12.7     3.3%          1.33x   839
+  hand-written (b) explicit stack    1.67  1.66  1.66  1.68  1.72     1.0%          0.18x  4800
+  hand-written (c) trampoline        14.0  12.6  13.9  14.3  15.0     3.2%          1.51x   756
+
+Generated: List traverse (Identity), n=1,000   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               23.7  23.4  23.5  23.8  24.5     1.2%          1.00x   396
+  generated, trampoline              40.8  40.2  40.7  40.9  41.8     0.7%          1.73x   238
+  hand-written (b) explicit stack    20.1  19.9  20.0  20.2  20.6     1.0%          0.85x   420
+  hand-written (c) trampoline        41.9  41.0  41.8  42.1  43.3     0.7%          1.77x   238
+
+Generated: List traverse (Option), n=1,000   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               32.8  32.2  32.5  32.9  34.0     1.4%          1.00x   303
+  generated, trampoline              53.2  52.4  52.9  53.4  55.4     1.0%          1.62x   191
+  hand-written (b) explicit stack    28.3  28.1  28.2  28.5  29.2     1.0%          0.86x   302
+  hand-written (c) trampoline        55.1  54.2  54.8  55.6  56.2     1.5%          1.68x   184
+
+Generated: List map, n=100,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       145   144   145   146   152     0.9%            n/a     1
+  hand-written (b) explicit stack            16.6  16.4  16.5  16.7  16.8     1.2%            n/a     3
+  hand-written (c) trampoline                 146   144   145   146   164     1.0%            n/a     1
+
+Generated: List reduce, n=100,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                      11.8  11.8  11.8  11.9  12.2     0.5%            n/a     8
+  hand-written (b) explicit stack            2.31  2.30  2.30  2.31  2.35     0.6%            n/a    36
+  hand-written (c) trampoline                13.5  13.1  13.4  13.6  13.9     1.2%            n/a     7
+
+Generated: List traverse (Identity), n=100,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       174   169   170   175   180     2.3%            n/a     1
+  hand-written (b) explicit stack            60.1  59.1  59.9  60.3  60.7     0.7%            n/a     2
+  hand-written (c) trampoline                 188   181   187   189   193     1.5%            n/a     1
+
+Generated: List traverse (Option), n=100,000   (ns per element, 21 samples)
+  variant                                  median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       226  221  223  228  235     2.4%            n/a     1
+  hand-written (b) explicit stack             141  131  136  149  163     9.6%            n/a     1
+  hand-written (c) trampoline                 246  239  243  247  249     1.7%            n/a     1
+
+Generated: List map, n=1,000,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       217   184   216   217   222     0.6%            n/a     1
+  hand-written (b) explicit stack            51.2  50.7  51.0  51.4  51.6     0.7%            n/a     1
+  hand-written (c) trampoline                 216   213   216   221   223     2.3%            n/a     1
+
+Generated: List reduce, n=1,000,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                      12.6  12.5  12.5  12.6  12.7     0.8%            n/a     1
+  hand-written (b) explicit stack            2.27  2.20  2.25  2.29  2.36     1.9%            n/a     5
+  hand-written (c) trampoline                13.8  13.6  13.7  13.8  14.1     0.7%            n/a     1
+
+Generated: List traverse (Identity), n=1,000,000   (ns per element, 21 samples)
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       248   195   247   248   250     0.5%            n/a     1
+  hand-written (b) explicit stack            63.5  63.1  63.5  63.8  64.1     0.5%            n/a     1
+  hand-written (c) trampoline                 238   237   237   239   245     0.5%            n/a     1
+
+Generated: List traverse (Option), n=1,000,000   (ns per element, 21 samples)
+  variant                                  median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       372  267  368  375  380     1.8%            n/a     1
+  hand-written (b) explicit stack             125  118  122  126  128     3.7%            n/a     1
+  hand-written (c) trampoline                 375  350  361  377  390     4.3%            n/a     1
+
+Generated: List map, n=100,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               32.3  31.7  32.0  32.6  32.9     1.8%          1.00x     6
+  generated, trampoline               154   152   153   171   174    11.5%          4.78x     1
+  hand-written (b) explicit stack    16.6  16.3  16.5  16.7  16.9     1.4%          0.51x     3
+  hand-written (c) trampoline         153   152   153   155   171     1.3%          4.74x     1
+
+Generated: List reduce, n=100,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               12.8  12.7  12.8  12.9  13.6     0.5%          1.00x     7
+  generated, trampoline              11.8  11.7  11.8  11.9  12.1     1.0%          0.92x     8
+  hand-written (b) explicit stack    1.71  1.69  1.70  1.71  1.74     0.8%          0.13x    48
+  hand-written (c) trampoline        13.4  13.2  13.4  13.5  13.7     0.6%          1.05x     7
+
+Generated: List traverse (Identity), n=100,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               79.6  44.7  45.7   141   145   119.2%          1.00x     1
+  generated, trampoline               185   180   182   187   189     2.7%          2.32x     1
+  hand-written (b) explicit stack    63.6  62.8  63.4  63.9  64.4     0.8%          0.80x     2
+  hand-written (c) trampoline         200   194   199   201   202     0.9%          2.52x     1
+
+Generated: List traverse (Option), n=100,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive                167  148  151  217  221    39.5%          1.00x     1
+  generated, trampoline               235  227  234  238  257     1.7%          1.41x     1
+  hand-written (b) explicit stack     145  132  135  155  172    13.9%          0.86x     1
+  hand-written (c) trampoline         257  247  255  259  263     1.9%          1.54x     1
+
+Generated: List map, n=1,000,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                130   129   130   131   133     0.6%          1.00x     1
+  generated, trampoline               219   218   218   221   224     1.3%          1.68x     1
+  hand-written (b) explicit stack    51.4  51.1  51.3  51.5  52.5     0.3%          0.39x     1
+  hand-written (c) trampoline         219   215   218   222   224     2.0%          1.68x     1
+
+Generated: List reduce, n=1,000,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               11.8  11.7  11.8  12.0  13.4     1.7%          1.00x     1
+  generated, trampoline              13.0  12.9  13.0  13.0  13.5     0.8%          1.10x     1
+  hand-written (b) explicit stack    2.35  2.29  2.34  2.37  2.43     1.3%          0.20x     5
+  hand-written (c) trampoline        14.2  14.0  14.1  14.2  14.6     0.7%          1.20x     1
+
+Generated: List traverse (Identity), n=1,000,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                505   419   427   585   600    31.3%          1.00x     1
+  generated, trampoline               250   242   249   250   252     0.5%          0.49x     1
+  hand-written (b) explicit stack    63.2  62.9  63.1  63.4  64.0     0.4%          0.13x     1
+  hand-written (c) trampoline         233   232   233   234   238     0.6%          0.46x     1
+
+Generated: List traverse (Option), n=1,000,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                          median   min    q1    q3  max  IQR/med  time vs first  reps
+  generated, recursive                631   476   480   771  781    46.1%          1.00x     1
+  generated, trampoline               312   292   311   312  313     0.3%          0.49x     1
+  hand-written (b) explicit stack    91.0  89.8  90.5  94.8  102     4.7%          0.14x     1
+  hand-written (c) trampoline         311   293   311   312  313     0.4%          0.49x     1
+
+Generated: List cata (sum), n=10   (ns per element, 21 samples)
+  variant                                   median   min    q1    q3   max  IQR/med  time vs first   reps
+  generated, recursive                        11.5  11.3  11.4  11.6  12.7     1.6%          1.00x  32000
+  generated, trampoline                       47.4  46.2  47.0  47.8  48.3     1.8%          4.11x  14761
+  generated, trampoline: reduce, for scale    13.4  13.2  13.3  13.5  14.4     1.5%          1.17x  47905
+
+Generated: List cata (sum), n=1,000   (ns per element, 21 samples)
+  variant                                   median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                        12.6  12.5  12.6  12.6  12.8     0.6%          1.00x   656
+  generated, trampoline                       39.9  39.3  39.5  40.0  40.4     1.2%          3.17x   236
+  generated, trampoline: reduce, for scale    10.9  10.7  10.8  11.0  11.6     1.6%          0.86x   821
+
+Generated: List cata (sum), n=100,000   (ns per element, 21 samples)
+  variant                                           median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                      stack overflow
+  generated, trampoline                                160   160   160   161   163     0.9%            n/a     1
+  generated, trampoline: reduce, for scale            11.6  11.4  11.5  11.6  12.0     0.9%            n/a     8
+
+Generated: List cata (sum), n=1,000,000   (ns per element, 21 samples)
+  variant                                           median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                      stack overflow
+  generated, trampoline                                240   223   239   240   241     0.6%            n/a     1
+  generated, trampoline: reduce, for scale            12.7  12.6  12.6  12.7  12.9     0.9%            n/a     1
+
+Generated: List cata (sum), n=1,000,000 [900 MB stack]   (ns per element, 21 samples)
+  variant                                   median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                         208   205   206   209   210     1.7%          1.00x     1
+  generated, trampoline                        319   296   318   319   321     0.4%          1.53x     1
+  generated, trampoline: reduce, for scale    13.0  12.8  12.9  13.0  13.2     0.7%          0.06x     1
+
+Generated: Expr map, balanced, ~1,000 nodes   (ns per node, 21 samples; 1000 nodes, depth 12 (Lit 241, Var 264, Neg 228, Add 132, Let 135))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               22.1  21.9  22.0  22.2  22.7     0.8%          1.00x   381
+  generated, trampoline              56.4  55.8  56.2  56.6  58.1     0.7%          2.55x   168
+  hand-written (b) explicit stack    25.8  25.5  25.7  26.1  27.7     1.4%          1.17x   320
+  hand-written (c) trampoline        55.4  54.8  55.2  55.8  57.2     1.2%          2.51x   170
+
+Generated: Expr reduce, balanced, ~1,000 nodes   (ns per node, 21 samples; 1000 nodes, depth 12 (Lit 241, Var 264, Neg 228, Add 132, Let 135))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               11.4  11.2  11.3  11.5  11.7     1.4%          1.00x   742
+  generated, trampoline              37.0  36.5  36.9  37.1  37.6     0.7%          3.25x   265
+  hand-written (b) explicit stack    9.03  8.94  8.99  9.08  9.11     1.0%          0.79x   881
+  hand-written (c) trampoline        36.7  36.0  36.4  37.0  37.4     1.6%          3.22x   276
+
+Generated: Expr traverse (Identity), balanced, ~1,000 nodes   (ns per node, 21 samples; 1000 nodes, depth 12 (Lit 241, Var 264, Neg 228, Add 132, Let 135))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               52.8  51.7  52.4  54.0  55.6     3.1%          1.00x   233
+  generated, trampoline              77.1  75.9  76.7  78.0  79.6     1.8%          1.46x   148
+  hand-written (b) explicit stack    58.5  56.9  57.8  58.9  59.7     2.0%          1.11x   207
+  hand-written (c) trampoline        76.8  75.8  76.4  77.3  79.4     1.2%          1.45x   151
+
+Generated: Expr traverse (Option), balanced, ~1,000 nodes   (ns per node, 21 samples; 1000 nodes, depth 12 (Lit 241, Var 264, Neg 228, Add 132, Let 135))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               81.4  79.5  80.6  82.2  87.4     1.9%          1.00x   162
+  generated, trampoline               104  99.6   103   105   111     2.2%          1.27x   124
+  hand-written (b) explicit stack    80.1  77.7  78.9  80.5  84.4     2.0%          0.98x   159
+  hand-written (c) trampoline         105   102   104   107   113     3.3%          1.29x   124
+
+Generated: Expr map, balanced, ~100,000 nodes   (ns per node, 21 samples; 100000 nodes, depth 20 (Lit 26173, Var 26274, Neg 20506, Add 14451, Let 12596))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               47.6  45.7  47.1  48.4  55.6     2.7%          1.00x     2
+  generated, trampoline              92.9  90.4  92.2  93.8  94.5     1.7%          1.95x     1
+  hand-written (b) explicit stack    49.5  48.1  49.0  50.3  50.5     2.5%          1.04x     2
+  hand-written (c) trampoline        94.3  90.5  93.2  95.5   107     2.4%          1.98x     1
+
+Generated: Expr reduce, balanced, ~100,000 nodes   (ns per node, 21 samples; 100000 nodes, depth 20 (Lit 26173, Var 26274, Neg 20506, Add 14451, Let 12596))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               17.4  17.2  17.3  17.5  17.6     1.0%          1.00x     5
+  generated, trampoline              42.9  42.2  42.7  43.0  43.7     0.7%          2.46x     3
+  hand-written (b) explicit stack    16.5  16.3  16.4  16.5  16.9     0.8%          0.95x     6
+  hand-written (c) trampoline        42.4  42.0  42.4  42.6  43.1     0.6%          2.44x     3
+
+Generated: Expr traverse (Identity), balanced, ~100,000 nodes   (ns per node, 21 samples; 100000 nodes, depth 20 (Lit 26173, Var 26274, Neg 20506, Add 14451, Let 12596))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               86.2  84.7  85.4  86.8  88.0     1.6%          1.00x     2
+  generated, trampoline               139   126   138   140   142     1.0%          1.61x     1
+  hand-written (b) explicit stack    85.9  83.5  85.5  86.2  87.9     0.7%          1.00x     2
+  hand-written (c) trampoline         126   124   126   129   133     2.4%          1.47x     1
+
+Generated: Expr traverse (Option), balanced, ~100,000 nodes   (ns per node, 21 samples; 100000 nodes, depth 20 (Lit 26173, Var 26274, Neg 20506, Add 14451, Let 12596))
+  variant                          median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive                128  122  126  131  136     4.0%          1.00x     1
+  generated, trampoline               144  138  139  144  155     3.4%          1.12x     1
+  hand-written (b) explicit stack     121  120  120  122  122     1.0%          0.95x     1
+  hand-written (c) trampoline         144  137  139  146  149     4.6%          1.13x     1
+
+Generated: Expr map, deep and narrow, spine depth 2,000   (ns per node, 21 samples; 4001 nodes, depth 2001 (Lit 1334, Var 667, Neg 667, Add 667, Let 666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               22.7  22.5  22.6  22.8  23.9     0.6%          1.00x    95
+  generated, trampoline              54.0  51.5  52.0  55.1  56.7     5.7%          2.38x    53
+  hand-written (b) explicit stack    22.8  22.7  22.8  23.0  23.5     0.7%          1.01x    94
+  hand-written (c) trampoline        52.0  50.5  51.4  52.6  55.3     2.2%          2.29x    55
+
+Generated: Expr reduce, deep and narrow, spine depth 2,000   (ns per node, 21 samples; 4001 nodes, depth 2001 (Lit 1334, Var 667, Neg 667, Add 667, Let 666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               12.4  12.3  12.4  12.4  12.5     0.7%          1.00x   167
+  generated, trampoline              32.3  31.9  32.1  32.3  32.7     0.9%          2.60x    77
+  hand-written (b) explicit stack    7.93  7.87  7.90  7.96  8.11     0.8%          0.64x   254
+  hand-written (c) trampoline        31.8  31.4  31.6  32.0  32.3     1.0%          2.57x    80
+
+Generated: Expr traverse (Identity), deep and narrow, spine depth 2,000   (ns per node, 21 samples; 4001 nodes, depth 2001 (Lit 1334, Var 667, Neg 667, Add 667, Let 666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               57.0  55.3  56.0  58.3  60.6     4.1%          1.00x    58
+  generated, trampoline              81.5  75.7  80.5  83.6  88.8     3.8%          1.43x    45
+  hand-written (b) explicit stack    54.3  51.5  53.0  54.5  56.0     2.8%          0.95x    60
+  hand-written (c) trampoline        74.5  72.0  73.9  75.5  80.0     2.1%          1.31x    47
+
+Generated: Expr traverse (Option), deep and narrow, spine depth 2,000   (ns per node, 21 samples; 4001 nodes, depth 2001 (Lit 1334, Var 667, Neg 667, Add 667, Let 666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive               73.8  71.3  73.1  77.0  79.7     5.3%          1.00x    45
+  generated, trampoline               121   111   117   124   134     5.7%          1.65x    37
+  hand-written (b) explicit stack    71.3  70.5  71.0  71.7  74.8     1.0%          0.97x    46
+  hand-written (c) trampoline         108   101   105   111   128     5.4%          1.46x    38
+
+Generated: Expr map, deep and narrow, spine depth 200,000   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       155   152   154   156   168     1.7%            n/a     1
+  hand-written (b) explicit stack            43.1  42.5  43.0  43.4  43.7     1.0%            n/a     1
+  hand-written (c) trampoline                 154   149   152   156   159     3.1%            n/a     1
+
+Generated: Expr reduce, deep and narrow, spine depth 200,000   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                      83.2  81.3  82.8  83.6  84.3     1.0%            n/a     1
+  hand-written (b) explicit stack            17.4  17.0  17.3  17.5  18.9     1.4%            n/a     2
+  hand-written (c) trampoline                75.5  74.2  75.2  76.2  79.6     1.4%            n/a     1
+
+Generated: Expr traverse (Identity), deep and narrow, spine depth 200,000   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                                  median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       219   215   217   222   245     1.9%            n/a     1
+  hand-written (b) explicit stack            93.3  91.1  92.8  94.3  96.7     1.6%            n/a     1
+  hand-written (c) trampoline                 196   188   191   197   199     2.8%            n/a     1
+
+Generated: Expr traverse (Option), deep and narrow, spine depth 200,000   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                                  median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive             stack overflow
+  generated, trampoline                       268  261  266  272  316     2.1%            n/a     1
+  hand-written (b) explicit stack             126  124  125  127  128     1.0%            n/a     1
+  hand-written (c) trampoline                 243  235  241  244  248     1.6%            n/a     1
+
+Generated: Expr map, deep and narrow, spine depth 200,000 [900 MB stack]   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                131   129   130   131   139     0.8%          1.00x     1
+  generated, trampoline               158   155   157   159   163     1.8%          1.20x     1
+  hand-written (b) explicit stack    46.4  45.8  46.3  46.6  48.6     0.6%          0.35x     1
+  hand-written (c) trampoline         157   154   156   160   163     2.2%          1.20x     1
+
+Generated: Expr reduce, deep and narrow, spine depth 200,000 [900 MB stack]   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                104   103   104   105   106     0.9%          1.00x     1
+  generated, trampoline              85.4  84.2  85.0  85.9  86.5     1.1%          0.82x     1
+  hand-written (b) explicit stack    18.1  18.0  18.1  18.2  19.2     1.0%          0.17x     2
+  hand-written (c) trampoline        77.1  75.8  76.7  77.4  79.2     0.9%          0.74x     1
+
+Generated: Expr traverse (Identity), deep and narrow, spine depth 200,000 [900 MB stack]   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                          median   min    q1    q3   max  IQR/med  time vs first  reps
+  generated, recursive                409   394   398   420   476     5.3%          1.00x     1
+  generated, trampoline               190   185   188   194   199     3.1%          0.47x     1
+  hand-written (b) explicit stack    88.4  86.7  87.8  88.6  94.0     0.9%          0.22x     1
+  hand-written (c) trampoline         176   171   175   178   190     1.9%          0.43x     1
+
+Generated: Expr traverse (Option), deep and narrow, spine depth 200,000 [900 MB stack]   (ns per node, 21 samples; 400001 nodes, depth 200001 (Lit 133334, Var 66667, Neg 66667, Add 66667, Let 66666))
+  variant                          median  min   q1   q3  max  IQR/med  time vs first  reps
+  generated, recursive                538  528  533  543  577     1.9%          1.00x     1
+  generated, trampoline               294  250  292  297  301     1.7%          0.55x     1
+  hand-written (b) explicit stack     116  114  116  117  118     0.7%          0.22x     1
+  hand-written (c) trampoline         222  216  221  224  228     1.6%          0.41x     1
+```
+
+### Both runs
+
+`ns` is the median per element or node. The ratio is median time relative to the group's first timed row:
+`generated, recursive`, or `generated, trampoline` where the recursive code overflows.
+
+```
+group                                                                           variant                                    ns run 1 ns run 2   run 1   run 2
+List map, n=10                                                                  generated, recursive                             13     13.4   1.00x   1.00x
+List map, n=10                                                                  generated, trampoline                          41.5     44.9   3.19x   3.35x
+List map, n=10                                                                  hand-written (b) explicit stack                18.5     19.6   1.42x   1.46x
+List map, n=10                                                                  hand-written (c) trampoline                    41.1     44.2   3.16x   3.30x
+
+List reduce, n=10                                                               generated, recursive                           4.15      4.1   1.00x   1.00x
+List reduce, n=10                                                               generated, trampoline                          14.8     14.5   3.57x   3.54x
+List reduce, n=10                                                               hand-written (b) explicit stack                2.05     2.03   0.49x   0.50x
+List reduce, n=10                                                               hand-written (c) trampoline                    16.3       16   3.93x   3.90x
+
+List traverse (Identity), n=10                                                  generated, recursive                           22.9     20.3   1.00x   1.00x
+List traverse (Identity), n=10                                                  generated, trampoline                          50.6     48.8   2.21x   2.40x
+List traverse (Identity), n=10                                                  hand-written (b) explicit stack                25.7     25.4   1.12x   1.25x
+List traverse (Identity), n=10                                                  hand-written (c) trampoline                    52.5     49.2   2.29x   2.42x
+
+List traverse (Option), n=10                                                    generated, recursive                           31.5     32.4   1.00x   1.00x
+List traverse (Option), n=10                                                    generated, trampoline                            60     60.1   1.90x   1.85x
+List traverse (Option), n=10                                                    hand-written (b) explicit stack                33.5     33.3   1.06x   1.03x
+List traverse (Option), n=10                                                    hand-written (c) trampoline                    61.8     61.1   1.96x   1.89x
+
+List map, n=1,000                                                               generated, recursive                           15.7     15.8   1.00x   1.00x
+List map, n=1,000                                                               generated, trampoline                          35.3     35.6   2.25x   2.25x
+List map, n=1,000                                                               hand-written (b) explicit stack                14.7     14.6   0.94x   0.92x
+List map, n=1,000                                                               hand-written (c) trampoline                    35.6     35.5   2.27x   2.25x
+
+List reduce, n=1,000                                                            generated, recursive                           9.26     9.09   1.00x   1.00x
+List reduce, n=1,000                                                            generated, trampoline                          12.3     12.3   1.33x   1.35x
+List reduce, n=1,000                                                            hand-written (b) explicit stack                1.67     1.67   0.18x   0.18x
+List reduce, n=1,000                                                            hand-written (c) trampoline                      14       14   1.51x   1.54x
+
+List traverse (Identity), n=1,000                                               generated, recursive                           23.7       24   1.00x   1.00x
+List traverse (Identity), n=1,000                                               generated, trampoline                          40.8     40.7   1.72x   1.70x
+List traverse (Identity), n=1,000                                               hand-written (b) explicit stack                20.1     20.8   0.85x   0.87x
+List traverse (Identity), n=1,000                                               hand-written (c) trampoline                    41.9     42.3   1.77x   1.76x
+
+List traverse (Option), n=1,000                                                 generated, recursive                           32.8     32.8   1.00x   1.00x
+List traverse (Option), n=1,000                                                 generated, trampoline                          53.2     53.3   1.62x   1.62x
+List traverse (Option), n=1,000                                                 hand-written (b) explicit stack                28.3     28.1   0.86x   0.86x
+List traverse (Option), n=1,000                                                 hand-written (c) trampoline                    55.1     54.7   1.68x   1.67x
+
+List map, n=100,000                                                             generated, recursive                       overflow overflow                
+List map, n=100,000                                                             generated, trampoline                           145      145   1.00x   1.00x
+List map, n=100,000                                                             hand-written (b) explicit stack                16.6     20.2   0.11x   0.14x
+List map, n=100,000                                                             hand-written (c) trampoline                     146      146   1.01x   1.01x
+
+List reduce, n=100,000                                                          generated, recursive                       overflow overflow                
+List reduce, n=100,000                                                          generated, trampoline                          11.8     11.9   1.00x   1.00x
+List reduce, n=100,000                                                          hand-written (b) explicit stack                2.31     2.29   0.20x   0.19x
+List reduce, n=100,000                                                          hand-written (c) trampoline                    13.5     13.4   1.14x   1.13x
+
+List traverse (Identity), n=100,000                                             generated, recursive                       overflow overflow                
+List traverse (Identity), n=100,000                                             generated, trampoline                           174      174   1.00x   1.00x
+List traverse (Identity), n=100,000                                             hand-written (b) explicit stack                60.1       60   0.35x   0.34x
+List traverse (Identity), n=100,000                                             hand-written (c) trampoline                     188      186   1.08x   1.07x
+
+List traverse (Option), n=100,000                                               generated, recursive                       overflow overflow                
+List traverse (Option), n=100,000                                               generated, trampoline                           226      227   1.00x   1.00x
+List traverse (Option), n=100,000                                               hand-written (b) explicit stack                 141      143   0.62x   0.63x
+List traverse (Option), n=100,000                                               hand-written (c) trampoline                     246      245   1.09x   1.08x
+
+List map, n=1,000,000                                                           generated, recursive                       overflow overflow                
+List map, n=1,000,000                                                           generated, trampoline                           217      216   1.00x   1.00x
+List map, n=1,000,000                                                           hand-written (b) explicit stack                51.2     50.5   0.24x   0.23x
+List map, n=1,000,000                                                           hand-written (c) trampoline                     216      217   1.00x   1.00x
+
+List reduce, n=1,000,000                                                        generated, recursive                       overflow overflow                
+List reduce, n=1,000,000                                                        generated, trampoline                          12.6     12.6   1.00x   1.00x
+List reduce, n=1,000,000                                                        hand-written (b) explicit stack                2.27     2.28   0.18x   0.18x
+List reduce, n=1,000,000                                                        hand-written (c) trampoline                    13.8     13.7   1.10x   1.09x
+
+List traverse (Identity), n=1,000,000                                           generated, recursive                       overflow overflow                
+List traverse (Identity), n=1,000,000                                           generated, trampoline                           248      248   1.00x   1.00x
+List traverse (Identity), n=1,000,000                                           hand-written (b) explicit stack                63.5     63.7   0.26x   0.26x
+List traverse (Identity), n=1,000,000                                           hand-written (c) trampoline                     238      237   0.96x   0.96x
+
+List traverse (Option), n=1,000,000                                             generated, recursive                       overflow overflow                
+List traverse (Option), n=1,000,000                                             generated, trampoline                           372      371   1.00x   1.00x
+List traverse (Option), n=1,000,000                                             hand-written (b) explicit stack                 125      126   0.34x   0.34x
+List traverse (Option), n=1,000,000                                             hand-written (c) trampoline                     375      374   1.01x   1.01x
+
+List map, n=100,000 [900 MB stack]                                              generated, recursive                           32.3     31.8   1.00x   1.00x
+List map, n=100,000 [900 MB stack]                                              generated, trampoline                           154      156   4.77x   4.91x
+List map, n=100,000 [900 MB stack]                                              hand-written (b) explicit stack                16.6     16.7   0.51x   0.53x
+List map, n=100,000 [900 MB stack]                                              hand-written (c) trampoline                     153      153   4.74x   4.81x
+
+List reduce, n=100,000 [900 MB stack]                                           generated, recursive                           12.8     12.8   1.00x   1.00x
+List reduce, n=100,000 [900 MB stack]                                           generated, trampoline                          11.8     11.9   0.92x   0.93x
+List reduce, n=100,000 [900 MB stack]                                           hand-written (b) explicit stack                1.71     1.68   0.13x   0.13x
+List reduce, n=100,000 [900 MB stack]                                           hand-written (c) trampoline                    13.4     13.4   1.05x   1.05x
+
+List traverse (Identity), n=100,000 [900 MB stack]                              generated, recursive                           79.6      135   1.00x   1.00x
+List traverse (Identity), n=100,000 [900 MB stack]                              generated, trampoline                           185      185   2.32x   1.37x
+List traverse (Identity), n=100,000 [900 MB stack]                              hand-written (b) explicit stack                63.6     63.7   0.80x   0.47x
+List traverse (Identity), n=100,000 [900 MB stack]                              hand-written (c) trampoline                     200      201   2.51x   1.49x
+
+List traverse (Option), n=100,000 [900 MB stack]                                generated, recursive                            167      163   1.00x   1.00x
+List traverse (Option), n=100,000 [900 MB stack]                                generated, trampoline                           235      235   1.41x   1.44x
+List traverse (Option), n=100,000 [900 MB stack]                                hand-written (b) explicit stack                 145      145   0.87x   0.89x
+List traverse (Option), n=100,000 [900 MB stack]                                hand-written (c) trampoline                     257      258   1.54x   1.58x
+
+List map, n=1,000,000 [900 MB stack]                                            generated, recursive                            130      129   1.00x   1.00x
+List map, n=1,000,000 [900 MB stack]                                            generated, trampoline                           219      220   1.68x   1.71x
+List map, n=1,000,000 [900 MB stack]                                            hand-written (b) explicit stack                51.4     51.5   0.40x   0.40x
+List map, n=1,000,000 [900 MB stack]                                            hand-written (c) trampoline                     219      219   1.68x   1.70x
+
+List reduce, n=1,000,000 [900 MB stack]                                         generated, recursive                           11.8     11.8   1.00x   1.00x
+List reduce, n=1,000,000 [900 MB stack]                                         generated, trampoline                            13     12.9   1.10x   1.09x
+List reduce, n=1,000,000 [900 MB stack]                                         hand-written (b) explicit stack                2.35     2.34   0.20x   0.20x
+List reduce, n=1,000,000 [900 MB stack]                                         hand-written (c) trampoline                    14.2     14.1   1.20x   1.19x
+
+List traverse (Identity), n=1,000,000 [900 MB stack]                            generated, recursive                            505      511   1.00x   1.00x
+List traverse (Identity), n=1,000,000 [900 MB stack]                            generated, trampoline                           250      250   0.50x   0.49x
+List traverse (Identity), n=1,000,000 [900 MB stack]                            hand-written (b) explicit stack                63.2     63.2   0.13x   0.12x
+List traverse (Identity), n=1,000,000 [900 MB stack]                            hand-written (c) trampoline                     233      233   0.46x   0.46x
+
+List traverse (Option), n=1,000,000 [900 MB stack]                              generated, recursive                            631      629   1.00x   1.00x
+List traverse (Option), n=1,000,000 [900 MB stack]                              generated, trampoline                           312      314   0.49x   0.50x
+List traverse (Option), n=1,000,000 [900 MB stack]                              hand-written (b) explicit stack                  91     94.1   0.14x   0.15x
+List traverse (Option), n=1,000,000 [900 MB stack]                              hand-written (c) trampoline                     311      316   0.49x   0.50x
+
+List cata (sum), n=10                                                           generated, recursive                           11.5     11.4   1.00x   1.00x
+List cata (sum), n=10                                                           generated, trampoline                          47.4     46.5   4.12x   4.08x
+List cata (sum), n=10                                                           generated, trampoline: reduce, for scale       13.4     13.4   1.17x   1.18x
+
+List cata (sum), n=1,000                                                        generated, recursive                           12.6     12.7   1.00x   1.00x
+List cata (sum), n=1,000                                                        generated, trampoline                          39.9     39.8   3.17x   3.13x
+List cata (sum), n=1,000                                                        generated, trampoline: reduce, for scale       10.9     10.8   0.87x   0.85x
+
+List cata (sum), n=100,000                                                      generated, recursive                       overflow overflow                
+List cata (sum), n=100,000                                                      generated, trampoline                           160      160   1.00x   1.00x
+List cata (sum), n=100,000                                                      generated, trampoline: reduce, for scale       11.6     11.4   0.07x   0.07x
+
+List cata (sum), n=1,000,000                                                    generated, recursive                       overflow overflow                
+List cata (sum), n=1,000,000                                                    generated, trampoline                           240      240   1.00x   1.00x
+List cata (sum), n=1,000,000                                                    generated, trampoline: reduce, for scale       12.7     12.6   0.05x   0.05x
+
+List cata (sum), n=1,000,000 [900 MB stack]                                     generated, recursive                            208      207   1.00x   1.00x
+List cata (sum), n=1,000,000 [900 MB stack]                                     generated, trampoline                           319      318   1.53x   1.54x
+List cata (sum), n=1,000,000 [900 MB stack]                                     generated, trampoline: reduce, for scale         13       13   0.06x   0.06x
+
+Expr map, balanced, ~1,000 nodes                                                generated, recursive                           22.1     22.2   1.00x   1.00x
+Expr map, balanced, ~1,000 nodes                                                generated, trampoline                          56.4     56.5   2.55x   2.55x
+Expr map, balanced, ~1,000 nodes                                                hand-written (b) explicit stack                25.8     25.7   1.17x   1.16x
+Expr map, balanced, ~1,000 nodes                                                hand-written (c) trampoline                    55.4     55.7   2.51x   2.51x
+
+Expr reduce, balanced, ~1,000 nodes                                             generated, recursive                           11.4     11.4   1.00x   1.00x
+Expr reduce, balanced, ~1,000 nodes                                             generated, trampoline                            37     36.8   3.25x   3.23x
+Expr reduce, balanced, ~1,000 nodes                                             hand-written (b) explicit stack                9.03     9.48   0.79x   0.83x
+Expr reduce, balanced, ~1,000 nodes                                             hand-written (c) trampoline                    36.7     36.7   3.22x   3.22x
+
+Expr traverse (Identity), balanced, ~1,000 nodes                                generated, recursive                           52.8     52.1   1.00x   1.00x
+Expr traverse (Identity), balanced, ~1,000 nodes                                generated, trampoline                          77.1     76.7   1.46x   1.47x
+Expr traverse (Identity), balanced, ~1,000 nodes                                hand-written (b) explicit stack                58.5     58.5   1.11x   1.12x
+Expr traverse (Identity), balanced, ~1,000 nodes                                hand-written (c) trampoline                    76.8     77.3   1.45x   1.48x
+
+Expr traverse (Option), balanced, ~1,000 nodes                                  generated, recursive                           81.4     77.3   1.00x   1.00x
+Expr traverse (Option), balanced, ~1,000 nodes                                  generated, trampoline                           104     99.9   1.28x   1.29x
+Expr traverse (Option), balanced, ~1,000 nodes                                  hand-written (b) explicit stack                80.1     79.5   0.98x   1.03x
+Expr traverse (Option), balanced, ~1,000 nodes                                  hand-written (c) trampoline                     105      101   1.29x   1.31x
+
+Expr map, balanced, ~100,000 nodes                                              generated, recursive                           47.6     47.8   1.00x   1.00x
+Expr map, balanced, ~100,000 nodes                                              generated, trampoline                          92.9     93.6   1.95x   1.96x
+Expr map, balanced, ~100,000 nodes                                              hand-written (b) explicit stack                49.5     49.8   1.04x   1.04x
+Expr map, balanced, ~100,000 nodes                                              hand-written (c) trampoline                    94.3     92.9   1.98x   1.94x
+
+Expr reduce, balanced, ~100,000 nodes                                           generated, recursive                           17.4     17.4   1.00x   1.00x
+Expr reduce, balanced, ~100,000 nodes                                           generated, trampoline                          42.9     42.7   2.47x   2.45x
+Expr reduce, balanced, ~100,000 nodes                                           hand-written (b) explicit stack                16.5     16.5   0.95x   0.95x
+Expr reduce, balanced, ~100,000 nodes                                           hand-written (c) trampoline                    42.4     42.3   2.44x   2.43x
+
+Expr traverse (Identity), balanced, ~100,000 nodes                              generated, recursive                           86.2     85.7   1.00x   1.00x
+Expr traverse (Identity), balanced, ~100,000 nodes                              generated, trampoline                           139      139   1.61x   1.62x
+Expr traverse (Identity), balanced, ~100,000 nodes                              hand-written (b) explicit stack                85.9     85.4   1.00x   1.00x
+Expr traverse (Identity), balanced, ~100,000 nodes                              hand-written (c) trampoline                     126      127   1.46x   1.48x
+
+Expr traverse (Option), balanced, ~100,000 nodes                                generated, recursive                            128      125   1.00x   1.00x
+Expr traverse (Option), balanced, ~100,000 nodes                                generated, trampoline                           144      143   1.12x   1.14x
+Expr traverse (Option), balanced, ~100,000 nodes                                hand-written (b) explicit stack                 121      122   0.95x   0.98x
+Expr traverse (Option), balanced, ~100,000 nodes                                hand-written (c) trampoline                     144      145   1.12x   1.16x
+
+Expr map, deep and narrow, spine depth 2,000                                    generated, recursive                           22.7     22.7   1.00x   1.00x
+Expr map, deep and narrow, spine depth 2,000                                    generated, trampoline                            54     52.4   2.38x   2.31x
+Expr map, deep and narrow, spine depth 2,000                                    hand-written (b) explicit stack                22.8     23.3   1.00x   1.03x
+Expr map, deep and narrow, spine depth 2,000                                    hand-written (c) trampoline                      52     52.3   2.29x   2.30x
+
+Expr reduce, deep and narrow, spine depth 2,000                                 generated, recursive                           12.4     12.3   1.00x   1.00x
+Expr reduce, deep and narrow, spine depth 2,000                                 generated, trampoline                          32.3     32.2   2.60x   2.62x
+Expr reduce, deep and narrow, spine depth 2,000                                 hand-written (b) explicit stack                7.93     7.86   0.64x   0.64x
+Expr reduce, deep and narrow, spine depth 2,000                                 hand-written (c) trampoline                    31.8     31.7   2.56x   2.58x
+
+Expr traverse (Identity), deep and narrow, spine depth 2,000                    generated, recursive                             57     55.2   1.00x   1.00x
+Expr traverse (Identity), deep and narrow, spine depth 2,000                    generated, trampoline                          81.5     82.6   1.43x   1.50x
+Expr traverse (Identity), deep and narrow, spine depth 2,000                    hand-written (b) explicit stack                54.3     55.3   0.95x   1.00x
+Expr traverse (Identity), deep and narrow, spine depth 2,000                    hand-written (c) trampoline                    74.5     74.4   1.31x   1.35x
+
+Expr traverse (Option), deep and narrow, spine depth 2,000                      generated, recursive                           73.8     74.1   1.00x   1.00x
+Expr traverse (Option), deep and narrow, spine depth 2,000                      generated, trampoline                           121      120   1.64x   1.62x
+Expr traverse (Option), deep and narrow, spine depth 2,000                      hand-written (b) explicit stack                71.3     71.8   0.97x   0.97x
+Expr traverse (Option), deep and narrow, spine depth 2,000                      hand-written (c) trampoline                     108      110   1.46x   1.48x
+
+Expr map, deep and narrow, spine depth 200,000                                  generated, recursive                       overflow overflow                
+Expr map, deep and narrow, spine depth 200,000                                  generated, trampoline                           155      155   1.00x   1.00x
+Expr map, deep and narrow, spine depth 200,000                                  hand-written (b) explicit stack                43.1     42.9   0.28x   0.28x
+Expr map, deep and narrow, spine depth 200,000                                  hand-written (c) trampoline                     154      155   0.99x   1.00x
+
+Expr reduce, deep and narrow, spine depth 200,000                               generated, recursive                       overflow overflow                
+Expr reduce, deep and narrow, spine depth 200,000                               generated, trampoline                          83.2     83.3   1.00x   1.00x
+Expr reduce, deep and narrow, spine depth 200,000                               hand-written (b) explicit stack                17.4     17.6   0.21x   0.21x
+Expr reduce, deep and narrow, spine depth 200,000                               hand-written (c) trampoline                    75.5     76.1   0.91x   0.91x
+
+Expr traverse (Identity), deep and narrow, spine depth 200,000                  generated, recursive                       overflow overflow                
+Expr traverse (Identity), deep and narrow, spine depth 200,000                  generated, trampoline                           219      220   1.00x   1.00x
+Expr traverse (Identity), deep and narrow, spine depth 200,000                  hand-written (b) explicit stack                93.3     93.7   0.43x   0.43x
+Expr traverse (Identity), deep and narrow, spine depth 200,000                  hand-written (c) trampoline                     196      196   0.89x   0.89x
+
+Expr traverse (Option), deep and narrow, spine depth 200,000                    generated, recursive                       overflow overflow                
+Expr traverse (Option), deep and narrow, spine depth 200,000                    generated, trampoline                           268      268   1.00x   1.00x
+Expr traverse (Option), deep and narrow, spine depth 200,000                    hand-written (b) explicit stack                 126      125   0.47x   0.47x
+Expr traverse (Option), deep and narrow, spine depth 200,000                    hand-written (c) trampoline                     243      244   0.91x   0.91x
+
+Expr map, deep and narrow, spine depth 200,000 [900 MB stack]                   generated, recursive                            131      131   1.00x   1.00x
+Expr map, deep and narrow, spine depth 200,000 [900 MB stack]                   generated, trampoline                           158      159   1.21x   1.21x
+Expr map, deep and narrow, spine depth 200,000 [900 MB stack]                   hand-written (b) explicit stack                46.4     46.4   0.35x   0.35x
+Expr map, deep and narrow, spine depth 200,000 [900 MB stack]                   hand-written (c) trampoline                     157      157   1.20x   1.20x
+
+Expr reduce, deep and narrow, spine depth 200,000 [900 MB stack]                generated, recursive                            104      105   1.00x   1.00x
+Expr reduce, deep and narrow, spine depth 200,000 [900 MB stack]                generated, trampoline                          85.4     86.2   0.82x   0.82x
+Expr reduce, deep and narrow, spine depth 200,000 [900 MB stack]                hand-written (b) explicit stack                18.1     18.2   0.17x   0.17x
+Expr reduce, deep and narrow, spine depth 200,000 [900 MB stack]                hand-written (c) trampoline                    77.1     77.4   0.74x   0.74x
+
+Expr traverse (Identity), deep and narrow, spine depth 200,000 [900 MB stack]   generated, recursive                            409      395   1.00x   1.00x
+Expr traverse (Identity), deep and narrow, spine depth 200,000 [900 MB stack]   generated, trampoline                           190      192   0.46x   0.49x
+Expr traverse (Identity), deep and narrow, spine depth 200,000 [900 MB stack]   hand-written (b) explicit stack                88.4     87.1   0.22x   0.22x
+Expr traverse (Identity), deep and narrow, spine depth 200,000 [900 MB stack]   hand-written (c) trampoline                     176      176   0.43x   0.45x
+
+Expr traverse (Option), deep and narrow, spine depth 200,000 [900 MB stack]     generated, recursive                            538      542   1.00x   1.00x
+Expr traverse (Option), deep and narrow, spine depth 200,000 [900 MB stack]     generated, trampoline                           294      297   0.55x   0.55x
+Expr traverse (Option), deep and narrow, spine depth 200,000 [900 MB stack]     hand-written (b) explicit stack                 116      118   0.22x   0.22x
+Expr traverse (Option), deep and narrow, spine depth 200,000 [900 MB stack]     hand-written (c) trampoline                     222      227   0.41x   0.42x
+```
+
+### Reading the numbers
+
+Noise first. Of the 354 timed rows of the two runs, 298 have an IQR under 3% of the median and 27 have one of 5% or
+more. Those are the recursive rows of the List `traverse` groups under the 900 MB stack (31% to 119%), and rows
+between 5% and 14% that are mostly `traverse` with Option, plus List `map` at n=100,000 under the 900 MB stack.
+Between the two runs the medians moved by less than 8% in all rows but four: `generated, trampoline` List `map` at
+n=10 (41.5 and 44.9 ns), the recursive List `traverse` Identity at n=10 (22.9 and 20.3 ns), (b) List `map` at
+n=100,000 (16.6 and 20.2 ns), and the recursive List `traverse` Identity under the 900 MB stack at n=100,000 (79.6
+and 135 ns, a row that is not usable). Ratios inside a group moved by under 0.1x except where one of those rows is
+involved. Two runs is not many, and both were on one machine; treat differences under about 10% between two rows as
+not measured.
+
+**Where the recursive code can run on the default stack** (List of 10 and 1,000, the balanced trees, Expr at depth
+2,000). `generated, trampoline` relative to `generated, recursive`, lowest and highest over the groups and both
+runs:
+
+- `map`: 1.95x to 3.35x.
+- `reduce`: 1.33x to 3.57x.
+- `traverse`: 1.12x to 2.40x. The ratios are lower because the applicative's own work is a larger share.
+- `cata`: 4.1x at n=10 and 3.1x to 3.2x at n=1,000.
+- The high ends are the 10-element List, where starting a run is a visible share; the low ends are `reduce` on the
+  1,000-element List and `traverse` with Option on the 100,000-node tree.
+
+**Beyond the recursive code's limit, on the default stack** (List of 100,000 and 1,000,000; Expr at depth 200,000):
+
+- `generated, recursive` throws `RangeError` in all of these groups, in both runs, and so does the recursive `cata`.
+- The trampoline's cost per element rises with size for everything that allocates, as it did for the hand-written
+  code: List `map` took about 35 ns per element at n=1,000, 145 at 100,000 and 217 at 1,000,000; `cata` 40, 160
+  and 240. `reduce`, which keeps nothing, stayed at about 12 ns.
+- `cata` took 14x to 19x the time of `reduce` for the same sum at these sizes (3.5x at n=10, 3.7x at n=1,000). It builds a layer of
+  the base functor and two closures for every element, where `reduce` passes one continuation along.
+
+**With a 900 MB stack**, where the recursive code survives the large inputs. At n=1,000,000 and at depth 200,000
+the trampoline took 0.46x to 0.55x of the recursive time for `traverse`, 0.82x for `reduce` on the deep Expr, 1.09x
+to 1.10x for `reduce` on the List, 1.21x to 1.71x for `map`, and 1.53x to 1.54x for `cata`. At n=100,000 the
+recursive `traverse` rows are too noisy to read (see Noise); `map` there was 4.8x to 4.9x and `reduce` 0.92x to
+0.93x. This configuration is not one anybody should run in; it is here because it is the only way to have a
+recursive row at these sizes.
+
+**Generated against hand-written:**
+
+- `generated, trampoline` against hand-written (c): 0.87x to 1.12x of its time across all default-stack groups and
+  both runs. The generated code was the faster of the two for List `reduce` (0.87x to 0.92x in all eight
+  measurements) and the slower, at 1.09x to 1.12x, for `traverse` on the deep Expr, `reduce` at depth 200,000 and
+  `traverse` Identity on the 100,000-node tree; everywhere else the two are within the 10% that this benchmark
+  cannot tell apart. Under the 900 MB stack one group stands out, Expr `traverse` Option
+  at depth 200,000, at 1.31x to 1.32x; I did not look into why.
+- `generated, trampoline` against hand-written (b): 1.9x to 9.3x of its time for `map`, 2.6x to 7.4x for `reduce`,
+  1.2x to 4.0x for `traverse`. That gap is what a backend that generated code like (b) could gain; see
+  `docs/ideas.md` ("An explicit-stack backend with data frames").
+
+**In short:** on structures the recursive code can handle, trampoline mode costs between about 1.1x and 3.6x for
+`map`, `reduce` and `traverse`, least for `traverse` and most on small inputs, and 3x to 4x for `cata`. On deep
+structures only it works. It generates about what a trampoline written by hand does.
+
+### Not measured
+
+Everything listed under "Not measured, or not measured reliably" above applies. In addition:
+
+- Only List and Expr. Types that recur through Option, Record, generic types or other files use the `KK` forms
+  (see `example/trampoline/Wrapped.derived.ts`), which allocate one more closure per element; types with unions
+  without a tag, tuples or thunks generate more continuations per node (`example/trampoline/Knot.derived.ts`). None
+  of these were timed.
+- The other schemes (`para`, `histo`, `cataM`, `ana`), and `cata` on anything but a List.
+- Memory. Peak heap use was not recorded.
+- The recursive mode against the hand-written (a). They are the same code apart from the instance wrapper, and
+  were not put in one group.

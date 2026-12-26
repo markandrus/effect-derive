@@ -20,7 +20,14 @@ const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => 
   return b
 }
 
-type Snoc<B> = readonly [Snoc<B>, B] | null
+/** A list that grows at its end and shares everything before it: what `traverse` collects results in. */
+export type Snoc<B> = readonly [Snoc<B>, B] | null
+
+export function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
+  const bs: Array<B> = []
+  for (let cur = snoc; cur !== null; cur = cur[0]) bs.push(cur[1])
+  return bs.reverse()
+}
 
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
@@ -28,11 +35,7 @@ const traverse =
     // Accumulate into a persistent snoc-list so that applicatives which run effects more than once stay correct.
     let acc: Kind<F, R, O, E, Snoc<B>> = F.of<Snoc<B>, R, O, E>(null)
     for (const a of self) acc = F.map(F.product(acc, f(a)), (pair): Snoc<B> => pair)
-    return F.map(acc, snoc => {
-      const bs: Array<B> = []
-      for (let cur = snoc; cur !== null; cur = cur[0]) bs.push(cur[1])
-      return bs.reverse()
-    })
+    return F.map(acc, fromSnoc)
   }
 
 export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(map)

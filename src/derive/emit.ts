@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { type Identifier, Node, type Project, type SourceFile, SyntaxKind } from 'ts-morph'
 
 import { Out } from './Out.ts'
-import type { Decl, Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
+import type { Decl, Derivation, Target } from './Shape.ts'
 import {
   type Analyzer,
   DeriveError,
@@ -15,8 +15,9 @@ import {
   readTags,
   resolveDeclaration
 } from './analyze.ts'
+import { type Backend, type Class, type Context, type Derived, type Resolved, methods } from './backend/Backend.ts'
 
-export type Class = 'Covariant' | 'Foldable' | 'Traversable'
+export type { Class }
 
 export interface InstanceTag {
   cls: string
@@ -43,6 +44,16 @@ export interface EmitOptions {
    * object it exports, when it holds `cls` for the type parameter of `decl` at `holeIndex`.
    */
   exported?: (decl: Decl, holeIndex: number, cls: Class) => { path: string; object: string } | undefined
+  /**
+   * Variants of functions that the files of a run need from each other's output: `add` when this file needs one,
+   * `has` for whether another file needs one of this file's. See `Demands` in `derive.ts`.
+   */
+  demands?: {
+    add: (decl: Decl, holeIndex: number, cls: Class, variant: string) => void
+    has: (decl: Decl, holeIndex: number, cls: Class, variant: string) => boolean
+  }
+  /** Generates the bodies of `map`, `reduce` and `traverse`. */
+  backend: Backend
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -52,46 +63,12 @@ const builtins: Record<string, [module: string, prefix: string]> = {
   Option: ['instances/Option', 'Option']
 }
 
-const methods = { Covariant: 'map', Foldable: 'reduce', Traversable: 'traverse' } as const
-
-/** Names that are in scope while generating one function. */
-interface Scope {
-  d: Derivation
-  /** The output type parameter, and the applicative's parameters in `traverse`. */
-  B: string
-  R: string
-  O: string
-  E: string
-  F: string
-  counter: { n: number }
-}
-
-const identifier = /^[A-Za-z_$][\w$]*$/
-
-function access(x: string, name: string): string {
-  return identifier.test(name) ? `${x}.${name}` : `${x}[${JSON.stringify(name)}]`
-}
-
-function key(name: string): string {
-  return identifier.test(name) ? name : JSON.stringify(name)
-}
-
-function body(expr: string): string {
-  return expr.startsWith('{') ? `(${expr})` : expr
-}
-
-function indent(lines: Array<string>, by = '  '): Array<string> {
-  return lines.map(line => by + line)
-}
-
-/** A union with `undefined`, parenthesising types that would otherwise swallow it. */
-function orUndefined(type: string): string {
-  return /=>|\?/.test(type) ? `(${type}) | undefined` : `${type} | undefined`
-}
-
-/** A value known to be one of `kinds`, as an expression: the literal when there is only one, otherwise `x`. */
-function unchanged(x: string, kinds: Array<RuntimeKind>): string {
-  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : x
+/**
+ * The name of a function: `mapList`, or `mapList_K` for a variant. The underscore keeps a variant of one type from
+ * being taken for the function of another, such as a type named ListK.
+ */
+function functionName(cls: Class, suffix: string, variant: string): string {
+  return `${methods[cls]}${suffix}${variant === '' ? '' : `_${variant}`}`
 }
 
 function fresh(base: string, taken: Array<string>): string {
@@ -233,518 +210,130 @@ export class Emitter {
     return rewrite(node, () => undefined)
   }
 
-  /** The type at `node` after mapping: the hole replaced by the output type parameter. */
-  private outText(node: Node, s: Scope): string {
-    this.importNamesIn(node)
-    return rewrite(node, n => (isReferenceTo(n, s.d.hole) ? s.B : undefined))
-  }
-
-  private scope(d: Derivation): Scope {
-    const taken = [...d.params]
-    const pick = (base: string): string => {
-      const name = fresh(base, taken)
-      taken.push(name)
-      return name
-    }
-    return { d, B: pick('B'), R: pick('R'), O: pick('O'), E: pick('E'), F: pick('F'), counter: { n: 0 } }
-  }
-
-  private local(s: Scope, base: string): string {
-    return `${base}${++s.counter.n}`
-  }
-
   // Instances ---------------------------------------------------------------------------------------------------------
 
-  /** An expression for the function that maps, reduces or traverses through `target`. */
-  private callee(cls: Class, target: Target, node: Node, s: Scope): string {
-    const instance = this.instance(cls, target, node)
-    if (instance != null) return cls === 'Traversable' ? `${instance}.traverse(F)` : `${instance}.${methods[cls]}`
-
-    if (target.local != null) {
-      const d = target.local()
-      this.ensureFunction(cls, d)
-      if (cls === 'Traversable') return d === s.d ? 'go' : `traverse${d.name}(F)`
-      return `${methods[cls]}${d.name}`
-    }
-
-    const position = target.paramName == null ? '' : ` (over ${target.paramName})`
-    throw new DeriveError(
-      `No ${cls} instance is known for ${target.typeName}${position}. Supply one with:\n` +
-        `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
-      node
-    )
-  }
-
-  private instance(cls: Class, target: Target, node: Node): string | undefined {
+  /** What a referenced type stands for, in the order CONTRIBUTING.md gives. Nothing is imported until asked for. */
+  private resolve(cls: Class, target: Target, node: Node): Resolved {
     for (const tag of this.options.instanceTags) {
       if (tag.cls !== cls || tag.typeName !== target.typeName) continue
       const isDefault = this.options.defaultHole === 'first' ? target.paramIndex === 0 : target.isLastParam
       if (tag.over == null ? !isDefault : tag.over !== target.paramName) continue
-      const [root, ...rest] = tag.exportName.split('.')
-      const module = this.rebase(tag.module, this.options.inputFile)
-      // Imported under its own name, unless the generated file already uses that name for something else.
-      const local = this.out.canImport(module, root) ? root : `${root}_`
-      this.out.addNamed(module, root, local)
-      return [local, ...rest].join('.')
+      const expr = (): string => {
+        const [root, ...rest] = tag.exportName.split('.')
+        const module = this.rebase(tag.module, this.options.inputFile)
+        // Imported under its own name, unless the generated file already uses that name for something else.
+        const local = this.out.canImport(module, root) ? root : `${root}_`
+        this.out.addNamed(module, root, local)
+        return [local, ...rest].join('.')
+      }
+      return { kind: 'instance', builtin: undefined, expr }
     }
 
     // A type of another source file that derives this instance itself: use what that file's output exports.
     if (target.decl != null && target.decl.getSourceFile() !== this.options.inputFile) {
       const found = this.options.exported?.(target.decl, target.paramIndex, cls)
       if (found != null) {
-        const file = found.path.replace(/\.tsx?$/, this.options.importExtension)
-        this.out.addNamed(relativeModule(this.options.outDir, file), found.object)
-        return `${found.object}.${cls}`
+        const decl = target.decl
+        const module = relativeModule(this.options.outDir, found.path.replace(/\.tsx?$/, this.options.importExtension))
+        const expr = (): string => {
+          this.out.addNamed(module, found.object)
+          return `${found.object}.${cls}`
+        }
+        const derived: Derived = {
+          refersTo: other => other === decl || reachable(decl).has(other),
+          variant: variant => {
+            // That file exports the function under the name the type has there, whatever else is called the same.
+            const suffix = target.isLastParam ? target.typeName : `${target.typeName}Over${target.paramName}`
+            const name = functionName(cls, suffix, variant)
+            const local = this.out.canImport(module, name) ? name : `${name}_`
+            this.options.demands?.add(decl, target.paramIndex, cls, variant)
+            this.out.addNamed(module, name, local)
+            return local
+          }
+        }
+        return { kind: 'instance', builtin: undefined, derived, expr }
       }
     }
 
     const entry = builtins[target.typeName]
-    if (entry == null || !target.external || !target.isLastParam) return undefined
-    if (target.typeName === 'Option' && !/[\\/]effect[\\/]/.test(target.sourcePath ?? '')) return undefined
-    const name = `${entry[1]}${cls}`
-    this.out.addNamed(this.runtime(entry[0]), name)
-    if (target.typeName !== 'Record') return name
+    const isBuiltin =
+      entry != null &&
+      target.external &&
+      target.isLastParam &&
+      (target.typeName !== 'Option' || /[\\/]effect[\\/]/.test(target.sourcePath ?? ''))
+    if (isBuiltin) {
+      const expr = (): string => {
+        const name = `${entry[1]}${cls}`
+        this.out.addNamed(this.runtime(entry[0]), name)
+        if (target.typeName !== 'Record') return name
 
-    // A Record instance is a function of the key type, which is the first type argument or the index signature's.
-    const keyNode = Node.isTypeReference(node)
-      ? node.getTypeArguments()[0]
-      : node.getFirstDescendantByKind(SyntaxKind.IndexSignature)?.getKeyTypeNode()
-    return `${name}<${keyNode == null ? 'string' : this.inText(keyNode)}>()`
+        // A Record instance is a function of the key type, which is the first type argument or the index signature's.
+        const keyNode = Node.isTypeReference(node)
+          ? node.getTypeArguments()[0]
+          : node.getFirstDescendantByKind(SyntaxKind.IndexSignature)?.getKeyTypeNode()
+        return `${name}<${keyNode == null ? 'string' : this.inText(keyNode)}>()`
+      }
+      return { kind: 'instance', builtin: target.typeName, expr }
+    }
+
+    if (target.local != null) return { kind: 'local', d: target.local() }
+
+    const position = target.paramName == null ? '' : ` (over ${target.paramName})`
+    return {
+      kind: 'unknown',
+      error: new DeriveError(
+        `No ${cls} instance is known for ${target.typeName}${position}. Supply one with:\n` +
+          `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
+        node
+      )
+    }
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------
 
-  ensureFunction(cls: Class, d: Derivation): string {
-    const name = `${methods[cls]}${d.name}`
-    const id = `${cls}:${d.name}`
+  /**
+   * Generate the function of `d` for `cls`, unless it exists already, and return its name. A variant that another
+   * file of the run needs is exported, under a name that file can work out.
+   */
+  ensureFunction(cls: Class, d: Derivation, variant = ''): string {
+    const exported = variant !== '' && this.options.demands?.has(d.decl, d.holeIndex, cls, variant) === true
+    const own = d.holeIndex === d.params.length - 1 ? d.typeName : `${d.typeName}Over${d.hole.getName()}`
+    const name = functionName(cls, exported ? own : d.name, variant)
+    const id = `${cls}:${d.name}${variant === '' ? '' : `:${variant}`}`
     if (this.done.has(id)) return name
     this.done.add(id)
 
-    this.out.declare(name, 'value', false)
+    this.out.declare(name, 'value', exported)
     this.importDecl(d.decl)
-    const s = this.scope(d)
-    const params = d.params.join(', ')
-    const A = d.params[d.holeIndex]
-    const input = `${d.typeName}<${params}>`
-    const output = `${d.typeName}<${d.params.map((p, i) => (i === d.holeIndex ? s.B : p)).join(', ')}>`
-
-    let text: string
-    switch (cls) {
-      case 'Covariant': {
-        const lines = this.root(d.shape, shape => `return ${this.map(shape, 'self', s) ?? 'self'}`)
-        text = [
-          `function ${name}<${params}, ${s.B}>(self: ${input}, f: (a: ${A}) => ${s.B}): ${output} {`,
-          ...indent(lines),
-          '}'
-        ].join('\n')
-        break
-      }
-      case 'Foldable': {
-        const lines = this.reduce(d.shape, 'self', 'b', s)
-        text = [
-          `function ${name}<${params}, ${s.B}>(self: ${input}, b: ${s.B}, f: (b: ${s.B}, a: ${A}) => ${s.B}): ${s.B} {`,
-          ...indent([...lines, 'return b']),
-          '}'
-        ].join('\n')
-        break
-      }
-      case 'Traversable': {
-        this.out.addNamed(this.runtime('typeclass/Applicative'), 'Applicative', 'Applicative', true)
-        this.out.addNamed('effect/HKT', 'Kind', 'Kind', true)
-        this.out.addNamed('effect/HKT', 'TypeLambda', 'TypeLambda', true)
-        const kind = (target: string): string => `Kind<${s.F}, ${s.R}, ${s.O}, ${s.E}, ${target}>`
-        const lines = this.root(
-          d.shape,
-          shape => `return ${this.traverse(shape, 'self', output, s) ?? this.of(output, 'self', s)}`
-        )
-        text = [
-          `function ${name}<${s.F} extends TypeLambda>(F: Applicative<${s.F}>) {`,
-          `  return function go<${params}, ${s.B}, ${s.R}, ${s.O}, ${s.E}>(self: ${input}, f: (a: ${A}) => ${kind(s.B)}): ${kind(output)} {`,
-          ...indent(lines, '    '),
-          '  }',
-          '}'
-        ].join('\n')
-        break
-      }
-    }
-
-    this.out.chunks.push(text)
+    const text = this.options.backend.emit(cls, this.context(name, d, variant))
+    this.out.chunks.push(exported ? `export ${text}` : text)
     return name
   }
 
-  /** A function body: a `switch` when the type is a union at the top, one statement otherwise. */
-  private root(shape: Shape, statement: (shape: Shape) => string): Array<string> {
-    if (shape.kind !== 'Union') return [statement(shape)]
-    return [
-      `switch (${access('self', shape.tag)}) {`,
-      ...shape.cases.flatMap(c => [...c.values.map(v => `  case ${v}:`), `    ${statement(c.shape)}`]),
-      '}'
-    ]
-  }
-
-  private condition(x: string, tag: string, values: Array<string>): string {
-    const tests = values.map(v => `${access(x, tag)} === ${v}`)
-    return tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`
-  }
-
-  private chain(x: string, shape: Extract<Shape, { kind: 'Union' }>, branches: Array<string>): string {
-    const last = branches.length - 1
-    const head = branches
-      .slice(0, last)
-      .map((e, i) => `${this.condition(x, shape.tag, shape.cases[i].values)} ? ${e} : `)
-    return `(${head.join('')}${branches[last]})`
-  }
-
-  /**
-   * The value to spread when rebuilding a struct. Optional fields that are rebuilt are hidden from its type first, as
-   * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
-   * keeping the old value.
-   */
-  private spread(shape: Extract<Shape, { kind: 'Struct' }>, x: string): string {
-    const rebuilt = shape.fields.flatMap(field => {
-      if (field.name == null) return [`keyof ${this.inText(field.node)}`]
-      return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
-    })
-    return rebuilt.length === 0 ? x : `(${x} as Omit<typeof ${x}, ${rebuilt.join(' | ')}>)`
-  }
-
-  /**
-   * Narrowing a property path such as `self.a.b` does not carry into closures, so hand the narrowed value to a
-   * function parameter when the continuation needs it.
-   */
-  private narrowed(x: string, s: Scope, k: (x: string) => string | null): string | null {
-    if (identifier.test(x)) return k(x)
-    const v = this.local(s, 'x')
-    const e = k(v)
-    return e == null ? null : `(${v} => ${body(e)})(${x})`
-  }
-
-  /** A test for `x` being one of `kinds` at runtime, or with `negate` none of them. */
-  private is(x: string, kinds: Array<RuntimeKind>, negate = false): string {
-    const eq = negate ? '!==' : '==='
-    const tests = kinds.map(kind => {
-      if (kind === 'null' || kind === 'undefined') return `${x} ${eq} ${kind}`
-      if (kind !== 'array') return `typeof ${x} ${eq} ${JSON.stringify(kind)}`
-      // Array.isArray does not narrow readonly arrays; this is the same function, typed so that it does.
-      this.out.addNamed(this.runtime('instances/Array'), 'isArray')
-      return `${negate ? '!' : ''}isArray(${x})`
-    })
-    return negate ? tests.join(' && ') : tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`
-  }
-
-  /**
-   * A value that a test has found to be a member that stays as it is. Next to the hole itself (only with `lax`),
-   * TypeScript narrows the hole as well, to `A & string` for one, which a literal type such as `'none'` does not
-   * accept; so say what it is.
-   */
-  private same(shape: Extract<Shape, { kind: 'Choice' }>, x: string, type: () => string): string {
-    return shape.rest.kind === 'Hole' ? `(${x} as ${type()})` : x
-  }
-
-  /**
-   * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
-   * needs to be told their types again.
-   */
-  private elems(shape: Extract<Shape, { kind: 'Tuple' }>, x: string): Array<string> {
-    const n = shape.elems.length
-    const rest = shape.elems.findIndex(elem => elem.rest)
-    return shape.elems.map((elem, i) => {
-      if (rest < 0 || i < rest) return `${x}[${i}]`
-      const from =
-        i === rest
-          ? `${x}.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')})`
-          : `${x}[${x}.length - ${n - i}]`
-      return `(${from} as ${this.inText(elem.node)})`
-    })
-  }
-
-  // map ---------------------------------------------------------------------------------------------------------------
-
-  /** An expression for `x` with `f` applied at every hole, or `null` when `x` would be returned unchanged. */
-  private map(shape: Shape, x: string, s: Scope): string | null {
-    switch (shape.kind) {
-      case 'Const':
-        return null
-
-      case 'Hole':
-        return `f(${x})`
-
-      case 'Struct': {
-        const parts: Array<string> = []
-        for (const field of shape.fields) {
-          if (field.name == null) {
-            // Spread first: it may carry stale copies of the fields that follow.
-            parts.unshift(`...${this.map(field.shape, x, s) ?? x}`)
-            continue
-          }
-          const fx = access(x, field.name)
-          const e = this.map(field.shape, fx, s)
-          if (e == null) continue
-          parts.push(
-            field.optional ? `...(${fx} === undefined ? {} : { ${key(field.name)}: ${e} })` : `${key(field.name)}: ${e}`
-          )
-        }
-        return parts.length === 0 ? null : `{ ...${this.spread(shape, x)}, ${parts.join(', ')} }`
-      }
-
-      case 'Tuple': {
-        const xs = this.elems(shape, x)
-        const elems = shape.elems.map((elem, i) => this.map(elem.shape, xs[i], s))
-        if (elems.every(e => e == null)) return null
-        const items = elems.map((e, i) => `${shape.elems[i].rest ? '...' : ''}${e ?? xs[i]}`)
-        return `([${items.join(', ')}] satisfies ${this.outText(shape.node, s)})`
-      }
-
-      case 'Choice': {
-        const rest = this.map(shape.rest, x, s)
-        const branches = shape.cases.map(c => this.map(c.shape, x, s))
-        if (rest == null && branches.every(e => e == null)) return null
-        const same = this.same(shape, x, () => this.outText(shape.node, s))
-        const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? unchanged(same, c.kinds)} : `)
-        return `(${head.join('')}${rest ?? x})`
-      }
-
-      case 'Union': {
-        const branches = shape.cases.map(c => this.map(c.shape, x, s))
-        if (branches.every(e => e == null)) return null
-        return this.chain(
-          x,
-          shape,
-          branches.map(e => e ?? x)
-        )
-      }
-
-      case 'App': {
-        const fn = this.callee('Covariant', shape.target, shape.node, s)
-        if (shape.arg.kind === 'Hole') return `${fn}(${x}, f)`
-        const v = this.local(s, 'x')
-        return `${fn}(${x}, ${v} => ${body(this.map(shape.arg, v, s) ?? v)})`
-      }
-
-      case 'Fn': {
-        const r = this.local(s, 'r')
-        const e = this.map(shape.ret, r, s) ?? r
-        const params = shape.thunk ? '' : `...args: Parameters<${this.inText(shape.node)}>`
-        const call = shape.thunk ? '()' : '(...args)'
-        return this.narrowed(x, s, y => `(${params}) => { const ${r} = ${y}${call}; return ${e} }`)
-      }
-    }
-  }
-
-  // reduce ------------------------------------------------------------------------------------------------------------
-
-  /** Statements that fold every hole in `x` into the accumulator variable `b`, left to right. */
-  private reduce(shape: Shape, x: string, b: string, s: Scope): Array<string> {
-    switch (shape.kind) {
-      case 'Const':
-        return []
-
-      case 'Hole':
-        return [`${b} = f(${b}, ${x})`]
-
-      case 'Struct':
-        return shape.fields.flatMap(field => {
-          const fx = field.name == null ? x : access(x, field.name)
-          const lines = this.reduce(field.shape, fx, b, s)
-          return field.optional && lines.length > 0 ? [`if (${fx} !== undefined) {`, ...indent(lines), '}'] : lines
-        })
-
-      case 'Tuple': {
-        const xs = this.elems(shape, x)
-        return shape.elems.flatMap((elem, i) => this.reduce(elem.shape, xs[i], b, s))
-      }
-
-      case 'Choice': {
-        let lines = this.reduce(shape.rest, x, b, s)
-        for (const c of shape.cases.toReversed()) {
-          const inner = this.reduce(c.shape, x, b, s)
-          if (inner.length > 0) {
-            const otherwise = lines.length === 0 ? ['}'] : ['} else {', ...indent(lines), '}']
-            lines = [`if (${this.is(x, c.kinds)}) {`, ...indent(inner), ...otherwise]
-          } else if (lines.length > 0) {
-            lines = [`if (${this.is(x, c.kinds, true)}) {`, ...indent(lines), '}']
-          }
-        }
-        return lines
-      }
-
-      case 'Union': {
-        const cases = shape.cases.flatMap(c => {
-          const lines = this.reduce(c.shape, x, b, s)
-          if (lines.length === 0) return []
-          return [...c.values.map(v => `  case ${v}:`), ...indent(lines, '    '), '    break']
-        })
-        return cases.length === 0 ? [] : [`switch (${access(x, shape.tag)}) {`, ...cases, '}']
-      }
-
-      case 'App': {
-        const fn = this.callee('Foldable', shape.target, shape.node, s)
-        if (shape.arg.kind === 'Hole') return [`${b} = ${fn}(${x}, ${b}, f)`]
-        const b1 = this.local(s, 'b')
-        const x1 = this.local(s, 'x')
-        return [
-          `${b} = ${fn}(${x}, ${b}, (${b1}, ${x1}) => {`,
-          ...indent([...this.reduce(shape.arg, x1, b1, s), `return ${b1}`]),
-          '})'
-        ]
-      }
-
-      case 'Fn': {
-        if (!shape.thunk) throw this.needsArguments('Foldable', shape.node, s)
-        const r = this.local(s, 'r')
-        const lines = this.reduce(shape.ret, r, b, s)
-        return lines.length === 0 ? [] : ['{', ...indent([`const ${r} = ${x}()`, ...lines]), '}']
-      }
-    }
-  }
-
-  private needsArguments(cls: Class, node: Node, s: Scope): Unsupported {
-    return new Unsupported(
-      `${s.d.hole.getName()} occurs in the result of a function that takes parameters; ${cls} cannot be derived`,
-      node
-    )
-  }
-
-  // traverse ----------------------------------------------------------------------------------------------------------
-
-  private of(type: string, x: string, s: Scope): string {
-    return `F.of<${type}, ${s.R}, ${s.O}, ${s.E}>(${x})`
-  }
-
-  /** Combine effects left to right with `product`, then rebuild the value from their results. */
-  private combine(effects: Array<string>, vars: Array<string>, type: string, build: string): string {
-    let acc = effects[0]
-    let pattern = vars[0]
-    for (let i = 1; i < effects.length; i++) {
-      acc = `F.product(${acc}, ${effects[i]})`
-      pattern = `[${pattern}, ${vars[i]}]`
-    }
-    return `F.map(${acc}, (${pattern}): ${type} => ${body(build)})`
-  }
-
-  /**
-   * An expression that runs `f` at every hole in `x` and rebuilds it inside the applicative, or `null` when `x` has
-   * no holes.
-   *
-   * `Kind<F, ...>` is invariant in its last argument for an abstract `F`, so the expression's type must be exact:
-   * `type` when given, otherwise the mapped type of the shape's own syntax node.
-   */
-  private traverse(shape: Shape, x: string, type: string | null, s: Scope): string | null {
-    switch (shape.kind) {
-      case 'Const':
-        return null
-
-      case 'Hole': {
-        if (type == null) return `f(${x})`
-        const v = this.local(s, 'v')
-        return `F.map(f(${x}), (${v}): ${type} => ${v})`
-      }
-
-      case 'Struct': {
-        const effects: Array<string> = []
-        const vars: Array<string> = []
-        const parts: Array<string> = []
-        for (const field of shape.fields) {
-          if (field.name == null) {
-            const v = this.local(s, 'v')
-            effects.push(this.traverse(field.shape, x, null, s) ?? this.of(this.outText(field.node, s), x, s))
-            vars.push(v)
-            // Spread first: it may carry stale copies of the fields that follow.
-            parts.unshift(`...${v}`)
-            continue
-          }
-          const fx = access(x, field.name)
-          if (!field.optional) {
-            const e = this.traverse(field.shape, fx, null, s)
-            if (e == null) continue
-            const v = this.local(s, 'v')
-            effects.push(e)
-            vars.push(v)
-            parts.push(`${key(field.name)}: ${v}`)
-            continue
-          }
-          const optional = orUndefined(this.outText(field.node, s))
-          const e = this.narrowed(fx, s, y => this.traverse(field.shape, y, optional, s))
-          if (e == null) continue
-          const v = this.local(s, 'v')
-          effects.push(`(${fx} === undefined ? ${this.of(optional, 'undefined', s)} : ${e})`)
-          vars.push(v)
-          parts.push(`...(${v} === undefined ? {} : { ${key(field.name)}: ${v} })`)
-        }
-        if (effects.length === 0) return null
-        return this.combine(
-          effects,
-          vars,
-          type ?? this.outText(shape.node, s),
-          `{ ...${this.spread(shape, x)}, ${parts.join(', ')} }`
-        )
-      }
-
-      case 'Tuple': {
-        const effects: Array<string> = []
-        const vars: Array<string> = []
-        const xs = this.elems(shape, x)
-        const elems = shape.elems.map((elem, i) => {
-          const spread = elem.rest ? '...' : ''
-          const e = this.traverse(elem.shape, xs[i], null, s)
-          if (e == null) return spread + xs[i]
-          const v = this.local(s, 'v')
-          effects.push(e)
-          vars.push(v)
-          return spread + v
-        })
-        if (effects.length === 0) return null
-        return this.combine(effects, vars, type ?? this.outText(shape.node, s), `[${elems.join(', ')}]`)
-      }
-
-      case 'Choice': {
-        const wide = type ?? this.outText(shape.node, s)
-        const rest = this.narrowed(x, s, y => this.traverse(shape.rest, y, wide, s))
-        const branches = shape.cases.map(c =>
-          c.shape.kind === 'Const' ? null : this.narrowed(x, s, y => this.traverse(c.shape, y, wide, s))
-        )
-        if (rest == null && branches.every(e => e == null)) return null
-        const same = this.same(shape, x, () => wide)
-        const head = shape.cases.map(
-          (c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? this.of(wide, unchanged(same, c.kinds), s)} : `
-        )
-        return `(${head.join('')}${rest ?? this.of(wide, x, s)})`
-      }
-
-      case 'Union': {
-        const wide = type ?? this.outText(shape.node, s)
-        const branches = shape.cases.map(c => this.narrowed(x, s, y => this.traverse(c.shape, y, wide, s)))
-        if (branches.every(e => e == null)) return null
-        return this.chain(
-          x,
-          shape,
-          branches.map(e => e ?? this.of(wide, x, s))
-        )
-      }
-
-      case 'App': {
-        const fn = this.callee('Traversable', shape.target, shape.node, s)
-        let e: string
-        if (shape.arg.kind === 'Hole') {
-          e = `${fn}(${x}, f)`
-        } else {
-          const v = this.local(s, 'x')
-          e = `${fn}(${x}, ${v} => ${this.traverse(shape.arg, v, null, s) ?? this.of(this.outText(shape.node, s), v, s)})`
-        }
-        if (type == null) return e
-        const v = this.local(s, 'v')
-        return `F.map(${e}, (${v}): ${type} => ${v})`
-      }
-
-      case 'Fn': {
-        if (!shape.thunk) throw this.needsArguments('Traversable', shape.node, s)
-        const r = this.local(s, 'r')
-        const e = this.traverse(shape.ret, r, null, s)
-        if (e == null) return null
-        // Run the function now, and hand back one that returns the traversed result.
-        const v = this.local(s, 'v')
-        return `(${r} => F.map(${e}, (${v}): ${type ?? `(${this.outText(shape.node, s)})`} => () => ${v}))(${x}())`
-      }
+  /** What a backend sees of this emitter while it generates the function `name` for `d`. */
+  private context(name: string, d: Derivation, variant: string): Context {
+    const taken = [...d.params]
+    let locals = 0
+    return {
+      name,
+      variant,
+      d,
+      typeParam: base => {
+        const picked = fresh(base, taken)
+        taken.push(picked)
+        return picked
+      },
+      local: base => `${base}${++locals}`,
+      inText: node => this.inText(node),
+      outText: (node, replacement) => {
+        this.importNamesIn(node)
+        return rewrite(node, n => (isReferenceTo(n, d.hole) ? replacement : undefined))
+      },
+      resolve: (cls, target, node) => this.resolve(cls, target, node),
+      ensure: (cls, other, variant) => this.ensureFunction(cls, other, variant),
+      declare: other => this.out.declare(other, 'value', false),
+      import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
+      runtime: module => this.runtime(module)
     }
   }
 
@@ -865,9 +454,17 @@ export class Emitter {
       this.out.chunks.push(alias.text)
     }
     const covariant = this.instanceOf('Covariant', d, name)
+    const classes = new Set<Class>(['Covariant'])
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
-      const trial = new Emitter(this.analyzer, this.options)
+      // What it asks of other files counts only if it succeeds.
+      const asked: Array<Parameters<NonNullable<EmitOptions['demands']>['add']>> = []
+      const outer = this.options.demands
+      const demands: EmitOptions['demands'] = outer && {
+        has: (...args) => outer.has(...args),
+        add: (...args) => void asked.push(args)
+      }
+      const trial = new Emitter(this.analyzer, { ...this.options, demands })
       for (const sourceFile of this.virtual) trial.virtual.add(sourceFile)
       for (const id of this.done) trial.done.add(id)
       try {
@@ -876,6 +473,8 @@ export class Emitter {
         if (error instanceof Unsupported) continue
         throw error
       }
+      classes.add(cls)
+      for (const args of asked) this.options.demands?.add(...args)
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
       for (const [object, { owner, members }] of trial.objects) {
@@ -892,7 +491,10 @@ export class Emitter {
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
       this.out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
       const type = `${cls}<${self}, ${name}TypeLambda${fill}>`
-      const value = `{ F: ${covariant}, ${method}: t => t }`
+      const extra = (this.options.backend.schemeMembers ?? [])
+        .filter(m => m.on.includes(cls) && classes.has(m.cls))
+        .map(m => `, ${m.member}: ${this.ensureFunction(m.cls, d, m.variant)}`)
+      const value = `{ F: ${covariant}, ${method}: t => t${extra.join('')} }`
       this.member(
         `${typeName}Instances`,
         decl,
