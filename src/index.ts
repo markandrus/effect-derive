@@ -5,7 +5,6 @@ export {
   type Context,
   type Derived,
   type Resolved,
-  type SchemeMember,
   backends
 } from './derive/backend/index.ts'
 export {

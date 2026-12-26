@@ -371,7 +371,7 @@ class Steps {
    * in steps.
    *
    * This is the only place where a part of a shape that leads back is not walked in steps, and it warns every time,
-   * which with the `strict` option is an error. Returns an expression for the instance.
+   * which with the `failOnWarning` option is an error. Returns an expression for the instance.
    */
   private onStack(shape: Extract<Shape, { kind: 'App' }>, resolved: Extract<Resolved, { kind: 'instance' }>): string {
     const { cls, ctx, form } = this
@@ -1109,8 +1109,8 @@ class Steps {
 
 /**
  * A trampoline. The function the instance holds is generated as in recursive mode when nothing in the type leads
- * back to it. Otherwise it runs a step function ({@link Steps}), and so do the recursion schemes: a Recursive or
- * Corecursive instance gets the `KK` forms of its base functor's `map` and `traverse`.
+ * back to it. Otherwise it runs a step function ({@link Steps}), and so do the recursion schemes: the Covariant and
+ * Traversable instances of a base functor get the `KK` forms of its `map` and `traverse`.
  */
 export const trampoline: Backend = {
   emit: (cls, ctx) => {
@@ -1118,8 +1118,5 @@ export const trampoline: Backend = {
     const steps = new Steps(cls, ctx, 'K')
     return steps.leads(ctx.d.shape) ? steps.driver() : new Recursive(ctx, true).emit(cls)
   },
-  schemeMembers: [
-    { member: 'mapKK', on: ['Recursive', 'Corecursive'], cls: 'Covariant', variant: 'KK' },
-    { member: 'traverseKK', on: ['Recursive'], cls: 'Traversable', variant: 'KK' }
-  ]
+  schemeVariant: 'KK'
 }

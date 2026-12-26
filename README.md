@@ -14,8 +14,9 @@ the tool writes ordinary, readable TypeScript next to it.
 | Recursive, Corecursive         | [recursion-schemes][recursion_schemes]   |
 
 It builds on [Effect][effect]'s [higher-kinded type encoding][hkt] and works
-with Effect 3 and Effect 4. The type classes themselves ship with this
-package, because Effect 4 no longer has `@effect/typeclass`.
+with Effect 3 and Effect 4: the tests and the type check run against both.
+The type classes themselves ship with this package, because Effect 4 no
+longer has `@effect/typeclass`.
 
 Usage
 -----
@@ -25,6 +26,13 @@ Install the package; the generated code imports its type classes from it.
 ```sh
 npm install @markandrus/effect-derive effect
 ```
+
+The generated instances and this package's type classes use `effect` for its
+types only (TypeLambda and Kind, from `effect/HKT`). Without Effect in your
+application you still need the package installed, so that the generated code
+type-checks, but nothing from it is loaded when the code runs. The one
+exception is a type with a field of Effect's Option: its instances come from
+this package's `instances/Option`, which imports `effect/Option`.
 
 Put a `// @derive` comment directly above a type:
 
@@ -176,7 +184,7 @@ Given the hole, each field may be:
 | a nested object                         | `{ deep: { deeper: A } }`                 |
 | a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`, `[string, ...A[], A]` |
 | nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
-| the hole itself in a union, with `--lax` | `A \| null`, `value?: A`, `A \| string`   |
+| the hole itself in a union, with `--allow-unlawful` | `A \| null`, `value?: A`, `A \| string`   |
 | a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
 | a union without a tag                   | `string \| A[] \| { value: A }`           |
 | an intersection of object types         | `Meta & { value: A }`                     |
@@ -192,8 +200,8 @@ unions whose cases are declared separately
 (`type These<A, B> = This<A> | That<B> | Both<A, B>`), mutually recursive
 types, and recursion at a different type argument (`PerfectTree<[A, A]>`). See
 [example/Complex.ts](example/Complex.ts) for one of everything that derives
-without `--lax`. Two of the rows have a small example of their own: a tuple
-with a rest element is a non-empty array
+without `--allow-unlawful`. Two of the rows have a small example of their own:
+a tuple with a rest element is a non-empty array
 ([example/NonEmptyArray.ts](example/NonEmptyArray.ts)),
 
 ```ts
@@ -287,11 +295,11 @@ export type Nested<A> = { leaf: A } | Nested<A>[] | null
 
 Two members that would pass the same test are an error, unless neither
 mentions the hole. So is a member that is the hole itself (`A | string`): at
-runtime an `A` could be anything, a string included. With `--lax` the hole is
-accepted as what is left when the value is none of the other members, which
-must then be `null`, `undefined`, primitives and arrays; next to an object
-type (`A | { x: number }`) it is an error with or without the flag. See
-[A hole that shares its position](#a-hole-that-shares-its-position).
+runtime an `A` could be anything, a string included. With `--allow-unlawful`
+the hole is accepted as what is left when the value is none of the other
+members, which must then be `null`, `undefined`, primitives and arrays; next
+to an object type (`A | { x: number }`) it is an error with or without the
+flag. See [A hole that shares its position](#a-hole-that-shares-its-position).
 
 ### Functions
 
@@ -361,7 +369,7 @@ export type Field<A> = {
 ```
 
 ```
-effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or run with --lax to accept this
+effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or run with --allow-unlawful to accept this
     at /app/src/Field.ts:4
 ```
 
@@ -369,7 +377,7 @@ This is a form field: its value may not be filled in yet, its initial value
 may be absent, and its draft is either the text being typed or what that text
 parses to. All three positions are rejected, for the same reason. The `map`
 you want leaves an empty value empty and a text as it is, and applies `f` to
-anything else. That is what `--lax` derives:
+anything else. That is what `--allow-unlawful` derives:
 
 ```ts
 function mapField<A, B>(self: Field<A>, f: (a: A) => B): Field<B> {
@@ -399,14 +407,14 @@ At runtime an `undefined` that `f` returned and a value not filled in are the
 same thing, and so are a string that `f` returned and a text. For the same
 reason a Field of strings never has its draft mapped at all. If `A` is never
 one of the other members and your functions never return one, nothing goes
-wrong; `--lax` says that you accept this, for every type of the run.
-Otherwise wrap the hole in an object: `value: Option<A>` and
+wrong; `--allow-unlawful` says that you accept this, for every type of the
+run. Otherwise wrap the hole in an object: `value: Option<A>` and
 `draft: { type: 'text'; text: string } | { type: 'parsed'; value: A }` are
 lawful.
 
-`--lax` accepts the hole next to `null` and `undefined`, as an optional
-property, and next to primitives and arrays, which the generated code tests
-for first. It does not accept the hole next to an object type
+`--allow-unlawful` accepts the hole next to `null` and `undefined`, as an
+optional property, and next to primitives and arrays, which the generated
+code tests for first. It does not accept the hole next to an object type
 (`A | { x: number }`), which has no test of its own. Fields where something
 else is nullable, like `Tree<A> | null` or `values?: A[]`, are lawful and
 need no flag. The same rules hold for the recursive position of a base
@@ -638,14 +646,17 @@ way the type gets back to itself:
   it.
 
 [example/Knot.ts](example/Knot.ts) has the type itself in each kind of
-position, and [test/example/deep.ts](test/example/deep.ts) runs every one of
-these on structures between 20,000 and 1,000,000 levels deep, and checks
-that the recursive code throws a RangeError on the same structure.
+position, and [test/example/deep.slow.ts](test/example/deep.slow.ts) runs
+every one of these on structures between 20,000 and 1,000,000 levels deep, and
+checks that the recursive code throws a RangeError on the same structure.
 
-The recursion schemes follow the mode of the instance they are given. A
-Recursive or Corecursive instance that was generated in trampoline mode
-carries the base functor's `map` in continuation-passing style, and `cata`,
-`para`, `histo`, `cataM` and `ana` use it when it is there:
+The recursion schemes go by the base functor they are given. In trampoline
+mode the Covariant instance of a generated base functor carries its `map` in
+continuation-passing style as well, as an optional member `mapKK`, and its
+Traversable instance carries `traverseKK`. `cata`, `para`, `histo` and `ana`
+run on a trampoline when the base functor of the Recursive or Corecursive
+instance has `mapKK`, and `cataM` when the Traversable it is given has
+`traverseKK`:
 
 ```ts
 const sum = cata(ListInstances.Recursive<number>())<number>(layer =>
@@ -654,8 +665,25 @@ const sum = cata(ListInstances.Recursive<number>())<number>(layer =>
 sum(aListOfAMillionNumbers) // fine when List.derived.ts was generated with --recursion trampoline
 ```
 
-An instance written by hand, without that member, works as before, by
-recursion.
+Without those members the schemes recurse on the call stack, as they do with
+every instance of recursive mode. The Recursive and Corecursive instances
+themselves are the same in both modes, so one written by hand over a
+generated base functor is folded in the same way as a generated one.
+ListFInstances.Covariant of trampoline mode is built from both functions:
+
+```ts
+export const ListFInstances = {
+  Covariant: makeCovariant<ListFTypeLambda>(mapListF, mapListF_KK),
+  Foldable: makeFoldable<ListFTypeLambda>(reduceListF),
+  Traversable: makeTraversable<ListFTypeLambda>(traverseListF, traverseListF_KK)
+}
+```
+
+If you write such an instance yourself, `mapKK` has to do what `map` does:
+run with an `f` that hands `g(a)` to its continuation, it gives what
+`map(self, g)` gives and calls `g` on the same values in the same order.
+`MapKK` and `TraverseKK` in `typeclass/Covariant` and `typeclass/Traversable`
+are the types.
 
 To be reached without the call stack, a type's functions have to be generated
 by this tool. Where the recursion goes through an instance that an
@@ -674,18 +702,19 @@ that the generator handles Bag itself, if Bag can be derived.
 ```
 
 At that one place the generated code calls the instance's own `map`, `reduce`
-or `traverse`, with an ordinary function that comes back into the derived
-code by starting a run of its own. The results and the order of the calls are
-those of recursive mode, and so is the use of the call stack there: every
-level of the structure that goes through `Bag` is a call inside the one
-before. Everything else in the type, and in the types around it, is in steps
-as usual. [example/Parcel.ts](example/Parcel.ts) is such a type, with a field
-of its own type next to the one inside a `Box`:
-[test/example/deep.ts](test/example/deep.ts) overflows the call stack through
-the second and goes 200,000 levels deep through the first.
+or `traverse`, with an ordinary function that comes back into the derived code
+by starting a run of its own. The results and the order of the calls are those
+of recursive mode, and so is the use of the call stack there: every level of
+the structure that goes through `Bag` is a call inside the one before.
+Everything else in the type, and in the types around it, is in steps as usual.
+[example/Parcel.ts](example/Parcel.ts) is such a type, with a field of its own
+type next to the one inside a `Box`:
+[test/example/deep.slow.ts](test/example/deep.slow.ts) overflows the call
+stack through the second and goes 200,000 levels deep through the first.
 
-With `--strict` a warning is an error: the tool writes nothing and exits with
-status 1. Use it where the output must be stack-safe throughout, and in CI.
+With `--fail-on-warning` a warning is an error: the tool writes nothing and
+exits with status 1. Use it where the output must be stack-safe throughout,
+and in CI.
 
 An `@instance` type applied to the type parameter alone, or to a type that
 does not lead back (`Bag<A>`, `Bag<Other<A>>`), needs no warning: it is called
@@ -702,7 +731,8 @@ interface.
 ### What still uses the call stack
 
 - **Recursion through an `@instance`**, as described above. The generator
-  warns about each such place, and `--strict` makes the warning an error.
+  warns about each such place, and `--fail-on-warning` makes the warning an
+  error.
 - **Running what `traverse` built.** `traverse` and `cataM` build the
   applicative's value without growing the stack, and for an applicative whose
   values are data (Option, Either, arrays) that is all there is. An
@@ -752,18 +782,18 @@ Writes <file>.derived.ts next to every file that has a type with a "// @derive" 
 imports the instances that the other files given derive, so give the same files every time.
 
 Options:
+  --allow-unlawful           Accept the type parameter where it cannot be told from the rest of a union at runtime:
+                             "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --check                    Do not write; exit with status 1 if any output is missing or stale
   --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
+  --fail-on-warning          Treat warnings as errors: write nothing and exit with status 1
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
-  --lax                      Accept the type parameter where it cannot be told from the rest of a union at runtime:
-                             "A | null", "a?: A", "A | string". The derived map then breaks the composition law
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
   --recursion <how>          How the derived functions and the recursion schemes recurse: recursive, on the call
                              stack (default), or trampoline, which is stack-safe on deep structures
   --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
-  --strict                   Treat warnings as errors: write nothing and exit with status 1
   --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
 ```
 
@@ -800,10 +830,10 @@ export more than it otherwise would.
 **Warnings.** Where the generated code falls short of what was asked for,
 which today means recursion that `--recursion trampoline` has to leave on the
 call stack, the tool prints a line starting `effect-derive: warning:` to
-standard error, writes its output and exits with status 0. `--strict` turns
-every warning into an error.
+standard error, writes its output and exits with status 0. `--fail-on-warning`
+turns every warning into an error.
 
-**Unlawful positions.** `--lax` is off by default; see
+**Unlawful positions.** `--allow-unlawful` is off by default; see
 [A hole that shares its position](#a-hole-that-shares-its-position) for what
 it accepts and what that costs. It applies to every file of the run, so keep
 the types that need it in files of their own and run the tool twice, as this
@@ -812,15 +842,15 @@ repository does for `example/lax`.
 The same is available as a function, `deriveFiles(paths, options)`, and for
 one ts-morph source file at a time as `deriveSourceFile(sourceFile, options)`.
 The latter imports instances from other files only when they are passed as
-`options.files`; `deriveSourceFiles(sourceFiles, options)` derives for
-several at once. Each output is an object with the text of the file as
-`contents` and its `warnings`, a list of `DeriveError`s that were not thrown;
-`deriveFiles` adds the `path` to write to, and a source file without a
-`@derive` directive gives `null`. The options are those of the command line,
-in camel case (`lax`, `defaultHole`, `importExtension`, `strict`). `recursion` also accepts an object
-in place of a name: a backend of your own, which is given each type's shape
-and returns the text of its function (see `Backend` in
-[CONTRIBUTING.md](CONTRIBUTING.md#backends)).
+`options.files`; `deriveSourceFiles(sourceFiles, options)` derives for several
+at once. Each output is an object with the text of the file as `contents` and
+its `warnings`, a list of `DeriveError`s that were not thrown; `deriveFiles`
+adds the `path` to write to, and a source file without a `@derive` directive
+gives `null`. The options are those of the command line, in camel case
+(`allowUnlawful`, `defaultHole`, `importExtension`, `failOnWarning`).
+`recursion` also accepts an object in place of a name: a backend of your own,
+which is given each type's shape and returns the text of its function (see
+`Backend` in [CONTRIBUTING.md](CONTRIBUTING.md#backends)).
 
 Limitations
 -----------
@@ -830,9 +860,9 @@ Limitations
   stack-safe code, at a cost in speed; see
   [Deep structures](#deep-structures) for what still uses the call stack.
 - With `--recursion trampoline`, recursion through a type whose instance an
-  `@instance` directive supplies stays on the call stack. The tool warns
-  about each such place; `--strict` makes that an error, which is what to use
-  in CI. `anaM` is not stack-safe in either mode.
+  `@instance` directive supplies stays on the call stack. The tool warns about
+  each such place; `--fail-on-warning` makes that an error, which is what to
+  use in CI. `anaM` is not stack-safe in either mode.
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
   is by GHC.
 - A hole in a function parameter is rejected: there is no Contravariant,
@@ -863,10 +893,10 @@ Developing
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts, example/lax with --lax, and both again under example/trampoline
+pnpm generate    # regenerate example/*.derived.ts, example/lax with --allow-unlawful, and both again under example/trampoline
 pnpm generate:check   # fail if any of those is missing or stale
-pnpm typecheck
-pnpm test
+pnpm typecheck   # and pnpm typecheck:effect3, the same against Effect 3
+pnpm test        # the fast tests; pnpm test:all adds the slow ones, and everything again on Effect 3
 pnpm check       # lint and format
 ```
 

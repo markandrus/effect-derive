@@ -204,7 +204,7 @@ export class Recursive {
   }
 
   /**
-   * A value that a test has found to be a member that stays as it is. Next to the hole itself (only with `lax`),
+   * A value that a test has found to be a member that stays as it is. Next to the hole itself (only with `allowUnlawful`),
    * TypeScript narrows the hole as well, to `A & string` for one, which a literal type such as `'none'` does not
    * accept; so say what it is.
    */

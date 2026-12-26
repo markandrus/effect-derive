@@ -60,6 +60,60 @@ function mapTermF<X, B>(self: TermF<X>, f: (a: X) => B): TermF<B> {
   }
 }
 
+function mapTermF_Stmt_KK<X, B, T>(self: TermF_Stmt<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TermF_Stmt<B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Let": {
+      return f(self.value, (v1: B) => () => k({ ...self, value: v1 }))
+    }
+    case "If": {
+      return f(self.test, (v2: B) => () => {
+        const xs3 = self.then
+        const out4: Array<(ReadonlyArray<TermF_Stmt<B>>)[number]> = []
+        const loop5 = (i6: number): Bounce<T> => {
+          if (i6 === xs3.length) {
+            return k({ ...self, test: v2, then: out4 })
+          }
+          const x7 = xs3[i6]
+          return () => mapTermF_Stmt_KK(x7, f, (v8: TermF_Stmt<B>) => () => {
+            out4.push(v8)
+            return loop5(i6 + 1)
+          })
+        }
+        return loop5(0)
+      })
+    }
+  }
+}
+
+function mapTermF_KK<X, B, T>(self: TermF<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TermF<B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Num": {
+      return k(self)
+    }
+    case "Var": {
+      return k(self)
+    }
+    case "Add": {
+      return f(self.left, (v1: B) => () => f(self.right, (v2: B) => () => k({ ...self, left: v1, right: v2 })))
+    }
+    case "Do": {
+      const xs3 = self.body
+      const out4: Array<(ReadonlyArray<TermF_Stmt<B>>)[number]> = []
+      const loop5 = (i6: number): Bounce<T> => {
+        if (i6 === xs3.length) {
+          return f(self.result, (v8: B) => () => k({ ...self, body: out4, result: v8 }))
+        }
+        const x7 = xs3[i6]
+        return () => mapTermF_Stmt_KK(x7, f, (v9: TermF_Stmt<B>) => () => {
+          out4.push(v9)
+          return loop5(i6 + 1)
+        })
+      }
+      return loop5(0)
+    }
+  }
+}
+
 function reduceTermF_Stmt_K<X, B, T>(self: TermF_Stmt<X>, b: B, f: (b: B, a: X) => B, k: (r: B) => Bounce<T>): Bounce<T> {
   switch (self.type) {
     case "Let": {
@@ -150,60 +204,6 @@ function traverseTermF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function mapTermF_Stmt_KK<X, B, T>(self: TermF_Stmt<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TermF_Stmt<B>) => Bounce<T>): Bounce<T> {
-  switch (self.type) {
-    case "Let": {
-      return f(self.value, (v1: B) => () => k({ ...self, value: v1 }))
-    }
-    case "If": {
-      return f(self.test, (v2: B) => () => {
-        const xs3 = self.then
-        const out4: Array<(ReadonlyArray<TermF_Stmt<B>>)[number]> = []
-        const loop5 = (i6: number): Bounce<T> => {
-          if (i6 === xs3.length) {
-            return k({ ...self, test: v2, then: out4 })
-          }
-          const x7 = xs3[i6]
-          return () => mapTermF_Stmt_KK(x7, f, (v8: TermF_Stmt<B>) => () => {
-            out4.push(v8)
-            return loop5(i6 + 1)
-          })
-        }
-        return loop5(0)
-      })
-    }
-  }
-}
-
-function mapTermF_KK<X, B, T>(self: TermF<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TermF<B>) => Bounce<T>): Bounce<T> {
-  switch (self.type) {
-    case "Num": {
-      return k(self)
-    }
-    case "Var": {
-      return k(self)
-    }
-    case "Add": {
-      return f(self.left, (v1: B) => () => f(self.right, (v2: B) => () => k({ ...self, left: v1, right: v2 })))
-    }
-    case "Do": {
-      const xs3 = self.body
-      const out4: Array<(ReadonlyArray<TermF_Stmt<B>>)[number]> = []
-      const loop5 = (i6: number): Bounce<T> => {
-        if (i6 === xs3.length) {
-          return f(self.result, (v8: B) => () => k({ ...self, body: out4, result: v8 }))
-        }
-        const x7 = xs3[i6]
-        return () => mapTermF_Stmt_KK(x7, f, (v9: TermF_Stmt<B>) => () => {
-          out4.push(v9)
-          return loop5(i6 + 1)
-        })
-      }
-      return loop5(0)
-    }
-  }
-}
-
 function traverseTermF_Stmt_KK<F extends TypeLambda, X, B, R, O, E, T>(F: Applicative<F>, self: TermF_Stmt<X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, TermF_Stmt<B>>) => Bounce<T>): Bounce<T> {
   switch (self.type) {
     case "Let": {
@@ -260,12 +260,12 @@ function traverseTermF_KK<F extends TypeLambda, X, B, R, O, E, T>(F: Applicative
 }
 
 export const TermFInstances = {
-  Covariant: makeCovariant<TermFTypeLambda>(mapTermF),
+  Covariant: makeCovariant<TermFTypeLambda>(mapTermF, mapTermF_KK),
   Foldable: makeFoldable<TermFTypeLambda>(reduceTermF),
-  Traversable: makeTraversable<TermFTypeLambda>(traverseTermF)
+  Traversable: makeTraversable<TermFTypeLambda>(traverseTermF, traverseTermF_KK)
 }
 
 export const TermInstances = {
-  Recursive: { F: TermFInstances.Covariant, project: t => t, mapKK: mapTermF_KK, traverseKK: traverseTermF_KK } satisfies Recursive<Term, TermFTypeLambda> as Recursive<Term, TermFTypeLambda>,
-  Corecursive: { F: TermFInstances.Covariant, embed: t => t, mapKK: mapTermF_KK } satisfies Corecursive<Term, TermFTypeLambda> as Corecursive<Term, TermFTypeLambda>
+  Recursive: { F: TermFInstances.Covariant, project: t => t } satisfies Recursive<Term, TermFTypeLambda> as Recursive<Term, TermFTypeLambda>,
+  Corecursive: { F: TermFInstances.Covariant, embed: t => t } satisfies Corecursive<Term, TermFTypeLambda> as Corecursive<Term, TermFTypeLambda>
 }

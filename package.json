@@ -23,11 +23,15 @@
     "build": "rm -rf lib && tsc",
     "check": "biome check",
     "fix": "biome check --fix",
-    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --lax --out 'example/trampoline/lax/{name}.derived.ts' example/lax/*.ts",
-    "generate:check": "node src/cli.ts --runtime './src/*.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --lax --check example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --lax --out 'example/trampoline/lax/{name}.derived.ts' --check example/lax/*.ts",
+    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --allow-unlawful example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --allow-unlawful --out 'example/trampoline/lax/{name}.derived.ts' example/lax/*.ts",
+    "generate:check": "node src/cli.ts --runtime './src/*.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --allow-unlawful --check example/lax/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --out 'example/trampoline/{name}.derived.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --recursion trampoline --allow-unlawful --out 'example/trampoline/lax/{name}.derived.ts' --check example/lax/*.ts",
     "prepublishOnly": "rm -rf lib && tsc",
-    "test": "node --test 'test/**/*.ts'",
-    "typecheck": "tsc -p tsconfig.check.json"
+    "test": "node --test 'test/**/!(*.slow).ts'",
+    "test:all": "node --test 'test/**/*.ts' && pnpm test:effect3",
+    "test:effect3": "node --import ./test/effect3.ts --test 'test/**/*.ts'",
+    "test:slow": "node --test 'test/**/*.slow.ts'",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "typecheck:effect3": "tsc -p tsconfig.effect3.json"
   },
   "keywords": [
     "effect",
@@ -51,8 +55,9 @@
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
     "@tsconfig/node22": "^22.0.0",
-    "@types/node": "^22.13.5",
+    "@types/node": "^22.20.8",
     "effect": "^4.2.2",
+    "effect-3": "npm:effect@^3.22.6",
     "fast-check": "^5.0.1",
     "typescript": "^5.9.3"
   },

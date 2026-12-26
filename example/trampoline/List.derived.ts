@@ -79,6 +79,17 @@ function mapListF<A, X, B>(self: ListF<A, X>, f: (a: X) => B): ListF<A, B> {
   }
 }
 
+function mapListF_KK<A, X, B, T>(self: ListF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ListF<A, B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Nil": {
+      return k(self)
+    }
+    case "Cons": {
+      return f(self.tail, (v1: B) => () => k({ ...self, tail: v1 }))
+    }
+  }
+}
+
 function reduceListF<A, X, B>(self: ListF<A, X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "Cons":
@@ -95,17 +106,6 @@ function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
         return F.of<ListF<A, B>, R, O, E>(self)
       case "Cons":
         return F.map(f(self.tail), (v1): ListF<A, B> => ({ ...self, tail: v1 }))
-    }
-  }
-}
-
-function mapListF_KK<A, X, B, T>(self: ListF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ListF<A, B>) => Bounce<T>): Bounce<T> {
-  switch (self.type) {
-    case "Nil": {
-      return k(self)
-    }
-    case "Cons": {
-      return f(self.tail, (v1: B) => () => k({ ...self, tail: v1 }))
     }
   }
 }
@@ -158,15 +158,15 @@ export function traverseList_KK<F extends TypeLambda, A, B, R, O, E, T>(F: Appli
 }
 
 export const ListFInstances = {
-  Covariant: makeCovariant<ListFTypeLambda>(mapListF),
+  Covariant: makeCovariant<ListFTypeLambda>(mapListF, mapListF_KK),
   Foldable: makeFoldable<ListFTypeLambda>(reduceListF),
-  Traversable: makeTraversable<ListFTypeLambda>(traverseListF)
+  Traversable: makeTraversable<ListFTypeLambda>(traverseListF, traverseListF_KK)
 }
 
 export const ListInstances = {
   Covariant: makeCovariant<ListTypeLambda>(mapList),
   Foldable: makeFoldable<ListTypeLambda>(reduceList),
   Traversable: makeTraversable<ListTypeLambda>(traverseList),
-  Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, project: t => t, mapKK: mapListF_KK, traverseKK: traverseListF_KK }),
-  Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, embed: t => t, mapKK: mapListF_KK })
+  Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({ F: ListFInstances.Covariant, embed: t => t })
 }

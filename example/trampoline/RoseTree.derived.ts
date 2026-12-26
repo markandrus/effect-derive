@@ -89,17 +89,6 @@ function mapRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, f: (a: X) => B): RoseTreeF
   return { ...self, subForest: ReadonlyArrayCovariant.map(self.subForest, f) }
 }
 
-function reduceRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
-  b = ReadonlyArrayFoldable.reduce(self.subForest, b, f)
-  return b
-}
-
-function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<A, X, B, R, O, E>(self: RoseTreeF<A, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, RoseTreeF<A, B>> {
-    return F.map(ReadonlyArrayTraversable.traverse(F)(self.subForest, f), (v1): RoseTreeF<A, B> => ({ ...self, subForest: v1 }))
-  }
-}
-
 function mapRoseTreeF_KK<A, X, B, T>(self: RoseTreeF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: RoseTreeF<A, B>) => Bounce<T>): Bounce<T> {
   const xs1 = self.subForest
   const out2: Array<(ReadonlyArray<B>)[number]> = []
@@ -114,6 +103,17 @@ function mapRoseTreeF_KK<A, X, B, T>(self: RoseTreeF<A, X>, f: <T1>(a: X, k: (r:
     })
   }
   return loop3(0)
+}
+
+function reduceRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
+  b = ReadonlyArrayFoldable.reduce(self.subForest, b, f)
+  return b
+}
+
+function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, X, B, R, O, E>(self: RoseTreeF<A, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, RoseTreeF<A, B>> {
+    return F.map(ReadonlyArrayTraversable.traverse(F)(self.subForest, f), (v1): RoseTreeF<A, B> => ({ ...self, subForest: v1 }))
+  }
 }
 
 function traverseRoseTreeF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Applicative<F>, self: RoseTreeF<A, X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, RoseTreeF<A, B>>) => Bounce<T>): Bounce<T> {
@@ -133,15 +133,15 @@ function traverseRoseTreeF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Appl
 }
 
 export const RoseTreeFInstances = {
-  Covariant: makeCovariant<RoseTreeFTypeLambda>(mapRoseTreeF),
+  Covariant: makeCovariant<RoseTreeFTypeLambda>(mapRoseTreeF, mapRoseTreeF_KK),
   Foldable: makeFoldable<RoseTreeFTypeLambda>(reduceRoseTreeF),
-  Traversable: makeTraversable<RoseTreeFTypeLambda>(traverseRoseTreeF)
+  Traversable: makeTraversable<RoseTreeFTypeLambda>(traverseRoseTreeF, traverseRoseTreeF_KK)
 }
 
 export const RoseTreeInstances = {
   Covariant: makeCovariant<RoseTreeTypeLambda>(mapRoseTree),
   Foldable: makeFoldable<RoseTreeTypeLambda>(reduceRoseTree),
   Traversable: makeTraversable<RoseTreeTypeLambda>(traverseRoseTree),
-  Recursive: <A>(): Recursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, project: t => t, mapKK: mapRoseTreeF_KK, traverseKK: traverseRoseTreeF_KK }),
-  Corecursive: <A>(): Corecursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, embed: t => t, mapKK: mapRoseTreeF_KK })
+  Recursive: <A>(): Recursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> => ({ F: RoseTreeFInstances.Covariant, embed: t => t })
 }

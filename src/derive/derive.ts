@@ -30,7 +30,7 @@ export interface Options {
    * `A | undefined`, `value?: A`, and unions with primitives and arrays such as `A | string`. The derived `map` then
    * breaks the composition law when `A` is, or `f` returns, such a value. The default is false: these are errors.
    */
-  lax?: boolean
+  allowUnlawful?: boolean
   /**
    * How the derived functions recurse: `recursive`, on the call stack (the default), or `trampoline`, which is
    * stack-safe. A {@link Backend} of your own is accepted in place of a name.
@@ -40,7 +40,7 @@ export interface Options {
    * Treat warnings as errors: throw the first as a DeriveError instead of returning it with the output. The default
    * is false.
    */
-  strict?: boolean
+  failOnWarning?: boolean
   /**
    * The source files derived in the same run, with the same options. When a field refers to a type that one of them
    * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
@@ -199,7 +199,7 @@ export interface Output {
   contents: string
   /**
    * What the generated code falls short in, each with the place in the source that it is about at the end of its
-   * message. They are not thrown, unless the `strict` option is set; then this is empty.
+   * message. They are not thrown, unless the `failOnWarning` option is set; then this is empty.
    */
   warnings: Array<DeriveError>
 }
@@ -241,7 +241,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): 
 
   const project = sourceFile.getProject()
   const files = new Set(options.files)
-  const analyzer = new Analyzer(options.lax)
+  const analyzer = new Analyzer(options.allowUnlawful)
   const emitter = new Emitter(analyzer, {
     outDir: path.dirname(outputPath(sourceFile.getFilePath(), options.out)),
     inputFile: sourceFile,
@@ -250,7 +250,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, demands: Demands): 
     importExtension: options.importExtension ?? importExtensionOf(sourceFile),
     defaultHole: options.defaultHole ?? 'last',
     backend: backendFor(options.recursion),
-    strict: options.strict,
+    failOnWarning: options.failOnWarning,
     demands,
     exported: (decl, holeIndex, cls) => {
       if (!files.has(decl.getSourceFile())) return undefined

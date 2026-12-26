@@ -30,18 +30,11 @@ export interface Backend {
    */
   emit(cls: Class, ctx: Context): string
   /**
-   * Members to add to a derived Recursive or Corecursive instance: the base functor's function for `cls`, in the
-   * variant named. A member whose class the base functor does not have is left out.
+   * The variant in which this backend generates `map` and `traverse` in continuation-passing style, as `MapKK` and
+   * `TraverseKK` in `src/typeclass` describe it. When there is one, the Covariant and Traversable instances of a
+   * base functor are built from that variant as well (`mapKK`, `traverseKK`), and the recursion schemes run on it.
    */
-  readonly schemeMembers?: ReadonlyArray<SchemeMember>
-}
-
-export interface SchemeMember {
-  /** The name of the member, for example `mapKK`. */
-  member: string
-  on: ReadonlyArray<'Recursive' | 'Corecursive'>
-  cls: Class
-  variant: string
+  readonly schemeVariant?: string
 }
 
 /** What a backend may ask of the emitter while it generates one function. */
@@ -75,7 +68,7 @@ export interface Context {
   runtime(module: string): string
   /**
    * Report something about the generated code that its user should know, at `node`. The run goes on and returns the
-   * warning with the output, unless the `strict` option is set: then this throws it, as a DeriveError.
+   * warning with the output, unless the `failOnWarning` option is set: then this throws it, as a DeriveError.
    */
   warn(message: string, node: Node): void
 }

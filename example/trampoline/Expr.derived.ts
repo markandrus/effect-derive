@@ -162,6 +162,38 @@ function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<Ann, B>
   }
 }
 
+function mapExprF_KK<Ann, X, B, T>(self: ExprF<Ann, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ExprF<Ann, B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Lit": {
+      return k(self)
+    }
+    case "Var": {
+      return k(self)
+    }
+    case "Neg": {
+      return f(self.arg, (v1: B) => () => k({ ...self, arg: v1 }))
+    }
+    case "Add": {
+      const xs2 = self.args
+      const out3: Array<(ReadonlyArray<B>)[number]> = []
+      const loop4 = (i5: number): Bounce<T> => {
+        if (i5 === xs2.length) {
+          return k({ ...self, args: out3 })
+        }
+        const x6 = xs2[i5]
+        return f(x6, (v7: B) => () => {
+          out3.push(v7)
+          return loop4(i5 + 1)
+        })
+      }
+      return loop4(0)
+    }
+    case "Let": {
+      return f(self.value, (v8: B) => () => f(self.body, (v9: B) => () => k({ ...self, value: v8, body: v9 })))
+    }
+  }
+}
+
 function reduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "Neg":
@@ -191,38 +223,6 @@ function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(ReadonlyArrayTraversable.traverse(F)(self.args, f), (v2): ExprF<Ann, B> => ({ ...self, args: v2 }))
       case "Let":
         return F.map(F.product(f(self.value), f(self.body)), ([v3, v4]): ExprF<Ann, B> => ({ ...self, value: v3, body: v4 }))
-    }
-  }
-}
-
-function mapExprF_KK<Ann, X, B, T>(self: ExprF<Ann, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ExprF<Ann, B>) => Bounce<T>): Bounce<T> {
-  switch (self.type) {
-    case "Lit": {
-      return k(self)
-    }
-    case "Var": {
-      return k(self)
-    }
-    case "Neg": {
-      return f(self.arg, (v1: B) => () => k({ ...self, arg: v1 }))
-    }
-    case "Add": {
-      const xs2 = self.args
-      const out3: Array<(ReadonlyArray<B>)[number]> = []
-      const loop4 = (i5: number): Bounce<T> => {
-        if (i5 === xs2.length) {
-          return k({ ...self, args: out3 })
-        }
-        const x6 = xs2[i5]
-        return f(x6, (v7: B) => () => {
-          out3.push(v7)
-          return loop4(i5 + 1)
-        })
-      }
-      return loop4(0)
-    }
-    case "Let": {
-      return f(self.value, (v8: B) => () => f(self.body, (v9: B) => () => k({ ...self, value: v8, body: v9 })))
     }
   }
 }
@@ -260,15 +260,15 @@ function traverseExprF_KK<F extends TypeLambda, Ann, X, B, R, O, E, T>(F: Applic
 }
 
 export const ExprFInstances = {
-  Covariant: makeCovariant<ExprFTypeLambda>(mapExprF),
+  Covariant: makeCovariant<ExprFTypeLambda>(mapExprF, mapExprF_KK),
   Foldable: makeFoldable<ExprFTypeLambda>(reduceExprF),
-  Traversable: makeTraversable<ExprFTypeLambda>(traverseExprF)
+  Traversable: makeTraversable<ExprFTypeLambda>(traverseExprF, traverseExprF_KK)
 }
 
 export const ExprInstances = {
   Covariant: makeCovariant<ExprTypeLambda>(mapExpr),
   Foldable: makeFoldable<ExprTypeLambda>(reduceExpr),
   Traversable: makeTraversable<ExprTypeLambda>(traverseExpr),
-  Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, project: t => t, mapKK: mapExprF_KK, traverseKK: traverseExprF_KK }),
-  Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, embed: t => t, mapKK: mapExprF_KK })
+  Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, project: t => t }),
+  Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ({ F: ExprFInstances.Covariant, embed: t => t })
 }

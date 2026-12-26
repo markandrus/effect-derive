@@ -55,7 +55,7 @@ export interface EmitOptions {
   /** Generates the bodies of `map`, `reduce` and `traverse`. */
   backend: Backend
   /** Throw a warning instead of collecting it. */
-  strict?: boolean
+  failOnWarning?: boolean
 }
 
 const builtins: Record<string, [module: string, prefix: string]> = {
@@ -101,7 +101,7 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
 
 export class Emitter {
   readonly out = new Out()
-  /** What the backend warned about, once for each message. With the `strict` option there are none: they are thrown. */
+  /** What the backend warned about, once for each message. With the `failOnWarning` option there are none: they are thrown. */
   readonly warnings: Array<DeriveError> = []
   private readonly done = new Set<string>()
   private readonly virtual = new Set<SourceFile>()
@@ -121,7 +121,7 @@ export class Emitter {
   }
 
   private warn(warning: DeriveError): void {
-    if (this.options.strict) throw warning
+    if (this.options.failOnWarning) throw warning
     if (!this.warnings.some(earlier => earlier.message === warning.message)) this.warnings.push(warning)
   }
 
@@ -374,8 +374,11 @@ export class Emitter {
     return name
   }
 
-  /** Add an instance to the exported object `<stem>Instances`, and return an expression for it. */
-  instanceOf(cls: Class, d: Derivation, stem: string): string {
+  /**
+   * Add an instance to the exported object `<stem>Instances`, and return an expression for it. That of a base functor
+   * also gets the function in the backend's continuation-passing variant, if it has one, for the recursion schemes.
+   */
+  instanceOf(cls: Class, d: Derivation, stem: string, baseFunctor = false): string {
     const name = `${stem}Instances.${cls}`
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
@@ -383,7 +386,9 @@ export class Emitter {
     const lambda = this.typeLambda(d, stem)
     const fn = this.ensureFunction(cls, d)
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    this.member(`${stem}Instances`, d.decl, `${cls}: make${cls}<${lambda}>(${fn})`)
+    const variant = baseFunctor && cls !== 'Foldable' ? this.options.backend.schemeVariant : undefined
+    const fns = variant == null ? fn : `${fn}, ${this.ensureFunction(cls, d, variant)}`
+    this.member(`${stem}Instances`, d.decl, `${cls}: make${cls}<${lambda}>(${fns})`)
     return name
   }
 
@@ -463,8 +468,7 @@ export class Emitter {
       this.out.declare(alias.name, 'type')
       this.out.chunks.push(alias.text)
     }
-    const covariant = this.instanceOf('Covariant', d, name)
-    const classes = new Set<Class>(['Covariant'])
+    const covariant = this.instanceOf('Covariant', d, name, true)
     for (const cls of ['Foldable', 'Traversable'] as const) {
       // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
       // What it asks of other files, and what it warns about, counts only if it succeeds.
@@ -478,12 +482,11 @@ export class Emitter {
       for (const sourceFile of this.virtual) trial.virtual.add(sourceFile)
       for (const id of this.done) trial.done.add(id)
       try {
-        trial.instanceOf(cls, d, name)
+        trial.instanceOf(cls, d, name, true)
       } catch (error) {
         if (error instanceof Unsupported) continue
         throw error
       }
-      classes.add(cls)
       for (const args of asked) this.options.demands?.add(...args)
       for (const warning of trial.warnings) this.warn(warning)
       this.out.merge(trial.out)
@@ -502,10 +505,7 @@ export class Emitter {
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
       this.out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
       const type = `${cls}<${self}, ${name}TypeLambda${fill}>`
-      const extra = (this.options.backend.schemeMembers ?? [])
-        .filter(m => m.on.includes(cls) && classes.has(m.cls))
-        .map(m => `, ${m.member}: ${this.ensureFunction(m.cls, d, m.variant)}`)
-      const value = `{ F: ${covariant}, ${method}: t => t${extra.join('')} }`
+      const value = `{ F: ${covariant}, ${method}: t => t }`
       this.member(
         `${typeName}Instances`,
         decl,

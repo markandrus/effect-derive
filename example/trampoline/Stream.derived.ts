@@ -38,6 +38,15 @@ function mapStreamF<A, X, B>(self: StreamF<A, X>, f: (a: X) => B): StreamF<A, B>
   return { ...self, tail: (x2 => () => { const r1 = x2(); return f(r1) })(self.tail) }
 }
 
+function mapStreamF_KK<A, X, B, T>(self: StreamF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: StreamF<A, B>) => Bounce<T>): Bounce<T> {
+  const x3 = self.tail
+  const t1 = (): Bounce<B> => {
+    const r2 = x3()
+    return f(r2, (v4: B) => () => done(v4))
+  }
+  return k({ ...self, tail: () => run(t1()) })
+}
+
 function reduceStreamF<A, X, B>(self: StreamF<A, X>, b: B, f: (b: B, a: X) => B): B {
   {
     const r1 = self.tail()
@@ -50,15 +59,6 @@ function traverseStreamF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(self: StreamF<A, X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, StreamF<A, B>> {
     return F.map((r1 => F.map(f(r1), (v2): (() => B) => () => v2))(self.tail()), (v3): StreamF<A, B> => ({ ...self, tail: v3 }))
   }
-}
-
-function mapStreamF_KK<A, X, B, T>(self: StreamF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: StreamF<A, B>) => Bounce<T>): Bounce<T> {
-  const x3 = self.tail
-  const t1 = (): Bounce<B> => {
-    const r2 = x3()
-    return f(r2, (v4: B) => () => done(v4))
-  }
-  return k({ ...self, tail: () => run(t1()) })
 }
 
 function traverseStreamF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Applicative<F>, self: StreamF<A, X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, StreamF<A, B>>) => Bounce<T>): Bounce<T> {
@@ -128,9 +128,9 @@ function traverseLazyList<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const StreamFInstances = {
-  Covariant: makeCovariant<StreamFTypeLambda>(mapStreamF),
+  Covariant: makeCovariant<StreamFTypeLambda>(mapStreamF, mapStreamF_KK),
   Foldable: makeFoldable<StreamFTypeLambda>(reduceStreamF),
-  Traversable: makeTraversable<StreamFTypeLambda>(traverseStreamF)
+  Traversable: makeTraversable<StreamFTypeLambda>(traverseStreamF, traverseStreamF_KK)
 }
 
 export const LazyListInstances = {
@@ -141,6 +141,6 @@ export const LazyListInstances = {
 
 export const StreamInstances = {
   Covariant: makeCovariant<StreamTypeLambda>(mapStream),
-  Recursive: <A>(): Recursive<Stream<A>, StreamFTypeLambda, never, never, A> => ({ F: StreamFInstances.Covariant, project: t => t, mapKK: mapStreamF_KK, traverseKK: traverseStreamF_KK }),
-  Corecursive: <A>(): Corecursive<Stream<A>, StreamFTypeLambda, never, never, A> => ({ F: StreamFInstances.Covariant, embed: t => t, mapKK: mapStreamF_KK })
+  Recursive: <A>(): Recursive<Stream<A>, StreamFTypeLambda, never, never, A> => ({ F: StreamFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<Stream<A>, StreamFTypeLambda, never, never, A> => ({ F: StreamFInstances.Covariant, embed: t => t })
 }

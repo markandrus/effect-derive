@@ -785,7 +785,7 @@ The `map`, `reduce` and `traverse` groups have four variants, sampled round-robi
   same process, for reference.
 
 The `cata` groups fold a List of numbers to its sum with `cata` from `src/typeclass/Recursive.ts` and the generated
-Recursive instance of each mode: the instance of trampoline mode carries `mapKK`, so there the scheme runs on the
+Recursive instance of each mode: the base functor of trampoline mode carries `mapKK`, so there the scheme runs on the
 trampoline. Their third row is the generated trampoline `reduce` computing the same sum, for scale; nothing
 hand-written corresponds to them.
 

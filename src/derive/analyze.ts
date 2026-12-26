@@ -256,12 +256,12 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
   object: 'an object'
 }
 
-/** The hole shares a position with values of `kinds`, which only the `lax` option accepts. */
+/** The hole shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
 function unlawful(node: Node, kinds: Array<RuntimeKind>, ctx: Context): DeriveError {
   const hole = ctx.hole.getName()
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${node.getText()}" is not a lawful functor position: when ${hole} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or run with --lax to accept this`,
+    `"${node.getText()}" is not a lawful functor position: when ${hole} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or run with --allow-unlawful to accept this`,
     node
   )
 }
@@ -273,11 +273,11 @@ function unlawful(node: Node, kinds: Array<RuntimeKind>, ctx: Context): DeriveEr
 export class Analyzer {
   private readonly cache = new Map<Decl, Map<number, Derivation>>()
   private readonly names = new Set<string>()
-  private readonly lax: boolean
+  private readonly allowUnlawful: boolean
 
-  /** With `lax`, the hole may share a position with null, undefined, primitives and arrays. */
-  constructor(lax = false) {
-    this.lax = lax
+  /** With `allowUnlawful`, the hole may share a position with null, undefined, primitives and arrays. */
+  constructor(allowUnlawful = false) {
+    this.allowUnlawful = allowUnlawful
   }
 
   derivation(decl: Decl, holeIndex: number): Derivation {
@@ -440,7 +440,8 @@ export class Analyzer {
 
       const typeNode = member.getTypeNodeOrThrow()
       const shape = this.shape(typeNode, ctx)
-      if (member.hasQuestionToken() && shape.kind === 'Hole' && !this.lax) throw unlawful(member, ['undefined'], ctx)
+      if (member.hasQuestionToken() && shape.kind === 'Hole' && !this.allowUnlawful)
+        throw unlawful(member, ['undefined'], ctx)
       fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }
 
@@ -520,13 +521,13 @@ export class Analyzer {
     const kinds = (['null', 'undefined'] as const).filter(text =>
       members.some(m => isNullish(m) && m.getText() === text)
     )
-    if (inner.kind === 'Hole' && !this.lax) throw unlawful(node, kinds, ctx)
+    if (inner.kind === 'Hole' && !this.allowUnlawful) throw unlawful(node, kinds, ctx)
     return { kind: 'Choice', node, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
   }
 
   /**
    * Tell the members of a union apart: by a literal-typed property when they are all objects, and otherwise by what
-   * they are at runtime, with the objects among them as what is left. With `lax` the hole itself may be what is left.
+   * they are at runtime, with the objects among them as what is left. With `allowUnlawful` the hole itself may be what is left.
    */
   private discriminate(node: TypeNode, all: Array<TypeNode>, ctx: Context): Shape {
     const members = all.filter(member => !isReferenceTo(member, ctx.hole))
@@ -569,7 +570,7 @@ export class Analyzer {
       )
     }
 
-    if (bare && !this.lax) throw unlawful(node, kinds.flat() as Array<RuntimeKind>, ctx)
+    if (bare && !this.allowUnlawful) throw unlawful(node, kinds.flat() as Array<RuntimeKind>, ctx)
 
     let rest: Shape = { kind: 'Const' }
     if (bare) rest = { kind: 'Hole' }

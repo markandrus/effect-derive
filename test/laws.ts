@@ -3,7 +3,8 @@ import * as assert from 'node:assert'
 import type { Kind, TypeLambda } from 'effect/HKT'
 import * as fc from 'fast-check'
 
-import { IdentityApplicative } from '../src/instances/Identity.ts'
+import { IdentityApplicative, type IdentityTypeLambda } from '../src/instances/Identity.ts'
+import { done, run } from '../src/runtime/Trampoline.ts'
 import type { Applicative } from '../src/typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../src/typeclass/Covariant.ts'
 import type { Foldable } from '../src/typeclass/Foldable.ts'
@@ -31,7 +32,9 @@ type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) =
 
 /**
  * Check the functor laws on a sample, and that the three derived instances agree with each other: `map` is
- * `traverse` in the identity applicative, and `reduce` visits what `traverse` visits, in the same order.
+ * `traverse` in the identity applicative, and `reduce` visits what `traverse` visits, in the same order. Where an
+ * instance has `mapKK` or `traverseKK`, as the base functors of trampoline mode do, that has to agree with its `map`
+ * or `traverse`.
  */
 export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   { Covariant, Foldable, Traversable }: Instances<F>,
@@ -48,6 +51,44 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
     'composition'
   )
   assert.deepStrictEqual(view(Covariant.map(f)(sample)), view(Covariant.map(sample, f)), 'data-last map')
+
+  if (Covariant.mapKK != null) {
+    assert.deepStrictEqual(
+      view(run(Covariant.mapKK(sample, (a, k) => k(f(a)), done<Kind<F, R, O, E, T>>))),
+      view(Covariant.map(sample, f)),
+      'mapKK agrees with map'
+    )
+  }
+
+  if (Traversable?.traverseKK != null) {
+    assert.deepStrictEqual(
+      view(
+        run(
+          Traversable.traverseKK<IdentityTypeLambda, R, O, E, number, unknown, never, never, T, Kind<F, R, O, E, T>>(
+            IdentityApplicative,
+            sample,
+            (a, k) => k(f(a)),
+            done
+          )
+        )
+      ),
+      view(Traversable.traverse(IdentityApplicative)(sample, f)),
+      'traverseKK agrees with traverse'
+    )
+    const collect = (a: number): ReadonlyArray<number> => [a]
+    assert.deepStrictEqual(
+      run(
+        Traversable.traverseKK<CollectTypeLambda, R, O, E, number, unknown, never, number, T, ReadonlyArray<number>>(
+          CollectApplicative,
+          sample,
+          (a, k) => k(collect(a)),
+          done
+        )
+      ),
+      Traversable.traverse(CollectApplicative)(sample, collect),
+      'traverseKK visits what traverse visits'
+    )
+  }
 
   if (Traversable != null) {
     assert.deepStrictEqual(

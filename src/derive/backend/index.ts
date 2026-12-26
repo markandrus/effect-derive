@@ -3,7 +3,7 @@ import type { Backend } from './Backend.ts'
 import { recursive } from './recursive.ts'
 import { trampoline } from './trampoline.ts'
 
-export type { Backend, Class, Context, Derived, Resolved, SchemeMember } from './Backend.ts'
+export type { Backend, Class, Context, Derived, Resolved } from './Backend.ts'
 
 /** The backends that come with the package, by the name the `--recursion` option gives them. */
 export const backends = { recursive, trampoline } satisfies Record<string, Backend>

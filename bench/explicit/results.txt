@@ -1,0 +1,314 @@
+node v23.6.0, arm64; 3 runs of 15 samples per variant, each run
+a fresh process; GC forced before every sample. ns are per element or node: the median of the
+runs, each the median of its samples. "x rec" and "x tramp" are the time relative to the recursive
+and the trampoline variant, lowest and highest of the runs. IQR is the widest (q3 - q1) / median.
+
+List map, n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      13.3   1.00-1.00x     0.30-0.31x     7%
+  trampoline     43.2   3.23-3.30x     1.00-1.00x     14%
+  explicit       15.6   1.13-1.19x     0.34-0.37x     10%
+
+List reduce, n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      4.62   1.00-1.00x     0.31-0.32x     3%
+  trampoline     14.4   3.10-3.19x     1.00-1.00x     8%
+  explicit       2.77   0.60-0.61x     0.19-0.19x     3%
+
+List traverse (Identity), n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      22.1   1.00-1.00x     0.41-0.42x     4%
+  trampoline     53.0   2.36-2.43x     1.00-1.00x     4%
+  explicit       30.7   1.35-1.42x     0.56-0.60x     6%
+
+List map, n=100
+  variant          ns   x rec          x tramp        IQR
+  recursive      16.1   1.00-1.00x     0.41-0.43x     3%
+  trampoline     38.1   2.31-2.45x     1.00-1.00x     18%
+  explicit       14.0   0.85-0.91x     0.37-0.37x     9%
+
+List reduce, n=100
+  variant          ns   x rec          x tramp        IQR
+  recursive      9.00   1.00-1.00x     0.71-0.71x     3%
+  trampoline     12.7   1.40-1.41x     1.00-1.00x     9%
+  explicit       2.36   0.26-0.26x     0.19-0.19x     5%
+
+List traverse (Identity), n=100
+  variant          ns   x rec          x tramp        IQR
+  recursive      23.6   1.00-1.00x     0.55-0.56x     3%
+  trampoline     42.5   1.79-1.82x     1.00-1.00x     2%
+  explicit       24.8   1.04-1.06x     0.58-0.58x     2%
+
+List map, n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      17.0   1.00-1.00x     0.44-0.44x     5%
+  trampoline     38.6   2.27-2.27x     1.00-1.00x     5%
+  explicit       15.5   0.90-0.93x     0.40-0.41x     7%
+
+List reduce, n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      9.96   1.00-1.00x     0.77-0.85x     4%
+  trampoline     12.3   1.18-1.30x     1.00-1.00x     5%
+  explicit       2.25   0.22-0.24x     0.18-0.20x     4%
+
+List traverse (Identity), n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      30.8   1.00-1.00x     0.53-0.58x     34%
+  trampoline     54.4   1.71-1.90x     1.00-1.00x     98%
+  explicit       32.6   1.05-1.53x     0.60-0.81x     48%
+
+List map, n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      221   -              1.00-1.00x     13%
+  explicit       37.7   -              0.16-0.18x     6%
+
+List reduce, n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline     17.3   -              1.00-1.00x     32%
+  explicit       6.53   -              0.35-0.39x     6%
+
+List traverse (Identity), n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      260   -              1.00-1.00x     27%
+  explicit        173   -              0.49-0.70x     54%
+
+List map, n=1,000,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      214   -              1.00-1.00x     3%
+  explicit       68.5   -              0.32-0.33x     6%
+
+List reduce, n=1,000,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline     14.1   -              1.00-1.00x     13%
+  explicit       5.42   -              0.38-0.39x     16%
+
+List traverse (Identity), n=1,000,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      201   -              1.00-1.00x     10%
+  explicit       75.5   -              0.37-0.38x     10%
+
+Expr, balanced, 10 nodes: map
+  variant          ns   x rec          x tramp        IQR
+  recursive      16.9   1.00-1.00x     0.39-0.41x     15%
+  trampoline     41.8   2.44-2.55x     1.00-1.00x     16%
+  explicit       18.4   1.01-1.09x     0.40-0.44x     18%
+
+Expr, balanced, 10 nodes: reduce
+  variant          ns   x rec          x tramp        IQR
+  recursive      7.07   1.00-1.00x     0.25-0.27x     2%
+  trampoline     26.3   3.70-4.07x     1.00-1.00x     3%
+  explicit       5.87   0.82-0.83x     0.20-0.22x     3%
+
+Expr, balanced, 10 nodes: traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  recursive      59.3   1.00-1.00x     0.76-0.79x     20%
+  trampoline     78.2   1.26-1.32x     1.00-1.00x     13%
+  explicit       77.4   1.07-1.32x     0.85-1.00x     14%
+
+Expr, balanced, 100 nodes: map
+  variant          ns   x rec          x tramp        IQR
+  recursive      20.9   1.00-1.00x     0.38-0.38x     10%
+  trampoline     54.8   2.63-2.67x     1.00-1.00x     20%
+  explicit       23.1   1.07-1.11x     0.40-0.42x     14%
+
+Expr, balanced, 100 nodes: reduce
+  variant          ns   x rec          x tramp        IQR
+  recursive      10.6   1.00-1.00x     0.31-0.31x     3%
+  trampoline     34.6   3.25-3.27x     1.00-1.00x     2%
+  explicit       10.1   0.95-0.97x     0.29-0.30x     2%
+
+Expr, balanced, 100 nodes: traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  recursive      59.9   1.00-1.00x     0.78-0.87x     3%
+  trampoline     75.5   1.16-1.28x     1.00-1.00x     4%
+  explicit       51.4   0.85-0.86x     0.66-0.74x     5%
+
+Expr, balanced, 1,000 nodes: map
+  variant          ns   x rec          x tramp        IQR
+  recursive      22.5   1.00-1.00x     0.39-0.40x     1%
+  trampoline     57.2   2.51-2.54x     1.00-1.00x     1%
+  explicit       24.8   1.09-1.10x     0.43-0.44x     2%
+
+Expr, balanced, 1,000 nodes: reduce
+  variant          ns   x rec          x tramp        IQR
+  recursive      11.6   1.00-1.00x     0.30-0.31x     2%
+  trampoline     38.1   3.24-3.28x     1.00-1.00x     2%
+  explicit       11.8   1.01-1.02x     0.31-0.31x     2%
+
+Expr, balanced, 1,000 nodes: traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  recursive      70.9   1.00-1.00x     0.74-0.80x     6%
+  trampoline     89.7   1.24-1.34x     1.00-1.00x     14%
+  explicit       64.7   0.83-0.96x     0.66-0.72x     15%
+
+Expr, balanced, 100,000 nodes: map
+  variant          ns   x rec          x tramp        IQR
+  recursive      28.2   1.00-1.00x     0.27-0.30x     2%
+  trampoline     94.4   3.34-3.67x     1.00-1.00x     8%
+  explicit       34.3   1.21-1.38x     0.36-0.38x     14%
+
+Expr, balanced, 100,000 nodes: reduce
+  variant          ns   x rec          x tramp        IQR
+  recursive      19.4   1.00-1.00x     0.36-0.39x     13%
+  trampoline     50.7   2.58-2.75x     1.00-1.00x     37%
+  explicit       19.0   0.97-0.99x     0.36-0.38x     13%
+
+Expr, balanced, 100,000 nodes: traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  recursive       146   1.00-1.00x     0.83-0.89x     6%
+  trampoline      167   1.12-1.21x     1.00-1.00x     7%
+  explicit        150   0.96-1.04x     0.86-0.91x     5%
+
+Expr, a spine 1,000 deep (2,000 nodes): map
+  variant          ns   x rec          x tramp        IQR
+  recursive      25.8   1.00-1.00x     0.39-0.41x     5%
+  trampoline     65.7   2.42-2.56x     1.00-1.00x     22%
+  explicit       24.8   0.95-0.98x     0.38-0.39x     5%
+
+Expr, a spine 1,000 deep (2,000 nodes): reduce
+  variant          ns   x rec          x tramp        IQR
+  recursive      13.2   1.00-1.00x     0.37-0.39x     4%
+  trampoline     35.5   2.60-2.71x     1.00-1.00x     7%
+  explicit       10.7   0.80-0.81x     0.29-0.31x     5%
+
+Expr, a spine 1,000 deep (2,000 nodes): traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  recursive      72.2   1.00-1.00x     0.71-0.75x     7%
+  trampoline      100   1.34-1.41x     1.00-1.00x     10%
+  explicit       66.9   0.91-0.94x     0.65-0.70x     9%
+
+Expr, a spine 100,000 deep (200,000 nodes): map
+  variant          ns   x rec          x tramp        IQR
+  trampoline      196   -              1.00-1.00x     6%
+  explicit       84.8   -              0.43-0.44x     3%
+
+Expr, a spine 100,000 deep (200,000 nodes): reduce
+  variant          ns   x rec          x tramp        IQR
+  trampoline     84.6   -              1.00-1.00x     3%
+  explicit       16.1   -              0.19-0.20x     4%
+
+Expr, a spine 100,000 deep (200,000 nodes): traverse (Identity)
+  variant          ns   x rec          x tramp        IQR
+  trampoline      240   -              1.00-1.00x     13%
+  explicit        135   -              0.56-0.56x     19%
+
+Ping/Pong map, n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      28.2   1.00-1.00x     0.23-0.26x     56%
+  trampoline      120   3.91-4.36x     1.00-1.00x     52%
+  explicit       25.7   0.91-1.53x     0.21-0.35x     50%
+
+Ping/Pong reduce, n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      6.62   1.00-1.00x     0.18-0.20x     45%
+  trampoline     36.6   4.97-5.53x     1.00-1.00x     50%
+  explicit       3.04   0.40-0.51x     0.08-0.10x     60%
+
+Ping/Pong traverse (Identity), n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive       104   1.00-1.00x     0.88-0.98x     14%
+  trampoline      118   1.02-1.14x     1.00-1.00x     13%
+  explicit       51.6   0.45-0.52x     0.44-0.46x     14%
+
+Ping/Pong map, n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      22.8   1.00-1.00x     0.28-0.30x     17%
+  trampoline     77.4   3.36-3.55x     1.00-1.00x     13%
+  explicit       28.8   1.23-1.28x     0.36-0.37x     19%
+
+Ping/Pong reduce, n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      5.19   1.00-1.00x     0.25-0.28x     12%
+  trampoline     19.7   3.59-3.93x     1.00-1.00x     8%
+  explicit       2.06   0.38-0.41x     0.10-0.11x     3%
+
+Ping/Pong traverse (Identity), n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive       142   1.00-1.00x     1.12-1.18x     6%
+  trampoline      126   0.85-0.89x     1.00-1.00x     5%
+  explicit       47.9   0.28-0.36x     0.33-0.41x     5%
+
+Ping/Pong map, n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      323   -              1.00-1.00x     17%
+  explicit       33.6   -              0.10-0.10x     23%
+
+Ping/Pong reduce, n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline     24.1   -              1.00-1.00x     15%
+  explicit       10.7   -              0.42-0.45x     13%
+
+Ping/Pong traverse (Identity), n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      380   -              1.00-1.00x     20%
+  explicit        182   -              0.48-0.49x     30%
+
+Chain (through Slot, Record, Option) map, 10 deep
+  variant          ns   x rec          x tramp        IQR
+  recursive       140   1.00-1.00x     0.36-0.39x     27%
+  trampoline      385   2.54-2.74x     1.00-1.00x     19%
+  explicit        122   0.87-0.96x     0.32-0.37x     30%
+
+Chain reduce, 10 deep
+  variant          ns   x rec          x tramp        IQR
+  recursive      38.7   1.00-1.00x     0.25-0.26x     6%
+  trampoline      155   3.82-4.00x     1.00-1.00x     8%
+  explicit       26.4   0.67-0.69x     0.17-0.18x     7%
+
+Chain (through Slot, Record, Option) map, 1,000 deep
+  variant          ns   x rec          x tramp        IQR
+  recursive       126   1.00-1.00x     0.43-0.44x     4%
+  trampoline      295   2.29-2.34x     1.00-1.00x     13%
+  explicit        104   0.81-0.83x     0.35-0.36x     7%
+
+Chain reduce, 1,000 deep
+  variant          ns   x rec          x tramp        IQR
+  recursive      46.7   1.00-1.00x     0.28-0.32x     7%
+  trampoline      164   3.15-3.58x     1.00-1.00x     6%
+  explicit       28.8   0.54-0.66x     0.17-0.18x     8%
+
+Chain (through Slot, Record, Option) map, 100,000 deep
+  variant          ns   x rec          x tramp        IQR
+  trampoline      788   -              1.00-1.00x     12%
+  explicit        267   -              0.32-0.34x     10%
+
+Chain reduce, 100,000 deep
+  variant          ns   x rec          x tramp        IQR
+  trampoline      357   -              1.00-1.00x     2%
+  explicit       62.6   -              0.17-0.18x     5%
+
+cata (sum) over List, n=10
+  variant          ns   x rec          x tramp        IQR
+  recursive      20.2   1.00-1.00x     0.32-0.34x     6%
+  trampoline     62.4   2.93-3.09x     1.00-1.00x     5%
+  explicit       56.6   2.64-2.81x     0.90-0.91x     6%
+
+cata (sum) over List, n=1,000
+  variant          ns   x rec          x tramp        IQR
+  recursive      25.9   1.00-1.00x     0.44-0.47x     4%
+  trampoline     57.2   2.12-2.29x     1.00-1.00x     12%
+  explicit       55.0   2.03-2.19x     0.95-0.97x     10%
+
+cata (sum) over List, n=100,000
+  variant          ns   x rec          x tramp        IQR
+  trampoline      228   -              1.00-1.00x     6%
+  explicit        206   -              0.90-0.91x     6%
+
+cata (size) over a balanced Expr, 10 nodes
+  variant          ns   x rec          x tramp        IQR
+  recursive      17.7   1.00-1.00x     0.26-0.27x     3%
+  trampoline     66.8   3.71-3.81x     1.00-1.00x     5%
+  explicit       52.6   2.96-2.99x     0.78-0.80x     2%
+
+cata (size) over a balanced Expr, 1,000 nodes
+  variant          ns   x rec          x tramp        IQR
+  recursive      28.5   1.00-1.00x     0.31-0.33x     6%
+  trampoline     88.8   3.07-3.24x     1.00-1.00x     7%
+  explicit       74.4   2.61-2.71x     0.82-0.85x     12%
+
+cata (size) over a balanced Expr, 100,000 nodes
+  variant          ns   x rec          x tramp        IQR
+  recursive      36.0   1.00-1.00x     0.37-0.38x     8%
+  trampoline     96.4   2.66-2.71x     1.00-1.00x     9%
+  explicit        116   3.11-3.22x     1.16-1.20x     7%
+

@@ -155,7 +155,7 @@ describe('laws', () => {
     })
   })
 
-  test('Field, derived with --lax, with functions that return neither undefined nor a string', () => {
+  test('Field, derived with --allow-unlawful, with functions that return neither undefined nor a string', () => {
     const filled: Field<number> = { label: 'age', value: 1, initial: 2, draft: 3 }
     const empty: Field<number> = { label: 'age', value: undefined, draft: '4' }
     const f = (n: number): Array<number> => [n]

@@ -110,6 +110,10 @@ function mapChainF<A, X, B>(self: ChainF<A, X>, f: (a: X) => B): ChainF<A, B> {
   return { ...self, next: mapSlot(self.next, f), named: RecordCovariant<string>().map(self.named, f), other: OptionCovariant.map(self.other, f) }
 }
 
+function mapChainF_KK<A, X, B, T>(self: ChainF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ChainF<A, B>) => Bounce<T>): Bounce<T> {
+  return () => mapSlot_KK(self.next, f, (v1: Slot<B>) => () => RecordKK.map(self.named, f, (v2: Record<string, B>) => () => OptionKK.map(self.other, f, (v3: Option<B>) => () => k({ ...self, next: v1, named: v2, other: v3 }))))
+}
+
 function reduceSlot<X, B>(self: Slot<X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "Full":
@@ -143,10 +147,6 @@ function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function mapChainF_KK<A, X, B, T>(self: ChainF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: ChainF<A, B>) => Bounce<T>): Bounce<T> {
-  return () => mapSlot_KK(self.next, f, (v1: Slot<B>) => () => RecordKK.map(self.named, f, (v2: Record<string, B>) => () => OptionKK.map(self.other, f, (v3: Option<B>) => () => k({ ...self, next: v1, named: v2, other: v3 }))))
-}
-
 function traverseChainF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Applicative<F>, self: ChainF<A, X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, ChainF<A, B>>) => Bounce<T>): Bounce<T> {
   return () => traverseSlot_KK(F, self.next, f, (v1: Kind<F, R, O, E, Slot<B>>) => () => {
     return () => RecordKK.traverse(F, self.named, f, (v3: Kind<F, R, O, E, Record<string, B>>) => () => {
@@ -157,15 +157,15 @@ function traverseChainF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Applica
 }
 
 export const ChainFInstances = {
-  Covariant: makeCovariant<ChainFTypeLambda>(mapChainF),
+  Covariant: makeCovariant<ChainFTypeLambda>(mapChainF, mapChainF_KK),
   Foldable: makeFoldable<ChainFTypeLambda>(reduceChainF),
-  Traversable: makeTraversable<ChainFTypeLambda>(traverseChainF)
+  Traversable: makeTraversable<ChainFTypeLambda>(traverseChainF, traverseChainF_KK)
 }
 
 export const ChainInstances = {
   Covariant: makeCovariant<ChainTypeLambda>(mapChain),
   Foldable: makeFoldable<ChainTypeLambda>(reduceChain),
   Traversable: makeTraversable<ChainTypeLambda>(traverseChain),
-  Recursive: <A>(): Recursive<Chain<A>, ChainFTypeLambda, never, never, A> => ({ F: ChainFInstances.Covariant, project: t => t, mapKK: mapChainF_KK, traverseKK: traverseChainF_KK }),
-  Corecursive: <A>(): Corecursive<Chain<A>, ChainFTypeLambda, never, never, A> => ({ F: ChainFInstances.Covariant, embed: t => t, mapKK: mapChainF_KK })
+  Recursive: <A>(): Recursive<Chain<A>, ChainFTypeLambda, never, never, A> => ({ F: ChainFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<Chain<A>, ChainFTypeLambda, never, never, A> => ({ F: ChainFInstances.Covariant, embed: t => t })
 }

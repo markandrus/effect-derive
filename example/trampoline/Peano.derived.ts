@@ -25,6 +25,17 @@ function mapPeanoF<X, B>(self: PeanoF<X>, f: (a: X) => B): PeanoF<B> {
   }
 }
 
+function mapPeanoF_KK<X, B, T>(self: PeanoF<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: PeanoF<B>) => Bounce<T>): Bounce<T> {
+  switch (self.type) {
+    case "Z": {
+      return k(self)
+    }
+    case "S": {
+      return f(self.succ, (v1: B) => () => k({ ...self, succ: v1 }))
+    }
+  }
+}
+
 function reducePeanoF<X, B>(self: PeanoF<X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.type) {
     case "S":
@@ -45,17 +56,6 @@ function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function mapPeanoF_KK<X, B, T>(self: PeanoF<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: PeanoF<B>) => Bounce<T>): Bounce<T> {
-  switch (self.type) {
-    case "Z": {
-      return k(self)
-    }
-    case "S": {
-      return f(self.succ, (v1: B) => () => k({ ...self, succ: v1 }))
-    }
-  }
-}
-
 function traversePeanoF_KK<F extends TypeLambda, X, B, R, O, E, T>(F: Applicative<F>, self: PeanoF<X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, PeanoF<B>>) => Bounce<T>): Bounce<T> {
   switch (self.type) {
     case "Z": {
@@ -68,12 +68,12 @@ function traversePeanoF_KK<F extends TypeLambda, X, B, R, O, E, T>(F: Applicativ
 }
 
 export const PeanoFInstances = {
-  Covariant: makeCovariant<PeanoFTypeLambda>(mapPeanoF),
+  Covariant: makeCovariant<PeanoFTypeLambda>(mapPeanoF, mapPeanoF_KK),
   Foldable: makeFoldable<PeanoFTypeLambda>(reducePeanoF),
-  Traversable: makeTraversable<PeanoFTypeLambda>(traversePeanoF)
+  Traversable: makeTraversable<PeanoFTypeLambda>(traversePeanoF, traversePeanoF_KK)
 }
 
 export const PeanoInstances = {
-  Recursive: { F: PeanoFInstances.Covariant, project: t => t, mapKK: mapPeanoF_KK, traverseKK: traversePeanoF_KK } satisfies Recursive<Peano, PeanoFTypeLambda> as Recursive<Peano, PeanoFTypeLambda>,
-  Corecursive: { F: PeanoFInstances.Covariant, embed: t => t, mapKK: mapPeanoF_KK } satisfies Corecursive<Peano, PeanoFTypeLambda> as Corecursive<Peano, PeanoFTypeLambda>
+  Recursive: { F: PeanoFInstances.Covariant, project: t => t } satisfies Recursive<Peano, PeanoFTypeLambda> as Recursive<Peano, PeanoFTypeLambda>,
+  Corecursive: { F: PeanoFInstances.Covariant, embed: t => t } satisfies Corecursive<Peano, PeanoFTypeLambda> as Corecursive<Peano, PeanoFTypeLambda>
 }

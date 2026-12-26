@@ -83,6 +83,9 @@ const {
 
 const int = fc.integer()
 const ints = fc.array(int, { maxLength: 4 })
+// Written out because Effect 3 and Effect 4 name the conversion from null differently.
+const option = <A>(arb: fc.Arbitrary<A>): fc.Arbitrary<Option.Option<A>> =>
+  fc.option(arb).map(a => (a === null ? Option.none() : Option.some(a)))
 const word = fc.string({ maxLength: 3 })
 
 /**
@@ -348,7 +351,7 @@ const complex: fc.Arbitrary<Complex<number>> = withOptional(
     dictionary,
     axes: record({ x: int, y: int }),
     index: dictionary,
-    option: fc.option(int).map(Option.fromNullishOr),
+    option: option(int),
     inline: fc.oneof(
       withOptional(record({ kind: fc.constant('one' as const), value: int }), 'fallback', ints),
       record({ kind: fc.constant('many' as const), values: ints }),
@@ -398,7 +401,7 @@ describe('laws, on generated values', () => {
   test('Complex', () => checkLawsOn(ComplexInstances, complex))
   test('NonEmptyArray', () => checkLawsOn(NonEmptyArrayInstances, nonEmptyArray))
   test('Located', () => checkLawsOn(LocatedInstances, located))
-  test('Field, derived with --lax, with functions that return neither undefined nor a string', () => {
+  test('Field, derived with --allow-unlawful, with functions that return neither undefined nor a string', () => {
     return checkLawsOn(FieldInstances, field, undefined, ints)
   })
 
@@ -503,14 +506,14 @@ describe('laws, on generated values', () => {
     test('Option', () => {
       return checkLawsOn(
         { Covariant: OptionCovariant, Foldable: OptionFoldable, Traversable: OptionTraversable },
-        fc.option(int).map(Option.fromNullishOr)
+        option(int)
       )
     })
   })
 })
 
-describe('--lax', () => {
-  // example/lax/Field.ts is derived with --lax, for `value: A | undefined`, `initial?: A` and `draft: A | string`.
+describe('--allow-unlawful', () => {
+  // example/lax/Field.ts is derived with --allow-unlawful, for `value: A | undefined`, `initial?: A` and `draft: A | string`.
   // The derived map leaves an undefined alone, because it cannot tell one that stands for "no value" from an A that
   // happens to be undefined; and likewise a string. So when f returns undefined, mapping with f and then with g
   // keeps the undefined, while mapping once with their composition gives g(undefined): the composition law fails.

@@ -2,7 +2,8 @@
 
 The project runs TypeScript directly on Node.js 23 or later (type stripping),
 so sources must use erasable syntax only. `pnpm build` compiles to `lib` for
-publishing.
+publishing. `pnpm test:effect3` needs Node.js 23.5 or later, for
+`module.registerHooks`.
 
 ```
 pnpm install
@@ -10,9 +11,24 @@ pnpm generate    # regenerate example/*.derived.ts and example/lax, and example/
                  # the warnings about example/Parcel.ts in trampoline mode are expected
 pnpm generate:check   # the same commands with --check: fails when a checked-in output is missing or stale
 pnpm typecheck   # src, example and test
-pnpm test
+pnpm test        # the fast tests: every test file but *.slow.ts
+pnpm test:all    # those, the slow ones, and then all of them again on Effect 3
 pnpm check       # lint and format; pnpm fix applies what it can
 ```
+
+`effect` is a peer dependency, for `>=3.0.0 <5`. The development dependency
+is Effect 4, and Effect 3 is installed next to it under the name `effect-3`.
+Two scripts run against that one:
+
+```
+pnpm typecheck:effect3   # tsconfig.effect3.json maps `effect` to `effect-3`
+pnpm test:effect3        # every test file, with test/effect3.ts as a resolve hook that does the same
+```
+
+`src` and the generated code import `effect` for its types only, so that
+nothing of it is loaded when derived code runs. `src/runtime/dual.ts` is there
+for that reason, and `src/instances/Option.ts` is the one exception, since it
+has to build Effect's Options. `test/runtime.ts` fails on any other import.
 
 # The pipeline
 
@@ -57,14 +73,15 @@ Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
 Each of its cases is recognised by a runtime test; `rest` is the one member
 that is whatever fails them all, which is where the objects go.
 
-With the `lax` option, `rest` may be the hole itself: `A | null`, `a?: A`
-and `A | string`. Nothing at runtime tells an `A` from the other members, so
-such a `map` is not lawful, and without the option `Analyzer.union`,
-`Analyzer.struct` and `Analyzer.discriminate` reject these positions. The
-hole next to an object type is rejected either way, since both would have to
-be `rest`. In the generated code a member that stays as it is next to the
-hole is cast to the output type (`Recursive.same`), because TypeScript narrows
-the hole too (`A & string`), which a literal type does not accept.
+With the `allowUnlawful` option, `rest` may be the hole itself: `A | null`,
+`a?: A` and `A | string`. Nothing at runtime tells an `A` from the other
+members, so such a `map` is not lawful, and without the option
+`Analyzer.union`, `Analyzer.struct` and `Analyzer.discriminate` reject these
+positions. The hole next to an object type is rejected either way, since both
+would have to be `rest`. In the generated code a member that stays as it is
+next to the hole is cast to the output type (`Recursive.same`), because
+TypeScript narrows the hole too (`A & string`), which a literal type does not
+accept.
 
 ## References are kept, not expanded
 
@@ -114,8 +131,8 @@ part that knows how the function recurses.
 interface Backend {
   /** The source text of the function named `ctx.name`, and of any others it needs. */
   emit(cls: 'Covariant' | 'Foldable' | 'Traversable', ctx: Context): string
-  /** Members to add to a derived Recursive or Corecursive instance. */
-  readonly schemeMembers?: ReadonlyArray<SchemeMember>
+  /** The variant that is `map` and `traverse` in continuation-passing style, for a base functor's instances. */
+  readonly schemeVariant?: string
 }
 ```
 
@@ -139,8 +156,9 @@ the run derives; the emitter names the function (`mapList_K` for the variant
 has that file's output export it. Because a file's exports then depend on
 what other files ask of it, `deriveSourceFiles` in `derive.ts` generates all
 files of a run again until nobody asks for anything new (`Demands`).
-`schemeMembers` names the variants of a base functor's functions that go into
-the Recursive and Corecursive instances.
+`schemeVariant` names the variant that a base functor's Covariant and
+Traversable instances are built from besides the plain function, as their
+`mapKK` and `traverseKK`.
 
 There are two backends, in `src/derive/backend`:
 
@@ -162,9 +180,18 @@ There are two backends, in `src/derive/backend`:
     runs. Option and Record have hand-written `KK` forms in `src/instances`
     (`OptionKK`, `RecordKK`); arrays are looped over in place.
 
-  The schemes in `src/typeclass/Recursive.ts` and `Corecursive.ts` use the
-  `mapKK` and `traverseKK` members when an instance has them, and recurse
-  plainly when it does not.
+  `KK` is also the form that the recursion schemes need. Covariant and
+  Traversable have an optional member for it, `mapKK` and `traverseKK`, and
+  the instances of a base functor are built with both functions:
+  `makeCovariant<ListFTypeLambda>(mapListF, mapListF_KK)`. The schemes in
+  `src/typeclass/Recursive.ts` and `Corecursive.ts` read `mapKK` from the
+  base functor of the instance they are given (`T.F`), and `cataM` reads
+  `traverseKK` from the Traversable it is given; with the member they run on
+  the trampoline, and without it they recurse plainly. Recursive and
+  Corecursive themselves are `{ F, project }` and `{ F, embed }` in both
+  modes. The instances of other types do not carry the member, even where a
+  `KK` function exists for them: whether it exists depends on what the other
+  files of the run ask for, and no scheme would read it.
 
 The invariant of `trampoline.ts`: **text from the recursive generator is only
 used for a part of a shape that cannot lead back to the function being
@@ -187,7 +214,7 @@ else. There is no silent fallback: code that does not go through
 `Steps.plain` or `Steps.onStack` for a part that leads back is a bug.
 
 Warnings are collected by the emitter (`Emitter.warnings`, one for each
-message) and returned with a file's output; with the `strict` option the
+message) and returned with a file's output; with the `failOnWarning` option the
 emitter throws them instead, as the `DeriveError` they are. A base functor's
 trial emitter hands its warnings on only when the trial succeeds, like its
 demands. `deriveSourceFiles` returns the warnings of the last time round its
@@ -218,8 +245,8 @@ Things in `trampoline.ts` that are easy to get wrong:
   element before it. The `direct` flag on a continuation says which case it
   is.
 
-`test/example/deep.ts` measures the depth of the call stack inside `f`, the
-applicative and the algebras for two sizes of every example structure, and
+`test/example/deep.slow.ts` measures the depth of the call stack inside `f`,
+the applicative and the algebras for two sizes of every example structure, and
 fails if the larger one is deeper; a mistake of the last two kinds shows up
 there, and on the structures a few hundred thousand levels deep in the same
 file.
@@ -229,7 +256,7 @@ complete one, and its `Recursive` class can be reused for the parts of a
 shape that need no special treatment. Then add it to `backends` in
 `backend/index.ts`, which is where `--recursion` and the `recursion` option
 look names up, and extend `pnpm generate` and `generate:check`, the `runs` in
-`test/derive.ts` and `test/example/derived.ts` so that the examples are
+`test/examples.ts` and `test/example/derived.ts` so that the examples are
 generated and tested in the new mode. A backend must not handle a shape by
 silently doing something that has other properties than it advertises: throw
 a `DeriveError` for what it cannot do, and call `ctx.warn` where the code it
@@ -247,14 +274,15 @@ generates is correct but falls short of what the mode promises.
    contain the type being derived. The compiler lists the `switch` statements
    for you. `traverse` needs the exact output type of every sub-expression,
    which is what `outText` is for.
-4. Add a field to `example/Complex.ts` (or to `example/lax/Field.ts` when
-   it needs `--lax`; `pnpm generate` runs the tool once for each directory,
-   and so does the up-to-date check in `test/derive.ts`), run `pnpm generate`
-   and read the diff, then add samples to `test/example/laws.ts`, an arbitrary to
-   `test/example/properties.ts`, and unit tests of the generated text and of
-   every new error to `test/derive.ts`. Those two test files run once for
-   each `--recursion` mode; if the new kind can hold a recursive value, add a
-   sample to `test/example/deep.ts` as well.
+4. Add a field to `example/Complex.ts` (or to `example/lax/Field.ts` when it
+   needs `--allow-unlawful`; `pnpm generate` runs the tool once for each
+   directory, and so does the up-to-date check in `test/examples.ts`), run
+   `pnpm generate` and read the diff, then add samples to
+   `test/example/laws.ts`, an arbitrary to `test/example/properties.ts`, and
+   unit tests of the generated text and of every new error to
+   `test/derive.ts`. Those two test files run once for each `--recursion`
+   mode; if the new kind can hold a recursive value, add a sample to
+   `test/example/deep.slow.ts` as well.
 
 A type that only needs an instance, not new syntax, is a smaller change: an
 entry in `builtins` in `emit.ts` and a module in `src/instances`. For
@@ -293,18 +321,23 @@ see `docs/ideas.md`), not by a new kind of field.
 
 - `test/derive.ts`: unit tests of the deriver on small in-memory sources: the
   generated text for each feature, every rejected input with its message,
-  reuse of instances across files, and a check that the files in `example`
-  are up to date.
+  and reuse of instances across files.
+- `test/cli.ts`: the command line, run as a process.
+- `test/examples.ts`: that the files in `example` are up to date, and what
+  the two modes' outputs have in common.
+- `test/runtime.ts`: that `src` and the generated examples import `effect`
+  for its types only, which version of Effect a run has loaded, and `dual`.
 - `test/laws.ts`: `checkLaws`, the functor laws and the agreement of `map`,
-  `reduce` and `traverse` on one sample; and `checkLawsOn`, the same as a
+  `reduce` and `traverse` on one sample, and of `mapKK` and `traverseKK` with
+  them where an instance has those; and `checkLawsOn`, the same as a
   fast-check property over generated samples and functions.
 - `test/example/laws.ts`: `checkLaws` on hand-picked values of every example
   type, and assertions about specific results.
 - `test/example/properties.ts`: `checkLawsOn` for every example type and base
   functor and for the built-in instances. Recursive values are generated with
   `anaM` in fast-check's Arbitrary monad. It also holds the tests that
-  document known failures: composition under `--lax`, prototypes and class
-  instances not being kept, and `this` in a mapped function field.
+  document known failures: composition under `--allow-unlawful`, prototypes
+  and class instances not being kept, and `this` in a mapped function field.
 - `test/example/recursion.ts`: recursion schemes over derived base functors.
 - `test/example/trampoline.ts`: the three files above again, against the
   code in `example/trampoline`. Each test file runs in a process of its own,
@@ -312,14 +345,26 @@ see `docs/ideas.md`), not by a new kind of field.
   three. `test/example/modes` re-exports what the generated files of each
   mode export.
 - `test/example/deep.ts`: that the two modes make the same calls in the same
-  order, for `map`, `reduce`, `traverse` and the recursion schemes; that
-  trampoline mode handles structures on which recursive mode throws a
-  RangeError, one for every way a type gets back to itself; that the call
-  stack is no deeper for a larger structure; and the cases that stay on the
-  call stack, each with a test that shows it, among them recursion through an
-  `@instance` (`example/Parcel.ts`), which the generator warns about.
+  order, for `map`, `reduce`, `traverse` and the recursion schemes, and one
+  List of 100,000 that trampoline mode handles and recursive mode does not.
+- `test/example/deep.slow.ts`: that trampoline mode handles structures on
+  which recursive mode throws a RangeError, one for every way a type gets
+  back to itself; that the call stack is no deeper for a larger structure;
+  that the schemes go by the `mapKK` and `traverseKK` of the base functor
+  they are given; and the cases that stay on the call stack, each with a test
+  that shows it, among them recursion through an `@instance`
+  (`example/Parcel.ts`), which the generator warns about.
+  `test/example/structures.ts` builds the inputs of both files.
 - `test/typeclass`: the runtime on hand-written instances, independent of the
   generator.
+
+A test file named `*.slow.ts` is left out of `pnpm test`, which is for
+running while you work and takes about 15 seconds; a test that takes more
+than a second or so belongs in one. `pnpm test:slow` runs only those, and
+`pnpm test:all` runs every file, then every file again on Effect 3 (about two
+minutes). Run `pnpm test:all` before you push, and after any change to
+`backend/trampoline.ts` or to the recursion schemes, whose tests are mostly
+the slow ones.
 
 fast-check 5 is asynchronous: `fc.assert` returns a promise, and a test that
 does not await or return it passes whatever the property does.

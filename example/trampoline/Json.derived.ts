@@ -22,25 +22,6 @@ function mapJsonF<X, B>(self: JsonF<X>, f: (a: X) => B): JsonF<B> {
   return (self === null ? null : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string") ? self : isArray(self) ? ArrayCovariant.map(self, f) : RecordCovariant<string>().map(self, f)))
 }
 
-function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B {
-  if (self !== null) {
-    if (typeof self !== "boolean" && typeof self !== "number" && typeof self !== "string") {
-      if (isArray(self)) {
-        b = ArrayFoldable.reduce(self, b, f)
-      } else {
-        b = RecordFoldable<string>().reduce(self, b, f)
-      }
-    }
-  }
-  return b
-}
-
-function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<X, B, R, O, E>(self: JsonF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, JsonF<B>> {
-    return (self === null ? F.of<JsonF<B>, R, O, E>(null) : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string") ? F.of<JsonF<B>, R, O, E>(self) : isArray(self) ? F.map(ArrayTraversable.traverse(F)(self, f), (v2): JsonF<B> => v2) : F.map(RecordTraversable<string>().traverse(F)(self, f), (v1): JsonF<B> => v1)))
-  }
-}
-
 function mapJsonF_KK<X, B, T>(self: JsonF<X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: JsonF<B>) => Bounce<T>): Bounce<T> {
   if (self === null) {
     return k(null)
@@ -64,6 +45,25 @@ function mapJsonF_KK<X, B, T>(self: JsonF<X>, f: <T1>(a: X, k: (r: B) => Bounce<
     return loop3(0)
   }
   return () => RecordKK.map(self, f, k)
+}
+
+function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B {
+  if (self !== null) {
+    if (typeof self !== "boolean" && typeof self !== "number" && typeof self !== "string") {
+      if (isArray(self)) {
+        b = ArrayFoldable.reduce(self, b, f)
+      } else {
+        b = RecordFoldable<string>().reduce(self, b, f)
+      }
+    }
+  }
+  return b
+}
+
+function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<X, B, R, O, E>(self: JsonF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, JsonF<B>> {
+    return (self === null ? F.of<JsonF<B>, R, O, E>(null) : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string") ? F.of<JsonF<B>, R, O, E>(self) : isArray(self) ? F.map(ArrayTraversable.traverse(F)(self, f), (v2): JsonF<B> => v2) : F.map(RecordTraversable<string>().traverse(F)(self, f), (v1): JsonF<B> => v1)))
+  }
 }
 
 function traverseJsonF_KK<F extends TypeLambda, X, B, R, O, E, T>(F: Applicative<F>, self: JsonF<X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, JsonF<B>>) => Bounce<T>): Bounce<T> {
@@ -176,9 +176,9 @@ function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const JsonFInstances = {
-  Covariant: makeCovariant<JsonFTypeLambda>(mapJsonF),
+  Covariant: makeCovariant<JsonFTypeLambda>(mapJsonF, mapJsonF_KK),
   Foldable: makeFoldable<JsonFTypeLambda>(reduceJsonF),
-  Traversable: makeTraversable<JsonFTypeLambda>(traverseJsonF)
+  Traversable: makeTraversable<JsonFTypeLambda>(traverseJsonF, traverseJsonF_KK)
 }
 
 export const NestedInstances = {
@@ -188,6 +188,6 @@ export const NestedInstances = {
 }
 
 export const JsonInstances = {
-  Recursive: { F: JsonFInstances.Covariant, project: t => t, mapKK: mapJsonF_KK, traverseKK: traverseJsonF_KK } satisfies Recursive<Json, JsonFTypeLambda> as Recursive<Json, JsonFTypeLambda>,
-  Corecursive: { F: JsonFInstances.Covariant, embed: t => t, mapKK: mapJsonF_KK } satisfies Corecursive<Json, JsonFTypeLambda> as Corecursive<Json, JsonFTypeLambda>
+  Recursive: { F: JsonFInstances.Covariant, project: t => t } satisfies Recursive<Json, JsonFTypeLambda> as Recursive<Json, JsonFTypeLambda>,
+  Corecursive: { F: JsonFInstances.Covariant, embed: t => t } satisfies Corecursive<Json, JsonFTypeLambda> as Corecursive<Json, JsonFTypeLambda>
 }

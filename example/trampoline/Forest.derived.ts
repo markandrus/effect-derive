@@ -55,6 +55,10 @@ function mapTreeF<A, X, B>(self: TreeF<A, X>, f: (a: X) => B): TreeF<A, B> {
   return { ...self, children: ListInstances.Covariant.map(self.children, f) }
 }
 
+function mapTreeF_KK<A, X, B, T>(self: TreeF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TreeF<A, B>) => Bounce<T>): Bounce<T> {
+  return () => mapList_KK(self.children, f, (v1: List<B>) => () => k({ ...self, children: v1 }))
+}
+
 function reduceTreeF<A, X, B>(self: TreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
   b = ListInstances.Foldable.reduce(self.children, b, f)
   return b
@@ -66,24 +70,20 @@ function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function mapTreeF_KK<A, X, B, T>(self: TreeF<A, X>, f: <T1>(a: X, k: (r: B) => Bounce<T1>) => Bounce<T1>, k: (r: TreeF<A, B>) => Bounce<T>): Bounce<T> {
-  return () => mapList_KK(self.children, f, (v1: List<B>) => () => k({ ...self, children: v1 }))
-}
-
 function traverseTreeF_KK<F extends TypeLambda, A, X, B, R, O, E, T>(F: Applicative<F>, self: TreeF<A, X>, f: <T1>(a: X, k: (r: Kind<F, R, O, E, B>) => Bounce<T1>) => Bounce<T1>, k: (r: Kind<F, R, O, E, TreeF<A, B>>) => Bounce<T>): Bounce<T> {
   return () => traverseList_KK(F, self.children, f, (v1: Kind<F, R, O, E, List<B>>) => () => k(F.map(v1, (v2): TreeF<A, B> => ({ ...self, children: v2 }))))
 }
 
 export const TreeFInstances = {
-  Covariant: makeCovariant<TreeFTypeLambda>(mapTreeF),
+  Covariant: makeCovariant<TreeFTypeLambda>(mapTreeF, mapTreeF_KK),
   Foldable: makeFoldable<TreeFTypeLambda>(reduceTreeF),
-  Traversable: makeTraversable<TreeFTypeLambda>(traverseTreeF)
+  Traversable: makeTraversable<TreeFTypeLambda>(traverseTreeF, traverseTreeF_KK)
 }
 
 export const TreeInstances = {
   Covariant: makeCovariant<TreeTypeLambda>(mapTree),
   Foldable: makeFoldable<TreeTypeLambda>(reduceTree),
   Traversable: makeTraversable<TreeTypeLambda>(traverseTree),
-  Recursive: <A>(): Recursive<Tree<A>, TreeFTypeLambda, never, never, A> => ({ F: TreeFInstances.Covariant, project: t => t, mapKK: mapTreeF_KK, traverseKK: traverseTreeF_KK }),
-  Corecursive: <A>(): Corecursive<Tree<A>, TreeFTypeLambda, never, never, A> => ({ F: TreeFInstances.Covariant, embed: t => t, mapKK: mapTreeF_KK })
+  Recursive: <A>(): Recursive<Tree<A>, TreeFTypeLambda, never, never, A> => ({ F: TreeFInstances.Covariant, project: t => t }),
+  Corecursive: <A>(): Corecursive<Tree<A>, TreeFTypeLambda, never, never, A> => ({ F: TreeFInstances.Covariant, embed: t => t })
 }

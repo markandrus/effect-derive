@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.check.json",
+  "compilerOptions": {
+    "paths": {
+      "effect": ["./node_modules/effect-3"],
+      "effect/*": ["./node_modules/effect-3/*"]
+    }
+  }
+}

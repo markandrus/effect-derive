@@ -1,5 +1,5 @@
-import { dual } from 'effect/Function'
 import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
+import { dual } from '../runtime/dual.ts'
 
 export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
   readonly reduce: {
