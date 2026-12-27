@@ -4,10 +4,10 @@ import type { Term } from "./Stmt.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type TermF<X> =
@@ -154,9 +154,9 @@ export function anaTerm<S>(seed: S, coalg: (seed: S) => TermF<S>): Term {
 }
 
 export const TermFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TermFTypeLambda>(mapTermF),
-  Foldable: /*#__PURE__*/ makeFoldable<TermFTypeLambda>(reduceTermF, reduceRightLazyTermF),
-  Traversable: /*#__PURE__*/ makeTraversable<TermFTypeLambda>(traverseTermF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TermFTypeLambda>(mapTermF<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TermFTypeLambda>(reduceTermF<"A", "B">, reduceRightLazyTermF<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TermFTypeLambda>(F => traverseTermF(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const TermInstances = {

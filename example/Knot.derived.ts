@@ -9,9 +9,9 @@ import {
   ReadonlyArrayTraversable
 } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface KnotTypeLambda extends TypeLambda {
@@ -321,7 +321,7 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const KnotInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<KnotTypeLambda>(mapKnot),
-  Foldable: /*#__PURE__*/ makeFoldable<KnotTypeLambda>(reduceKnot, reduceRightLazyKnot),
-  Traversable: /*#__PURE__*/ makeTraversable<KnotTypeLambda>(traverseKnot)
+  Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(reduceKnot<"A", "B">, reduceRightLazyKnot<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<KnotTypeLambda>(F => traverseKnot(F)<"A", "B", "FR", "FO", "FE">)
 }

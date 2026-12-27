@@ -4,9 +4,9 @@ import { PingInstances } from "./Ping.derived.ts"
 import type { Ping } from "./Ping.ts"
 import type { Pong } from "./Pong.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface PongTypeLambda extends TypeLambda {
@@ -48,7 +48,7 @@ export function traversePong<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const PongInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<PongTypeLambda>(mapPong),
-  Foldable: /*#__PURE__*/ makeFoldable<PongTypeLambda>(reducePong, reduceRightLazyPong),
-  Traversable: /*#__PURE__*/ makeTraversable<PongTypeLambda>(traversePong)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PongTypeLambda>(mapPong<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PongTypeLambda>(reducePong<"A", "B">, reduceRightLazyPong<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PongTypeLambda>(F => traversePong(F)<"A", "B", "FR", "FO", "FE">)
 }

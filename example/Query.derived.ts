@@ -2,12 +2,12 @@
 
 import type { Query } from "./Query.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface QueryTypeLambda<Tbl extends string, Col> extends TypeLambda {
@@ -171,6 +171,20 @@ export function traverseQueryF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function mapQueryFOverAnn<Tbl extends string, Col, Fn, Lit, Ann, X, B>(
+  self: QueryF<Tbl, Col, Fn, Lit, Ann, X>,
+  f: (a: Ann) => B
+): QueryF<Tbl, Col, Fn, Lit, B, X> {
+  switch (self.type) {
+    case "From":
+      return { ...self, ann: f(self.ann) }
+    case "Select":
+      return { ...self, ann: f(self.ann) }
+    case "Where":
+      return { ...self, ann: f(self.ann) }
+  }
+}
+
 export function bimapQueryF<Tbl extends string, Col, Fn, Lit, Ann, X, C, D>(
   self: QueryF<Tbl, Col, Fn, Lit, Ann, X>,
   f: (a: Ann) => C,
@@ -207,20 +221,35 @@ export function anaQuery<Tbl extends string, Col, Fn, Lit, Ann, S>(
 }
 
 export const QueryFInstances = {
-  Covariant: <Tbl extends string, Col, Fn>() => makeCovariant<QueryFTypeLambda<Tbl, Col, Fn>>(mapQueryF),
-  Foldable: <Tbl extends string, Col, Fn>() => makeFoldable<QueryFTypeLambda<Tbl, Col, Fn>>(
-    reduceQueryF,
-    reduceRightLazyQueryF
+  Covariant: <Tbl extends string, Col, Fn>() => makeCovariantAt<QueryFTypeLambda<Tbl, Col, Fn>>(
+    mapQueryF<Tbl, Col, Fn, "O", "E", "A", "B">
   ),
-  Traversable: <Tbl extends string, Col, Fn>() => makeTraversable<QueryFTypeLambda<Tbl, Col, Fn>>(traverseQueryF),
-  Bicovariant: <Tbl extends string, Col, Fn>() => makeBicovariant<QueryFTypeLambda<Tbl, Col, Fn>>(bimapQueryF)
+  Foldable: <Tbl extends string, Col, Fn>() => makeFoldableAt<QueryFTypeLambda<Tbl, Col, Fn>>(
+    reduceQueryF<Tbl, Col, Fn, "O", "E", "A", "B">,
+    reduceRightLazyQueryF<Tbl, Col, Fn, "O", "E", "A", "B">
+  ),
+  Traversable: <Tbl extends string, Col, Fn>() => makeTraversableAt<QueryFTypeLambda<Tbl, Col, Fn>>(
+    F => traverseQueryF(F)<Tbl, Col, Fn, "O", "E", "A", "B", "FR", "FO", "FE">
+  ),
+  Bicovariant: <Tbl extends string, Col, Fn>() => makeBicovariantAt<QueryFTypeLambda<Tbl, Col, Fn>>(
+    bimapQueryF<Tbl, Col, Fn, "O", "E", "A", "E2", "B">
+  )
 }
 
 export const QueryInstances = {
-  Covariant: <Tbl extends string, Col>() => makeCovariant<QueryTypeLambda<Tbl, Col>>(mapQuery),
-  Foldable: <Tbl extends string, Col>() => makeFoldable<QueryTypeLambda<Tbl, Col>>(reduceQuery, reduceRightLazyQuery),
-  Traversable: <Tbl extends string, Col>() => makeTraversable<QueryTypeLambda<Tbl, Col>>(traverseQuery),
-  Bicovariant: <Tbl extends string, Col>() => makeBicovariant<QueryTypeLambda<Tbl, Col>>(bimapQuery),
+  Covariant: <Tbl extends string, Col>() => makeCovariantAt<QueryTypeLambda<Tbl, Col>>(
+    mapQuery<Tbl, Col, "O", "E", "A", "B">
+  ),
+  Foldable: <Tbl extends string, Col>() => makeFoldableAt<QueryTypeLambda<Tbl, Col>>(
+    reduceQuery<Tbl, Col, "O", "E", "A", "B">,
+    reduceRightLazyQuery<Tbl, Col, "O", "E", "A", "B">
+  ),
+  Traversable: <Tbl extends string, Col>() => makeTraversableAt<QueryTypeLambda<Tbl, Col>>(
+    F => traverseQuery(F)<Tbl, Col, "O", "E", "A", "B", "FR", "FO", "FE">
+  ),
+  Bicovariant: <Tbl extends string, Col>() => makeBicovariantAt<QueryTypeLambda<Tbl, Col>>(
+    bimapQuery<Tbl, Col, "O", "E", "A", "E2", "B">
+  ),
   Recursive: <Tbl extends string, Col, Fn, Lit, Ann>(): Recursive<
     Query<Tbl, Col, Fn, Lit, Ann>,
     QueryFTypeLambda<Tbl, Col, Fn>,

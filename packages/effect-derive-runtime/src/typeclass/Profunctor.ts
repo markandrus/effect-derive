@@ -14,7 +14,21 @@ export interface Profunctor<F extends TypeLambda> extends TypeClass<F> {
   }
 }
 
-/** Build a {@link Profunctor} from a data-first `dimap`. */
-export const make = <F extends TypeLambda>(
-  dimap: <A, O, E, B, C, D>(self: Kind<F, A, O, E, B>, f: (c: C) => A, g: (b: B) => D) => Kind<F, C, O, E, D>
-): Profunctor<F> => ({ dimap: dual(3, dimap) })
+type DataFirst<F extends TypeLambda> = <A, O, E, B, C, D>(
+  self: Kind<F, A, O, E, B>,
+  f: (c: C) => A,
+  g: (b: B) => D
+) => Kind<F, C, O, E, D>
+
+/** Build a {@link Profunctor} from a data-first `dimap`. This is the one to use for an instance written by hand. */
+export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> => ({ dimap: dual(3, dimap) })
+
+/**
+ * Build a {@link Profunctor} from a generic data-first `dimap` that is given at fixed type arguments, as generated
+ * code does; see `makeAt` in `Covariant`. `"R2"` is what `f` takes.
+ */
+export const makeAt = <F extends TypeLambda>(
+  dimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (r: 'R2') => 'R', g: (a: 'A') => 'B') => Kind<F, 'R2', 'O', 'E', 'B'>
+): Profunctor<F> =>
+  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  make<F>(dimap as DataFirst<F>)

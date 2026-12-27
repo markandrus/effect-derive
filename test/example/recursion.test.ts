@@ -259,6 +259,20 @@ describe('Expr', () => {
     assert.strictEqual(inOnePass, 47)
   })
 
+  test('the map of the base functor over the annotation alone is its bimap with the identity for the children', () => {
+    derived.cataExpr(expr, (layer: ExprF<Span, number>): number => {
+      assert.deepStrictEqual(
+        derived.mapExprFOverAnn(layer, width),
+        derived.bimapExprF(layer, width, child => child)
+      )
+      return 0
+    })
+    const viaFirst = derived.cataExpr(expr, (layer: ExprF<Span, number>): number =>
+      total(derived.mapExprFOverAnn(layer, width))
+    )
+    assert.strictEqual(viaFirst, 47)
+  })
+
   test('hoist rebuilds a tree a layer at a time: with bimap of the base functor it is map', () => {
     const widths = hoist(
       ExprInstances.Recursive<Span>(),

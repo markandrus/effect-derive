@@ -84,7 +84,7 @@ describe('deriveSourceFile', () => {
 
     const unlawful = (what: string): RegExp =>
       new RegExp(
-        `is not a lawful functor position: when A is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function\\. Wrap A in an object \\(for example Option\\), or accept this with a line "\\/\\/ @allow-unlawful" above the type \\(--allow-unlawful does so for every type of a run\\)\\n {4}at /Foo\\.ts:2:\\d+$`
+        `is not a lawful functor position: when A is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function\\. Wrap A in an object \\(for example Option\\), or accept this with a line "\\/\\/ @allow-unlawful" above Foo \\(--allow-unlawful does so for every type of a run\\)\\n {4}at /Foo\\.ts:2:\\d+$`
       )
     const fields: Array<[field: string, what: string]> = [
       ['a: A | null', 'null'],
@@ -230,12 +230,12 @@ describe('a union whose members cannot be told apart', () => {
     )
   })
 
-  test('in the interface, when its members are listed with those it inherits', () => {
+  test('in the interface, at the member, when its members are listed with those it inherits', () => {
     assert.strictEqual(
       reasonOf(
         'export interface Base { id: number }\n// @derive Covariant\nexport interface Foo<A> extends Base { u: { a: A } | { b: A } }'
       ),
-      `In Foo, field "u": ${untagged}\n    at /Foo.ts:3:1`
+      `In Foo, field "u": ${untagged}\n    at /Foo.ts:3:40`
     )
   })
 

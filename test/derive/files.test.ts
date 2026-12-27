@@ -35,6 +35,29 @@ describe('deriveSourceFile', () => {
     })
   })
 
+  describe('an interface that is inherited from another file', () => {
+    function deriveWith(directive: string): string {
+      const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
+      project.createSourceFile('/lib/Base.ts', `${directive}export interface Base<T> {\n  id: number\n  alias?: T\n}`)
+      const sourceFile = project.createSourceFile(
+        '/Foo.ts',
+        "import type { Base } from './lib/Base.ts'\n// @derive Covariant\nexport interface Foo<A> extends Base<A> { a: A }"
+      )
+      return deriveSourceFile(sourceFile)!
+    }
+
+    test('an unlawful position in an inherited property is reported in that file, at the property', () => {
+      assert.throws(
+        () => deriveWith(''),
+        /"alias\?: A" is not a lawful functor position: .* above Base, which declares the property, or above a type that inherits it [^\n]*\n {4}at \/lib\/Base\.ts:3:3$/
+      )
+    })
+
+    test('and "// @allow-unlawful" above the interface there accepts it', () => {
+      assert.match(deriveWith('// @allow-unlawful\n'), /alias: f\(self\.alias\)/)
+    })
+  })
+
   describe('a field of a type that another file of the run derives for', () => {
     /** Derive for `/Foo.ts` in a run that also has `/lib/Maybe.ts`, which starts with the given directives. */
     function deriveWith(directives: string, foo: string, options?: Options, alone = false): string {

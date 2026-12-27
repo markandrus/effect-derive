@@ -4,12 +4,12 @@ import type { HasKey, Keyed, Tagged } from "./Tagged.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface TaggedTypeLambda extends TypeLambda {
@@ -87,6 +87,10 @@ export function traverseTaggedF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function mapTaggedFOverA<T extends string, A, X, B>(self: TaggedF<T, A, X>, f: (a: A) => B): TaggedF<T, B, X> {
+  return { ...self, value: f(self.value) }
+}
+
 export function bimapTaggedF<T extends string, A, X, C, D>(
   self: TaggedF<T, A, X>,
   f: (a: A) => C,
@@ -140,22 +144,39 @@ export function traverseKeyed<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const TaggedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TaggedFTypeLambda>(mapTaggedF),
-  Foldable: /*#__PURE__*/ makeFoldable<TaggedFTypeLambda>(reduceTaggedF, reduceRightLazyTaggedF),
-  Traversable: /*#__PURE__*/ makeTraversable<TaggedFTypeLambda>(traverseTaggedF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<TaggedFTypeLambda>(bimapTaggedF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedFTypeLambda>(mapTaggedF<"O", "E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TaggedFTypeLambda>(
+    reduceTaggedF<"O", "E", "A", "B">,
+    reduceRightLazyTaggedF<"O", "E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TaggedFTypeLambda>(
+    F => traverseTaggedF(F)<"O", "E", "A", "B", "FR", "FO", "FE">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TaggedFTypeLambda>(bimapTaggedF<"O", "E", "A", "E2", "B">)
 }
 
 export const KeyedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<KeyedTypeLambda>(mapKeyed),
-  Foldable: /*#__PURE__*/ makeFoldable<KeyedTypeLambda>(reduceKeyed, reduceRightLazyKeyed),
-  Traversable: /*#__PURE__*/ makeTraversable<KeyedTypeLambda>(traverseKeyed)
+  Covariant: /*#__PURE__*/ makeCovariantAt<KeyedTypeLambda>(
+    mapKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">
+  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KeyedTypeLambda>(
+    reduceKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">,
+    reduceRightLazyKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<KeyedTypeLambda>(
+    F => traverseKeyed(F)<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B", "FR", "FO", "FE">
+  )
 }
 
 export const TaggedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TaggedTypeLambda>(mapTagged),
-  Foldable: /*#__PURE__*/ makeFoldable<TaggedTypeLambda>(reduceTagged, reduceRightLazyTagged),
-  Traversable: /*#__PURE__*/ makeTraversable<TaggedTypeLambda>(traverseTagged),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedTypeLambda>(mapTagged<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TaggedTypeLambda>(
+    reduceTagged<"E", "A", "B">,
+    reduceRightLazyTagged<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TaggedTypeLambda>(
+    F => traverseTagged(F)<"E", "A", "B", "FR", "FO", "FE">
+  ),
   Recursive: <T extends string, A>(): Recursive<Tagged<T, A>, TaggedFTypeLambda, never, T, A> =>
     ({ F: TaggedFInstances.Covariant, project: t => t }),
   Corecursive: <T extends string, A>(): Corecursive<Tagged<T, A>, TaggedFTypeLambda, never, T, A> =>

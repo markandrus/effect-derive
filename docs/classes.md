@@ -16,7 +16,7 @@ for BaseFunctor, Recursive and Corecursive, see
 | Profunctor                     | `dimap`               | [Profunctor][h_profunctor]               |
 | Foldable                       | `reduce`, `reduceRightLazy` | [Foldable][h_foldable]: `foldl'`, `foldr` |
 | Traversable                    | `traverse`            | [Traversable][h_traversable]             |
-| BaseFunctor                    | the type `ListF`, `mapListF`; with Functor, `bimapListF` | [`makeBaseFunctor`][recursion_schemes]; `Bifunctor (ListF)` |
+| BaseFunctor                    | the type `ListF`, `mapListF`; with Functor, `bimapListF` and `mapListFOverA` | [`makeBaseFunctor`][recursion_schemes]; `Bifunctor (ListF)` |
 | Recursive, Corecursive         | `cataList`, `anaList` | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 What a generated file exports
@@ -31,6 +31,15 @@ A generated file exports, for a type List:
   same functions, and can also be called without the value, to get a
   function that waits for it: `ListInstances.Covariant.map(f)(xs)`.
 - ListTypeLambda, the type-level name of List that instances are indexed by.
+
+An instance is made by `makeAt` of the runtime from the function at literal
+types that stand for any type, `makeCovariantAt<ListTypeLambda>(mapList<"A", "B">)`:
+`"R"`, `"O"`, `"E"` and `"A"` for the `In`, `Out2`, `Out1` and `Target` of the
+[TypeLambda](#typelambda), and `"B"` for what `f` returns. The compiler
+checks such a line without inferring anything, which in a large group of
+types that refer to one another is most of the time it takes. For an
+instance that you write yourself, use `make` of the same module, which
+takes the function as it is.
 
 The output is ordinary code that the TypeScript compiler checks. An object is
 rebuilt with a spread, `{ ...self, head: f(self.head) }`, which keeps the
@@ -406,20 +415,22 @@ export interface HandlerProfunctorTypeLambda extends TypeLambda {
 }
 ```
 
-A TypeLambda has four slots, `In`, `Out2`, `Out1` and `Target`. The type
-parameter that the class is derived over is in `Target`, and the others are
-in `Out1` and `Out2`. Profunctor declares a TypeLambda of its own,
-HandlerProfunctorTypeLambda, because its first parameter has to be in the
-slot `In`, where the one for Covariant has it in `Out1`. Bicovariant uses the
-one that Covariant has, when the two put the parameters in the same slots.
+A TypeLambda has four type parameters, `In`, `Out2`, `Out1` and `Target`.
+The type parameter that the class is derived over is the TypeLambda's
+`Target`, and the others are its `Out1` and `Out2`. Profunctor declares a
+TypeLambda of its own, HandlerProfunctorTypeLambda, because its first
+parameter has to be the `In`, where the one for Covariant has it as the
+`Out1`. Bicovariant uses the one that Covariant has, when the two have the
+parameters in the same places.
 
-### TypeLambda slots
+### More type parameters than a TypeLambda has
 
-The encoding has four slots, of which the derived classes use three, and a
-Profunctor all four. A type with more type parameters than that keeps the
-first ones as type parameters of the TypeLambda itself, as Effect does for
-the key of a record (`ReadonlyRecordTypeLambda<K>`), and its instances are
-then functions of them:
+Of the TypeLambda's four type parameters the derived classes use three, and
+a Profunctor all four. A type with more type parameters than that keeps the
+first ones as they are: they are the type's remaining type parameters, which
+the TypeLambda carries as type parameters of its own, as Effect does for the
+key of a record (`ReadonlyRecordTypeLambda<K>`). Its instances are then
+functions of them:
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -432,7 +443,9 @@ export interface QueryTypeLambda<Tbl extends string, Col> extends TypeLambda {
 }
 
 export const QueryInstances = {
-  Covariant: <Tbl extends string, Col>() => makeCovariant<QueryTypeLambda<Tbl, Col>>(mapQuery),
+  Covariant: <Tbl extends string, Col>() => makeCovariantAt<QueryTypeLambda<Tbl, Col>>(
+    mapQuery<Tbl, Col, "O", "E", "A", "B">
+  ),
   // ...
 }
 ```
@@ -442,14 +455,15 @@ QueryInstances.Covariant<'users', string>().map(query, f)
 mapQuery(query, f) // the plain functions are as they are for any type
 ```
 
-A type that fits in the slots is declared as before, with instances that are
-values. The type parameter that is derived over is in its slot wherever it
-stands among the parameters, the last of the others are in the slots that
-remain, and the first of them are the ones that the TypeLambda takes. A base functor has one parameter more than its type,
+A type that fits is declared as before, with instances that are values. The
+type parameter that is derived over is the `Target` wherever it stands among
+the parameters, the last of the others are the `Out1` and the `Out2`, and
+the first of them are the ones that the TypeLambda carries. A base functor has one parameter more than its type,
 for the children, so its TypeLambda takes parameters of its own from three
 on: `QueryFTypeLambda<Tbl, Col, Fn>`, and `QueryInstances.Recursive` is a
 function of all five. A constraint is carried over, and cannot refer from a
-parameter of the TypeLambda to one that is in a slot. Another file's output
+type parameter that the TypeLambda carries to one that is its `Out2`, `Out1`
+or `Target`. Another file's output
 calls the plain functions of such a type, not its instances.
 [example/Query.ts](../example/Query.ts) has five parameters.
 

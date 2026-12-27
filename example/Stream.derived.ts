@@ -2,12 +2,12 @@
 
 import type { LazyList, Stream } from "./Stream.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface StreamTypeLambda extends TypeLambda {
@@ -63,6 +63,10 @@ export function traverseStreamF<F extends TypeLambda>(F: Applicative<F>) {
       (v3): StreamF<A, B> => ({ ...self, tail: v3 })
     )
   }
+}
+
+export function mapStreamFOverA<A, X, B>(self: StreamF<A, X>, f: (a: A) => B): StreamF<B, X> {
+  return { ...self, head: f(self.head) }
 }
 
 export function bimapStreamF<A, X, C, D>(self: StreamF<A, X>, f: (a: A) => C, g: (b: X) => D): StreamF<C, D> {
@@ -134,21 +138,31 @@ export function traverseLazyList<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const StreamFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<StreamFTypeLambda>(mapStreamF),
-  Foldable: /*#__PURE__*/ makeFoldable<StreamFTypeLambda>(reduceStreamF, reduceRightLazyStreamF),
-  Traversable: /*#__PURE__*/ makeTraversable<StreamFTypeLambda>(traverseStreamF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<StreamFTypeLambda>(bimapStreamF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<StreamFTypeLambda>(mapStreamF<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<StreamFTypeLambda>(
+    reduceStreamF<"E", "A", "B">,
+    reduceRightLazyStreamF<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<StreamFTypeLambda>(
+    F => traverseStreamF(F)<"E", "A", "B", "FR", "FO", "FE">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<StreamFTypeLambda>(bimapStreamF<"E", "A", "E2", "B">)
 }
 
 export const LazyListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<LazyListTypeLambda>(mapLazyList),
-  Foldable: /*#__PURE__*/ makeFoldable<LazyListTypeLambda>(reduceLazyList, reduceRightLazyLazyList),
-  Traversable: /*#__PURE__*/ makeTraversable<LazyListTypeLambda>(traverseLazyList)
+  Covariant: /*#__PURE__*/ makeCovariantAt<LazyListTypeLambda>(mapLazyList<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<LazyListTypeLambda>(
+    reduceLazyList<"A", "B">,
+    reduceRightLazyLazyList<"A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<LazyListTypeLambda>(
+    F => traverseLazyList(F)<"A", "B", "FR", "FO", "FE">
+  )
 }
 
 export const StreamInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<StreamTypeLambda>(mapStream),
-  Foldable: /*#__PURE__*/ makeFoldable<StreamTypeLambda>(reduceStream, reduceRightLazyStream),
+  Covariant: /*#__PURE__*/ makeCovariantAt<StreamTypeLambda>(mapStream<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<StreamTypeLambda>(reduceStream<"A", "B">, reduceRightLazyStream<"A", "B">),
   Recursive: <A>(): Recursive<Stream<A>, StreamFTypeLambda, never, never, A> =>
     ({ F: StreamFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Stream<A>, StreamFTypeLambda, never, never, A> =>

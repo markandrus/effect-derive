@@ -757,7 +757,7 @@ Arrays of small integers mapped with `x => x + 1`; absolute times drifted 10% to
 - The recursive baseline at 100,000 elements under an enlarged stack.
 - Cold code. Everything is timed after warm-up, in optimised code. Code that runs once, in the interpreter, may rank
   the variants differently; the overflow depths above show that frames are larger there.
-- Memory. Peak heap use was not recorded. (b) keeps one frame object or two array slots per pending node; (c) keeps
+- Memory. Peak heap use was not recorded. (b) keeps one frame object or two array elements per pending node; (c) keeps
   one or two closures per pending node plus a thunk per bounce; (a) keeps a native stack frame.
 - Polymorphic call sites. Each process sees one `f` and one applicative, the best case for inlining in every
   variant. A program that calls the same derived function with many different callbacks would not get that.

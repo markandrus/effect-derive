@@ -48,7 +48,7 @@ describe('examples', () => {
     const source = fs.readFileSync(path.join(dir, 'Field.ts'), 'utf8')
     assert.match(source, /^\/\/ @allow-unlawful$/m)
     const without = project.createSourceFile('/Field.ts', source.replace('// @allow-unlawful\n', ''))
-    assert.throws(() => deriveSourceFile(without), /accept this with a line "\/\/ @allow-unlawful" above the type/)
+    assert.throws(() => deriveSourceFile(without), /accept this with a line "\/\/ @allow-unlawful" above Field/)
   })
 
   test('a file derived on its own does not import the instances of another', () => {

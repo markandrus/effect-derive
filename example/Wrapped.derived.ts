@@ -4,12 +4,12 @@ import type { Chain, Slot } from "./Wrapped.ts"
 import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 import type { Option } from "effect/Option"
 
@@ -161,6 +161,10 @@ export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function mapChainFOverA<A, X, B>(self: ChainF<A, X>, f: (a: A) => B): ChainF<B, X> {
+  return { ...self, value: f(self.value) }
+}
+
 export function bimapChainF<A, X, C, D>(self: ChainF<A, X>, f: (a: A) => C, g: (b: X) => D): ChainF<C, D> {
   return {
     ...self,
@@ -180,16 +184,21 @@ export function anaChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Chain
 }
 
 export const ChainFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ChainFTypeLambda>(mapChainF),
-  Foldable: /*#__PURE__*/ makeFoldable<ChainFTypeLambda>(reduceChainF, reduceRightLazyChainF),
-  Traversable: /*#__PURE__*/ makeTraversable<ChainFTypeLambda>(traverseChainF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<ChainFTypeLambda>(bimapChainF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ChainFTypeLambda>(mapChainF<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ChainFTypeLambda>(
+    reduceChainF<"E", "A", "B">,
+    reduceRightLazyChainF<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ChainFTypeLambda>(
+    F => traverseChainF(F)<"E", "A", "B", "FR", "FO", "FE">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ChainFTypeLambda>(bimapChainF<"E", "A", "E2", "B">)
 }
 
 export const ChainInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ChainTypeLambda>(mapChain),
-  Foldable: /*#__PURE__*/ makeFoldable<ChainTypeLambda>(reduceChain, reduceRightLazyChain),
-  Traversable: /*#__PURE__*/ makeTraversable<ChainTypeLambda>(traverseChain),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ChainTypeLambda>(mapChain<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ChainTypeLambda>(reduceChain<"A", "B">, reduceRightLazyChain<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ChainTypeLambda>(F => traverseChain(F)<"A", "B", "FR", "FO", "FE">),
   Recursive: <A>(): Recursive<Chain<A>, ChainFTypeLambda, never, never, A> =>
     ({ F: ChainFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Chain<A>, ChainFTypeLambda, never, never, A> =>

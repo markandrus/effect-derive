@@ -3,10 +3,10 @@
 import type { Peano } from "./Peano.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type PeanoF<X> = { type: 'Z' } | { type: 'S'; succ: X }
@@ -62,9 +62,9 @@ export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
 }
 
 export const PeanoFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<PeanoFTypeLambda>(mapPeanoF),
-  Foldable: /*#__PURE__*/ makeFoldable<PeanoFTypeLambda>(reducePeanoF, reduceRightLazyPeanoF),
-  Traversable: /*#__PURE__*/ makeTraversable<PeanoFTypeLambda>(traversePeanoF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PeanoFTypeLambda>(reducePeanoF<"A", "B">, reduceRightLazyPeanoF<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PeanoFTypeLambda>(F => traversePeanoF(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const PeanoInstances = {

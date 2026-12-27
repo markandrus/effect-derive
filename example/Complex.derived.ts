@@ -11,9 +11,9 @@ import {
 import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface ComplexTypeLambda extends TypeLambda {
@@ -384,17 +384,22 @@ export interface LabelledTypeLambda extends TypeLambda {
 }
 
 export const ComplexInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ComplexTypeLambda>(mapComplex),
-  Foldable: /*#__PURE__*/ makeFoldable<ComplexTypeLambda>(reduceComplex, reduceRightLazyComplex),
-  Traversable: /*#__PURE__*/ makeTraversable<ComplexTypeLambda>(traverseComplex)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ComplexTypeLambda>(mapComplex<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ComplexTypeLambda>(reduceComplex<"A", "B">, reduceRightLazyComplex<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ComplexTypeLambda>(F => traverseComplex(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const ReaderInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ReaderTypeLambda>(mapReader)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ReaderTypeLambda>(mapReader<"E", "A", "B">)
 }
 
 export const LabelledInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<LabelledTypeLambda>(mapLabelled),
-  Foldable: /*#__PURE__*/ makeFoldable<LabelledTypeLambda>(reduceLabelled, reduceRightLazyLabelled),
-  Traversable: /*#__PURE__*/ makeTraversable<LabelledTypeLambda>(traverseLabelled)
+  Covariant: /*#__PURE__*/ makeCovariantAt<LabelledTypeLambda>(mapLabelled<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<LabelledTypeLambda>(
+    reduceLabelled<"A", "B">,
+    reduceRightLazyLabelled<"A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<LabelledTypeLambda>(
+    F => traverseLabelled(F)<"A", "B", "FR", "FO", "FE">
+  )
 }

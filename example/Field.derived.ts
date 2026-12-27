@@ -2,9 +2,9 @@
 
 import type { Field } from "./Field.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface FieldTypeLambda extends TypeLambda {
@@ -66,7 +66,7 @@ export function traverseField<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const FieldInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<FieldTypeLambda>(mapField),
-  Foldable: /*#__PURE__*/ makeFoldable<FieldTypeLambda>(reduceField, reduceRightLazyField),
-  Traversable: /*#__PURE__*/ makeTraversable<FieldTypeLambda>(traverseField)
+  Covariant: /*#__PURE__*/ makeCovariantAt<FieldTypeLambda>(mapField<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<FieldTypeLambda>(reduceField<"A", "B">, reduceRightLazyField<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<FieldTypeLambda>(F => traverseField(F)<"A", "B", "FR", "FO", "FE">)
 }

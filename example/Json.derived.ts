@@ -5,10 +5,10 @@ import { ArrayFoldable, ArrayTraversable, isArray } from "@markandrus/effect-der
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type JsonF<X> = null | boolean | number | string | X[] | { [key: string]: X }
@@ -113,15 +113,15 @@ export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const JsonFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<JsonFTypeLambda>(mapJsonF),
-  Foldable: /*#__PURE__*/ makeFoldable<JsonFTypeLambda>(reduceJsonF, reduceRightLazyJsonF),
-  Traversable: /*#__PURE__*/ makeTraversable<JsonFTypeLambda>(traverseJsonF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"A", "B">, reduceRightLazyJsonF<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(F => traverseJsonF(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const NestedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<NestedTypeLambda>(mapNested),
-  Foldable: /*#__PURE__*/ makeFoldable<NestedTypeLambda>(reduceNested, reduceRightLazyNested),
-  Traversable: /*#__PURE__*/ makeTraversable<NestedTypeLambda>(traverseNested)
+  Covariant: /*#__PURE__*/ makeCovariantAt<NestedTypeLambda>(mapNested<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<NestedTypeLambda>(reduceNested<"A", "B">, reduceRightLazyNested<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<NestedTypeLambda>(F => traverseNested(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const JsonInstances = {

@@ -347,7 +347,7 @@ export type Field<A> = { label: string; value: A | undefined; initial?: A; draft
 Without the directive, each of the last three fields is an error:
 
 ```
-effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)
+effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or accept this with a line "// @allow-unlawful" above Field (--allow-unlawful does so for every type of a run)
     at src/Field.ts:4:10
 ```
 
@@ -388,6 +388,16 @@ is a type parameter. The directive does not cover `A` next to an object
 type (`A | { x: number }`), which has no test of its own.
 Positions where something else is nullable, such as `Tree<A> | null` and
 `values?: A[]`, are lawful and need no directive.
+
+The directive is about the declaration it is above: it accepts the
+positions that are written in that type alias or interface, and what an
+interface inherits. Above an interface that others extend, it accepts the
+properties declared there wherever they are inherited, so a field such as
+`alias?: P['Binder']` on a base interface needs it once, not on every
+interface that extends it. A type that is only referred to needs its own.
+The error points at the property, in the file that declares it, and says
+which type the line goes above. Above a type with a base functor, or a
+family, it also holds for all of the base functor.
 
 `--allow-unlawful` on the command line does the same for every type of a
 run. [example/Field.ts](../example/Field.ts) is the type above, and

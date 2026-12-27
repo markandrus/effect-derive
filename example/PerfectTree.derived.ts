@@ -2,9 +2,9 @@
 
 import type { PerfectTree } from "./PerfectTree.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface PerfectTreeTypeLambda extends TypeLambda {
@@ -62,7 +62,12 @@ export function traversePerfectTree<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const PerfectTreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<PerfectTreeTypeLambda>(mapPerfectTree),
-  Foldable: /*#__PURE__*/ makeFoldable<PerfectTreeTypeLambda>(reducePerfectTree, reduceRightLazyPerfectTree),
-  Traversable: /*#__PURE__*/ makeTraversable<PerfectTreeTypeLambda>(traversePerfectTree)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PerfectTreeTypeLambda>(mapPerfectTree<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PerfectTreeTypeLambda>(
+    reducePerfectTree<"A", "B">,
+    reduceRightLazyPerfectTree<"A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PerfectTreeTypeLambda>(
+    F => traversePerfectTree(F)<"A", "B", "FR", "FO", "FE">
+  )
 }

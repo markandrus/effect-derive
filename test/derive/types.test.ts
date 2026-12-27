@@ -1,6 +1,7 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 
+import { DeriveErrors } from '../../packages/effect-derive/src/derive/analyze.ts'
 import { derive, flat } from './helpers.ts'
 
 describe('type parameters with constraints and defaults', () => {
@@ -16,7 +17,7 @@ export type Foo<K extends string = 'a', A = number> = { key: K; a: A; next: Foo<
     assert.match(out, /export function cataFoo<K extends string, A, B>\(self: Foo<K, A>, alg: /)
   })
 
-  test('the slot of a TypeLambda is intersected with the constraint, which may be about another parameter', () => {
+  test('a type parameter of a TypeLambda is intersected with the constraint, which may be about another parameter', () => {
     const out = derive(`\
 export type HasKey<K> = { key: K }
 // @derive Covariant
@@ -95,13 +96,13 @@ export type Tree<A> = Branch<A> | { kind: 'leaf' }`)!
     )
   })
 
-  test('an error in an inherited member is reported at the interface', () => {
+  test('an error in an inherited member is reported at the member, where it is declared', () => {
     assert.throws(
       () =>
         derive(
           'interface Base<T> { test: (t: T) => boolean }\n// @derive Covariant\nexport interface Foo<A> extends Base<A> {}'
         ),
-      /A occurs in a contravariant position[^\n]*\n {4}at \/Foo\.ts:3:1/
+      /A occurs in a contravariant position[^\n]*\n {4}at \/Foo\.ts:1:21$/
     )
   })
 })
@@ -442,7 +443,7 @@ export type Foo<A> = { on: (a: A) => void; level?: never } | { level: Level; on?
     }
     assert.strictEqual(
       message('// @derive Covariant\nexport type Foo<A> = { a: A; b?: never } | { b: A; a?: never }'),
-      'DeriveErrors: In Foo, field "a": "a: A" is all that tells this member of the union from the others, in which the property is undefined. That is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)\n    at /Foo.ts:2:24'
+      'DeriveErrors: In Foo, field "a": "a: A" is all that tells this member of the union from the others, in which the property is undefined. That is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above Foo (--allow-unlawful does so for every type of a run)\n    at /Foo.ts:2:24'
     )
     // The third member is found lawfully; what is left is the first two.
     assert.match(
@@ -705,6 +706,72 @@ export type Bar<A> = { b?: A }`
     assert.match(out, /a: \(self\.a === null \? null : f\(self\.a\)\)/)
   })
 
+  describe('above an interface that others inherit a property from', () => {
+    const inherited = (directive: string, above = ''): string => `\
+export interface Phase { Binder: unknown }
+${directive}export interface Base<P extends Phase> { alias?: P['Binder'] }
+// @derive Covariant
+${above}export interface Ident<P extends Phase> extends Base<P> { typ: 'Ident' }
+// @derive Covariant
+export interface Call<P extends Phase> extends Base<P> { typ: 'Call'; args: Ident<P>[] }`
+
+    test('accepts the property wherever it is inherited', () => {
+      const out = derive(inherited('// @allow-unlawful\n'))!
+      assert.strictEqual(
+        out.match(/\(self\.alias === undefined \? \{\} : \{ alias: f\.Binder\(self\.alias\) \}\)/g)?.length,
+        2
+      )
+    })
+
+    test('without it there is one error, at the property, that says where the directive goes', () => {
+      assert.throws(
+        () => derive(inherited('')),
+        (error: unknown) => {
+          assert.ok(error instanceof DeriveErrors)
+          assert.strictEqual(error.errors.length, 1)
+          assert.match(
+            error.errors[0].message,
+            /^"alias\?: P\['Binder'\]" is not a lawful functor position: .* accept this with a line "\/\/ @allow-unlawful" above Base, which declares the property, or above a type that inherits it \(--allow-unlawful does so for every type of a run\)\n {4}at \/Foo\.ts:2:42$/
+          )
+          return true
+        }
+      )
+    })
+
+    test('above a type that inherits it, the directive accepts it for that type alone', () => {
+      assert.throws(
+        () => derive(inherited('', '// @allow-unlawful\n')),
+        (error: unknown) => {
+          assert.ok(error instanceof DeriveErrors)
+          // Call inherits it too, and has no directive.
+          assert.strictEqual(error.errors.length, 1)
+          assert.match(error.errors[0].message, /^"alias\?: P\['Binder'\]" is not a lawful functor position/)
+          return true
+        }
+      )
+    })
+
+    test('holds for the base functor of a type that inherits it', () => {
+      const source = (directive: string): string =>
+        `${directive}export interface Base { alias?: Expr }\n// @derive BaseFunctor\nexport interface Expr extends Base { args: Expr[] }`
+      assert.throws(
+        () => derive(source('')),
+        /In the base functor of Expr, field "alias": "alias\?: Expr" is not a lawful functor position: .* above Base, which declares it, or above the type \([^\n]*\n {4}at \/Foo\.ts:1:25$/
+      )
+      assert.match(derive(source('// @allow-unlawful\n'))!, /alias: f\(self\.alias\)/)
+    })
+  })
+
+  test('above a type that a sort of a family goes through, it holds for the copy of that type', () => {
+    const source = (directive: string): string =>
+      "export type Expr = { type: 'Lit' } | { type: 'Block'; body: Stmt[] }\n" +
+      `${directive}export type Else = { stmt?: Stmt }\n` +
+      "export type Stmt = { type: 'If'; cond: Expr; else: Else }\n" +
+      '// @family\n// @derive BaseFunctor\nexport type Syntax = { Expr: Expr; Stmt: Stmt }'
+    assert.throws(() => derive(source('')), /above Else, which declares it, or above Syntax, the family/)
+    assert.match(derive(source('// @allow-unlawful\n'))!, /stmt: f\.Stmt\(self\.stmt\)/)
+  })
+
   test('holds for the base functor of the type', () => {
     const source = (directive: string): string =>
       `// @derive BaseFunctor\n${directive}export type Expr = { type: 'if'; then: Expr; else?: Expr } | { type: 'lit' }`
@@ -794,7 +861,10 @@ describe('the bimap of a base functor', () => {
             '  return { ...self, a: f(self.a), next: self.next.map<D>(a => g(a)) }\n}'
         )
       )
-      assert.match(out, /^ {2}Bicovariant: \/\*#__PURE__\*\/ makeBicovariant<FooFTypeLambda>\(bimapFooF\)$/m)
+      assert.match(
+        out,
+        /^ {2}Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<FooFTypeLambda>\(bimapFooF<"E", "A", "E2", "B">\)$/m
+      )
     }
     const first = derive(
       foo('// @derive Functor over E\n// @derive BaseFunctor', 'Foo<E, A> = { e: E; next: Foo<E, A>[] }')
@@ -830,7 +900,7 @@ describe('the bimap of a base functor', () => {
           'return mapFooF<A1, B2, X, B1>(mapFooFOverAB<A, B, X, A1, B2>(self, f), g) }'
       )
     )
-    assert.match(out, /^function mapFooFOverAB</m)
+    assert.match(out, /^export function mapFooFOverAB</m)
     assert.doesNotMatch(out, /Bicovariant/)
   })
 
@@ -844,6 +914,40 @@ describe('the bimap of a base functor', () => {
       flat(out).includes(
         'export function bimapExprF<P extends Phase, X, P1 extends Phase, B>(self: ExprF<P, X>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: (a: X) => B): ExprF<P1, B> { ' +
           'return mapExprF<P1, X, B>(mapExprFOverP<P, X, P1>(self, f), g) }'
+      )
+    )
+  })
+
+  test('the map over the first alone is exported with it, named after what it is over', () => {
+    const plain = derive(foo('// @derive Functor\n// @derive BaseFunctor'))!
+    assert.ok(
+      plain.includes(
+        'export function mapFooFOverA<A, X, B>(self: FooF<A, X>, f: (a: A) => B): FooF<B, X> {\n' +
+          '  return { ...self, a: f(self.a) }\n}'
+      )
+    )
+    // The bimap over two type parameters is one walk, and does not call it.
+    assert.strictEqual(plain.match(/mapFooFOverA/g)?.length, 1)
+    const phase = derive(
+      'export interface Phase { Col: unknown }\n// @derive Functor\n// @derive BaseFunctor\n' +
+        "export type Expr<P extends Phase> = { col: P['Col']; args: Expr<P>[] }"
+    )!
+    assert.match(phase, /^export function mapExprFOverP<P extends Phase, X, P1 extends Phase>\(/m)
+    assert.doesNotMatch(derive(foo('// @derive BaseFunctor'))!, /mapFooFOverA/)
+  })
+
+  test('a part of the base functor that has none of the extension fields is left as it is, with no function of its own', () => {
+    const out = derive(
+      'export interface Phase { Col: unknown }\n' +
+        'export type Order<P extends Phase> = { by: Expr<P>; desc: boolean }\n' +
+        '// @derive Functor\n// @derive BaseFunctor\n' +
+        "export type Expr<P extends Phase> = { col: P['Col']; order: Order<P>[]; last: Order<P> }"
+    )!
+    assert.doesNotMatch(out, /mapExprF_OrderOverP/)
+    assert.ok(
+      flat(out).includes(
+        'export function mapExprFOverP<P extends Phase, X, P1 extends Phase>(self: ExprF<P, X>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }): ExprF<P1, X> { ' +
+          'return { ...self, col: f.Col(self.col) } }'
       )
     )
   })

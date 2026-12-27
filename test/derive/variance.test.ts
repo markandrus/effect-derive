@@ -8,7 +8,7 @@ describe('the type parameter in function parameters', () => {
     const out = derive('// @derive Contravariant\nexport type Foo<A> = { test: (a: A) => boolean }')!
     assert.match(out, /export function contramapFoo<A, B>\(self: Foo<A>, f: \(b: B\) => A\): Foo<B> \{/)
     assert.match(out, /return \{ \.\.\.self, test: \(a: B\) => self\.test\(f\(a\)\) \}/)
-    assert.match(out, /Contravariant: \/\*#__PURE__\*\/ makeContravariant<FooTypeLambda>\(contramapFoo\)/)
+    assert.match(out, /Contravariant: \/\*#__PURE__\*\/ makeContravariantAt<FooTypeLambda>\(contramapFoo<"A", "B">\)/)
   })
 
   test('Invariant: a function each way, and one that is not needed is marked as unused', () => {
@@ -194,18 +194,21 @@ describe('classes over two type parameters', () => {
       out,
       /interface FnProfunctorTypeLambda extends TypeLambda \{\n {2}readonly type: Fn<this\["In"\], this\["Target"\]>/
     )
-    assert.match(out, /Profunctor: \/\*#__PURE__\*\/ makeProfunctor<FnProfunctorTypeLambda>\(dimapFn\)/)
+    assert.match(
+      out,
+      /Profunctor: \/\*#__PURE__\*\/ makeProfunctorAt<FnProfunctorTypeLambda>\(dimapFn<"R", "A", "R2", "B">\)/
+    )
     assert.doesNotMatch(out, /function (map|contramap)/)
   })
 
-  test('Bicovariant: bimap maps both in one pass, and shares the TypeLambda of the second where the slots agree', () => {
+  test('Bicovariant: bimap maps both in one pass, and shares the TypeLambda of the second where it has both in the same places', () => {
     const out = derive('// @derive Covariant\n// @derive Bifunctor\nexport type P<A, B> = { a: A; b: B }')!
     assert.match(
       out,
       /export function bimapP<A, B, C, D>\(self: P<A, B>, f: \(a: A\) => C, g: \(b: B\) => D\): P<C, D> \{\n {2}return \{ \.\.\.self, a: f\(self\.a\), b: g\(self\.b\) \}\n\}/
     )
     assert.doesNotMatch(out, /mapPOverA/)
-    assert.match(out, /Bicovariant: \/\*#__PURE__\*\/ makeBicovariant<PTypeLambda>\(bimapP\)/)
+    assert.match(out, /Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<PTypeLambda>\(bimapP<"E", "A", "E2", "B">\)/)
     assert.strictEqual(out.match(/interface \w+TypeLambda/g)?.length, 1)
 
     const apart = derive('// @derive Bicovariant over A, X as Left\nexport type P<A, X, B> = { a: A; x: X; b: B }')!
@@ -274,7 +277,10 @@ describe('reduceRightLazy', () => {
       out,
       /export function reduceRightLazyFoo<A, B>\(self: Foo<A>, b: \(\) => B, f: \(b: \(\) => B, a: A\) => B\): B \{\n {2}switch \(self\.type\) \{\n {4}case "Nil":\n {6}return b\(\)\n {4}case "Cons":\n {6}return f\(\(\) => reduceRightLazyFoo<A, B>\(self\.tail, b, f\), self\.head\)/
     )
-    assert.match(out, /Foldable: \/\*#__PURE__\*\/ makeFoldable<FooTypeLambda>\(reduceFoo, reduceRightLazyFoo\)/)
+    assert.match(
+      out,
+      /Foldable: \/\*#__PURE__\*\/ makeFoldableAt<FooTypeLambda>\(reduceFoo<"A", "B">, reduceRightLazyFoo<"A", "B">\)/
+    )
   })
 
   test('names them, last first, where there are many or one of them needs what follows it twice', () => {

@@ -715,6 +715,7 @@ export class Printer {
       }
 
       case 'App':
+        if (this.inert(shape)) return null
         // Without a function of the type over all of its arguments, one argument after the other.
         return (
           this.together(shape, x, dir) ??
@@ -787,6 +788,33 @@ export class Printer {
         return `${this.callee('contramap', target, node, dir, done)}(${x}, ${this.mapper(arg, opposite(dir))})`
       default:
         return `${this.callee('imap', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
+    }
+  }
+
+  /**
+   * Whether a shape has nothing in it to convert, fold or traverse, though it mentions the phase: a type that is given
+   * the phase whole and has none of its extension fields, as a part of a base functor that has only children does,
+   * or an array of those. Its value is then left as it is, and no function of the type is called.
+   */
+  private inert(shape: Shape): boolean {
+    switch (shape.kind) {
+      case 'Const':
+        return true
+      case 'TypeParam':
+      case 'Fn':
+        return false
+      case 'Struct':
+        return shape.fields.every(field => this.inert(field.shape))
+      case 'Tuple':
+        return shape.elems.every(elem => this.inert(elem.shape))
+      case 'Union':
+        return shape.cases.every(c => this.inert(c.shape))
+      case 'Choice':
+        return this.inert(shape.rest) && shape.cases.every(c => this.inert(c.shape))
+      case 'App':
+        return shape.args.length === 0
+          ? shape.together?.().shape.kind === 'Const'
+          : shape.args.every(arg => this.inert(arg.shape))
     }
   }
 
@@ -971,6 +999,7 @@ export class Printer {
       }
 
       case 'App': {
+        if (this.inert(shape)) return []
         const all = this.whole('Foldable', shape)
         if (all != null) {
           const [first, ...rest] = this.functions(shape, all, arg => this.reducer(arg.shape))
@@ -1141,6 +1170,7 @@ export class Printer {
         })
 
       case 'App': {
+        if (this.inert(shape)) return null
         const all = this.whole('Foldable', shape)
         if (all != null) {
           const fns = this.functions(shape, all, arg => [this.righter(arg.shape)])[0]
@@ -1290,6 +1320,7 @@ export class Printer {
       }
 
       case 'App': {
+        if (this.inert(shape)) return null
         const all = this.whole('Traversable', shape)
         const name = all == null ? '' : this.ctx.ensure('traverse', all)
         const e =

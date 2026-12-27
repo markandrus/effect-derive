@@ -4,12 +4,12 @@ import type { Tree } from "./Forest.ts"
 import { ListInstances } from "./List.derived.ts"
 import type { List } from "./List.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface TreeTypeLambda extends TypeLambda {
@@ -79,6 +79,10 @@ export function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function mapTreeFOverA<A, X, B>(self: TreeF<A, X>, f: (a: A) => B): TreeF<B, X> {
+  return { ...self, label: f(self.label) }
+}
+
 export function bimapTreeF<A, X, C, D>(self: TreeF<A, X>, f: (a: A) => C, g: (b: X) => D): TreeF<C, D> {
   return { ...self, label: f(self.label), children: ListInstances.Covariant.map(self.children, g) }
 }
@@ -92,16 +96,19 @@ export function anaTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree<A>
 }
 
 export const TreeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TreeFTypeLambda>(mapTreeF),
-  Foldable: /*#__PURE__*/ makeFoldable<TreeFTypeLambda>(reduceTreeF, reduceRightLazyTreeF),
-  Traversable: /*#__PURE__*/ makeTraversable<TreeFTypeLambda>(traverseTreeF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<TreeFTypeLambda>(bimapTreeF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TreeFTypeLambda>(mapTreeF<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TreeFTypeLambda>(
+    reduceTreeF<"E", "A", "B">,
+    reduceRightLazyTreeF<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TreeFTypeLambda>(F => traverseTreeF(F)<"E", "A", "B", "FR", "FO", "FE">),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TreeFTypeLambda>(bimapTreeF<"E", "A", "E2", "B">)
 }
 
 export const TreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TreeTypeLambda>(mapTree),
-  Foldable: /*#__PURE__*/ makeFoldable<TreeTypeLambda>(reduceTree, reduceRightLazyTree),
-  Traversable: /*#__PURE__*/ makeTraversable<TreeTypeLambda>(traverseTree),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TreeTypeLambda>(mapTree<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TreeTypeLambda>(reduceTree<"A", "B">, reduceRightLazyTree<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TreeTypeLambda>(F => traverseTree(F)<"A", "B", "FR", "FO", "FE">),
   Recursive: <A>(): Recursive<Tree<A>, TreeFTypeLambda, never, never, A> =>
     ({ F: TreeFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Tree<A>, TreeFTypeLambda, never, never, A> =>

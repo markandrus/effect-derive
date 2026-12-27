@@ -85,15 +85,19 @@ describe('a family of types, declared as a record of its sorts', () => {
     )
   })
 
-  test('the instances are of the family: a function for each sort', () => {
+  test('the instances are of the family: a function for each sort, at carriers that are markers', () => {
+    const markers = 'Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts'
     assert.ok(
       out.includes(
-        '  Covariant: /*#__PURE__*/ makeCovariantFamily<SyntaxFTypeLambda, keyof SyntaxSorts>({\n    Expr: mapSyntaxExprF,\n    Stmt: mapSyntaxStmtF\n  }),'
+        '  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({\n' +
+          `    Expr: mapSyntaxExprF<${markers}>,\n    Stmt: mapSyntaxStmtF<${markers}>\n  }),`
       )
     )
     assert.ok(
-      out.includes(
-        '  Traversable: /*#__PURE__*/ makeTraversableFamily<SyntaxFTypeLambda, keyof SyntaxSorts>({\n    Expr: traverseSyntaxExprF,\n    Stmt: traverseSyntaxStmtF\n  })'
+      flat(out).includes(
+        'Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({ ' +
+          `Expr: F => traverseSyntaxExprF(F)< ${markers}, "FR", "FO", "FE" >, ` +
+          `Stmt: F => traverseSyntaxStmtF(F)< ${markers}, "FR", "FO", "FE" > })`
       )
     )
     assert.ok(
@@ -445,10 +449,10 @@ describe('an unlawful position in a family', () => {
     "export type Expr = { type: 'Lit' } | { type: 'Block'; body: Stmt[] }\n" +
     "export type Stmt = { type: 'Print'; expr: Expr } | { type: 'If'; cond: Expr; else?: Stmt }\n"
 
-  test('is an error that names the sort, and the directive goes above the family', () => {
+  test('is an error that names the sort, and the directive goes above the sort or above the family', () => {
     assert.strictEqual(
       messageOf(`${optional}// @family\n// @derive BaseFunctor\nexport type Syntax = { Expr: Expr; Stmt: Stmt }`),
-      'In the family Syntax, in Stmt, field "else": "else?: Stmt" is not a lawful functor position: when what stands in for Stmt is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap Stmt in an object (for example Option), or accept this with a line "// @allow-unlawful" above Syntax, the family (--allow-unlawful does so for every type of a run)\n    at /Foo.ts:2:78'
+      'In the family Syntax, in Stmt, field "else": "else?: Stmt" is not a lawful functor position: when what stands in for Stmt is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap Stmt in an object (for example Option), or accept this with a line "// @allow-unlawful" above Stmt, which declares it, or above Syntax, the family (--allow-unlawful does so for every type of a run)\n    at /Foo.ts:2:78'
     )
   })
 
@@ -498,8 +502,8 @@ describe('a family with a base functor that cannot be folded or traversed', () =
 
   test('the instances of the family have Covariant, and Traversable only when every base functor can be traversed', () => {
     const out = derive(family('(n: number) => S'))!
-    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantFamily</)
+    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantFamilyAt</)
     assert.doesNotMatch(out, /makeTraversableFamily/)
-    assert.match(derive(family('S[]'))!, /Traversable: \/\*#__PURE__\*\/ makeTraversableFamily</)
+    assert.match(derive(family('S[]'))!, /Traversable: \/\*#__PURE__\*\/ makeTraversableFamilyAt</)
   })
 })

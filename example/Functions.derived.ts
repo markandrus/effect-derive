@@ -6,7 +6,7 @@ import type { Predicate } from "./Predicate.ts"
 import { isArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { MapCovariant } from "@markandrus/effect-derive-runtime/instances/Map"
 import { RecordCovariant } from "@markandrus/effect-derive-runtime/instances/Record"
-import { make as makeInvariant } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
+import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
 import type { TypeLambda } from "effect/HKT"
 
 export interface FunctionsTypeLambda extends TypeLambda {
@@ -77,5 +77,5 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
 }
 
 export const FunctionsInstances = {
-  Invariant: /*#__PURE__*/ makeInvariant<FunctionsTypeLambda>(imapFunctions)
+  Invariant: /*#__PURE__*/ makeInvariantAt<FunctionsTypeLambda>(imapFunctions<"A", "B">)
 }

@@ -3,9 +3,9 @@
 import { type Box, BoxCovariant, BoxFoldable, BoxTraversable, type Crate } from "./Box.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface CrateTypeLambda extends TypeLambda {
@@ -52,7 +52,7 @@ export function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const CrateInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<CrateTypeLambda>(mapCrate),
-  Foldable: /*#__PURE__*/ makeFoldable<CrateTypeLambda>(reduceCrate, reduceRightLazyCrate),
-  Traversable: /*#__PURE__*/ makeTraversable<CrateTypeLambda>(traverseCrate)
+  Covariant: /*#__PURE__*/ makeCovariantAt<CrateTypeLambda>(mapCrate<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<CrateTypeLambda>(reduceCrate<"A", "B">, reduceRightLazyCrate<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<CrateTypeLambda>(F => traverseCrate(F)<"A", "B", "FR", "FO", "FE">)
 }

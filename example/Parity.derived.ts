@@ -4,9 +4,12 @@ import type { Even, Odd } from "./EvenOdd.ts"
 import type { Parity } from "./Parity.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
-import { make as makeCovariantFamily } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
+import {
+  makeAt as makeCovariantFamilyAt,
+  type Markers
+} from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { make as makeTraversableFamily } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
+import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type ParitySorts = { Even: unknown; Odd: unknown }
@@ -110,7 +113,10 @@ export function traverseParityOddF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function mapParityEvenFOverA<A, R extends ParitySorts, B>(self: ParityEvenF<A, R>, f: (a: A) => B): ParityEvenF<B, R> {
+export function mapParityEvenFOverA<A, R extends ParitySorts, B>(
+  self: ParityEvenF<A, R>,
+  f: (a: A) => B
+): ParityEvenF<B, R> {
   switch (self.type) {
     case "Zero":
       return self
@@ -127,7 +133,10 @@ export function bimapParityEvenF<A, R extends ParitySorts, B, R2 extends ParityS
   return mapParityEvenF<B, R, R2>(mapParityEvenFOverA<A, R, B>(self, f), g)
 }
 
-function mapParityOddFOverA<A, R extends ParitySorts, B>(self: ParityOddF<A, R>, f: (a: A) => B): ParityOddF<B, R> {
+export function mapParityOddFOverA<A, R extends ParitySorts, B>(
+  self: ParityOddF<A, R>,
+  f: (a: A) => B
+): ParityOddF<B, R> {
   return { ...self, head: f(self.head) }
 }
 
@@ -171,13 +180,35 @@ export function anaParity<A, R extends ParitySorts>(coalgs: {
 }
 
 export const ParityFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamily<ParityFTypeLambda, keyof ParitySorts>({
-    Even: mapParityEvenF,
-    Odd: mapParityOddF
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<ParityFTypeLambda, keyof ParitySorts>({
+    Even: mapParityEvenF<
+      "E",
+      Markers<"A", keyof ParitySorts> & ParitySorts,
+      Markers<"B", keyof ParitySorts> & ParitySorts
+    >,
+    Odd: mapParityOddF<
+      "E",
+      Markers<"A", keyof ParitySorts> & ParitySorts,
+      Markers<"B", keyof ParitySorts> & ParitySorts
+    >
   }),
-  Traversable: /*#__PURE__*/ makeTraversableFamily<ParityFTypeLambda, keyof ParitySorts>({
-    Even: traverseParityEvenF,
-    Odd: traverseParityOddF
+  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<ParityFTypeLambda, keyof ParitySorts>({
+    Even: F => traverseParityEvenF(F)<
+      "E",
+      Markers<"A", keyof ParitySorts> & ParitySorts,
+      Markers<"B", keyof ParitySorts> & ParitySorts,
+      "FR",
+      "FO",
+      "FE"
+    >,
+    Odd: F => traverseParityOddF(F)<
+      "E",
+      Markers<"A", keyof ParitySorts> & ParitySorts,
+      Markers<"B", keyof ParitySorts> & ParitySorts,
+      "FR",
+      "FO",
+      "FE"
+    >
   })
 }
 

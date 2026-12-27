@@ -20,7 +20,7 @@ describe('deriveSourceFile', () => {
     assert.match(out, /export interface FooTypeLambda extends TypeLambda/)
     assert.match(
       out,
-      /export const FooInstances = \{\n {2}Covariant: \/\*#__PURE__\*\/ makeCovariant<FooTypeLambda>\(mapFoo\)\n\}/
+      /export const FooInstances = \{\n {2}Covariant: \/\*#__PURE__\*\/ makeCovariantAt<FooTypeLambda>\(mapFoo<"E", "A", "B">\)\n\}/
     )
     assert.doesNotMatch(out, /export type/)
   })
@@ -125,7 +125,7 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
         out,
         /export interface TheseTypeLambda extends TypeLambda \{\n {2}readonly type: These<this\["Target"\], this\["Out1"\]>/
       )
-      assert.match(out, /export const TheseInstances = \{\n {2}Covariant: .*,\n {2}Foldable: .*\n\}/)
+      assert.match(out, /export const TheseInstances = \{\n {2}Covariant: .*,\n {2}Foldable: [^}]*\n\}/)
       assert.doesNotMatch(out, /export .*Over/)
     })
 
@@ -143,7 +143,7 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       )
       assert.match(
         out,
-        /export const TheseLeftInstances = \{\n {2}Covariant: .*makeCovariant<TheseLeftTypeLambda>\(.*\),\n {2}Foldable: /
+        /export const TheseLeftInstances = \{\n {2}Covariant: .*makeCovariantAt<TheseLeftTypeLambda>\(.*\),\n {2}Foldable: /
       )
     })
 
@@ -169,7 +169,10 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       assert.match(out, /export function mapThese<A, B, B1>\(self: These<A, B>, f: \(a: B\) => B1\): These<A, B1>/)
       assert.match(out, /export function reduceThese</)
       assert.match(out, /export function mapTheseLeft<A, B, B1>\(self: These<A, B>, f: \(a: A\) => B1\): These<B1, B>/)
-      assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariant<TheseLeftTypeLambda>\(mapTheseLeft\)/)
+      assert.match(
+        out,
+        /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<TheseLeftTypeLambda>\(mapTheseLeft<"A", "E", "B">\)/
+      )
     })
 
     test('a helper for a type without a directive is not exported, and one that gets a directive later is', () => {
@@ -187,7 +190,7 @@ export type Bar<A> = { a: A }`)!
       const out = derive('// @derive Functor, Foldable\nexport type Foo<A> = { a: A }')!
       assert.match(
         out,
-        /export const FooInstances = \{\n {2}Covariant: .*makeCovariant<FooTypeLambda>\(mapFoo\),\n {2}Foldable:/
+        /export const FooInstances = \{\n {2}Covariant: .*makeCovariantAt<FooTypeLambda>\(mapFoo<"A", "B">\),\n {2}Foldable:/
       )
       assert.doesNotMatch(out, /Functor/)
     })

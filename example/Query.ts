@@ -1,6 +1,6 @@
 /**
- * Five type parameters, where Effect's TypeLambda has slots for three. The first two are type parameters of
- * QueryTypeLambda itself, so the instances are functions of them: `QueryInstances.Covariant<Tbl, Col>()`.
+ * Five type parameters, where Effect's TypeLambda has room for three. The first two are type parameters that
+ * QueryTypeLambda carries, so the instances are functions of them: `QueryInstances.Covariant<Tbl, Col>()`.
  */
 // @derive Covariant, Foldable, Traversable
 // @derive Bicovariant

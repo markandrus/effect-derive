@@ -2,12 +2,12 @@
 
 import type { List } from "./List.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface ListTypeLambda extends TypeLambda {
@@ -103,6 +103,15 @@ export function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function mapListFOverA<A, X, B>(self: ListF<A, X>, f: (a: A) => B): ListF<B, X> {
+  switch (self.type) {
+    case "Nil":
+      return self
+    case "Cons":
+      return { ...self, head: f(self.head) }
+  }
+}
+
 export function bimapListF<A, X, C, D>(self: ListF<A, X>, f: (a: A) => C, g: (b: X) => D): ListF<C, D> {
   switch (self.type) {
     case "Nil":
@@ -121,16 +130,19 @@ export function anaList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List<A>
 }
 
 export const ListFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ListFTypeLambda>(mapListF),
-  Foldable: /*#__PURE__*/ makeFoldable<ListFTypeLambda>(reduceListF, reduceRightLazyListF),
-  Traversable: /*#__PURE__*/ makeTraversable<ListFTypeLambda>(traverseListF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<ListFTypeLambda>(bimapListF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ListFTypeLambda>(mapListF<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ListFTypeLambda>(
+    reduceListF<"E", "A", "B">,
+    reduceRightLazyListF<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ListFTypeLambda>(F => traverseListF(F)<"E", "A", "B", "FR", "FO", "FE">),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ListFTypeLambda>(bimapListF<"E", "A", "E2", "B">)
 }
 
 export const ListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
-  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, reduceRightLazyList),
-  Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ListTypeLambda>(mapList<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ListTypeLambda>(reduceList<"A", "B">, reduceRightLazyList<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ListTypeLambda>(F => traverseList(F)<"A", "B", "FR", "FO", "FE">),
   Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> =>
     ({ F: ListFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> =>

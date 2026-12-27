@@ -2,10 +2,10 @@
 
 import type { Both, That, These, This } from "./These.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface TheseTypeLambda extends TypeLambda {
@@ -208,14 +208,22 @@ export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b:
 }
 
 export const TheseInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TheseTypeLambda>(mapThese),
-  Foldable: /*#__PURE__*/ makeFoldable<TheseTypeLambda>(reduceThese, reduceRightLazyThese),
-  Traversable: /*#__PURE__*/ makeTraversable<TheseTypeLambda>(traverseThese),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<TheseTypeLambda>(bimapThese)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TheseTypeLambda>(
+    reduceThese<"E", "A", "B">,
+    reduceRightLazyThese<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TheseTypeLambda>(F => traverseThese(F)<"E", "A", "B", "FR", "FO", "FE">),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TheseTypeLambda>(bimapThese<"E", "A", "E2", "B">)
 }
 
 export const TheseLeftInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<TheseLeftTypeLambda>(mapTheseLeft),
-  Foldable: /*#__PURE__*/ makeFoldable<TheseLeftTypeLambda>(reduceTheseLeft, reduceRightLazyTheseLeft),
-  Traversable: /*#__PURE__*/ makeTraversable<TheseLeftTypeLambda>(traverseTheseLeft)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TheseLeftTypeLambda>(mapTheseLeft<"A", "E", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TheseLeftTypeLambda>(
+    reduceTheseLeft<"A", "E", "B">,
+    reduceRightLazyTheseLeft<"A", "E", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TheseLeftTypeLambda>(
+    F => traverseTheseLeft(F)<"A", "E", "B", "FR", "FO", "FE">
+  )
 }

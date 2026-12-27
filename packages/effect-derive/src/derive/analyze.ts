@@ -40,7 +40,8 @@ export interface Origin {
   recursion(node: Node): string
   /** The node of the user's source that a node of the scratch file was made from. */
   original(node: Node): Node
-  /** What an `@allow-unlawful` directive goes above: `the type`, or the family by its name. */
+  /** The type that the scratch file was made for, and what its `@allow-unlawful` directive is said to go above: `the type`, or the family by its name. */
+  owner: Decl
   directive: string
   /** What is said of one that is not in a covariant position: `such a type has no base functor`. */
   lacks: string
@@ -50,9 +51,37 @@ export const origins = new WeakMap<SourceFile, Origin>()
 
 /**
  * The interface that a scratch source file holds the flattened members of: its own and those it inherits. An error
- * raised there is reported at the interface.
+ * raised there is reported at the property it is about, as it is declared ({@link scratchMembers}), or at the interface.
  */
 export const flattened = new WeakMap<SourceFile, InterfaceDeclaration>()
+
+/**
+ * What is known of a member of an object type in a scratch source file, by the file and by where the member starts:
+ * the property of the user's that it was made from, when the scratch file is a flattened interface, and whether an
+ * `@allow-unlawful` directive above the declaration of that property accepts what is in it.
+ */
+export interface ScratchMember {
+  declared: Node | undefined
+  allowed: boolean
+}
+
+export const scratchMembers = new WeakMap<SourceFile, Map<number, ScratchMember>>()
+
+/** The entry of {@link scratchMembers} for the member that `node` is, or is inside. */
+function memberOf(node: Node): ScratchMember | undefined {
+  const known = scratchMembers.get(node.getSourceFile())
+  if (known == null) return undefined
+  for (const n of [node, ...node.getAncestors()]) {
+    const found = known.get(n.getStart())
+    if (found != null) return found
+  }
+  return undefined
+}
+
+/** The type alias or interface that a node is declared in. */
+function ownerOf(node: Node): Decl | undefined {
+  return [node, ...node.getAncestors()].find(n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n))
+}
 
 function original(node: Node): Node {
   return origins.get(node.getSourceFile())?.original(node) ?? node
@@ -90,7 +119,8 @@ export class DeriveError extends Error {
         at = origin.original(at)
         reason = `In ${origin.where(flattened.get(at.getSourceFile()) ?? at)}${fieldPath(at)}: ${reason}`
       }
-      if (Node.isNode(at)) at = flattened.get(at.getSourceFile()) ?? at
+      // In a flattened interface, the property as it is declared, which may be in an interface that it inherits from.
+      if (Node.isNode(at)) at = memberOf(at)?.declared ?? flattened.get(at.getSourceFile()) ?? at
       const sourceFile = Node.isNode(at) ? at.getSourceFile() : at.sourceFile
       file = sourceFile.getFilePath()
       position = sourceFile.getLineAndColumnAtPos(Node.isNode(at) ? at.getStart() : at.pos)
@@ -467,6 +497,27 @@ export function overNames(...over: ReadonlyArray<Node>): string {
   return origins.get(over[0].getSourceFile())?.recursion(over[0]) ?? names.join(' or ')
 }
 
+/**
+ * What an `@allow-unlawful` directive goes above to accept the position at `node`: the declaration that the position
+ * is written in. For a property that an interface inherits that is the one that declares it, and the property is
+ * accepted wherever it is inherited; a directive above an interface also accepts what that interface inherits.
+ */
+function directivePlace(node: Node): string {
+  const origin = origins.get(node.getSourceFile())
+  const at = origin?.original(node) ?? node
+  const inheriting = flattened.get(at.getSourceFile())
+  const owner = ownerOf(memberOf(at)?.declared ?? inheriting ?? at)
+  if (origin != null) {
+    return owner == null || owner === origin.owner
+      ? origin.directive
+      : `${owner.getName()}, which declares it, or above ${origin.directive}`
+  }
+  if (owner == null) return 'the type'
+  return inheriting == null || owner === inheriting
+    ? owner.getName()
+    : `${owner.getName()}, which declares the property, or above a type that inherits it`
+}
+
 /** A type parameter shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
 function unlawful(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): DeriveError {
   const name = overNames(at.node)
@@ -474,7 +525,7 @@ function unlawful(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): DeriveE
   const value = origin != null ? `what stands in for ${name}` : name
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
+    `"${written(node).replace(/[;,]$/, '')}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${directivePlace(node)} (--allow-unlawful does so for every type of a run)`,
     node
   )
 }
@@ -542,9 +593,8 @@ type Held =
 function indistinct(reason: string, node: Node): DeriveError {
   const sourceFile = node.getSourceFile()
   if (origins.has(sourceFile)) return new DeriveError(reason, node)
-  const decl =
-    flattened.get(sourceFile) ??
-    node.getFirstAncestor(n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n))
+  // The declaration that the union is written in: for an inherited property, the one it is inherited from.
+  const decl = ownerOf(memberOf(node)?.declared ?? flattened.get(sourceFile) ?? node)
   return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
 }
 
@@ -558,7 +608,7 @@ function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): Derive
   const value = origin != null ? `what stands in for ${name}` : name
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
-    `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
+    `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${directivePlace(node)} (--allow-unlawful does so for every type of a run)`,
     node
   )
 }
@@ -909,8 +959,12 @@ export class Analyzer {
       }
 
       const typeNode = member.getTypeNodeOrThrow()
-      const shape = this.shape(typeNode, ctx)
-      const bare = member.hasQuestionToken() && !ctx.allowUnlawful ? this.typeParamIn(shape) : undefined
+      // A directive above the declaration that a property is inherited from accepts what is in the property.
+      const allowUnlawful =
+        ctx.allowUnlawful || scratchMembers.get(member.getSourceFile())?.get(member.getStart())?.allowed
+      const inner = allowUnlawful && !ctx.allowUnlawful ? { ...ctx, allowUnlawful } : ctx
+      const shape = this.shape(typeNode, inner)
+      const bare = member.hasQuestionToken() && !allowUnlawful ? this.typeParamIn(shape) : undefined
       if (bare != null) throw unlawful(member, ['undefined'], bare)
       fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }

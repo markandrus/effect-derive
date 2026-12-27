@@ -43,9 +43,9 @@ export function reduceRightLazyList<A, B>(self: List<A>, b: () => B, f: (b: () =
 export function traverseList<F extends TypeLambda>(F: Applicative<F>) { /* ... */ }
 
 export const ListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
-  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, reduceRightLazyList),
-  Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ListTypeLambda>(mapList<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ListTypeLambda>(reduceList<"A", "B">, reduceRightLazyList<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ListTypeLambda>(F => traverseList(F)<"A", "B", "FR", "FO", "FE">)
 }
 ```
 
@@ -99,7 +99,7 @@ last one, as in Haskell, unless the directive says otherwise.
 | Invariant                 | `imap`                | For a type that both takes `A`s and gives them: changes `A`, given a function each way. | [Invariant][h_invariant] |
 | Bicovariant, or Bifunctor | `bimap`               | Maps two type parameters at once.                               | [Bifunctor][h_bifunctor]                      |
 | Profunctor                | `dimap`               | For a type that takes one parameter in and gives the other out: adapts both ends. | [Profunctor][h_profunctor]  |
-| BaseFunctor               | `ListF`, `mapListF`   | Declares the base functor of a recursive type: the type with a type parameter where the children were. With Functor, also `bimapListF`, which maps the elements and the children of one layer. | [`makeBaseFunctor`][recursion_schemes] |
+| BaseFunctor               | `ListF`, `mapListF`   | Declares the base functor of a recursive type: the type with a type parameter where the children were. With Functor, also `bimapListF`, which maps the elements and the children of one layer, and `mapListFOverA`, which maps the elements alone. | [`makeBaseFunctor`][recursion_schemes] |
 | Recursive, Corecursive    | `cataList`, `anaList` | Folds a recursive value one layer at a time, and builds one from a seed. | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 Scala's Cats has the same classes under the same names, except that
@@ -415,7 +415,7 @@ exported.
 | `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"` | Points at an instance you have written, for a type the tool cannot see inside, such as a class or a type from a package. [More](docs/classes.md#instance) |
 | `// @discriminator <property>` | Chooses the property that a union is switched on, when several would do. [More](docs/types.md#unions) |
 | `// @family` | With `// @derive BaseFunctor`, says that the record below is a family of types: each property is a sort, and each gets a base functor and a carrier of its own. [More](docs/recursion-schemes.md#families-of-types) |
-| `// @allow-unlawful` | Accepts the type parameter where it cannot be told from the rest of a union at runtime, such as `A \| null`. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
+| `// @allow-unlawful` | Accepts the type parameter where it cannot be told from the rest of a union at runtime, such as `A \| null`, in the type it is above. Above an interface that others extend, that is the properties declared there, wherever they are inherited. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -571,11 +571,11 @@ Others are limits of the tool
   parameter.
 - A type parameter in two type arguments of one type (`Map<A, A>`) is
   rejected.
-- Effect's TypeLambda encoding has slots for three type parameters, and for
-  four on a Profunctor. A type with more keeps the first ones as type
-  parameters of its TypeLambda, and its instances are then functions:
-  `QueryInstances.Covariant<Tbl, Col>()`. See
-  [TypeLambda slots](docs/classes.md#typelambda-slots).
+- Effect's TypeLambda has four type parameters, of which a derived class
+  uses three, and a Profunctor all four. A type with more keeps the first
+  ones as type parameters that its TypeLambda carries, and its instances are
+  then functions: `QueryInstances.Covariant<Tbl, Col>()`. See
+  [More type parameters than a TypeLambda has](docs/classes.md#more-type-parameters-than-a-typelambda-has).
 - A derivation over several type parameters at once, or over a phase, has
   functions and no instances.
 - There is no Applicative or Monad to derive; see

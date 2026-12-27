@@ -21,14 +21,20 @@ export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
   }
 }
 
+type Reduce<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B) => B
+
+type ReduceRightLazy<F extends TypeLambda> = <R, O, E, A, B>(
+  self: Kind<F, R, O, E, A>,
+  b: () => B,
+  f: (b: () => B, a: A) => B
+) => B
+
 /**
  * Build a {@link Foldable} from a data-first `reduce`, and a `reduceRightLazy` where there is one. Without,
- * `reduceRightLazy` first collects every element with `reduce`, so it is lazy in name only.
+ * `reduceRightLazy` first collects every element with `reduce`, so it is lazy in name only. This is the one to use
+ * for an instance written by hand.
  */
-export const make = <F extends TypeLambda>(
-  reduce: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B) => B,
-  reduceRightLazy?: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B) => B
-): Foldable<F> => {
+export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: ReduceRightLazy<F>): Foldable<F> => {
   const F: Foldable<F> = {
     reduce: dual(3, reduce),
     reduceRightLazy: dual(
@@ -41,6 +47,17 @@ export const make = <F extends TypeLambda>(
   }
   return F
 }
+
+/**
+ * Build a {@link Foldable} from a generic data-first `reduce` and `reduceRightLazy` that are given at fixed type
+ * arguments, as generated code does; see `makeAt` in `Covariant`. `"B"` is the accumulator.
+ */
+export const makeAt = <F extends TypeLambda>(
+  reduce: (self: Kind<F, 'R', 'O', 'E', 'A'>, b: 'B', f: (b: 'B', a: 'A') => 'B') => 'B',
+  reduceRightLazy: (self: Kind<F, 'R', 'O', 'E', 'A'>, b: () => 'B', f: (b: () => 'B', a: 'A') => 'B') => 'B'
+): Foldable<F> =>
+  // The functions are generic as they were written; what is passed is those functions, at one choice of type arguments.
+  make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
 
 /**
  * What `combineMap` needs of a monoid: its `empty` value and its `combine`. A `Monoid` of `@effect/typeclass` is

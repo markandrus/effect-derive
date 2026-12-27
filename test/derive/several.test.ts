@@ -16,7 +16,7 @@ function deriveAll(sources: Record<string, string>): Record<string, string | nul
   return Object.fromEntries(files.map(file => [file.getBaseName(), deriveSourceFile(file, { files })]))
 }
 
-describe('more type parameters than the TypeLambda has slots', () => {
+describe('more type parameters than a TypeLambda has', () => {
   const wide = 'export type P<K extends string, X, Y, A, B> = { k: K; x: X; y: Y; run: (a: A) => B }'
 
   test('the first ones are type parameters of the TypeLambda, with their constraints, and the instances are functions of them', () => {
@@ -25,7 +25,10 @@ describe('more type parameters than the TypeLambda has slots', () => {
       out,
       /export interface PTypeLambda<K extends string, X> extends TypeLambda \{\n {2}readonly type: P<K, X, this\["Out2"\], this\["Out1"\], this\["Target"\]>\n\}/
     )
-    assert.match(out, /Covariant: <K extends string, X>\(\) => makeCovariant<PTypeLambda<K, X>>\(mapP\)/)
+    assert.match(
+      out,
+      /Covariant: <K extends string, X>\(\) => makeCovariantAt<PTypeLambda<K, X>>\(mapP<K, X, "O", "E", "A", "B">\)/
+    )
     assert.match(
       out,
       /export function mapP<K extends string, X, Y, A, B, B1>\(self: P<K, X, Y, A, B>, f: \(a: B\) => B1\)/
@@ -38,23 +41,29 @@ describe('more type parameters than the TypeLambda has slots', () => {
       out,
       /interface PTypeLambda extends TypeLambda \{\n {2}readonly type: P<this\["Out2"\], this\["Out1"\], this/
     )
-    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariant<PTypeLambda>\(mapP\)/)
+    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<PTypeLambda>\(mapP<"O", "E", "A", "B">\)/)
   })
 
-  test('Profunctor keeps four in slots, and Bicovariant three', () => {
+  test('Profunctor has four of them among the four of the TypeLambda, and Bicovariant three', () => {
     const profunctor = derive(`// @derive Profunctor\n${wide}`)!
     assert.match(
       profunctor,
       /interface PProfunctorTypeLambda<K extends string> extends TypeLambda \{\n {2}readonly type: P<K, this\["Out2"\], this\["Out1"\], this\["In"\], this\["Target"\]>/
     )
-    assert.match(profunctor, /Profunctor: <K extends string>\(\) => makeProfunctor<PProfunctorTypeLambda<K>>\(dimapP\)/)
+    assert.match(
+      profunctor,
+      /Profunctor: <K extends string>\(\) => makeProfunctorAt<PProfunctorTypeLambda<K>>\(\s*dimapP<K, "O", "E", "R", "A", "R2", "B">\s*\)/
+    )
 
     const bicovariant = derive('// @derive Bifunctor\nexport type P<X, Y, A, B> = { x: X; y: Y; a: A; b: B }')!
     assert.match(
       bicovariant,
       /interface PTypeLambda<X> extends TypeLambda \{\n {2}readonly type: P<X, this\["Out2"\], this\["Out1"\], this\["Target"\]>/
     )
-    assert.match(bicovariant, /Bicovariant: <X>\(\) => makeBicovariant<PTypeLambda<X>>\(bimapP\)/)
+    assert.match(
+      bicovariant,
+      /Bicovariant: <X>\(\) => makeBicovariantAt<PTypeLambda<X>>\(bimapP<X, "O", "E", "A", "E2", "B">\)/
+    )
   })
 
   test('a base functor, which has one parameter more, and Recursive and Corecursive over it', () => {
@@ -65,7 +74,10 @@ describe('more type parameters than the TypeLambda has slots', () => {
       out,
       /interface TFTypeLambda<A extends string> extends TypeLambda \{\n {2}readonly type: TF<A, this\["Out2"\], this\["Out1"\], this\["Target"\]>/
     )
-    assert.match(out, /Covariant: <A extends string>\(\) => makeCovariant<TFTypeLambda<A>>\(mapTF\)/)
+    assert.match(
+      out,
+      /Covariant: <A extends string>\(\) => makeCovariantAt<TFTypeLambda<A>>\(mapTF<A, "O", "E", "A", "B">\)/
+    )
     assert.match(
       flat(out),
       /Recursive: <A extends string, B, C>\(\): Recursive<T<A, B, C>, TFTypeLambda<A>, never, B, C> => \(\{ F: TFInstances\.Covariant<A>\(\), project: t => t \}\)/
@@ -76,10 +88,10 @@ describe('more type parameters than the TypeLambda has slots', () => {
     )
   })
 
-  test('a constraint cannot refer from a parameter of the TypeLambda to one in a slot', () => {
+  test('a constraint cannot refer from a type parameter that the TypeLambda carries to one of its four', () => {
     assert.throws(
       () => derive('// @derive Covariant\nexport type P<K extends keyof A, X, Y, A> = { k: K; x: X; y: Y; a: A }'),
-      /The constraint of K refers to A, which is in a slot of the TypeLambda, while K is a type parameter of the TypeLambda itself \(P has more type parameters than Effect's TypeLambda has slots\)\. Put K after the type parameters its constraint does not need\n {4}at \/Foo\.ts:2:15/
+      /The constraint of K refers to A, which is the Target of the TypeLambda, while K is one of the type parameters that the TypeLambda carries \(P has more type parameters than Effect's TypeLambda has\)\. Put K after the type parameters its constraint does not need\n {4}at \/Foo\.ts:2:15/
     )
   })
 

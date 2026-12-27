@@ -42,10 +42,37 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
   }
 }
 
-/** Build a {@link CovariantFamily} from the `map` of each sort's base functor. */
+/** Build a {@link CovariantFamily} from the `map` of each sort's base functor. This is the one to use for an instance written by hand. */
 export const make = <F extends TypeLambda, S extends PropertyKey>(
   map: CovariantFamily<F, S>['map']
 ): CovariantFamily<F, S> => ({ map })
+
+/**
+ * A record of carriers that stands for any: for each of the sorts `S`, a type that is nothing but the marker `M`
+ * and the sort. `makeAt` has those of `"A"` for the carriers a function is given and those of `"B"` for the ones it
+ * returns.
+ */
+export type Markers<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
+
+/** The base functor of the sort `K` at the carriers `Markers<M, S>`, and at the markers of `makeAt` in `Covariant`. */
+export type LayerAt<F extends TypeLambda, S extends PropertyKey, M, K> = Kind<F, 'R', 'O', 'E', Markers<M, S>>[K &
+  keyof Kind<F, 'R', 'O', 'E', Markers<M, S>>]
+
+/**
+ * Build a {@link CovariantFamily} from the generic `map` of each sort's base functor, given at fixed type
+ * arguments, as generated code does; see `makeAt` in `Covariant` for those and for why. The carriers are
+ * {@link Markers}.
+ */
+export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
+  map: {
+    readonly [K in S]: (
+      self: LayerAt<F, S, 'A', K>,
+      f: Functions<S, Markers<'A', S>, Markers<'B', S>>
+    ) => LayerAt<F, S, 'B', K>
+  }
+): CovariantFamily<F, S> =>
+  // The functions are generic as they were written; what is passed is those functions, at one choice of type arguments.
+  make<F, S>(map as CovariantFamily<F, S>['map'])
 
 /**
  * A record that has, for each sort, what `at` makes for it. `sorts` is any record of the family, for its keys. The

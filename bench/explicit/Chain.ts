@@ -8,7 +8,7 @@
 // for each of Slot, Option and Record instead.)
 //
 // This is also the general form of the loop. A node of Chain has three places where it may or may not suspend, and
-// what follows each is reached both from the call side (nothing to wait for: an Empty slot, an empty record, a None)
+// what follows each is reached both from the call side (nothing to wait for: an Empty Slot, an empty record, a None)
 // and from the resume side. So the code after each field is a local function (`named`, `other`), and whether the
 // machine is entering a value or resuming a frame is a variable (`entering`) rather than a position in the code.
 // `ret` is then assigned in more places than TypeScript can follow, hence `!`.

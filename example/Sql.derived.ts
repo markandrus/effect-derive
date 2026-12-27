@@ -5,9 +5,12 @@ import type { Sql } from "./Sql.ts"
 import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
-import { make as makeCovariantFamily } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
+import {
+  makeAt as makeCovariantFamilyAt,
+  type Markers
+} from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { make as makeTraversableFamily } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
+import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type SqlSorts = { Expr: unknown; Table: unknown; Select: unknown }
@@ -393,7 +396,7 @@ function mapSqlF_SubOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>
   return { ...self, ann: f.Expr(self.ann) }
 }
 
-function mapSqlExprFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
+export function mapSqlExprFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
   self: SqlExprF<P, R>,
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
 ): SqlExprF<P1, R> {
@@ -415,7 +418,7 @@ export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Ph
   return mapSqlExprF<P1, R, R2>(mapSqlExprFOverP<P, R, P1>(self, f), g)
 }
 
-function mapSqlTableFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
+export function mapSqlTableFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
   self: SqlTableF<P, R>,
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
 ): SqlTableF<P1, R> {
@@ -435,18 +438,11 @@ export function bimapSqlTableF<P extends Phase, R extends SqlSorts, P1 extends P
   return mapSqlTableF<P1, R, R2>(mapSqlTableFOverP<P, R, P1>(self, f), g)
 }
 
-function mapSqlF_OrderByOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
-  self: SqlF_OrderBy<P, R>,
-  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
-): SqlF_OrderBy<P1, R> {
-  return self
-}
-
-function mapSqlSelectFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
+export function mapSqlSelectFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
   self: SqlSelectF<P, R>,
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
 ): SqlSelectF<P1, R> {
-  return { ...self, orderBy: self.orderBy.map<SqlF_OrderBy<P1, R>>(x1 => mapSqlF_OrderByOverP<P, R, P1>(x1, f)) }
+  return self
 }
 
 export function bimapSqlSelectF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
@@ -495,15 +491,36 @@ export function anaSql<P extends Phase, R extends SqlSorts>(coalgs: {
 }
 
 export const SqlFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamily<SqlFTypeLambda, keyof SqlSorts>({
-    Expr: mapSqlExprF,
-    Table: mapSqlTableF,
-    Select: mapSqlSelectF
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
+    Expr: mapSqlExprF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>,
+    Table: mapSqlTableF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>,
+    Select: mapSqlSelectF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>
   }),
-  Traversable: /*#__PURE__*/ makeTraversableFamily<SqlFTypeLambda, keyof SqlSorts>({
-    Expr: traverseSqlExprF,
-    Table: traverseSqlTableF,
-    Select: traverseSqlSelectF
+  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
+    Expr: F => traverseSqlExprF(F)<
+      "E" & Phase,
+      Markers<"A", keyof SqlSorts> & SqlSorts,
+      Markers<"B", keyof SqlSorts> & SqlSorts,
+      "FR",
+      "FO",
+      "FE"
+    >,
+    Table: F => traverseSqlTableF(F)<
+      "E" & Phase,
+      Markers<"A", keyof SqlSorts> & SqlSorts,
+      Markers<"B", keyof SqlSorts> & SqlSorts,
+      "FR",
+      "FO",
+      "FE"
+    >,
+    Select: F => traverseSqlSelectF(F)<
+      "E" & Phase,
+      Markers<"A", keyof SqlSorts> & SqlSorts,
+      Markers<"B", keyof SqlSorts> & SqlSorts,
+      "FR",
+      "FO",
+      "FE"
+    >
   })
 }
 

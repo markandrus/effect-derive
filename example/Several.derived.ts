@@ -3,9 +3,9 @@
 import type { Arm, Scalar } from "./Several.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface ScalarTypeLambda extends TypeLambda {
@@ -406,13 +406,23 @@ export function traverseScalarBoth<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const ScalarInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ScalarTypeLambda>(mapScalar),
-  Foldable: /*#__PURE__*/ makeFoldable<ScalarTypeLambda>(reduceScalar, reduceRightLazyScalar),
-  Traversable: /*#__PURE__*/ makeTraversable<ScalarTypeLambda>(traverseScalar)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarTypeLambda>(mapScalar<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ScalarTypeLambda>(
+    reduceScalar<"E", "A", "B">,
+    reduceRightLazyScalar<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ScalarTypeLambda>(
+    F => traverseScalar(F)<"E", "A", "B", "FR", "FO", "FE">
+  )
 }
 
 export const ScalarColInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<ScalarColTypeLambda>(mapScalarCol),
-  Foldable: /*#__PURE__*/ makeFoldable<ScalarColTypeLambda>(reduceScalarCol, reduceRightLazyScalarCol),
-  Traversable: /*#__PURE__*/ makeTraversable<ScalarColTypeLambda>(traverseScalarCol)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarColTypeLambda>(mapScalarCol<"A", "E", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ScalarColTypeLambda>(
+    reduceScalarCol<"A", "E", "B">,
+    reduceRightLazyScalarCol<"A", "E", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ScalarColTypeLambda>(
+    F => traverseScalarCol(F)<"A", "E", "B", "FR", "FO", "FE">
+  )
 }

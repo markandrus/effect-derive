@@ -88,10 +88,12 @@ the runtime that its `exports` do not list.
 The README has the [terms](README.md#terms) that the documentation, the
 error messages and the comments use, and no others for the same things: type
 parameter, position, phase and extension field, base functor, sort, carrier
-and seed. A type parameter that is derived over is not a "hole", an
-extension field is not a "slot", and a base functor is not a "layer": a
-layer is one value of a base functor. "Slot" is only ever one of the four of
-a TypeLambda (`In`, `Out2`, `Out1`, `Target`).
+and seed. A type parameter that is derived over is not a "hole", and a base functor
+is not a "layer": a layer is one value of a base functor. `In`, `Out2`, `Out1` and `Target` are
+the TypeLambda's four type parameters, as Effect calls them, and are named
+directly where one is meant ("the TypeLambda's `Out1`"). Those of a type
+that are none of the four are the type's remaining type parameters, which
+the TypeLambda carries (`QueryTypeLambda<Tbl, Col>`).
 
 In the generator, the extension fields of a phase, and the carriers in the
 base functors of a family, are analysed as type parameters are, under their
@@ -250,12 +252,13 @@ itself. `reduce` and `reduceRightLazy` take a function for some of them
 (`Printer.record` with optional properties); where one has none,
 `reduce` leaves the accumulator and `reduceRightLazy` goes on to the rest.
 
-## TypeLambda slots
+## The TypeLambda's type parameters
 
-`Emitter.slots` puts the type parameter that is derived over in `Target`
-and the last of the other type parameters in `Out1` and `Out2` (and `In`, for a Profunctor). The ones that
-are left over stay under their own names, and `Emitter.lambda` declares them
-as type parameters of the TypeLambda, with their constraints. A Lambda
+`Emitter.assign` makes the type parameter that is derived over the
+TypeLambda's `Target`, and the last of the other type parameters its `Out1`
+and `Out2` (and `In`, for a Profunctor). The ones that are left over stay
+under their own names, and `Emitter.lambda` declares them as type parameters
+that the TypeLambda carries, with their constraints. A Lambda
 therefore has a `ref`, such as `QueryTypeLambda<Tbl, Col>`, and `params`, and
 `Emitter.instance` writes an instance of such a type as a function of them.
 A type that fits has no `params`, and is written as it always was.
@@ -274,7 +277,7 @@ emitter resolves the Target when it generates code, for the class that
 2. the instances exported by another file of the run, when the target is
    declared there with a `@derive` for this class and type parameter, or
    its function, when the target has more type parameters than a TypeLambda
-   has slots, whose instances would need type arguments;
+   has, whose instances would need type arguments;
 3. a built-in instance, from the table `builtins` in `emit.ts`: Array,
    ReadonlyArray, Record, Map, ReadonlyMap, Set, ReadonlySet, Promise and
    Effect's Option. An entry says which module of the runtime has the
@@ -314,11 +317,17 @@ same type parameters. It is over what that `map` is over and over the
 children. With one type parameter each, that is the derivation over two
 which Bicovariant has, and its instance. With a record for either (several
 type parameters, a phase, the sorts of a family) there is no derivation
-over both, so the function calls the `map` over the first, a private helper
-named `mapExprFOverP`, and then the `map` of the base functor
+over both, so the function calls the `map` over the first, named
+`mapExprFOverP` as any derivation that is not over the last type parameter
+is, and then the `map` of the base functor
 (`Printer.mapSignature` gives the type parameters and the argument of
-each). It is tried in a scratch emitter, and left out when the base functor
-is not Covariant in the first.
+each). The `map` over the first is exported in every case, also where `bimap`
+is one walk and does not call it: it is what changes the type's own
+parameters in one layer and leaves the children. Both are tried in a
+scratch emitter, and left out when the base functor is not Covariant in
+the first. A part of a base functor that is given the phase and has none
+of its extension fields gets no function over them: the printer leaves the
+value as it is (`Printer.inert`).
 
 ## Families of types
 
@@ -376,8 +385,14 @@ exists only in the ts-morph project, and analysed there:
   the interface, and the base functor of such an interface is made from it.
 
 An error raised in a scratch file is reported in the user's file: at the
-field for a base functor (`origins`), at the interface for a flattened one
-(`flattened`).
+field for a base functor (`origins`), and for a flattened interface at the
+property as it is declared, which may be in an interface that it inherits
+from, in another file (`scratchMembers`; `flattened` for what is not in a
+member). `scratchMembers` also says which members are inherited from a
+declaration with an `@allow-unlawful` directive: the directive is about the
+declaration it is above, so `Analyzer.struct` accepts what is in such a
+member whatever type inherits it, and `Emitter.cut` carries that over to
+the copy of a flattened interface in a base functor.
 
 ## Names
 
@@ -404,7 +419,7 @@ they do not shadow a function of the file.
 Nothing in the generated code needs a type argument to be correct:
 TypeScript infers every one of them. They are written because inferring
 them is what makes a large group of types that refer to one another slow to
-check, and a generated file is checked on every build of the user's. Two
+check, and a generated file is checked on every build of the user's. Three
 places write them, and a new call that the printer learns to write should
 be measured the same way.
 
@@ -422,6 +437,39 @@ be measured the same way.
   in 1.72 seconds without it and in 0.37 with. It is written for every
   array, also where the callback is `a => f(a)`, so that the output has one
   form.
+- A function that is handed to an instance,
+  `makeCovariantAt<ListTypeLambda>(mapList<"A", "B">)`
+  (`Emitter.atMarkers`). Handed over as it is, to `make`, a generic function
+  meets a generic parameter, and TypeScript infers the one signature from
+  the other. For a type alias that takes working out how the alias varies
+  in its parameters, which for a union with two or more of them walks every
+  type that it refers to, once for each instance: 150 types of two type
+  parameters that refer to one another in a chain, with Covariant alone,
+  are 1,364,000 types and 1.58 seconds on tsc 7.1.2, and on 5.9.3 and 6.0.3
+  300 errors, "Excessive stack depth comparing types". So the function is
+  written at marker types, literal types that stand for any type, and
+  `makeAt` of the runtime has the method of the class at the same ones.
+  The two are then the same type, nothing is inferred, and a function for
+  another type or another type parameter is still an error on that line
+  (`test/example/markers.test.ts`): 39,000 types, 0.04 seconds, and no
+  errors. With Foldable and Traversable too it is 1,495,000 types and 1.78
+  seconds before, 167,000 and 0.22 after; for a bushy group of the same
+  size 623,000 and 0.59 before, 85,000 and 0.11 after; and the 153 types of
+  one type parameter of the first bullet go from 177,000 types to 159,000.
+  `traverse` is handed over as `F => traverseList(F)<...>`, because its
+  type parameters are those of the function that it returns. The instances
+  of a family are written the same way, with `Markers` of the runtime for
+  the carriers: on a family of 153 types and 30 sorts, 767,000 types and
+  2.25 seconds before, 354,000 and 1.78 after. The markers have to be
+  written exactly as the TypeLambda applies the type, `"E" & Phase` for a
+  parameter with a constraint: a type that is merely equal is compared
+  member by member, which is the cost again.
+
+`Recursive` and `Corecursive` are not written this way and cannot be:
+`project: t => t` is checked by comparing a type with its base functor at
+itself, which are two types, and that comparison is what the line is for.
+In a large family it is most of what is left, and on TypeScript 5.9 and
+6.0 it is where a family of 153 types still fails.
 
 The argument of an array's `map` is left out for an element type that names
 a type which is not exported, because the file may have no other need to
@@ -486,7 +534,7 @@ from the syntax:
   intersections, unlawful positions and families of types;
   `variance.test.ts` function parameters, Contravariant, Invariant, the
   classes over two parameters and `reduceRightLazy`; `several.test.ts` types
-  with more parameters than a TypeLambda has slots, `bimap` and `dimap` in
+  with more parameters than a TypeLambda has, `bimap` and `dimap` in
   one pass, and derivations over several type parameters and over a phase;
   `families.test.ts` the `// @family` directive: the base functors, the
   fold and unfold, and every error; `types.test.ts`
@@ -526,6 +574,10 @@ from the syntax:
   parameters and over a phase, on the examples Phase, Several and Query:
   that they agree with the functions over one type parameter, the laws for
   each, and the order of visits.
+- `test/example/markers.test.ts`: that an instance line is still checked.
+  Functions that are not the method of the class for that TypeLambda are
+  handed to `makeAt` under `@ts-expect-error`, so `pnpm typecheck` fails if
+  one of them is accepted.
 - `test/example/families.test.ts`: the families Syntax, Parity and Sql:
   folds with a carrier for each sort, the laws, that a sort and its base
   functor at the family are assignable to each other, and that the fold of

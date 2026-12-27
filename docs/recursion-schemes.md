@@ -179,6 +179,12 @@ const databases = cataSql<Parsed, Databases>({
 })
 ```
 
+With `bimap` comes the map over the first of the two alone, which changes
+what one layer has of the type's own parameters and leaves its children as
+they are (Haskell's `first`). It is named as any function over a type
+parameter that is not the last: `mapExprFOverAnn(layer, width)`,
+`mapSqlExprFOverP(layer, resolve)`. No function is needed for the children.
+
 `bimapExprF` is over what the `map` under the type's own name is over, not
 one named with `as`. Over one type parameter it is also
 `ExprFInstances.Bicovariant`; with a record it is the two maps one after the
@@ -472,7 +478,8 @@ of their base functors.
   `type Table = Named | Select`, cannot be told from them once it is
   `R["Select"]`, which can be anything. Wrap it in a member with a tag.
 - An unlawful position, such as a child that may be absent, is the same
-  error as elsewhere, and `// @allow-unlawful` goes above the family.
+  error as elsewhere, and `// @allow-unlawful` goes above the family, or
+  above the type that the position is written in.
 - Each base functor has `reduce`, `reduceRightLazy` and `traverse` when it
   can. One that holds a child inside a function that takes parameters, or
   inside a Promise, can be mapped but not folded or traversed, exactly as
@@ -515,9 +522,11 @@ What to watch for
 - **Optional children.** A recursive position that is optional, such as
   `else?: Expr<A>`, makes the base functor need `// @allow-unlawful`. See
   [Recursive types with an optional child](types.md#recursive-types-with-an-optional-child).
-- **Type parameters.** A type with a base functor can have at most two type
-  parameters, because the base functor needs a slot for one more. See
-  [TypeLambda](classes.md#typelambda).
+- **Type parameters.** A base functor has one type parameter more than its
+  type, for the children. For a type with three or more, that is more than
+  a TypeLambda has, and the instances of the base functor are functions of
+  the first ones. See
+  [More type parameters than a TypeLambda has](classes.md#more-type-parameters-than-a-typelambda-has).
 - **Errors.** An error about a base functor is in terms of the type as you
   wrote it (`In the base functor of Expr, field "else": ...`), and points at
   the field.

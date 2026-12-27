@@ -13,9 +13,9 @@ import {
 import { PromiseCovariant } from "@markandrus/effect-derive-runtime/instances/Promise"
 import { ReadonlySetFoldable, SetFoldable } from "@markandrus/effect-derive-runtime/instances/Set"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface IndexTypeLambda extends TypeLambda {
@@ -91,15 +91,15 @@ export function mapPending<A, B>(self: Pending<A>, f: (a: A) => B): Pending<B> {
 }
 
 export const IndexInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<IndexTypeLambda>(mapIndex),
-  Foldable: /*#__PURE__*/ makeFoldable<IndexTypeLambda>(reduceIndex, reduceRightLazyIndex),
-  Traversable: /*#__PURE__*/ makeTraversable<IndexTypeLambda>(traverseIndex)
+  Covariant: /*#__PURE__*/ makeCovariantAt<IndexTypeLambda>(mapIndex<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<IndexTypeLambda>(reduceIndex<"A", "B">, reduceRightLazyIndex<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<IndexTypeLambda>(F => traverseIndex(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const SeenInstances = {
-  Foldable: /*#__PURE__*/ makeFoldable<SeenTypeLambda>(reduceSeen, reduceRightLazySeen)
+  Foldable: /*#__PURE__*/ makeFoldableAt<SeenTypeLambda>(reduceSeen<"A", "B">, reduceRightLazySeen<"A", "B">)
 }
 
 export const PendingInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<PendingTypeLambda>(mapPending)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PendingTypeLambda>(mapPending<"A", "B">)
 }

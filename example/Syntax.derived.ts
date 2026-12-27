@@ -4,9 +4,12 @@ import type { Expr, Stmt, Syntax } from "./Syntax.ts"
 import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
-import { make as makeCovariantFamily } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
+import {
+  makeAt as makeCovariantFamilyAt,
+  type Markers
+} from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { make as makeTraversableFamily } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
+import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
@@ -222,13 +225,25 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 }
 
 export const SyntaxFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamily<SyntaxFTypeLambda, keyof SyntaxSorts>({
-    Expr: mapSyntaxExprF,
-    Stmt: mapSyntaxStmtF
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
+    Expr: mapSyntaxExprF<Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts>,
+    Stmt: mapSyntaxStmtF<Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts>
   }),
-  Traversable: /*#__PURE__*/ makeTraversableFamily<SyntaxFTypeLambda, keyof SyntaxSorts>({
-    Expr: traverseSyntaxExprF,
-    Stmt: traverseSyntaxStmtF
+  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
+    Expr: F => traverseSyntaxExprF(F)<
+      Markers<"A", keyof SyntaxSorts> & SyntaxSorts,
+      Markers<"B", keyof SyntaxSorts> & SyntaxSorts,
+      "FR",
+      "FO",
+      "FE"
+    >,
+    Stmt: F => traverseSyntaxStmtF(F)<
+      Markers<"A", keyof SyntaxSorts> & SyntaxSorts,
+      Markers<"B", keyof SyntaxSorts> & SyntaxSorts,
+      "FR",
+      "FO",
+      "FE"
+    >
   })
 }
 

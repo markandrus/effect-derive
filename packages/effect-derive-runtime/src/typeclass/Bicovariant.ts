@@ -13,7 +13,21 @@ export interface Bicovariant<F extends TypeLambda> extends TypeClass<F> {
   }
 }
 
-/** Build a {@link Bicovariant} from a data-first `bimap`. */
-export const make = <F extends TypeLambda>(
-  bimap: <R, O, E1, A, E2, B>(self: Kind<F, R, O, E1, A>, f: (e: E1) => E2, g: (a: A) => B) => Kind<F, R, O, E2, B>
-): Bicovariant<F> => ({ bimap: dual(3, bimap) })
+type DataFirst<F extends TypeLambda> = <R, O, E1, A, E2, B>(
+  self: Kind<F, R, O, E1, A>,
+  f: (e: E1) => E2,
+  g: (a: A) => B
+) => Kind<F, R, O, E2, B>
+
+/** Build a {@link Bicovariant} from a data-first `bimap`. This is the one to use for an instance written by hand. */
+export const make = <F extends TypeLambda>(bimap: DataFirst<F>): Bicovariant<F> => ({ bimap: dual(3, bimap) })
+
+/**
+ * Build a {@link Bicovariant} from a generic data-first `bimap` that is given at fixed type arguments, as generated
+ * code does; see `makeAt` in `Covariant`. `"E2"` is what `f` returns.
+ */
+export const makeAt = <F extends TypeLambda>(
+  bimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (e: 'E') => 'E2', g: (a: 'A') => 'B') => Kind<F, 'R', 'O', 'E2', 'B'>
+): Bicovariant<F> =>
+  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  make<F>(bimap as DataFirst<F>)

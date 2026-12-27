@@ -15,10 +15,24 @@ export interface Invariant<F extends TypeLambda> extends TypeClass<F> {
   }
 }
 
-/** Build an {@link Invariant} from a data-first `imap`. */
-export const make = <F extends TypeLambda>(
-  imap: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, to: (a: A) => B, from: (b: B) => A) => Kind<F, R, O, E, B>
-): Invariant<F> => ({ imap: dual(3, imap) })
+type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(
+  self: Kind<F, R, O, E, A>,
+  to: (a: A) => B,
+  from: (b: B) => A
+) => Kind<F, R, O, E, B>
+
+/** Build an {@link Invariant} from a data-first `imap`. This is the one to use for an instance written by hand. */
+export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => ({ imap: dual(3, imap) })
+
+/**
+ * Build an {@link Invariant} from a generic data-first `imap` that is given at fixed type arguments, as generated
+ * code does; see `makeAt` in `Covariant`.
+ */
+export const makeAt = <F extends TypeLambda>(
+  imap: (self: Kind<F, 'R', 'O', 'E', 'A'>, to: (a: 'A') => 'B', from: (b: 'B') => 'A') => Kind<F, 'R', 'O', 'E', 'B'>
+): Invariant<F> =>
+  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  make<F>(imap as DataFirst<F>)
 
 /** Every Covariant is Invariant: its `imap` has no use for `from`. */
 export const fromCovariant = <F extends TypeLambda>(F: Covariant<F>): Invariant<F> =>

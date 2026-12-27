@@ -2,12 +2,12 @@
 
 import type { Even, Odd } from "./EvenOdd.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
-import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
-import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
-import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Kind, TypeLambda } from "effect/HKT"
 
 export interface EvenTypeLambda extends TypeLambda {
@@ -148,6 +148,19 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+function mapEvenF_OddOverA<A, X, B>(self: EvenF_Odd<A, X>, f: (a: A) => B): EvenF_Odd<B, X> {
+  return { ...self, head: f(self.head) }
+}
+
+export function mapEvenFOverA<A, X, B>(self: EvenF<A, X>, f: (a: A) => B): EvenF<B, X> {
+  switch (self.type) {
+    case "Zero":
+      return self
+    case "SuccEven":
+      return { ...self, head: f(self.head), tail: mapEvenF_OddOverA<A, X, B>(self.tail, f) }
+  }
+}
+
 function bimapEvenF_Odd<A, X, C, D>(self: EvenF_Odd<A, X>, f: (a: A) => C, g: (b: X) => D): EvenF_Odd<C, D> {
   return { ...self, head: f(self.head), tail: g(self.tail) }
 }
@@ -174,22 +187,25 @@ export interface OddTypeLambda extends TypeLambda {
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<EvenFTypeLambda>(mapEvenF),
-  Foldable: /*#__PURE__*/ makeFoldable<EvenFTypeLambda>(reduceEvenF, reduceRightLazyEvenF),
-  Traversable: /*#__PURE__*/ makeTraversable<EvenFTypeLambda>(traverseEvenF),
-  Bicovariant: /*#__PURE__*/ makeBicovariant<EvenFTypeLambda>(bimapEvenF)
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"E", "A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(
+    reduceEvenF<"E", "A", "B">,
+    reduceRightLazyEvenF<"E", "A", "B">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(F => traverseEvenF(F)<"E", "A", "B", "FR", "FO", "FE">),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<EvenFTypeLambda>(bimapEvenF<"E", "A", "E2", "B">)
 }
 
 export const OddInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<OddTypeLambda>(mapOdd),
-  Foldable: /*#__PURE__*/ makeFoldable<OddTypeLambda>(reduceOdd, reduceRightLazyOdd),
-  Traversable: /*#__PURE__*/ makeTraversable<OddTypeLambda>(traverseOdd)
+  Covariant: /*#__PURE__*/ makeCovariantAt<OddTypeLambda>(mapOdd<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<OddTypeLambda>(reduceOdd<"A", "B">, reduceRightLazyOdd<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<OddTypeLambda>(F => traverseOdd(F)<"A", "B", "FR", "FO", "FE">)
 }
 
 export const EvenInstances = {
-  Covariant: /*#__PURE__*/ makeCovariant<EvenTypeLambda>(mapEven),
-  Foldable: /*#__PURE__*/ makeFoldable<EvenTypeLambda>(reduceEven, reduceRightLazyEven),
-  Traversable: /*#__PURE__*/ makeTraversable<EvenTypeLambda>(traverseEven),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenTypeLambda>(mapEven<"A", "B">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(reduceEven<"A", "B">, reduceRightLazyEven<"A", "B">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<EvenTypeLambda>(F => traverseEven(F)<"A", "B", "FR", "FO", "FE">),
   Recursive: <A>(): Recursive<Even<A>, EvenFTypeLambda, never, never, A> =>
     ({ F: EvenFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Even<A>, EvenFTypeLambda, never, never, A> =>

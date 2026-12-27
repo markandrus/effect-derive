@@ -32,6 +32,7 @@ const {
   anaParity,
   anaSyntax,
   bimapSqlExprF,
+  mapSqlExprFOverP,
   bimapSqlSelectF,
   bimapSqlTableF,
   cataEven,
@@ -433,6 +434,10 @@ describe('Sql: a family that is indexed by a phase', () => {
         )
         assert.deepStrictEqual(bimapSqlExprF(layer, identity, length), mapSqlExprF(layer, length))
         assert.deepStrictEqual(bimapSqlExprF(layer, identity, { Expr: e => e, Table: t => t, Select: s => s }), layer)
+        assert.deepStrictEqual(
+          mapSqlExprFOverP(layer, resolve),
+          bimapSqlExprF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s })
+        )
         return 1
       },
       Table: layer => {

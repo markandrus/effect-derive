@@ -388,7 +388,7 @@ describe('several type parameters at once', () => {
   })
 })
 
-describe('more type parameters than the TypeLambda has slots', () => {
+describe('more type parameters than a TypeLambda has', () => {
   type Sample = Query<'users' | 'orders', string, string, number, number>
   const sample: Sample = {
     type: 'Where',
@@ -398,7 +398,7 @@ describe('more type parameters than the TypeLambda has slots', () => {
     from: { type: 'Select', ann: 4, columns: ['id'], from: { type: 'From', ann: 5, table: 'users' } }
   }
 
-  test('the instances are functions of the type parameters that have no slot', () => {
+  test('the instances are functions of the type parameters that the TypeLambda carries', () => {
     const instances = {
       Covariant: QueryInstances.Covariant<'users' | 'orders', string>(),
       Foldable: QueryInstances.Foldable<'users' | 'orders', string>(),
