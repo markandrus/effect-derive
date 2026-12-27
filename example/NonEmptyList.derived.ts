@@ -22,6 +22,10 @@ export function reduceNonEmptyList<A, B>(self: NonEmptyList<A>, b: B, f: (b: B, 
   return OptionFoldable.reduce(self.tail, b, (b1, x2) => reduceNonEmptyList(x2, b1, f))
 }
 
+export function foldRightNonEmptyList<A, B>(self: NonEmptyList<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.head, () => OptionFoldable.foldRight(self.tail, b, (x1, rest2) => foldRightNonEmptyList(x1, rest2, f)))
+}
+
 export function traverseNonEmptyList<F extends TypeLambda>(F: Applicative<F>) {
   const traverseOption = OptionTraversable.traverse(F)
   return function go<A, B, R, O, E>(
@@ -37,6 +41,6 @@ export function traverseNonEmptyList<F extends TypeLambda>(F: Applicative<F>) {
 
 export const NonEmptyListInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<NonEmptyListTypeLambda>(mapNonEmptyList),
-  Foldable: /*#__PURE__*/ makeFoldable<NonEmptyListTypeLambda>(reduceNonEmptyList),
+  Foldable: /*#__PURE__*/ makeFoldable<NonEmptyListTypeLambda>(reduceNonEmptyList, foldRightNonEmptyList),
   Traversable: /*#__PURE__*/ makeTraversable<NonEmptyListTypeLambda>(traverseNonEmptyList)
 }

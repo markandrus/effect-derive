@@ -72,7 +72,7 @@ describe('deriveSourceFile', () => {
     const malformed: Array<[directive: string, message: RegExp]> = [
       [
         '// @derive',
-        /Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>\] \[as <Name>\]\n {4}at \/Foo\.ts:1:1/
+        /Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>\[, <Param>\]\] \[as <Name>\]\n {4}at \/Foo\.ts:1:1/
       ],
       ['// @derive: Covariant', /Cannot parse "\/\/ @derive : Covariant"/],
       ['// @derive Covariant // why', /Cannot parse "\/\/ @derive Covariant \/\/ why"/],
@@ -196,7 +196,7 @@ export type Bar<A> = { a: A }`)!
     test('a class that does not exist is an error that lists the ones that do', () => {
       assert.throws(
         () => derive('// @derive Covarient\nexport type Foo<A> = { a: A }'),
-        /Unknown class "Covarient" in @derive; did you mean Covariant\? The classes are Covariant \(or Functor\), Foldable, Traversable and TypeLambda, and BaseFunctor, Recursive and Corecursive\n {4}at \/Foo\.ts:1:1/
+        /Unknown class "Covarient" in @derive; did you mean Covariant\? The classes are Covariant \(or Functor\), Contravariant, Invariant, Foldable, Traversable and TypeLambda; Bicovariant \(or Bifunctor\) and Profunctor; and BaseFunctor, Recursive and Corecursive\n {4}at \/Foo\.ts:1:1/
       )
       assert.throws(
         () => derive('// @derive Monad\nexport type Foo<A> = { a: A }'),

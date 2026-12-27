@@ -4,7 +4,8 @@ effect-derive
 Haskell-style deriving for TypeScript. Put a comment above a type, run the
 tool, and it writes the `map`, `reduce` and `traverse` you would have written
 by hand, as plain functions and as type class instances in
-[Effect][effect]'s [encoding][hkt].
+[Effect][effect]'s [encoding][hkt]. Types that hold functions get
+`contramap`, `imap` and `dimap` the same way.
 
 ```sh
 npm install @markandrus/effect-derive-runtime effect
@@ -36,11 +37,13 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
 
 export function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B { /* ... */ }
 
+export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: () => B) => B): B { /* ... */ }
+
 export function traverseList<F extends TypeLambda>(F: Applicative<F>) { /* ... */ }
 
 export const ListInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
-  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList),
+  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, foldRightList),
   Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList)
 }
 ```
@@ -58,6 +61,10 @@ ListInstances.Covariant.map(xs, n => n + 1)
 | `@derive`                      | Haskell equivalent                       |
 |:------------------------------ |:---------------------------------------- |
 | Covariant, or Functor          | [Functor][h_functor]                     |
+| Contravariant                  | [Contravariant][h_contravariant]         |
+| Invariant                      | [Invariant][h_invariant]                 |
+| Bicovariant, or Bifunctor      | [Bifunctor][h_bifunctor]                 |
+| Profunctor                     | [Profunctor][h_profunctor]               |
 | Foldable                       | [Foldable][h_foldable]                   |
 | Traversable                    | [Traversable][h_traversable]             |
 | BaseFunctor                    | [`makeBaseFunctor`][recursion_schemes]   |
@@ -76,9 +83,9 @@ Using the output
 
 A generated file exports, for a type List:
 
-- `mapList`, `reduceList` and `traverseList`, whichever you derived. They take
-  the value first. `traverseList` takes an Applicative and returns the
-  function: `traverseList(OptionApplicative)(xs, f)`.
+- `mapList`, `reduceList`, `foldRightList` and `traverseList`, whichever you
+  derived. They take the value first. `traverseList` takes an Applicative and
+  returns the function: `traverseList(OptionApplicative)(xs, f)`.
 - ListInstances, an object with a member for each class. Its methods are the
   same functions, and can also be called without the value, to get a
   function that waits for it: `ListInstances.Covariant.map(f)(xs)`.
@@ -130,7 +137,7 @@ hole, each field may be:
 | Effect's Option                         | `Option<A>`                               |
 | another of your generic types           | `Tree<NonEmptyList<A>>`                   |
 | a function without parameters           | `() => Stream<A>`                         |
-| a function result (Covariant only)      | `(r: R) => A`                             |
+| a function (not Foldable or Traversable) | `(r: R) => A`, `(a: A) => boolean`       |
 | the hole itself in a union, with [`@allow-unlawful`](#allow-unlawful) | `A \| null`, `value?: A` |
 
 These compose freely. The declaration itself may be:
@@ -176,12 +183,75 @@ a tag.
 export type Nested<A> = { leaf: A } | Nested<A>[] | null
 ```
 
-### Functions and intersections
+### Functions
 
 A function without parameters is left uncalled by `map`, which returns a new
 function. `reduce` and `traverse` call it; `traverse` hands back a function
-that returns what it found. A function with parameters can be mapped over
-when the hole is only in its result, and not folded or traversed.
+that returns what it found. A function with parameters cannot be folded or
+traversed, and which of the other classes it allows depends on where the
+hole is:
+
+| The hole is                       | Class         | Function                                  |
+|:--------------------------------- |:------------- |:----------------------------------------- |
+| only in results                   | Covariant     | `map(self, f: (a: A) => B)`               |
+| only in parameters                | Contravariant | `contramap(self, f: (b: B) => A)`         |
+| in both                           | Invariant     | `imap(self, to: (a: A) => B, from: (b: B) => A)` |
+
+```ts
+// @derive Contravariant
+export type Predicate<A> = { test: (a: A) => boolean }
+
+// @derive Invariant
+export type Codec<A> = { decode: (text: string) => A; encode: (value: A) => string }
+```
+
+```ts
+export function contramapPredicate<A, B>(self: Predicate<A>, f: (b: B) => A): Predicate<B> {
+  return { ...self, test: (a: B) => self.test(f(a)) }
+}
+
+export function imapCodec<A, B>(self: Codec<A>, to: (a: A) => B, from: (b: B) => A): Codec<B> {
+  return { ...self, decode: (text: string) => to(self.decode(text)), encode: (value: B) => self.encode(from(value)) }
+}
+```
+
+A parameter of a parameter is a result again, so a type that takes a
+callback, `{ subscribe: (listener: (value: A) => void) => void }`, is
+Covariant, as it is for GHC. A field of another type goes through that type's
+`map`, `contramap` or `imap`, whichever it has: a `Predicate<A>` in a field
+makes a type Contravariant, and one in a parameter makes it Covariant. Where
+the hole is in a parameter, every parameter of that function needs a plain
+name and a type, and that one may not be optional.
+[example/Functions.ts](example/Functions.ts) has one of each.
+
+### Two type parameters
+
+Bicovariant maps two parameters at once, and Profunctor is for a type that
+takes one in and gives the other out. Both are over the last two type
+parameters, unless `over A, B` names two others.
+
+```ts
+// @derive Profunctor
+export type Handler<Input, Output> = { name: string; run: (input: Input) => Output }
+
+// Generated:
+export function dimapHandler<Input, Output, C, D>(
+  self: Handler<Input, Output>,
+  f: (c: C) => Input,
+  g: (b: Output) => D
+): Handler<C, D> {
+  return mapHandler(contramapHandlerOverInput(self, f), g)
+}
+```
+
+`dimap` and `bimap` are the functions over one parameter each, one after the
+other, which the same file has as helpers. Profunctor declares a TypeLambda of
+its own, HandlerProfunctorTypeLambda, because its first parameter has to be
+in the slot `In`, where the one for Covariant has it in `Out1`. Bicovariant
+uses the one that Covariant has, when the two put the parameters in the same
+slots.
+
+### Intersections
 
 Every member of an intersection must be an object type, an interface or an
 alias of one. No property that mentions the hole may be in two members, and
@@ -243,14 +313,16 @@ effect-derive: Unknown directive "@derrive"; did you mean "@derive"?
 ```ts
 // @derive Functor, Foldable, Traversable
 // @derive Covariant over E as EitherLeft
+// @derive Bifunctor over E, A
 // @derive BaseFunctor, Recursive, Corecursive
 ```
 
-The syntax is `// @derive <Class>, ... [over <Param>] [as <Name>]`. The
-classes are Covariant, which may be written Functor, Foldable, Traversable,
-TypeLambda (the TypeLambda alone; the other three declare it too), and
-BaseFunctor, Recursive and Corecursive, which are described under
-[Recursion schemes](#recursion-schemes).
+The syntax is `// @derive <Class>, ... [over <Param>[, <Param>]] [as <Name>]`.
+The classes are Covariant, which may be written Functor, Contravariant,
+Invariant, Foldable, Traversable and TypeLambda (the TypeLambda alone; the
+others declare it too); Bicovariant, which may be written Bifunctor, and
+Profunctor, over two parameters; and BaseFunctor, Recursive and Corecursive,
+which are described under [Recursion schemes](#recursion-schemes).
 
 The hole is the last type parameter, as in Haskell, unless `over` names
 another. The first hole you derive for a type takes the type's name: List
@@ -264,7 +336,9 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 ```
 
 This exports `mapThese` and TheseInstances, over `B`, and `mapTheseLeft` and
-TheseLeftInstances, over `A`.
+TheseLeftInstances, over `A`. A class over two parameters is kept with the
+instances over the second: `// @derive Bifunctor` adds `bimapThese` and
+`TheseInstances.Bicovariant`.
 
 ### @instance
 
@@ -280,9 +354,11 @@ export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 
 The syntax is `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
 one class per line. A relative module is resolved from the annotated file.
-The export may be a dotted path into an exported object, such as
+The class is one of Covariant, Contravariant, Invariant, Foldable and
+Traversable. The export may be a dotted path into an exported object, such as
 `"./List.derived.ts#ListInstances.Covariant"`, and must have the class's
-method (`map`, `reduce` or `traverse`). An `@instance` directive applies to
+methods; `make` in `typeclass/Foldable` gives a Foldable its `foldRight` when
+it is given `reduce` alone. An `@instance` directive applies to
 every derivation in its file, and takes precedence over everything else the
 tool would use for that type. [example/Box.ts](example/Box.ts) has such
 instances written out.
@@ -350,13 +426,11 @@ export type Expr<A> =
 ```
 
 the first line derives without complaint: an `Expr<A>` is never `undefined`,
-so `else?: Expr<A>` is a lawful position, and the instances of Expr are
-lawful. It is the base functor of the second line that has the problem. In
-`ExprF<A, X>` the child is `else?: X`, and `X` can be anything. The directive
-accepts it, and the result is right whenever the `X` you use cannot be
-`undefined`. In a fold, `X` is the result type: a `foldExpr` to `number` or
-to `string` is fine, while one whose algebra can return `undefined` will see
-a missing `else` where a child returned it.
+so `else?: Expr<A>` is a lawful position. The base functor of the second
+line needs the directive: in `ExprF<A, X>` the child is `else?: X`, and `X`
+can be anything. In a fold, `X` is the result type, so a `foldExpr` to
+`number` is fine, while one whose algebra can return `undefined` will see a
+missing `else` where a child returned it.
 
 `--allow-unlawful` on the command line does the same for every type of a
 run. [example/Field.ts](example/Field.ts) is the type above, and
@@ -371,7 +445,7 @@ why, with the file, line and column. It goes on to the other types and
 files, reports every error it found, writes nothing, and exits with status 1.
 The ones you are most likely to meet:
 
-**The hole in a function parameter.**
+**The hole where the class cannot have it.**
 
 ```ts
 // @derive Functor
@@ -379,17 +453,15 @@ export type Predicate<A> = { test: (a: A) => boolean }
 ```
 
 ```
-effect-derive: A occurs in a function parameter (a contravariant position); no Covariant, Foldable or Traversable instance exists
+effect-derive: Field "test": A occurs in a contravariant position (a function parameter, or a type that consumes it), so Predicate has no Covariant instance over it; derive Contravariant instead
     at src/Predicate.ts:2:37
 ```
 
 A function `A => B` cannot turn a test on `A` into a test on `B`; that takes
-a function the other way. No instance exists, so there is nothing to opt in
-to.
-
-A function that takes parameters and returns the hole, `run: (input: string)
-=> A`, can be mapped and not folded or traversed; derive Functor alone for
-such a type.
+a function the other way, which is what `contramap` is given. The message
+names the class that the type does have. Foldable and Traversable have no
+such alternative: a type with the hole in a function that takes parameters
+is neither.
 
 **Union members that cannot be told apart.**
 
@@ -415,6 +487,42 @@ effect-derive: No Covariant instance is known for WeakSet. Supply one with:
 
 An error about a base functor is in terms of the type as you wrote it
 (`In the base functor of Expr, field "else": ...`), and points at the field.
+
+Folding
+-------
+
+Foldable has two folds. `reduce` is the strict one from the left: it visits
+every element. `foldRight` is Haskell's `foldr`: the function gets an element
+and a function `rest` that folds what follows, and nothing that follows is
+looked at unless it calls `rest`.
+
+```ts
+export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Nil":
+      return b()
+    case "Cons":
+      return f(self.head, () => foldRightList(self.tail, b, f))
+  }
+}
+```
+
+So a fold can stop early, and can work on a structure that has no end. An
+`f` that calls `rest` before it returns recurses on the call stack, once for
+each element, as in Haskell; use `reduce` to fold everything.
+`typeclass/Foldable` has functions built on `foldRight` that do not:
+`toIterable`, for a `for` loop that may `break`, and `find`, `some`, `every`
+and `head`. They go from one element to the next without growing the stack,
+so they work on a long List, where `reduceList` overflows, and on an infinite
+Stream. It also has `toArray` and `foldMap`, which use `reduce`.
+
+```ts
+import { find, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+
+const firstNegative = foldRightList(xs, () => undefined, (n, rest) => (n < 0 ? n : rest()))
+find(ListInstances.Foldable)(xs, n => n < 0) // the same
+for (const n of toIterable(StreamInstances.Foldable)(naturals)) if (n > 10) break
+```
 
 Traversing with promises and effects
 ------------------------------------
@@ -577,7 +685,7 @@ const factorial = hylo(ListFInstances.Covariant)(
 ```
 
 `data/Cofree` and `data/Free` are the types that `histo` and `futu` hand to
-their steps. `typeclass/Foldable` also has `toArray` and `foldMap`.
+their steps.
 
 ### Folds and unfolds with effects
 
@@ -628,13 +736,14 @@ A recursive position behind a function without parameters makes a structure
 lazy, and possibly infinite:
 
 ```ts
-// @derive Functor
+// @derive Functor, Foldable
 // @derive BaseFunctor, Recursive, Corecursive
 export type Stream<A> = { head: A; tail: () => Stream<A> }
 ```
 
 `mapStream` and `unfoldStream` do no work until a tail is called, so they
 work on an infinite stream, and walking the result does not grow the stack.
+`foldRightStream` calls a tail only when its function asks for the rest.
 `reduce`, `traverse` and a fold with a strict result visit everything and do
 not terminate on one; a fold is lazy when its result is itself a function.
 See [example/Stream.ts](example/Stream.ts).
@@ -700,9 +809,11 @@ write by hand as well.
   methods gone. Classes are opaque to the tool; give one its own instances
   with `@instance`.
 - **Getters** are read once and their value copied, like any property.
-- **`this`.** A mapped function field is called on its own, not as a method
-  of its object, so a function that reads `this` throws. Use functions that
-  close over what they need.
+- **`this`.** A mapped function field calls the original as a method of the
+  object that was mapped, except in a union or an optional property, where
+  it is called on its own. Use functions that close over what they need.
+- **Arguments.** A mapped function passes on the parameters that its type
+  declares, and no others.
 - **Identity.** A variant that contains the hole is always a new object:
   `map(x, a => a)` is equal to `x`, not identical to it. A value that occurs
   twice in a structure is mapped twice, into two results.
@@ -717,10 +828,9 @@ write by hand as well.
 And these are limits of the tool:
 
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
-  is by GHC, and so is a hole in a function parameter: there is no
-  Contravariant, Invariant or Profunctor yet.
-- Effect's TypeLambda encoding leaves room for three type parameters, and
-  for two on a type with a base functor.
+  is by GHC.
+- Effect's TypeLambda encoding leaves room for three type parameters, for
+  four on a Profunctor, and for two on a type with a base functor.
 - Mapped types, conditional types, the utility types built from them
   (`Partial`, `Pick`), optional tuple elements, template literal
   discriminators and unions inside intersections are not understood where
@@ -757,6 +867,10 @@ folds over them follow Edward Kmett's [recursion-schemes][recursion_schemes].
 [h_functor]: https://hackage.haskell.org/package/base/docs/Data-Functor.html
 [h_foldable]: https://hackage.haskell.org/package/base/docs/Data-Foldable.html
 [h_traversable]: https://hackage.haskell.org/package/base/docs/Data-Traversable.html
+[h_contravariant]: https://hackage.haskell.org/package/base/docs/Data-Functor-Contravariant.html
+[h_invariant]: https://hackage.haskell.org/package/invariant/docs/Data-Functor-Invariant.html
+[h_bifunctor]: https://hackage.haskell.org/package/base/docs/Data-Bifunctor.html
+[h_profunctor]: https://hackage.haskell.org/package/profunctors/docs/Data-Profunctor.html
 [recursion_schemes]: https://hackage.haskell.org/package/recursion-schemes
 [ghc]: https://gitlab.haskell.org/ghc/ghc/-/wikis/commentary/compiler/derive-functor
 [hkt]: https://dev.to/effect/encoding-of-hkts-in-typescript-5c3

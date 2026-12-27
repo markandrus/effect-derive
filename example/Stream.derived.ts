@@ -15,7 +15,20 @@ export interface StreamTypeLambda extends TypeLambda {
 }
 
 export function mapStream<A, B>(self: Stream<A>, f: (a: A) => B): Stream<B> {
-  return { ...self, head: f(self.head), tail: (x2 => () => { const r1 = x2(); return mapStream(r1, f) })(self.tail) }
+  return { ...self, head: f(self.head), tail: () => mapStream(self.tail(), f) }
+}
+
+export function reduceStream<A, B>(self: Stream<A>, b: B, f: (b: B, a: A) => B): B {
+  b = f(b, self.head)
+  {
+    const r1 = self.tail()
+    b = reduceStream(r1, b, f)
+  }
+  return b
+}
+
+export function foldRightStream<A, B>(self: Stream<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.head, () => foldRightStream(self.tail(), b, f))
 }
 
 export type StreamF<A, X> = { head: A; tail: () => X }
@@ -25,7 +38,7 @@ export interface StreamFTypeLambda extends TypeLambda {
 }
 
 export function mapStreamF<A, X, B>(self: StreamF<A, X>, f: (a: X) => B): StreamF<A, B> {
-  return { ...self, tail: (x2 => () => { const r1 = x2(); return f(r1) })(self.tail) }
+  return { ...self, tail: () => f(self.tail()) }
 }
 
 export function reduceStreamF<A, X, B>(self: StreamF<A, X>, b: B, f: (b: B, a: X) => B): B {
@@ -34,6 +47,10 @@ export function reduceStreamF<A, X, B>(self: StreamF<A, X>, b: B, f: (b: B, a: X
     b = f(b, r1)
   }
   return b
+}
+
+export function foldRightStreamF<A, X, B>(self: StreamF<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  return f(self.tail(), b)
 }
 
 export function traverseStreamF<F extends TypeLambda>(F: Applicative<F>) {
@@ -65,11 +82,7 @@ export function mapLazyList<A, B>(self: LazyList<A>, f: (a: A) => B): LazyList<B
     case "Nil":
       return self
     case "Cons":
-      return {
-        ...self,
-        head: f(self.head),
-        tail: (x2 => () => { const r1 = x2(); return mapLazyList(r1, f) })(self.tail)
-      }
+      return { ...self, head: f(self.head), tail: () => mapLazyList(self.tail(), f) }
   }
 }
 
@@ -84,6 +97,15 @@ export function reduceLazyList<A, B>(self: LazyList<A>, b: B, f: (b: B, a: A) =>
         b = reduceLazyList(r1, b, f)
       }
       return b
+  }
+}
+
+export function foldRightLazyList<A, B>(self: LazyList<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Nil":
+      return b()
+    case "Cons":
+      return f(self.head, () => foldRightLazyList(self.tail(), b, f))
   }
 }
 
@@ -106,18 +128,19 @@ export function traverseLazyList<F extends TypeLambda>(F: Applicative<F>) {
 
 export const StreamFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<StreamFTypeLambda>(mapStreamF),
-  Foldable: /*#__PURE__*/ makeFoldable<StreamFTypeLambda>(reduceStreamF),
+  Foldable: /*#__PURE__*/ makeFoldable<StreamFTypeLambda>(reduceStreamF, foldRightStreamF),
   Traversable: /*#__PURE__*/ makeTraversable<StreamFTypeLambda>(traverseStreamF)
 }
 
 export const LazyListInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<LazyListTypeLambda>(mapLazyList),
-  Foldable: /*#__PURE__*/ makeFoldable<LazyListTypeLambda>(reduceLazyList),
+  Foldable: /*#__PURE__*/ makeFoldable<LazyListTypeLambda>(reduceLazyList, foldRightLazyList),
   Traversable: /*#__PURE__*/ makeTraversable<LazyListTypeLambda>(traverseLazyList)
 }
 
 export const StreamInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<StreamTypeLambda>(mapStream),
+  Foldable: /*#__PURE__*/ makeFoldable<StreamTypeLambda>(reduceStream, foldRightStream),
   Recursive: <A>(): Recursive<Stream<A>, StreamFTypeLambda, never, never, A> =>
     ({ F: StreamFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Stream<A>, StreamFTypeLambda, never, never, A> =>

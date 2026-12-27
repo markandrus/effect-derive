@@ -412,7 +412,7 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
 }
 
 /** The hole as the user wrote it: its name, or for a base functor the recursive reference it stands in for. */
-function holeName(hole: TypeParameterDeclaration): string {
+export function holeName(hole: TypeParameterDeclaration): string {
   return origins.get(hole.getSourceFile())?.recursion ?? hole.getName()
 }
 
@@ -555,10 +555,21 @@ export class Analyzer {
       if (node.getTypeParameters().length > 0) {
         throw new DeriveError('Generic function types are not supported', node)
       }
-      for (const param of node.getParameters()) {
-        if (mentions(param, ctx.hole)) {
+      const declared = node.getParameters()
+      const named = declared.every(
+        param => Node.isIdentifier(param.getNameNode()) && param.getName() !== 'this' && param.getTypeNode() != null
+      )
+      for (const param of declared) {
+        if (!mentions(param, ctx.hole)) continue
+        if (!named) {
           throw new DeriveError(
-            `${holeName(ctx.hole)} occurs in a function parameter (a contravariant position); no Covariant, Foldable or Traversable instance exists`,
+            `${holeName(ctx.hole)} occurs in a parameter of a function whose parameters cannot be written out again; give each of them a plain name and a type, and leave out "this"`,
+            param
+          )
+        }
+        if (param.hasQuestionToken()) {
+          throw new DeriveError(
+            `${holeName(ctx.hole)} occurs in an optional parameter; write it as "${param.getName()}: ${written(param.getTypeNodeOrThrow())} | undefined"`,
             param
           )
         }
@@ -566,7 +577,13 @@ export class Analyzer {
       return {
         kind: 'Fn',
         node,
-        thunk: node.getParameters().length === 0,
+        params: !named
+          ? null
+          : declared.map(param => {
+              const type = param.getTypeNodeOrThrow()
+              return { name: param.getName(), node: param, type, shape: this.shape(type, ctx) }
+            }),
+        thunk: declared.length === 0,
         ret: this.shape(node.getReturnTypeNodeOrThrow(), ctx)
       }
     }
@@ -575,7 +592,7 @@ export class Analyzer {
   }
 
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
-    if (isReferenceTo(node, ctx.hole)) return { kind: 'Hole' }
+    if (isReferenceTo(node, ctx.hole)) return { kind: 'Hole', node }
 
     const args = node.getTypeArguments()
     const indices = args.flatMap((arg, i) => (mentions(arg, ctx.hole) ? [i] : []))
@@ -755,7 +772,7 @@ export class Analyzer {
   private discriminate(node: TypeNode, all: Array<TypeNode>, ctx: Context): Shape {
     const members = all.filter(member => !isReferenceTo(member, ctx.hole))
     const bare = members.length < all.length
-    if (members.length === 0) return { kind: 'Hole' }
+    if (members.length === 0) return { kind: 'Hole', node: all[0] }
     const kinds = members.map(member => {
       const result = kindsOf(member, new Set())
       if (result == null) {
@@ -796,7 +813,7 @@ export class Analyzer {
     if (bare && !ctx.allowUnlawful) throw unlawful(node, kinds.flat() as Array<RuntimeKind>, ctx)
 
     let rest: Shape = { kind: 'Const' }
-    if (bare) rest = { kind: 'Hole' }
+    if (bare) rest = { kind: 'Hole', node: all.find(member => isReferenceTo(member, ctx.hole))! }
     else if (objects.some(member => mentions(member, ctx.hole))) {
       rest = objects.length === 1 ? this.shape(objects[0], ctx) : this.taggedUnion(node, objects, ctx)
     }

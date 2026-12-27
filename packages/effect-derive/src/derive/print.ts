@@ -1,11 +1,54 @@
-import type { EnumDeclaration, Node } from 'ts-morph'
+import { type EnumDeclaration, type Node, SyntaxKind } from 'ts-morph'
 
 import type { Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
-import { type DeriveError, Unsupported } from './analyze.ts'
+import { DeriveError, Unsupported, holeName, origins } from './analyze.ts'
 
-export type Class = 'Covariant' | 'Foldable' | 'Traversable'
+/** The functions that are generated for a type and one of its type parameters, and the class each is a method of. */
+export const classOf = {
+  map: 'Covariant',
+  contramap: 'Contravariant',
+  imap: 'Invariant',
+  reduce: 'Foldable',
+  foldRight: 'Foldable',
+  traverse: 'Traversable'
+} as const
 
-export const methods = { Covariant: 'map', Foldable: 'reduce', Traversable: 'traverse' } as const
+export type Method = keyof typeof classOf
+export type Class = (typeof classOf)[Method]
+
+export const methods = Object.keys(classOf) as Array<Method>
+
+/**
+ * Where the hole occurs in a type, as two bits: in positions that produce it, and in positions that consume it. A
+ * function parameter turns one into the other.
+ */
+export type Variance = number
+export const produced: Variance = 1
+export const consumed: Variance = 2
+
+export function flip(v: Variance): Variance {
+  return ((v & produced) << 1) | ((v & consumed) >> 1)
+}
+
+/**
+ * Which way a value is converted: `to` from the type as written to the type with the hole replaced, with the
+ * function from the hole, and `from` the other way, with the function into the hole.
+ */
+type Dir = 'to' | 'from'
+
+function opposite(dir: Dir): Dir {
+  return dir === 'to' ? 'from' : 'to'
+}
+
+/** The hole is where the function that the class at hand has cannot convert it. */
+export class Mismatch extends DeriveError {
+  readonly at: Node
+
+  constructor(reason: string, at: Node) {
+    super(reason, at)
+    this.at = at
+  }
+}
 
 /** What stands behind a referenced type. */
 export type Resolved =
@@ -36,8 +79,12 @@ export interface Context {
   /** The type at `node` with the type parameter the function is over replaced by `replacement`. */
   outText(node: Node, replacement: string): string
   resolve(cls: Class, target: Target, node: Node): Resolved
+  /** Where the hole occurs in a shape. */
+  variance(shape: Shape): Variance
+  /** How a referenced type varies in the parameter that carries the hole, or 0 when it does not say. */
+  through(target: Target): Variance
   /** Generate the function of another type, unless it exists already, and return its name. */
-  ensure(cls: Class, d: Derivation): string
+  ensure(method: Method, d: Derivation): string
   import(module: string, name: string, typeOnly?: boolean): void
   /** The module specifier of a module of this package's runtime, for example of `typeclass/Applicative`. */
   runtime(module: string): string
@@ -58,6 +105,25 @@ function key(name: string): string {
 function body(expr: string): string {
   return expr.startsWith('{') ? `(${expr})` : expr
 }
+
+/** The value of a function without parameters, given an expression for the function. */
+function force(fn: string): string {
+  return fn.startsWith('() => ') ? fn.slice('() => '.length) : `${fn}()`
+}
+
+/** A function without parameters that returns `expr`. */
+function thunk(expr: string): string {
+  const called = /^([A-Za-z_$][\w$]*)\(\)$/.exec(expr)
+  return called == null ? `() => ${body(expr)}` : called[1]
+}
+
+/** The shape is converted by an expression that mentions the value once, so the value need not have a name. */
+function once(shape: Shape): boolean {
+  return shape.kind === 'Const' || shape.kind === 'Hole' || shape.kind === 'App'
+}
+
+/** Names that a generated function uses itself, which a parameter of a function field may therefore not have. */
+const reserved = new Set(['self', 'f', 'to', 'from', 'b', 'F', 'go', 'args'])
 
 function indent(lines: Array<string>, by = '  '): Array<string> {
   return lines.map(line => by + line)
@@ -86,7 +152,7 @@ function returning(lines: Array<string>, b: string): Array<string> {
 const arrays = ['Array', 'ReadonlyArray']
 
 /**
- * Writes the function that maps, reduces or traverses one type, as three folds over its {@link Shape}: `map` and
+ * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `foldRight` and
  * `traverse` as one expression, `reduce` as statements that update an accumulator.
  */
 export class Printer {
@@ -102,6 +168,15 @@ export class Printer {
    * declared once, outside the function `go` that calls it at every node.
    */
   private readonly hoisted = new Map<string, string>()
+  /** The functions that convert the hole, by direction: `map` has one, `contramap` the other and `imap` both. */
+  private fns: { to?: string; from?: string } = {}
+  private readonly used = new Set<Dir>()
+  /** Property paths that a test around the code being written has narrowed, which a closure does not see. */
+  private readonly tested: Array<string> = []
+  /** Parameters of the function fields being written, innermost last. */
+  private readonly scope: Array<string> = []
+  /** Function expressions written so far, which need parentheses as a branch of a conditional. */
+  private readonly arrows = new Set<string>()
 
   constructor(ctx: Context) {
     this.ctx = ctx
@@ -132,20 +207,31 @@ export class Printer {
     return `Kind<${this.F}, ${this.R}, ${this.O}, ${this.E}, ${target}>`
   }
 
-  emit(cls: Class): string {
+  emit(method: Method): string {
     const { ctx, B } = this
     const { params, A, input, output } = this.types()
+    const convert = (...fns: Array<[Dir, string, string]>): string => {
+      this.fns = Object.fromEntries(fns)
+      const lines = this.root(ctx.d.shape, shape => [`return ${this.convert(shape, 'self', 'to') ?? 'self'}`])
+      // A parameter that is not used gets an underscore, for projects that compile with noUnusedParameters.
+      const args = fns.map(
+        ([dir, name, type]) => `${fns.length === 1 || this.used.has(dir) ? '' : '_'}${name}: ${type}`
+      )
+      return [
+        `function ${ctx.name}<${params}, ${B}>(self: ${input}, ${args.join(', ')}): ${output} {`,
+        ...indent(lines),
+        '}'
+      ].join('\n')
+    }
 
-    switch (cls) {
-      case 'Covariant': {
-        const lines = this.root(ctx.d.shape, shape => [`return ${this.map(shape, 'self') ?? 'self'}`])
-        return [
-          `function ${ctx.name}<${params}, ${B}>(self: ${input}, f: (a: ${A}) => ${B}): ${output} {`,
-          ...indent(lines),
-          '}'
-        ].join('\n')
-      }
-      case 'Foldable': {
+    switch (method) {
+      case 'map':
+        return convert(['to', 'f', `(a: ${A}) => ${B}`])
+      case 'contramap':
+        return convert(['from', 'f', `(b: ${B}) => ${A}`])
+      case 'imap':
+        return convert(['to', 'to', `(a: ${A}) => ${B}`], ['from', 'from', `(b: ${B}) => ${A}`])
+      case 'reduce': {
         const lines = this.root(ctx.d.shape, shape => returning(this.reduce(shape, 'self', 'b'), 'b'))
         return [
           `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: ${B}, f: (b: ${B}, a: ${A}) => ${B}): ${B} {`,
@@ -153,7 +239,15 @@ export class Printer {
           '}'
         ].join('\n')
       }
-      case 'Traversable': {
+      case 'foldRight': {
+        const lines = this.root(ctx.d.shape, shape => this.steps(shape))
+        return [
+          `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: () => ${B}, f: (a: ${A}, rest: () => ${B}) => ${B}): ${B} {`,
+          ...indent(lines),
+          '}'
+        ].join('\n')
+      }
+      case 'traverse': {
         ctx.import(ctx.runtime('typeclass/Applicative'), 'Applicative', true)
         ctx.import('effect/HKT', 'Kind', true)
         ctx.import('effect/HKT', 'TypeLambda', true)
@@ -178,13 +272,13 @@ export class Printer {
     return resolved.kind === 'instance' && resolved.builtin != null && arrays.includes(resolved.builtin)
   }
 
-  /** An expression for the function that maps, reduces or traverses through `target`. */
-  private callee(cls: Class, target: Target, node: Node): string {
-    const resolved = this.ctx.resolve(cls, target, node)
+  /** An expression for the function of `target` that does what `method` does. */
+  private callee(method: Method, target: Target, node: Node): string {
+    const resolved = this.ctx.resolve(classOf[method], target, node)
     switch (resolved.kind) {
       case 'instance': {
         const instance = resolved.expr()
-        if (cls !== 'Traversable') return `${instance}.${methods[cls]}`
+        if (method !== 'traverse') return `${instance}.${method}`
         // An instance for a key type that is a type parameter can only be written where that parameter is in scope.
         const generic = this.ctx.d.params.some(param => new RegExp(`\\b${param}\\b`).test(instance))
         if (resolved.builtin == null || generic) return `${instance}.traverse(F)`
@@ -194,9 +288,9 @@ export class Printer {
         return name
       }
       case 'local': {
-        const name = this.ctx.ensure(cls, resolved.d)
+        const name = this.ctx.ensure(method, resolved.d)
         // Inside the function `go` that `traverse` returns, that is how it calls itself.
-        if (cls === 'Traversable') return resolved.d === this.ctx.d ? 'go' : `${name}(F)`
+        if (method === 'traverse') return resolved.d === this.ctx.d ? 'go' : `${name}(F)`
         return name
       }
       case 'unknown':
@@ -209,7 +303,13 @@ export class Printer {
     if (shape.kind !== 'Union') return statements(shape)
     return [
       `switch (${access('self', shape.tag)}) {`,
-      ...shape.cases.flatMap(c => [...this.labels(shape, c.values), ...indent(statements(c.shape), '    ')]),
+      ...shape.cases.flatMap(c => {
+        const labels = this.labels(shape, c.values)
+        const lines = indent(statements(c.shape), '    ')
+        // Constants of one member are kept out of the scope that the members share.
+        if (!lines.some(line => line.startsWith('    const '))) return [...labels, ...lines]
+        return [...labels.slice(0, -1), `${labels[labels.length - 1]} {`, ...lines, '  }']
+      }),
       '}'
     ]
   }
@@ -239,9 +339,13 @@ export class Printer {
    * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
    * keeping the old value.
    */
-  private spread(shape: Extract<Shape, { kind: 'Struct' }>, x: string): string {
+  private spread(
+    shape: Extract<Shape, { kind: 'Struct' }>,
+    x: string,
+    type = (node: Node) => this.ctx.inText(node)
+  ): string {
     const rebuilt = shape.fields.flatMap(field => {
-      if (field.name == null) return [`keyof ${this.ctx.inText(field.node)}`]
+      if (field.name == null) return [`keyof ${type(field.node)}`]
       return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
     })
     return rebuilt.length === 0 ? x : `(${x} as Omit<typeof ${x}, ${rebuilt.join(' | ')}>)`
@@ -285,7 +389,11 @@ export class Printer {
    * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
    * needs to be told their types again.
    */
-  private elems(shape: Extract<Shape, { kind: 'Tuple' }>, x: string): Array<string> {
+  private elems(
+    shape: Extract<Shape, { kind: 'Tuple' }>,
+    x: string,
+    type = (node: Node) => this.ctx.inText(node)
+  ): Array<string> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
     return shape.elems.map((elem, i) => {
@@ -294,89 +402,205 @@ export class Printer {
         i === rest
           ? `${x}.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')})`
           : `${x}[${x}.length - ${n - i}]`
-      return `(${from} as ${this.ctx.inText(elem.node)})`
+      return `(${from} as ${type(elem.node)})`
     })
   }
 
-  // map ---------------------------------------------------------------------------------------------------------------
+  // map, contramap and imap -------------------------------------------------------------------------------------------
 
-  /** An expression for `x` with `f` applied at every hole, or `null` when `x` would be returned unchanged. */
-  private map(shape: Shape, x: string): string | null {
+  /** The type at `node` that a conversion in direction `dir` ends at, or the one it starts from. */
+  private side(node: Node, dir: Dir, end: boolean): string {
+    return (dir === 'to') === end ? this.outText(node) : this.ctx.inText(node)
+  }
+
+  /** The function that converts the hole in direction `dir`. The class at hand may not have it. */
+  private fn(dir: Dir, hole: Node): string {
+    const name = this.fns[dir]
+    if (name != null) {
+      this.used.add(dir)
+      return name
+    }
+    const { d } = this.ctx
+    const [position, missing, other] =
+      dir === 'to'
+        ? ['a covariant position', 'Contravariant', 'Covariant']
+        : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
+    const where = `${holeName(d.hole)} occurs in ${position}`
+    if (origins.has(hole.getSourceFile())) throw new Mismatch(`${where}; such a type has no base functor`, hole)
+    const field = hole.getFirstAncestorByKind(SyntaxKind.PropertySignature)
+    const instead = this.ctx.variance(d.shape) === (produced | consumed) ? 'Invariant' : other
+    throw new Mismatch(
+      `${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${d.typeName} has no ${missing} instance over it; derive ${instead} instead`,
+      hole
+    )
+  }
+
+  /** Whether the functions at hand convert every hole of `shape` in direction `dir`. */
+  private can(shape: Shape, dir: Dir): boolean {
+    const v = this.ctx.variance(shape)
+    const needs = dir === 'to' ? v : flip(v)
+    return ((needs & produced) === 0 || this.fns.to != null) && ((needs & consumed) === 0 || this.fns.from != null)
+  }
+
+  /** While `x` is narrowed by a test, write what the test guards. Closures written meanwhile do not rely on it. */
+  private testing<T>(x: string, guarded: () => T): T {
+    if (identifier.test(x)) return guarded()
+    this.tested.push(x)
+    try {
+      return guarded()
+    } finally {
+      this.tested.pop()
+    }
+  }
+
+  /** A function expression that calls `x`. Where a test has narrowed `x`, it is handed to a parameter first. */
+  private closure(x: string, write: (x: string) => string): string {
+    if (!this.tested.some(path => x.includes(path))) return write(x)
+    const v = this.ctx.local('x')
+    return `(${v} => ${write(v)})(${x})`
+  }
+
+  /** The name of a parameter of a function field: its own, unless something else in reach has that name. */
+  private param(name: string): string {
+    const free = !reserved.has(name) && !this.scope.includes(name) && !/\d$/.test(name)
+    return free && this.ctx.reserve(name, []) === name ? name : this.ctx.local(name.replace(/\d+$/, '') || 'x')
+  }
+
+  private branch(expr: string): string {
+    return this.arrows.has(expr) ? `(${expr})` : expr
+  }
+
+  /**
+   * An expression for `x` with every hole converted, or `null` when `x` would be returned unchanged. In direction
+   * `to`, `x` is of the type as written and the result has the hole replaced; `from` is the other way around. The
+   * parameters of a function are converted in the opposite direction to the function itself.
+   */
+  private convert(shape: Shape, x: string, dir: Dir): string | null {
     switch (shape.kind) {
       case 'Const':
         return null
 
       case 'Hole':
-        return `f(${x})`
+        return `${this.fn(dir, shape.node)}(${x})`
 
       case 'Struct': {
         const parts: Array<string> = []
         for (const field of shape.fields) {
           if (field.name == null) {
-            parts.push(`...${this.map(field.shape, x) ?? x}`)
+            parts.push(`...${this.convert(field.shape, x, dir) ?? x}`)
             continue
           }
           const fx = access(x, field.name)
-          const e = this.map(field.shape, fx)
-          if (e == null) continue
-          parts.push(
-            field.optional ? `...(${fx} === undefined ? {} : { ${key(field.name)}: ${e} })` : `${key(field.name)}: ${e}`
-          )
+          if (!field.optional) {
+            const e = this.convert(field.shape, fx, dir)
+            if (e != null) parts.push(`${key(field.name)}: ${e}`)
+            continue
+          }
+          const e = this.testing(fx, () => this.convert(field.shape, fx, dir))
+          if (e != null) parts.push(`...(${fx} === undefined ? {} : { ${key(field.name)}: ${e} })`)
         }
-        return parts.length === 0 ? null : `{ ...${this.spread(shape, x)}, ${parts.join(', ')} }`
+        if (parts.length === 0) return null
+        return `{ ...${this.spread(shape, x, node => this.side(node, dir, false))}, ${parts.join(', ')} }`
       }
 
       case 'Tuple': {
-        const xs = this.elems(shape, x)
-        const elems = shape.elems.map((elem, i) => this.map(elem.shape, xs[i]))
+        const xs = this.elems(shape, x, node => this.side(node, dir, false))
+        const elems = shape.elems.map((elem, i) => this.convert(elem.shape, xs[i], dir))
         if (elems.every(e => e == null)) return null
         const items = elems.map((e, i) => `${shape.elems[i].rest ? '...' : ''}${e ?? xs[i]}`)
-        return `([${items.join(', ')}] satisfies ${this.outText(shape.node)})`
+        return `([${items.join(', ')}] satisfies ${this.side(shape.node, dir, true)})`
       }
 
       case 'Choice': {
-        const rest = this.map(shape.rest, x)
-        const branches = shape.cases.map(c => this.map(c.shape, x))
+        const [rest, ...branches] = this.testing(x, () =>
+          [shape.rest, ...shape.cases.map(c => c.shape)].map(inner => this.convert(inner, x, dir))
+        )
         if (rest == null && branches.every(e => e == null)) return null
-        const same = this.same(shape, x, () => this.outText(shape.node))
-        const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? unchanged(same, c.kinds)} : `)
-        return `(${head.join('')}${rest ?? x})`
+        const same = this.same(shape, x, () => this.side(shape.node, dir, true))
+        const head = shape.cases.map(
+          (c, i) => `${this.is(x, c.kinds)} ? ${this.branch(branches[i] ?? unchanged(same, c.kinds))} : `
+        )
+        return `(${head.join('')}${this.branch(rest ?? x)})`
       }
 
       case 'Union': {
-        const branches = shape.cases.map(c => this.map(c.shape, x))
+        const branches = this.testing(x, () => shape.cases.map(c => this.convert(c.shape, x, dir)))
         if (branches.every(e => e == null)) return null
         return this.chain(
           x,
           shape,
-          branches.map(e => e ?? x)
+          branches.map(e => this.branch(e ?? x))
         )
       }
 
       case 'App': {
-        // Never `f` itself: `Array.prototype.map` would hand it the index too.
-        if (this.isArray('Covariant', shape.target, shape.node)) return `${x}.map(${this.mapper(shape.arg, true)})`
-        return `${this.callee('Covariant', shape.target, shape.node)}(${x}, ${this.mapper(shape.arg)})`
+        const { target, node, arg } = shape
+        switch (this.through(shape, dir)) {
+          case produced:
+            // Never `f` itself: `Array.prototype.map` would hand it the index too.
+            if (this.isArray('Covariant', target, node)) return `${x}.map(${this.mapper(arg, dir, true)})`
+            return `${this.callee('map', target, node)}(${x}, ${this.mapper(arg, dir)})`
+          case consumed:
+            return `${this.callee('contramap', target, node)}(${x}, ${this.mapper(arg, opposite(dir))})`
+          default:
+            return `${this.callee('imap', target, node)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
+        }
       }
 
-      case 'Fn': {
-        const r = this.ctx.local('r')
-        const e = this.map(shape.ret, r) ?? r
-        const params = shape.thunk ? '' : `...args: Parameters<${this.ctx.inText(shape.node)}>`
-        const call = shape.thunk ? '()' : '(...args)'
-        return this.narrowed(x, y => `(${params}) => { const ${r} = ${y}${call}; return ${e} }`)
-      }
+      case 'Fn':
+        return this.closure(x, y => {
+          if (shape.params == null) {
+            return this.returns(shape, `${y}(...args)`, dir, `...args: Parameters<${this.ctx.inText(shape.node)}>`)
+          }
+          const names = shape.params.map(param => this.param(param.name))
+          this.scope.push(...names)
+          const params = shape.params.map(({ node, type }, i) => {
+            const mark = `${node.isRestParameter() ? '...' : ''}${names[i]}${node.hasQuestionToken() ? '?' : ''}`
+            return `${mark}: ${this.side(type, dir, true)}`
+          })
+          const args = shape.params.map(({ node, shape: inner }, i) => {
+            const arg = this.convert(inner, names[i], opposite(dir)) ?? names[i]
+            return node.isRestParameter() ? `...${arg}` : arg
+          })
+          const fn = this.returns(shape, `${y}(${args.join(', ')})`, dir, params.join(', '))
+          this.scope.length -= names.length
+          return fn
+        })
     }
   }
 
+  /** The new function for a function field, given the call of the old one. */
+  private returns(shape: Extract<Shape, { kind: 'Fn' }>, call: string, dir: Dir, params: string): string {
+    const r = once(shape.ret) ? call : this.ctx.local('r')
+    const e = this.convert(shape.ret, r, dir) ?? r
+    const fn = `(${params}) => ${r === call ? body(e) : `{ const ${r} = ${call}; return ${e} }`}`
+    this.arrows.add(fn)
+    return fn
+  }
+
   /**
-   * The function to hand to another type's `map`: `f` itself, unless it has to be `wrapped`, or one that maps what
-   * that type is applied to.
+   * How to go through a referenced type: with its `map` when it produces what it is applied to, its `contramap` when
+   * it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing, it is whichever
+   * the functions at hand allow.
    */
-  private mapper(arg: Shape, wrapped = false): string {
-    if (arg.kind === 'Hole') return wrapped ? 'a => f(a)' : 'f'
+  private through(shape: Extract<Shape, { kind: 'App' }>, dir: Dir): Variance {
+    const v = this.ctx.through(shape.target)
+    if (v !== 0) return v
+    if (this.can(shape.arg, dir)) return produced
+    return this.can(shape.arg, opposite(dir)) ? consumed : produced | consumed
+  }
+
+  /**
+   * The function to hand to another type's `map`, `contramap` or `imap`: the one at hand itself, unless it has to
+   * be `wrapped`, or one that converts what that type is applied to.
+   */
+  private mapper(arg: Shape, dir: Dir, wrapped = false): string {
+    if (arg.kind === 'Hole') {
+      const fn = this.fn(dir, arg.node)
+      return wrapped ? `a => ${fn}(a)` : fn
+    }
     const v = this.ctx.local('x')
-    return `${v} => ${body(this.map(arg, v) ?? v)}`
+    return `${v} => ${body(this.convert(arg, v, dir) ?? v)}`
   }
 
   // reduce ------------------------------------------------------------------------------------------------------------
@@ -432,7 +656,7 @@ export class Printer {
           if (lines.length === 1) return [`for (const ${v} of ${x}) ${lines[0]}`]
           return lines.length === 0 ? [] : [`for (const ${v} of ${x}) {`, ...indent(lines), '}']
         }
-        const fn = this.callee('Foldable', shape.target, shape.node)
+        const fn = this.callee('reduce', shape.target, shape.node)
         const [first, ...rest] = this.reducer(shape.arg)
         return [`${b} = ${fn}(${x}, ${b}, ${first}`, ...rest].map((line, i, all) =>
           i === all.length - 1 ? `${line})` : line
@@ -440,7 +664,7 @@ export class Printer {
       }
 
       case 'Fn': {
-        if (!shape.thunk) throw this.needsArguments('Foldable', shape.node)
+        if (!shape.thunk) throw this.needsArguments('Foldable', shape)
         const r = this.ctx.local('r')
         const lines = this.reduce(shape.ret, r, b)
         return lines.length === 0 ? [] : ['{', ...indent([`const ${r} = ${x}()`, ...lines]), '}']
@@ -458,11 +682,140 @@ export class Printer {
     return [`(${b1}, ${x1}) => {`, ...indent(lines), '}']
   }
 
-  private needsArguments(cls: Class, node: Node): Unsupported {
-    return new Unsupported(
-      `${this.ctx.d.hole.getName()} occurs in the result of a function that takes parameters; ${cls} cannot be derived`,
-      node
-    )
+  private needsArguments(cls: Class, shape: Extract<Shape, { kind: 'Fn' }>): Unsupported {
+    const hole = holeName(this.ctx.d.hole)
+    const where = shape.params?.some(param => param.shape.kind !== 'Const')
+      ? 'a function parameter (a contravariant position)'
+      : 'the result of a function that takes parameters'
+    return new Unsupported(`${hole} occurs in ${where}; ${cls} cannot be derived`, shape.node)
+  }
+
+  // foldRight ---------------------------------------------------------------------------------------------------------
+
+  /**
+   * `rest` is written out where it is used. One that is not a name, and is used more than once, is given a name
+   * first, so that the generated code does not double with every optional field.
+   */
+  private shared(rest: string, write: (rest: string) => string | null): string | null {
+    if (identifier.test(rest)) return write(rest)
+    const k = this.ctx.local('rest')
+    const e = write(k)
+    if (e == null) return null
+    const uses = e.split(new RegExp(`\\b${k}\\b`))
+    if (uses.length === 1) return e
+    if (uses.length > 2) return `(${k} => ${e})(${rest})`
+    const called = uses[1].startsWith('()')
+    return `${uses[0]}${called ? force(rest) : rest}${called ? uses[1].slice(2) : uses[1]}`
+  }
+
+  /** The fields of an object, or the elements of a tuple, each as a fold that is given what folds those after it. */
+  private parts(
+    shape: Extract<Shape, { kind: 'Struct' | 'Tuple' }>,
+    x: string
+  ): Array<(rest: string) => string | null> {
+    if (shape.kind === 'Tuple') {
+      const xs = this.elems(shape, x)
+      return shape.elems.map((elem, i) => (rest: string) => this.right(elem.shape, xs[i], rest))
+    }
+    return shape.fields.map(field => (rest: string) => {
+      const fx = field.name == null ? x : access(x, field.name)
+      if (!field.optional) return this.right(field.shape, fx, rest)
+      return this.shared(rest, k => {
+        const e = this.narrowed(fx, y => this.right(field.shape, y, k))
+        return e == null ? null : `(${fx} === undefined ? ${force(k)} : ${e})`
+      })
+    })
+  }
+
+  /** Fold one part after the other, each with the fold of those after it as its `rest`. */
+  private sequence(parts: Array<(rest: string) => string | null>, rest: string): string | null {
+    let e: string | null = null
+    for (const part of parts.toReversed()) e = part(e == null ? rest : thunk(e)) ?? e
+    return e
+  }
+
+  /**
+   * The body of `foldRight`, for the type or for one member of its union. An object with a few fields is one nested
+   * expression, `f(x, () => f(y, b))`. With more of them, or where one may be absent and so needs what follows it
+   * twice, the folds get names instead, last field first.
+   */
+  private steps(shape: Shape): Array<string> {
+    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [`return ${this.right(shape, 'self', 'b') ?? 'b()'}`]
+    const inner = shape.kind === 'Struct' ? shape.fields : shape.elems.filter(elem => elem.shape.kind !== 'Const')
+    // The last one is followed by `b`, which has a name already.
+    const twice = inner
+      .slice(0, -1)
+      .some(
+        part => ('optional' in part && part.optional) || part.shape.kind === 'Choice' || part.shape.kind === 'Union'
+      )
+    if (inner.length <= 3 && !twice) return [`return ${this.sequence(this.parts(shape, 'self'), 'b') ?? 'b()'}`]
+
+    const lines: Array<string> = []
+    let rest = 'b'
+    let e: string | null = null
+    for (const part of this.parts(shape, 'self').toReversed()) {
+      if (e != null) {
+        rest = this.ctx.local('rest')
+        lines.push(`const ${rest} = () => ${body(e)}`)
+      }
+      e = part(rest)
+    }
+    return [...lines, `return ${e ?? force(rest)}`]
+  }
+
+  /**
+   * An expression for the lazy right fold of the holes in `x`, or `null` when it has none. `rest` is an expression
+   * for the function that folds what comes after `x`; nothing after a hole is looked at until `f` calls it.
+   */
+  private right(shape: Shape, x: string, rest: string): string | null {
+    switch (shape.kind) {
+      case 'Const':
+        return null
+
+      case 'Hole':
+        return `f(${x}, ${rest})`
+
+      case 'Struct':
+      case 'Tuple':
+        return this.sequence(this.parts(shape, x), rest)
+
+      case 'Choice':
+        return this.shared(rest, k => {
+          const [last, ...branches] = [shape.rest, ...shape.cases.map(c => c.shape)].map(inner =>
+            this.narrowed(x, y => this.right(inner, y, k))
+          )
+          if (last == null && branches.every(e => e == null)) return null
+          const head = shape.cases.map((c, i) => `${this.is(x, c.kinds)} ? ${branches[i] ?? force(k)} : `)
+          return `(${head.join('')}${last ?? force(k)})`
+        })
+
+      case 'Union':
+        return this.shared(rest, k => {
+          const branches = shape.cases.map(c => this.narrowed(x, y => this.right(c.shape, y, k)))
+          if (branches.every(e => e == null)) return null
+          return this.chain(
+            x,
+            shape,
+            branches.map(e => e ?? force(k))
+          )
+        })
+
+      case 'App': {
+        const fn = this.callee('foldRight', shape.target, shape.node)
+        if (shape.arg.kind === 'Hole') return `${fn}(${x}, ${rest}, f)`
+        const v = this.ctx.local('x')
+        const k = this.ctx.local('rest')
+        return `${fn}(${x}, ${rest}, (${v}, ${k}) => ${this.right(shape.arg, v, k) ?? force(k)})`
+      }
+
+      case 'Fn': {
+        if (!shape.thunk) throw this.needsArguments('Foldable', shape)
+        if (once(shape.ret)) return this.right(shape.ret, `${x}()`, rest)
+        const r = this.ctx.local('r')
+        const e = this.right(shape.ret, r, rest)
+        return e == null ? null : `(${r} => ${e})(${x}())`
+      }
+    }
   }
 
   // traverse ----------------------------------------------------------------------------------------------------------
@@ -581,13 +934,13 @@ export class Printer {
       }
 
       case 'App': {
-        const fn = this.callee('Traversable', shape.target, shape.node)
+        const fn = this.callee('traverse', shape.target, shape.node)
         const e = `${fn}(${x}, ${this.traverser(shape)})`
         return type == null ? e : `(${e} as ${this.kind(type)})`
       }
 
       case 'Fn': {
-        if (!shape.thunk) throw this.needsArguments('Traversable', shape.node)
+        if (!shape.thunk) throw this.needsArguments('Traversable', shape)
         const r = this.ctx.local('r')
         const e = this.traverse(shape.ret, r, null)
         if (e == null) return null

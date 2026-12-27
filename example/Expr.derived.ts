@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Expr } from "./Expr.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -47,6 +47,24 @@ export function reduceExpr<Ann, B>(self: Expr<Ann>, b: B, f: (b: B, a: Ann) => B
       b = f(b, self.ann)
       b = reduceExpr(self.value, b, f)
       return reduceExpr(self.body, b, f)
+  }
+}
+
+export function foldRightExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (a: Ann, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Lit":
+      return f(self.ann, b)
+    case "Var":
+      return f(self.ann, b)
+    case "Neg":
+      return f(self.ann, () => foldRightExpr(self.arg, b, f))
+    case "Add":
+      return f(
+        self.ann,
+        () => ReadonlyArrayFoldable.foldRight(self.args, b, (x1, rest2) => foldRightExpr(x1, rest2, f))
+      )
+    case "Let":
+      return f(self.ann, () => foldRightExpr(self.value, () => foldRightExpr(self.body, b, f), f))
   }
 }
 
@@ -117,6 +135,21 @@ export function reduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: X
   }
 }
 
+export function foldRightExprF<Ann, X, B>(self: ExprF<Ann, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Lit":
+      return b()
+    case "Var":
+      return b()
+    case "Neg":
+      return f(self.arg, b)
+    case "Add":
+      return ReadonlyArrayFoldable.foldRight(self.args, b, f)
+    case "Let":
+      return f(self.value, () => f(self.body, b))
+  }
+}
+
 export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<Ann, X, B, R, O, E>(
@@ -151,13 +184,13 @@ export function unfoldExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): 
 
 export const ExprFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ExprFTypeLambda>(mapExprF),
-  Foldable: /*#__PURE__*/ makeFoldable<ExprFTypeLambda>(reduceExprF),
+  Foldable: /*#__PURE__*/ makeFoldable<ExprFTypeLambda>(reduceExprF, foldRightExprF),
   Traversable: /*#__PURE__*/ makeTraversable<ExprFTypeLambda>(traverseExprF)
 }
 
 export const ExprInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ExprTypeLambda>(mapExpr),
-  Foldable: /*#__PURE__*/ makeFoldable<ExprTypeLambda>(reduceExpr),
+  Foldable: /*#__PURE__*/ makeFoldable<ExprTypeLambda>(reduceExpr, foldRightExpr),
   Traversable: /*#__PURE__*/ makeTraversable<ExprTypeLambda>(traverseExpr),
   Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> =>
     ({ F: ExprFInstances.Covariant, project: t => t }),

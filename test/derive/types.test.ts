@@ -101,7 +101,7 @@ export type Tree<A> = Branch<A> | { kind: 'leaf' }`)!
         derive(
           'interface Base<T> { test: (t: T) => boolean }\n// @derive Covariant\nexport interface Foo<A> extends Base<A> {}'
         ),
-      /A occurs in a function parameter[^\n]*\n {4}at \/Foo\.ts:3:1/
+      /A occurs in a contravariant position[^\n]*\n {4}at \/Foo\.ts:3:1/
     )
   })
 })

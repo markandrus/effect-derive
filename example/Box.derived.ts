@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import { type Box, BoxCovariant, BoxFoldable, BoxTraversable, type Crate } from "./Box.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -29,6 +29,14 @@ export function reduceCrate<A, B>(self: Crate<A>, b: B, f: (b: B, a: A) => B): B
   return b
 }
 
+export function foldRightCrate<A, B>(self: Crate<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return ReadonlyArrayFoldable.foldRight(
+    self.boxes,
+    () => (self.spare === null ? b() : BoxFoldable.foldRight(self.spare, b, f)),
+    (x3, rest4) => BoxFoldable.foldRight(x3, rest4, f)
+  )
+}
+
 export function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Crate<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Crate<B>> {
@@ -46,6 +54,6 @@ export function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
 
 export const CrateInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<CrateTypeLambda>(mapCrate),
-  Foldable: /*#__PURE__*/ makeFoldable<CrateTypeLambda>(reduceCrate),
+  Foldable: /*#__PURE__*/ makeFoldable<CrateTypeLambda>(reduceCrate, foldRightCrate),
   Traversable: /*#__PURE__*/ makeTraversable<CrateTypeLambda>(traverseCrate)
 }

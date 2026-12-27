@@ -28,6 +28,14 @@ export function reduceZipper<A, B>(self: Zipper<A>, b: B, f: (b: B, a: A) => B):
   return ListInstances.Foldable.reduce(self.after, b, f)
 }
 
+export function foldRightZipper<A, B>(self: Zipper<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return ListInstances.Foldable.foldRight(
+    self.before,
+    () => f(self.focus, () => ListInstances.Foldable.foldRight(self.after, b, f)),
+    f
+  )
+}
+
 export function traverseZipper<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Zipper<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Zipper<B>> {
     return F.map(
@@ -42,6 +50,6 @@ export function traverseZipper<F extends TypeLambda>(F: Applicative<F>) {
 
 export const ZipperInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ZipperTypeLambda>(mapZipper),
-  Foldable: /*#__PURE__*/ makeFoldable<ZipperTypeLambda>(reduceZipper),
+  Foldable: /*#__PURE__*/ makeFoldable<ZipperTypeLambda>(reduceZipper, foldRightZipper),
   Traversable: /*#__PURE__*/ makeTraversable<ZipperTypeLambda>(traverseZipper)
 }

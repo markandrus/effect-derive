@@ -85,48 +85,22 @@ through the monad's `flatMap`, so it needs something from the monad, such as
 the `chainRec` of fp-ts or the `tailRecM` of Cats, and a variant of the
 scheme that takes it.
 
-## A lazy fold
+## One pass for Bicovariant and Profunctor
 
-`reduce` is a strict left fold: it cannot stop early, and it does not
-terminate on an infinite structure such as Stream. Two candidates, undecided:
+`bimap` and `dimap` are derived as two functions over one parameter each,
+called one after the other, so the structure is rebuilt twice. One pass
+would need a Shape with two holes: Hole would say which, an App could carry
+both (`Both<A, B>`), and a referenced type would need an instance over two
+of its parameters, for which there is a class only when it produces both
+(Bicovariant) or consumes the first and produces the second (Profunctor).
 
-- An iterator. Derive `[Symbol.iterator]`-style generators, `function*
-  iterate(self)`, that yield each hole in order. Callers stop by breaking out
-  of the loop, `reduce` becomes a loop over it, and nothing recurses on the
-  call stack for a List. Generators have a cost per element, and nested
-  `yield*` is slow for deep trees.
-- A lazy right fold, `reduceRight(self, b: () => B, f: (a: A, b: () => B) => B)`,
-  as in Haskell's `foldr`. It composes like the other derived functions and
-  can stop early by not calling its second argument, but it recurses on the
-  call stack unless trampolined.
+## Iterators
 
-## Contravariant, Invariant and Profunctor
-
-The hole in a function parameter is rejected today. The same Shape, with a
-variance tracked through Fn, would support three more classes.
-
-- Contravariant, when the hole occurs only in parameters:
-  `type Predicate<A> = { test: (a: A) => boolean }`, with
-  `contramap(self, f: (b: B) => A): Predicate<B>`.
-- Invariant, when it occurs in both positions. A codec is the usual example:
-
-      type Codec<A> = { decode: (s: string) => A; encode: (a: A) => string }
-
-      function imapCodec<A, B>(self: Codec<A>, to: (a: A) => B, from: (b: B) => A): Codec<B> {
-        return { decode: s => to(self.decode(s)), encode: b => self.encode(from(b)) }
-      }
-
-  `imap` takes a function for each direction; every Covariant and every
-  Contravariant type is also Invariant.
-- Profunctor, for a type with two holes, one in parameters and one in
-  results: `type Fn<A, B> = { run: (a: A) => B }` with
-  `dimap(self, f: (c: C) => A, g: (b: B) => D): Fn<C, D>`. This is the first
-  class that derives over two parameters at once, so it also needs a way to
-  say so in `@derive` and a TypeLambda that uses two slots.
-
-Bicovariant, for two covariant holes, would be the same extension. It does
-not make `Map<A, A>` derivable: that is one hole in two arguments, not two
-holes.
+`toIterable` in `typeclass/Foldable` is built on `foldRight`, which allocates
+a function for each element. A derived generator, `function* iterate(self)`,
+would not, but nested `yield*` is slow for deep trees, and it would be one
+more function for every type. Not built; `foldRight` covers stopping early
+and infinite structures.
 
 ## Deriving Applicative and Monad
 
@@ -203,6 +177,8 @@ example with a directive on the type.
 ## Smaller things
 
 - Built-in instances for Effect's Either, Chunk and HashMap.
+- An optional parameter that mentions the hole (`(a?: A[]) => void`), which is rejected; it would be converted
+  like `a: A[] | undefined`.
 - An interface with an `extends` clause as a member of an intersection, and
   inheriting from a type of a package.
 - Discriminators that are template literal types (`` `item-${string}` ``): a

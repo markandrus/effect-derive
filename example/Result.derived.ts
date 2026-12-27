@@ -30,6 +30,15 @@ export function reduceResult<A, B>(self: Result<A>, b: B, f: (b: B, a: A) => B):
   }
 }
 
+export function foldRightResult<A, B>(self: Result<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.error) {
+    case null:
+      return f(self.data, b)
+    default:
+      return b()
+  }
+}
+
 export function traverseResult<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Result<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Result<B>> {
     switch (self.error) {
@@ -43,6 +52,6 @@ export function traverseResult<F extends TypeLambda>(F: Applicative<F>) {
 
 export const ResultInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ResultTypeLambda>(mapResult),
-  Foldable: /*#__PURE__*/ makeFoldable<ResultTypeLambda>(reduceResult),
+  Foldable: /*#__PURE__*/ makeFoldable<ResultTypeLambda>(reduceResult, foldRightResult),
   Traversable: /*#__PURE__*/ makeTraversable<ResultTypeLambda>(traverseResult)
 }

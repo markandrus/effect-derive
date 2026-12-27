@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Entity } from "./Entity.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -22,6 +22,10 @@ export function reduceEntity<A, B>(self: Entity<A>, b: B, f: (b: B, a: A) => B):
   return f(b, self.current)
 }
 
+export function foldRightEntity<A, B>(self: Entity<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return ReadonlyArrayFoldable.foldRight(self.history, () => f(self.current, b), f)
+}
+
 export function traverseEntity<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Entity<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Entity<B>> {
@@ -34,6 +38,6 @@ export function traverseEntity<F extends TypeLambda>(F: Applicative<F>) {
 
 export const EntityInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<EntityTypeLambda>(mapEntity),
-  Foldable: /*#__PURE__*/ makeFoldable<EntityTypeLambda>(reduceEntity),
+  Foldable: /*#__PURE__*/ makeFoldable<EntityTypeLambda>(reduceEntity, foldRightEntity),
   Traversable: /*#__PURE__*/ makeTraversable<EntityTypeLambda>(traverseEntity)
 }

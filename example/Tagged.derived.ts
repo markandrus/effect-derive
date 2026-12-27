@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { HasKey, Keyed, Tagged } from "./Tagged.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
@@ -24,6 +24,17 @@ export function reduceTagged<T extends string, A, B>(self: Tagged<T, A>, b: B, f
   b = f(b, self.value)
   for (const x1 of self.children) b = reduceTagged(x1, b, f)
   return b
+}
+
+export function foldRightTagged<T extends string, A, B>(
+  self: Tagged<T, A>,
+  b: () => B,
+  f: (a: A, rest: () => B) => B
+): B {
+  return f(
+    self.value,
+    () => ReadonlyArrayFoldable.foldRight(self.children, b, (x1, rest2) => foldRightTagged(x1, rest2, f))
+  )
 }
 
 export function traverseTagged<F extends TypeLambda>(F: Applicative<F>) {
@@ -52,6 +63,14 @@ export function mapTaggedF<T extends string, A, X, B>(self: TaggedF<T, A, X>, f:
 export function reduceTaggedF<T extends string, A, X, B>(self: TaggedF<T, A, X>, b: B, f: (b: B, a: X) => B): B {
   for (const a of self.children) b = f(b, a)
   return b
+}
+
+export function foldRightTaggedF<T extends string, A, X, B>(
+  self: TaggedF<T, A, X>,
+  b: () => B,
+  f: (a: X, rest: () => B) => B
+): B {
+  return ReadonlyArrayFoldable.foldRight(self.children, b, f)
 }
 
 export function traverseTaggedF<F extends TypeLambda>(F: Applicative<F>) {
@@ -91,6 +110,14 @@ export function reduceKeyed<K extends PropertyKey, T extends HasKey<K>, A, B>(
   return RecordFoldable<K>().reduce(self.byKey, b, f)
 }
 
+export function foldRightKeyed<K extends PropertyKey, T extends HasKey<K>, A, B>(
+  self: Keyed<K, T, A>,
+  b: () => B,
+  f: (a: A, rest: () => B) => B
+): B {
+  return RecordFoldable<K>().foldRight(self.byKey, b, f)
+}
+
 export function traverseKeyed<F extends TypeLambda>(F: Applicative<F>) {
   return function go<K extends PropertyKey, T extends HasKey<K>, A, B, R, O, E>(
     self: Keyed<K, T, A>,
@@ -102,19 +129,19 @@ export function traverseKeyed<F extends TypeLambda>(F: Applicative<F>) {
 
 export const TaggedFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TaggedFTypeLambda>(mapTaggedF),
-  Foldable: /*#__PURE__*/ makeFoldable<TaggedFTypeLambda>(reduceTaggedF),
+  Foldable: /*#__PURE__*/ makeFoldable<TaggedFTypeLambda>(reduceTaggedF, foldRightTaggedF),
   Traversable: /*#__PURE__*/ makeTraversable<TaggedFTypeLambda>(traverseTaggedF)
 }
 
 export const KeyedInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<KeyedTypeLambda>(mapKeyed),
-  Foldable: /*#__PURE__*/ makeFoldable<KeyedTypeLambda>(reduceKeyed),
+  Foldable: /*#__PURE__*/ makeFoldable<KeyedTypeLambda>(reduceKeyed, foldRightKeyed),
   Traversable: /*#__PURE__*/ makeTraversable<KeyedTypeLambda>(traverseKeyed)
 }
 
 export const TaggedInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TaggedTypeLambda>(mapTagged),
-  Foldable: /*#__PURE__*/ makeFoldable<TaggedTypeLambda>(reduceTagged),
+  Foldable: /*#__PURE__*/ makeFoldable<TaggedTypeLambda>(reduceTagged, foldRightTagged),
   Traversable: /*#__PURE__*/ makeTraversable<TaggedTypeLambda>(traverseTagged),
   Recursive: <T extends string, A>(): Recursive<Tagged<T, A>, TaggedFTypeLambda, never, T, A> =>
     ({ F: TaggedFInstances.Covariant, project: t => t }),

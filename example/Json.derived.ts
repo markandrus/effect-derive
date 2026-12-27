@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Json, Nested } from "./Json.ts"
-import { ArrayTraversable, isArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ArrayFoldable, ArrayTraversable, isArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
@@ -39,6 +39,16 @@ export function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B
     }
   }
   return b
+}
+
+export function foldRightJsonF<X, B>(self: JsonF<X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  return (self === null
+    ? b()
+    : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
+        ? b()
+        : isArray(self)
+        ? ArrayFoldable.foldRight(self, b, f)
+        : RecordFoldable<string>().foldRight(self, b, f)))
 }
 
 export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
@@ -82,6 +92,12 @@ export function reduceNested<A, B>(self: Nested<A>, b: B, f: (b: B, a: A) => B):
   return b
 }
 
+export function foldRightNested<A, B>(self: Nested<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return (self === null
+    ? b()
+    : (isArray(self) ? ArrayFoldable.foldRight(self, b, (x1, rest2) => foldRightNested(x1, rest2, f)) : f(self.leaf, b)))
+}
+
 export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArray = ArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Nested<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Nested<B>> {
@@ -95,13 +111,13 @@ export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
 
 export const JsonFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<JsonFTypeLambda>(mapJsonF),
-  Foldable: /*#__PURE__*/ makeFoldable<JsonFTypeLambda>(reduceJsonF),
+  Foldable: /*#__PURE__*/ makeFoldable<JsonFTypeLambda>(reduceJsonF, foldRightJsonF),
   Traversable: /*#__PURE__*/ makeTraversable<JsonFTypeLambda>(traverseJsonF)
 }
 
 export const NestedInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<NestedTypeLambda>(mapNested),
-  Foldable: /*#__PURE__*/ makeFoldable<NestedTypeLambda>(reduceNested),
+  Foldable: /*#__PURE__*/ makeFoldable<NestedTypeLambda>(reduceNested, foldRightNested),
   Traversable: /*#__PURE__*/ makeTraversable<NestedTypeLambda>(traverseNested)
 }
 

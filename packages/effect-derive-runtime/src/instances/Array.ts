@@ -20,6 +20,11 @@ const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => 
   return b
 }
 
+const foldRight = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (a: A, rest: () => B) => B): B => {
+  const from = (i: number): B => (i < self.length ? f(self[i], () => from(i + 1)) : b())
+  return from(0)
+}
+
 /** A list that grows at its end and shares everything before it: what `traverse` collects results in. */
 type Snoc<B> = readonly [Snoc<B>, B] | null
 
@@ -40,12 +45,15 @@ const traverse =
   }
 
 export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(map)
-export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduce)
+export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduce, foldRight)
 export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverse)
 
 // ReadonlyArray uses Effect's own TypeLambda, so these work wherever an instance for it is expected.
 export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> = makeCovariant<ReadonlyArrayTypeLambda>(map)
-export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFoldable<ReadonlyArrayTypeLambda>(reduce)
+export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFoldable<ReadonlyArrayTypeLambda>(
+  reduce,
+  foldRight
+)
 export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> = makeTraversable<ReadonlyArrayTypeLambda>(
   traverse as <F extends TypeLambda>(
     F: Applicative<F>

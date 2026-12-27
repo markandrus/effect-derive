@@ -34,6 +34,12 @@ export function reduceField<A, B>(self: Field<A>, b: B, f: (b: B, a: A) => B): B
   return b
 }
 
+export function foldRightField<A, B>(self: Field<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  const rest3 = () => (typeof self.draft === "string" ? b() : f(self.draft, b))
+  const rest5 = () => (self.initial === undefined ? rest3() : f(self.initial, rest3))
+  return (self.value === undefined ? rest5() : f(self.value, rest5))
+}
+
 export function traverseField<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Field<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Field<B>> {
     return F.map(
@@ -62,6 +68,6 @@ export function traverseField<F extends TypeLambda>(F: Applicative<F>) {
 
 export const FieldInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<FieldTypeLambda>(mapField),
-  Foldable: /*#__PURE__*/ makeFoldable<FieldTypeLambda>(reduceField),
+  Foldable: /*#__PURE__*/ makeFoldable<FieldTypeLambda>(reduceField, foldRightField),
   Traversable: /*#__PURE__*/ makeTraversable<FieldTypeLambda>(traverseField)
 }

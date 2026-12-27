@@ -4,7 +4,7 @@ import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
 import { type Traversable, make as makeTraversable } from '../typeclass/Traversable.ts'
-import { ArrayTraversable } from './Array.ts'
+import { ArrayFoldable, ArrayTraversable } from './Array.ts'
 
 /**
  * A Map over its values. The key type is a parameter of the TypeLambda, so each instance is a function of it:
@@ -29,6 +29,10 @@ const reduce = <K, A, B>(self: ReadonlyMap<K, A>, b: B, f: (b: B, a: A) => B): B
   return b
 }
 
+// The values are copied first: an iterator can be stepped once, and `rest` may be called any number of times.
+const foldRight = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (a: A, rest: () => B) => B): B =>
+  ArrayFoldable.foldRight([...self.values()], b, f)
+
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Map<K, B>> => {
@@ -38,7 +42,7 @@ const traverse =
 
 // One instance serves every key type, and the readonly type as well: the functions above never look at either.
 const covariant = makeCovariant<MapTypeLambda>(map)
-const foldable = makeFoldable<MapTypeLambda>(reduce)
+const foldable = makeFoldable<MapTypeLambda>(reduce, foldRight)
 const traversable = makeTraversable<MapTypeLambda>(traverse)
 
 export const MapCovariant = <K>(): Covariant<MapTypeLambda<K>> => covariant as unknown as Covariant<MapTypeLambda<K>>

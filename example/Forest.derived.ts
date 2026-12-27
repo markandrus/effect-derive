@@ -25,6 +25,13 @@ export function reduceTree<A, B>(self: Tree<A>, b: B, f: (b: B, a: A) => B): B {
   return ListInstances.Foldable.reduce(self.children, b, (b1, x2) => reduceTree(x2, b1, f))
 }
 
+export function foldRightTree<A, B>(self: Tree<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(
+    self.label,
+    () => ListInstances.Foldable.foldRight(self.children, b, (x1, rest2) => foldRightTree(x1, rest2, f))
+  )
+}
+
 export function traverseTree<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Tree<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Tree<B>> {
     return F.map(
@@ -46,6 +53,10 @@ export function mapTreeF<A, X, B>(self: TreeF<A, X>, f: (a: X) => B): TreeF<A, B
 
 export function reduceTreeF<A, X, B>(self: TreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
   return ListInstances.Foldable.reduce(self.children, b, f)
+}
+
+export function foldRightTreeF<A, X, B>(self: TreeF<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  return ListInstances.Foldable.foldRight(self.children, b, f)
 }
 
 export function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
@@ -70,13 +81,13 @@ export function unfoldTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree
 
 export const TreeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TreeFTypeLambda>(mapTreeF),
-  Foldable: /*#__PURE__*/ makeFoldable<TreeFTypeLambda>(reduceTreeF),
+  Foldable: /*#__PURE__*/ makeFoldable<TreeFTypeLambda>(reduceTreeF, foldRightTreeF),
   Traversable: /*#__PURE__*/ makeTraversable<TreeFTypeLambda>(traverseTreeF)
 }
 
 export const TreeInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TreeTypeLambda>(mapTree),
-  Foldable: /*#__PURE__*/ makeFoldable<TreeTypeLambda>(reduceTree),
+  Foldable: /*#__PURE__*/ makeFoldable<TreeTypeLambda>(reduceTree, foldRightTree),
   Traversable: /*#__PURE__*/ makeTraversable<TreeTypeLambda>(traverseTree),
   Recursive: <A>(): Recursive<Tree<A>, TreeFTypeLambda, never, never, A> =>
     ({ F: TreeFInstances.Covariant, project: t => t }),

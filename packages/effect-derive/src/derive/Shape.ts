@@ -2,6 +2,7 @@ import type {
   EnumDeclaration,
   InterfaceDeclaration,
   Node,
+  ParameterDeclaration,
   TypeAliasDeclaration,
   TypeNode,
   TypeParameterDeclaration
@@ -9,9 +10,11 @@ import type {
 
 /**
  * The shape of a type with respect to one type parameter, the "hole". This is the only thing the code generators
- * look at: `map`, `reduce` and `traverse` are three folds over a Shape.
+ * look at: `map`, `reduce` and `traverse` are folds over a Shape.
  *
- * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types.
+ * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A Shape does not
+ * say whether the hole is produced or consumed: that follows from how many function parameters it is inside, which
+ * the generators count as they go (see "Polarity" in CONTRIBUTING.md).
  */
 export type Shape = Const | Hole | Struct | Tuple | Union | Choice | App | Fn
 
@@ -23,6 +26,7 @@ export interface Const {
 /** The hole itself. */
 export interface Hole {
   kind: 'Hole'
+  node: Node
 }
 
 /** An object type, or an intersection of object types; only fields that mention the hole are listed. */
@@ -94,13 +98,25 @@ export interface App {
   arg: Shape
 }
 
-/** A function whose parameters do not mention the hole and whose result does. */
+/** A function with the hole in its parameters, its result, or both. */
 export interface Fn {
   kind: 'Fn'
   node: TypeNode
+  /**
+   * The parameters, or `null` when they cannot be written out again one by one (a destructured one, say). None of
+   * them mentions the hole then, and the generated function passes its arguments on as they come.
+   */
+  params: Array<Param> | null
   /** It takes no parameters, so it can be called to fold or traverse its result. */
   thunk: boolean
   ret: Shape
+}
+
+export interface Param {
+  name: string
+  node: ParameterDeclaration
+  type: TypeNode
+  shape: Shape
 }
 
 /** The type constructor an {@link App} goes through, and which of its parameters carries the hole. */

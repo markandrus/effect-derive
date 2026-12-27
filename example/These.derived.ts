@@ -3,6 +3,7 @@
 
 import type { Both, That, These, This } from "./These.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { make as makeTraversable } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
@@ -47,6 +48,25 @@ export function reduceThese<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a: B)
       return reduceThat(self, b, f)
     case "Both":
       return reduceBoth(self, b, f)
+  }
+}
+
+function foldRightThat<B, B1>(self: That<B>, b: () => B1, f: (a: B, rest: () => B1) => B1): B1 {
+  return f(self.b, b)
+}
+
+function foldRightBoth<A, B, B1>(self: Both<A, B>, b: () => B1, f: (a: B, rest: () => B1) => B1): B1 {
+  return f(self.b, b)
+}
+
+export function foldRightThese<A, B, B1>(self: These<A, B>, b: () => B1, f: (a: B, rest: () => B1) => B1): B1 {
+  switch (self.type) {
+    case "This":
+      return b()
+    case "That":
+      return foldRightThat(self, b, f)
+    case "Both":
+      return foldRightBoth(self, b, f)
   }
 }
 
@@ -123,6 +143,25 @@ export function reduceTheseLeft<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a
   }
 }
 
+function foldRightThis<A, B>(self: This<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.a, b)
+}
+
+function foldRightBothOverA<A, B, B1>(self: Both<A, B>, b: () => B1, f: (a: A, rest: () => B1) => B1): B1 {
+  return f(self.a, b)
+}
+
+export function foldRightTheseLeft<A, B, B1>(self: These<A, B>, b: () => B1, f: (a: A, rest: () => B1) => B1): B1 {
+  switch (self.type) {
+    case "This":
+      return foldRightThis(self, b, f)
+    case "That":
+      return b()
+    case "Both":
+      return foldRightBothOverA(self, b, f)
+  }
+}
+
 function traverseThis<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: This<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, This<B>> {
     return F.map(f(self.a), (v1): This<B> => ({ ...self, a: v1 }))
@@ -154,14 +193,19 @@ export function traverseTheseLeft<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b: B) => D): These<C, D> {
+  return mapThese(mapTheseLeft(self, f), g)
+}
+
 export const TheseInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TheseTypeLambda>(mapThese),
-  Foldable: /*#__PURE__*/ makeFoldable<TheseTypeLambda>(reduceThese),
-  Traversable: /*#__PURE__*/ makeTraversable<TheseTypeLambda>(traverseThese)
+  Foldable: /*#__PURE__*/ makeFoldable<TheseTypeLambda>(reduceThese, foldRightThese),
+  Traversable: /*#__PURE__*/ makeTraversable<TheseTypeLambda>(traverseThese),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<TheseTypeLambda>(bimapThese)
 }
 
 export const TheseLeftInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TheseLeftTypeLambda>(mapTheseLeft),
-  Foldable: /*#__PURE__*/ makeFoldable<TheseLeftTypeLambda>(reduceTheseLeft),
+  Foldable: /*#__PURE__*/ makeFoldable<TheseLeftTypeLambda>(reduceTheseLeft, foldRightTheseLeft),
   Traversable: /*#__PURE__*/ makeTraversable<TheseLeftTypeLambda>(traverseTheseLeft)
 }

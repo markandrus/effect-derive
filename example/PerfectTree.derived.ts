@@ -33,6 +33,15 @@ export function reducePerfectTree<A, B>(self: PerfectTree<A>, b: B, f: (b: B, a:
   }
 }
 
+export function foldRightPerfectTree<A, B>(self: PerfectTree<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Leaf":
+      return f(self.value, b)
+    case "Succ":
+      return foldRightPerfectTree(self.next, b, (x1, rest2) => f(x1[0], () => f(x1[1], rest2)))
+  }
+}
+
 export function traversePerfectTree<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(
     self: PerfectTree<A>,
@@ -52,6 +61,6 @@ export function traversePerfectTree<F extends TypeLambda>(F: Applicative<F>) {
 
 export const PerfectTreeInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<PerfectTreeTypeLambda>(mapPerfectTree),
-  Foldable: /*#__PURE__*/ makeFoldable<PerfectTreeTypeLambda>(reducePerfectTree),
+  Foldable: /*#__PURE__*/ makeFoldable<PerfectTreeTypeLambda>(reducePerfectTree, foldRightPerfectTree),
   Traversable: /*#__PURE__*/ makeTraversable<PerfectTreeTypeLambda>(traversePerfectTree)
 }

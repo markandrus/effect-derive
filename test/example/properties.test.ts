@@ -420,12 +420,13 @@ describe('laws, on generated values', () => {
       for (let cur = stream; out.length < 6; cur = cur.tail()) out.push(cur.head)
       return out
     }
-    return checkLawsOn(StreamInstances, stream, take)
+    // Without its Foldable, which the laws would fold to the end of.
+    return checkLawsOn({ Covariant: StreamInstances.Covariant }, stream, take)
   })
 
   test('Reader, compared on what it returns for a few arguments', () => {
     const reader: fc.Arbitrary<Reader<unknown, number>> = fc.func(int).map(run => ({ run }))
-    const view = <A>(reader: Reader<unknown, A>): Array<A> => ['', 'a', 'b'].map(reader.run)
+    const view = <A>(reader: Reader<unknown, A>): Array<A> => ['', 'a', 'b'].map(r => reader.run(r))
     return checkLawsOn(ReaderInstances, reader, view)
   })
 
@@ -712,12 +713,12 @@ describe('class instances', () => {
 })
 
 describe('this in a function field', () => {
-  // A mapped function field is a new function that calls the original one on its own, not as a method of the object
-  // it came from. So `this` is undefined in it.
+  // A mapped function field is a new function that calls the original one as `self.run(...)`, so `this` is the
+  // object that was mapped. That does not hold for a field in a union or an optional one, which is called on its own.
   type Counter = Reader<number, number> & { base: number }
   const map = ReaderInstances.Covariant.map
 
-  test('is undefined once the field is mapped, so a function that reads it throws', () => {
+  test('is the object that was mapped, for a field that is read straight off it', () => {
     const counter: Counter = {
       base: 10,
       run(n) {
@@ -726,7 +727,7 @@ describe('this in a function field', () => {
     }
     assert.strictEqual(counter.run(1), 11)
     const mapped = map(counter, n => n * 2)
-    assert.throws(() => mapped.run(1), TypeError)
+    assert.strictEqual(mapped.run(1), 22)
   })
 
   test('does not matter to a function that closes over what it needs', () => {

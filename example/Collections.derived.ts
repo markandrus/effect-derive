@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Index, Pending, Seen } from "./Collections.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import {
   MapCovariant,
   MapFoldable,
@@ -39,6 +39,18 @@ export function reduceIndex<A, B>(self: Index<A>, b: B, f: (b: B, a: A) => B): B
   })
 }
 
+export function foldRightIndex<A, B>(self: Index<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return MapFoldable<string>().foldRight(
+    self.byId,
+    () => ReadonlyMapFoldable<number>().foldRight(
+      self.groups,
+      b,
+      (x1, rest2) => ReadonlyArrayFoldable.foldRight(x1, rest2, f)
+    ),
+    f
+  )
+}
+
 export function traverseIndex<F extends TypeLambda>(F: Applicative<F>) {
   const traverseMap = MapTraversable<string>().traverse(F)
   const traverseReadonlyMap = ReadonlyMapTraversable<number>().traverse(F)
@@ -63,6 +75,14 @@ export function reduceSeen<A, B>(self: Seen<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
+export function foldRightSeen<A, B>(self: Seen<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return SetFoldable.foldRight(
+    self.all,
+    () => (self.pinned === null ? b() : ReadonlySetFoldable.foldRight(self.pinned, b, f)),
+    f
+  )
+}
+
 export interface PendingTypeLambda extends TypeLambda {
   readonly type: Pending<this["Target"]>
 }
@@ -73,12 +93,12 @@ export function mapPending<A, B>(self: Pending<A>, f: (a: A) => B): Pending<B> {
 
 export const IndexInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<IndexTypeLambda>(mapIndex),
-  Foldable: /*#__PURE__*/ makeFoldable<IndexTypeLambda>(reduceIndex),
+  Foldable: /*#__PURE__*/ makeFoldable<IndexTypeLambda>(reduceIndex, foldRightIndex),
   Traversable: /*#__PURE__*/ makeTraversable<IndexTypeLambda>(traverseIndex)
 }
 
 export const SeenInstances = {
-  Foldable: /*#__PURE__*/ makeFoldable<SeenTypeLambda>(reduceSeen)
+  Foldable: /*#__PURE__*/ makeFoldable<SeenTypeLambda>(reduceSeen, foldRightSeen)
 }
 
 export const PendingInstances = {

@@ -4,7 +4,7 @@ import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
 import { type Traversable, make as makeTraversable } from '../typeclass/Traversable.ts'
-import { ArrayTraversable } from './Array.ts'
+import { ArrayFoldable, ArrayTraversable } from './Array.ts'
 
 /**
  * The key type is a parameter of the TypeLambda, so each instance is a function of it: `RecordCovariant<'a' | 'b'>()`.
@@ -34,6 +34,9 @@ const reduce = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B,
   return b
 }
 
+const foldRight = <K extends PropertyKey, A, B>(self: Record<K, A>, b: () => B, f: (a: A, rest: () => B) => B): B =>
+  ArrayFoldable.foldRight(keys(self), b, (k, rest) => f(self[k], rest))
+
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <K extends PropertyKey, A, R, O, E, B>(
@@ -54,7 +57,7 @@ const traverse =
 
 // One instance serves every key type: the functions above never look at it.
 const covariant = makeCovariant<RecordTypeLambda<PropertyKey>>(map)
-const foldable = makeFoldable<RecordTypeLambda<PropertyKey>>(reduce)
+const foldable = makeFoldable<RecordTypeLambda<PropertyKey>>(reduce, foldRight)
 const traversable = makeTraversable<RecordTypeLambda<PropertyKey>>(traverse)
 
 export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<RecordTypeLambda<K>> =>

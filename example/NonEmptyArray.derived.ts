@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { NonEmptyArray } from "./NonEmptyArray.ts"
-import { ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -23,6 +23,10 @@ export function reduceNonEmptyArray<A, B>(self: NonEmptyArray<A>, b: B, f: (b: B
   return b
 }
 
+export function foldRightNonEmptyArray<A, B>(self: NonEmptyArray<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self[0], () => ArrayFoldable.foldRight((self.slice(1) as A[]), b, f))
+}
+
 export function traverseNonEmptyArray<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArray = ArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(
@@ -38,6 +42,6 @@ export function traverseNonEmptyArray<F extends TypeLambda>(F: Applicative<F>) {
 
 export const NonEmptyArrayInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<NonEmptyArrayTypeLambda>(mapNonEmptyArray),
-  Foldable: /*#__PURE__*/ makeFoldable<NonEmptyArrayTypeLambda>(reduceNonEmptyArray),
+  Foldable: /*#__PURE__*/ makeFoldable<NonEmptyArrayTypeLambda>(reduceNonEmptyArray, foldRightNonEmptyArray),
   Traversable: /*#__PURE__*/ makeTraversable<NonEmptyArrayTypeLambda>(traverseNonEmptyArray)
 }

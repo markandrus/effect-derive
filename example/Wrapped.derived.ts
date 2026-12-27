@@ -52,6 +52,22 @@ export function reduceChain<A, B>(self: Chain<A>, b: B, f: (b: B, a: A) => B): B
   return OptionFoldable.reduce(self.other, b, (b5, x6) => reduceChain(x6, b5, f))
 }
 
+function foldRightSlot<X, B>(self: Slot<X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Empty":
+      return b()
+    case "Full":
+      return f(self.item, b)
+  }
+}
+
+export function foldRightChain<A, B>(self: Chain<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  const rest3 = () => OptionFoldable.foldRight(self.other, b, (x1, rest2) => foldRightChain(x1, rest2, f))
+  const rest6 = () => RecordFoldable<string>().foldRight(self.named, rest3, (x4, rest5) => foldRightChain(x4, rest5, f))
+  const rest9 = () => foldRightSlot(self.next, rest6, (x7, rest8) => foldRightChain(x7, rest8, f))
+  return f(self.value, rest9)
+}
+
 function traverseSlot<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: Slot<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Slot<B>> {
     switch (self.type) {
@@ -101,6 +117,14 @@ export function reduceChainF<A, X, B>(self: ChainF<A, X>, b: B, f: (b: B, a: X) 
   return OptionFoldable.reduce(self.other, b, f)
 }
 
+export function foldRightChainF<A, X, B>(self: ChainF<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  return foldRightSlot(
+    self.next,
+    () => RecordFoldable<string>().foldRight(self.named, () => OptionFoldable.foldRight(self.other, b, f), f),
+    f
+  )
+}
+
 export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseRecord = RecordTraversable<string>().traverse(F)
   const traverseOption = OptionTraversable.traverse(F)
@@ -125,13 +149,13 @@ export function unfoldChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Ch
 
 export const ChainFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ChainFTypeLambda>(mapChainF),
-  Foldable: /*#__PURE__*/ makeFoldable<ChainFTypeLambda>(reduceChainF),
+  Foldable: /*#__PURE__*/ makeFoldable<ChainFTypeLambda>(reduceChainF, foldRightChainF),
   Traversable: /*#__PURE__*/ makeTraversable<ChainFTypeLambda>(traverseChainF)
 }
 
 export const ChainInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ChainTypeLambda>(mapChain),
-  Foldable: /*#__PURE__*/ makeFoldable<ChainTypeLambda>(reduceChain),
+  Foldable: /*#__PURE__*/ makeFoldable<ChainTypeLambda>(reduceChain, foldRightChain),
   Traversable: /*#__PURE__*/ makeTraversable<ChainTypeLambda>(traverseChain),
   Recursive: <A>(): Recursive<Chain<A>, ChainFTypeLambda, never, never, A> =>
     ({ F: ChainFInstances.Covariant, project: t => t }),

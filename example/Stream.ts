@@ -1,8 +1,8 @@
 /**
- * An infinite stream. Its tail is a function without parameters, which `map` leaves uncalled; `reduce` and
- * `traverse` would call it for ever, so they are not derived here.
+ * An infinite stream. Its tail is a function without parameters, which `map` leaves uncalled, and which `foldRight`
+ * calls only when asked for the rest. `reduce` is derived with it and never returns; `traverse` is left out.
  */
-// @derive Covariant
+// @derive Covariant, Foldable
 // @derive BaseFunctor, Recursive, Corecursive
 export type Stream<A> = { head: A; tail: () => Stream<A> }
 

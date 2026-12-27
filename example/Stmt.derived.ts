@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Term } from "./Stmt.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -73,6 +73,35 @@ export function reduceTermF<X, B>(self: TermF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
+function foldRightTermF_Stmt<X, B>(self: TermF_Stmt<X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Let":
+      return f(self.value, b)
+    case "If":
+      return f(
+        self.test,
+        () => ReadonlyArrayFoldable.foldRight(self.then, b, (x1, rest2) => foldRightTermF_Stmt(x1, rest2, f))
+      )
+  }
+}
+
+export function foldRightTermF<X, B>(self: TermF<X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Num":
+      return b()
+    case "Var":
+      return b()
+    case "Add":
+      return f(self.left, () => f(self.right, b))
+    case "Do":
+      return ReadonlyArrayFoldable.foldRight(
+        self.body,
+        () => f(self.result, b),
+        (x1, rest2) => foldRightTermF_Stmt(x1, rest2, f)
+      )
+  }
+}
+
 function traverseTermF_Stmt<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<X, B, R, O, E>(
@@ -120,7 +149,7 @@ export function unfoldTerm<S>(seed: S, coalg: (seed: S) => TermF<S>): Term {
 
 export const TermFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TermFTypeLambda>(mapTermF),
-  Foldable: /*#__PURE__*/ makeFoldable<TermFTypeLambda>(reduceTermF),
+  Foldable: /*#__PURE__*/ makeFoldable<TermFTypeLambda>(reduceTermF, foldRightTermF),
   Traversable: /*#__PURE__*/ makeTraversable<TermFTypeLambda>(traverseTermF)
 }
 

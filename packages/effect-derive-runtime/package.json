@@ -60,6 +60,16 @@
       "types": "./lib/typeclass/Applicative.d.ts",
       "default": "./lib/typeclass/Applicative.js"
     },
+    "./typeclass/Bicovariant": {
+      "effect-derive-source": "./src/typeclass/Bicovariant.ts",
+      "types": "./lib/typeclass/Bicovariant.d.ts",
+      "default": "./lib/typeclass/Bicovariant.js"
+    },
+    "./typeclass/Contravariant": {
+      "effect-derive-source": "./src/typeclass/Contravariant.ts",
+      "types": "./lib/typeclass/Contravariant.d.ts",
+      "default": "./lib/typeclass/Contravariant.js"
+    },
     "./typeclass/Corecursive": {
       "effect-derive-source": "./src/typeclass/Corecursive.ts",
       "types": "./lib/typeclass/Corecursive.d.ts",
@@ -75,10 +85,20 @@
       "types": "./lib/typeclass/Foldable.d.ts",
       "default": "./lib/typeclass/Foldable.js"
     },
+    "./typeclass/Invariant": {
+      "effect-derive-source": "./src/typeclass/Invariant.ts",
+      "types": "./lib/typeclass/Invariant.d.ts",
+      "default": "./lib/typeclass/Invariant.js"
+    },
     "./typeclass/Monad": {
       "effect-derive-source": "./src/typeclass/Monad.ts",
       "types": "./lib/typeclass/Monad.d.ts",
       "default": "./lib/typeclass/Monad.js"
+    },
+    "./typeclass/Profunctor": {
+      "effect-derive-source": "./src/typeclass/Profunctor.ts",
+      "types": "./lib/typeclass/Profunctor.d.ts",
+      "default": "./lib/typeclass/Profunctor.js"
     },
     "./typeclass/Recursive": {
       "effect-derive-source": "./src/typeclass/Recursive.ts",

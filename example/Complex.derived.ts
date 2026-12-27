@@ -2,7 +2,13 @@
 /* eslint-disable */
 
 import type { Complex, Labelled, Meta, Reader } from "./Complex.ts"
-import { ArrayTraversable, isArray, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import {
+  ArrayFoldable,
+  ArrayTraversable,
+  isArray,
+  ReadonlyArrayFoldable,
+  ReadonlyArrayTraversable
+} from "@markandrus/effect-derive-runtime/instances/Array"
 import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
@@ -116,6 +122,53 @@ export function reduceComplex<A, B>(self: Complex<A>, b: B, f: (b: B, a: A) => B
   b = reduceLabelled(self.intersection, b, f)
   b = f(b, self.intersection.extra)
   return f(b, self["quoted-name"])
+}
+
+export function foldRightLabelled<A, B>(self: Labelled<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.value, b)
+}
+
+export function foldRightComplex<A, B>(self: Complex<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  const rest1 = () => f(self["quoted-name"], b)
+  const rest2 = () => foldRightLabelled(self.intersection, () => f(self.intersection.extra, rest1), f)
+  const rest6 = () => (typeof self.structural === "string"
+    ? rest2()
+    : isArray(self.structural)
+    ? ArrayFoldable.foldRight(self.structural, rest2, f)
+    : f(self.structural.boxed, rest2))
+  const rest9 = () => ((self.maybeNested === null || self.maybeNested === undefined)
+    ? rest6()
+    : f(self.maybeNested.inner, rest6))
+  const rest14 = () => (self.inline.kind === "one"
+    ? (x10 => f(
+        x10.value,
+        () => (x10.fallback === undefined ? rest9() : ArrayFoldable.foldRight(x10.fallback, rest9, f))
+      ))(self.inline)
+    : self.inline.kind === "many"
+    ? ArrayFoldable.foldRight(self.inline.values, rest9, f)
+    : rest9())
+  const rest15 = () => OptionFoldable.foldRight(self.option, rest14, f)
+  const rest16 = () => RecordFoldable<string>().foldRight(self.index, rest15, f)
+  const rest17 = () => RecordFoldable<'x' | 'y'>().foldRight(self.axes, rest16, f)
+  const rest18 = () => RecordFoldable<string>().foldRight(self.dictionary, rest17, f)
+  const rest21 = () => ReadonlyArrayFoldable.foldRight(
+    self.matrix,
+    rest18,
+    (x19, rest20) => ReadonlyArrayFoldable.foldRight(x19, rest20, f)
+  )
+  const rest22 = () => ArrayFoldable.foldRight(self.list, rest21, f)
+  const rest23 = () => f(self.nested.deep.deeper, rest22)
+  const rest25 = () => (self.optional === undefined ? rest23() : ArrayFoldable.foldRight(self.optional, rest23, f))
+  const rest28 = () => (self.nullable === null ? rest25() : ArrayFoldable.foldRight(self.nullable, rest25, f))
+  const rest29 = () => ArrayFoldable.foldRight(
+    (self.variadic.slice(1, -1) as A[]),
+    () => f((self.variadic[self.variadic.length - 1] as A), rest28),
+    f
+  )
+  const rest30 = () => f(self.nonEmpty[0], () => ArrayFoldable.foldRight((self.nonEmpty.slice(1) as A[]), rest29, f))
+  const rest31 = () => f(self.labelled[1], rest30)
+  const rest32 = () => f(self.pair[0], () => f(self.pair[1], rest31))
+  return f(self.plain, rest32)
 }
 
 export function traverseLabelled<F extends TypeLambda>(F: Applicative<F>) {
@@ -316,10 +369,7 @@ export interface ReaderTypeLambda extends TypeLambda {
 }
 
 export function mapReader<R, A, B>(self: Reader<R, A>, f: (a: A) => B): Reader<R, B> {
-  return {
-    ...self,
-    run: (x2 => (...args: Parameters<(r: R) => A>) => { const r1 = x2(...args); return f(r1) })(self.run)
-  }
+  return { ...self, run: (r: R) => f(self.run(r)) }
 }
 
 export interface LabelledTypeLambda extends TypeLambda {
@@ -328,7 +378,7 @@ export interface LabelledTypeLambda extends TypeLambda {
 
 export const ComplexInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ComplexTypeLambda>(mapComplex),
-  Foldable: /*#__PURE__*/ makeFoldable<ComplexTypeLambda>(reduceComplex),
+  Foldable: /*#__PURE__*/ makeFoldable<ComplexTypeLambda>(reduceComplex, foldRightComplex),
   Traversable: /*#__PURE__*/ makeTraversable<ComplexTypeLambda>(traverseComplex)
 }
 
@@ -338,6 +388,6 @@ export const ReaderInstances = {
 
 export const LabelledInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<LabelledTypeLambda>(mapLabelled),
-  Foldable: /*#__PURE__*/ makeFoldable<LabelledTypeLambda>(reduceLabelled),
+  Foldable: /*#__PURE__*/ makeFoldable<LabelledTypeLambda>(reduceLabelled, foldRightLabelled),
   Traversable: /*#__PURE__*/ makeTraversable<LabelledTypeLambda>(traverseLabelled)
 }

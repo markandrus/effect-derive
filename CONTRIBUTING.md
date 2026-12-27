@@ -81,8 +81,9 @@ A source file goes through these steps, each a file in
 4. `emit.ts`, the back end, names the functions, resolves the types a shape
    refers to, and declares TypeLambdas, the exported instance objects, base
    functors and the `fold` and `unfold` of a type.
-5. `print.ts` writes the body of each `map`, `reduce` and
-   `traverse` from a Shape, as plain recursive code.
+5. `print.ts` writes the body of each function from a Shape, as plain
+   recursive code: `map`, `contramap` and `imap` (one fold, `convert`),
+   `reduce`, `foldRight` and `traverse`.
 6. `Out.ts` collects the imports and declarations of one output file,
    checks that no two names clash, and renders the file; `layout.ts` then
    breaks the lines that are longer than 120
@@ -104,7 +105,7 @@ start reading. A Shape says how the hole occurs in a type:
 | Union   | object types told apart by a property: a literal, a member of an enum, or `null` in all but one |
 | Choice  | a union told apart by `typeof`, `Array.isArray`, `null`, `undefined` |
 | App     | another type constructor applied to something with the hole          |
-| Fn      | a function with the hole in its result only                          |
+| Fn      | a function with the hole in its parameters, its result, or both      |
 
 Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
 Each of its cases is recognised by a runtime test; `rest` is the one member
@@ -120,14 +121,55 @@ next to the hole is cast to the output type (`Printer.unchanged`), because
 TypeScript narrows the hole too (`A & string`), which a literal type does not
 accept.
 
+## Polarity
+
+A Shape says where the hole is, not whether it is produced or consumed
+there. The analyzer does not track that: it analyses a parameter of a
+function type exactly as it does the result, and Fn lists both. Polarity is
+a property of a walk over the Shape, and there are two such walks.
+
+`Emitter.variance` computes it, as two bits: the hole occurs in positions
+that produce it, in positions that consume it, both or neither. Hole is
+"produced"; Fn swaps the bits of its parameters; App passes on the bits of
+its argument, swapped when the type it goes through consumes its parameter,
+and in both places when it does both. How a referenced type varies
+(`Emitter.through`) is what its `@instance` directives say, and otherwise the
+variance of its own Shape. Since a type can refer to itself inside a
+parameter (`type T<A> = { f: (t: T<A>) => A }`), `varianceOf` is a least
+fixed point: every type starts at "neither" and is looked at again until
+nothing changes.
+
+`Printer.convert` writes `map`, `contramap` and `imap` as one fold with a
+direction. Going `to`, a value of the type as written becomes one with the
+hole replaced, and the hole itself is converted by the function from the hole
+(`f` in `map`, `to` in `imap`). Going `from` is the reverse, with the
+function into the hole (`f` in `contramap`, `from` in `imap`). A function is
+converted by a new function that converts its arguments in the opposite
+direction, calls the old one, and converts the result in the same direction.
+So a parameter of a parameter is back in the direction it started in, which
+is why a type that takes a callback is Covariant. An App goes through the
+target's `map` in the same direction, its `contramap` in the opposite one,
+or its `imap` with a function for each.
+
+The class decides which functions there are: Covariant has only the one for
+`to`, Contravariant only the one for `from`, Invariant both. Needing the one
+that is absent is the error (`Printer.fn`), reported at the hole, with the
+class that `variance` says the type does have. No polarity is rejected earlier,
+so the error is always about the class asked for. `reduce`, `foldRight` and
+`traverse` have no direction: they reject every Fn that takes parameters.
+
+Bicovariant and Profunctor are not a walk of their own. `bimap` and `dimap`
+call the two functions over one parameter each (`Emitter.instanceOfTwo`), as
+Haskell's default methods do, so a Shape never has more than one hole.
+
 ## References are kept, not expanded
 
 When a field refers to another generic type, such as `Maybe<A>` or
 `ReadonlyArray<Foo<A>>`, the analyzer does not look inside that type. It
 records an App node with a Target: the type's name, its declaration when it
 is one of the user's, and which of its parameters carries the hole. The
-emitter resolves the Target when it generates code, in this order
-(`Emitter.resolve`):
+emitter resolves the Target when it generates code, for the class that
+`through` says the target has, in this order (`Emitter.resolve`):
 
 1. an `@instance` directive of the file;
 2. the instances exported by another file of the run, when the target is
@@ -197,9 +239,11 @@ they do not shadow a function of the file.
 2. Produce it in `Analyzer.shape` in `analyze.ts`. Reject what cannot be
    handled with a DeriveError that names the node; never fall through to
    Const for something that mentions the hole.
-3. Handle it in `map`, `reduce` and `traverse` in `print.ts`. The compiler
-   lists the `switch` statements for you. `traverse` needs the exact output
-   type of every sub-expression, which is what `outText` is for.
+3. Handle it in `convert`, `reduce`, `right` and `traverse` in `print.ts`,
+   and in `Emitter.variance`. The compiler lists the `switch` statements for
+   you. `traverse` needs the exact output type of every sub-expression, which
+   is what `outText` is for; `convert` asks `side` for a type, since the
+   direction decides which side has the hole replaced.
 4. Add a field to `example/Complex.ts` (or to `example/Field.ts` when it
    needs `@allow-unlawful`), run `pnpm generate` and read the diff, then add
    samples to `test/example/laws.test.ts`, an arbitrary to
@@ -233,17 +277,15 @@ from the syntax:
   would need an instance for `F` passed in at runtime, which a derived
   instance has no parameter for.
 
-The hole in a function parameter is a different case: it is rejected today,
-and would be handled by deriving another class (Contravariant or Invariant;
-see `docs/ideas.md`), not by a new kind of field.
-
 # Tests
 
 - `test/derive`: unit tests of the deriver on small in-memory sources.
   `directives.test.ts` has the directives, the names of what is generated
   and `@instance`; `files.test.ts` imports and reuse of instances across
   files; `shapes.test.ts` the generated text for unions, functions,
-  intersections, unlawful positions and families of types; `types.test.ts`
+  intersections, unlawful positions and families of types;
+  `variance.test.ts` function parameters, Contravariant, Invariant, the
+  classes over two parameters and `foldRight`; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
   `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
   input with its message and location; `layout.test.ts` line breaking.
@@ -254,9 +296,10 @@ see `docs/ideas.md`), not by a new kind of field.
   loaded, the `exports` of the runtime, and `dual`.
 - `test/pack.slow.ts`: the packages as published (see above).
 - `test/laws.ts`: `checkLaws`, the functor and traversable laws and the
-  agreement of `map`, `reduce` and `traverse` on one sample; `checkLawsOn`,
-  the same as a fast-check property over generated samples and functions;
-  and `checkRecursionLaws`, for `cata`, `ana` and `hylo`.
+  agreement of `map`, `reduce`, `foldRight` and `traverse` on one sample;
+  `checkLawsOn`, the same as a fast-check property over generated samples and
+  functions; identity and composition for `contramap`, `imap`, `bimap` and
+  `dimap`; and `checkRecursionLaws`, for `cata`, `ana` and `hylo`.
 - `test/example/laws.test.ts` and `types.test.ts`: `checkLaws` on hand-picked
   values of every example type, and assertions about specific results.
 - `test/example/positions.test.ts`: the same for types that have themselves
@@ -270,9 +313,12 @@ see `docs/ideas.md`), not by a new kind of field.
   `this` in a mapped function field.
 - `test/example/recursion.test.ts`: recursion schemes over derived base
   functors.
+- `test/example/variance.test.ts`: the laws of the classes above on the
+  examples that hold functions, which are compared by calling them.
 - `test/typeclass`: the runtime on its own: the schemes on hand-written
-  instances, Free and Cofree, the Monad laws, and the instances for Map,
-  Set, Promise, Task and Effect.
+  instances, Free and Cofree, the Monad laws, the instances for Map, Set,
+  Promise, Task and Effect, and in `Foldable.test.ts` the lazy fold: where
+  it stops, what it calls, and how much stack it takes.
 
 Most of the time of `pnpm test` goes to `test/cli.test.ts` and `test/derive`.
 Run `pnpm test:all` before you push.

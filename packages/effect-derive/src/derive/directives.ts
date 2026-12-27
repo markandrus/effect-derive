@@ -3,11 +3,13 @@ import { type SourceFile, SyntaxKind } from 'ts-morph'
 import type { Decl } from './Shape.ts'
 import { DeriveError, type Place, commentsAbove } from './analyze.ts'
 
-export const holeClasses = ['TypeLambda', 'Covariant', 'Foldable', 'Traversable']
+/** The classes over one type parameter, over two, and those of a recursive type. */
+export const holeClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
+export const pairClasses = ['Bicovariant', 'Profunctor']
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
 
 /** Other names a class may be asked for by. */
-const aliases: Record<string, string> = { Functor: 'Covariant' }
+const aliases: Record<string, string> = { Functor: 'Covariant', Bifunctor: 'Bicovariant' }
 
 const tags = ['derive', 'instance', 'discriminator', 'allow-unlawful']
 
@@ -21,7 +23,8 @@ const literals = new Set<SyntaxKind | undefined>([
 
 export interface DeriveTag {
   classes: Array<string>
-  over: string | undefined
+  /** One type parameter, or two for the classes that are over two. */
+  over: Array<string> | undefined
   as: string | undefined
 }
 
@@ -35,24 +38,24 @@ export interface InstanceTag {
 
 /** `text` is what follows `@derive`. */
 export function parseDeriveTag(text: string, at: Place): DeriveTag {
-  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+))?(?:\s+as\s+([\w$]+))?$/.exec(text)
+  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)?))?(?:\s+as\s+([\w$]+))?$/.exec(text)
   if (match == null) {
     throw new DeriveError(
-      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>] [as <Name>]`,
+      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>[, <Param>]] [as <Name>]`,
       at
     )
   }
-  const known = [...holeClasses, ...baseClasses]
+  const known = [...holeClasses, ...pairClasses, ...baseClasses]
   const classes = match[1].split(/\s*,\s*/).map(cls => aliases[cls] ?? cls)
   for (const cls of classes) {
     if (known.includes(cls)) continue
     const meant = [...known, ...Object.keys(aliases)].find(name => distance(cls.toLowerCase(), name.toLowerCase()) <= 2)
     throw new DeriveError(
-      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Foldable, Traversable and TypeLambda, and BaseFunctor, Recursive and Corecursive`,
+      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Contravariant, Invariant, Foldable, Traversable and TypeLambda; Bicovariant (or Bifunctor) and Profunctor; and BaseFunctor, Recursive and Corecursive`,
       at
     )
   }
-  return { classes, over: match[2], as: match[3] }
+  return { classes, over: match[2]?.split(/\s*,\s*/), as: match[3] }
 }
 
 /** `text` is what follows `@instance`. */

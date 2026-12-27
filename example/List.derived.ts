@@ -33,6 +33,15 @@ export function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B {
   }
 }
 
+export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Nil":
+      return b()
+    case "Cons":
+      return f(self.head, () => foldRightList(self.tail, b, f))
+  }
+}
+
 export function traverseList<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: List<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, List<B>> {
     switch (self.type) {
@@ -71,6 +80,15 @@ export function reduceListF<A, X, B>(self: ListF<A, X>, b: B, f: (b: B, a: X) =>
   }
 }
 
+export function foldRightListF<A, X, B>(self: ListF<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Nil":
+      return b()
+    case "Cons":
+      return f(self.tail, b)
+  }
+}
+
 export function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: ListF<A, X>,
@@ -95,13 +113,13 @@ export function unfoldList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List
 
 export const ListFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ListFTypeLambda>(mapListF),
-  Foldable: /*#__PURE__*/ makeFoldable<ListFTypeLambda>(reduceListF),
+  Foldable: /*#__PURE__*/ makeFoldable<ListFTypeLambda>(reduceListF, foldRightListF),
   Traversable: /*#__PURE__*/ makeTraversable<ListFTypeLambda>(traverseListF)
 }
 
 export const ListInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
-  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList),
+  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, foldRightList),
   Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList),
   Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> =>
     ({ F: ListFInstances.Covariant, project: t => t }),

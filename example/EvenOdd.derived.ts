@@ -42,6 +42,19 @@ export function reduceEven<A, B>(self: Even<A>, b: B, f: (b: B, a: A) => B): B {
   }
 }
 
+export function foldRightOdd<A, B>(self: Odd<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.head, () => foldRightEven(self.tail, b, f))
+}
+
+export function foldRightEven<A, B>(self: Even<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Zero":
+      return b()
+    case "SuccEven":
+      return f(self.head, () => foldRightOdd(self.tail, b, f))
+  }
+}
+
 export function traverseOdd<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Odd<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Odd<B>> {
     return F.map(
@@ -99,6 +112,19 @@ export function reduceEvenF<A, X, B>(self: EvenF<A, X>, b: B, f: (b: B, a: X) =>
   }
 }
 
+function foldRightEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  return f(self.tail, b)
+}
+
+export function foldRightEvenF<A, X, B>(self: EvenF<A, X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Zero":
+      return b()
+    case "SuccEven":
+      return foldRightEvenF_Odd(self.tail, b, f)
+  }
+}
+
 function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: EvenF_Odd<A, X>,
@@ -136,19 +162,19 @@ export interface OddTypeLambda extends TypeLambda {
 
 export const EvenFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<EvenFTypeLambda>(mapEvenF),
-  Foldable: /*#__PURE__*/ makeFoldable<EvenFTypeLambda>(reduceEvenF),
+  Foldable: /*#__PURE__*/ makeFoldable<EvenFTypeLambda>(reduceEvenF, foldRightEvenF),
   Traversable: /*#__PURE__*/ makeTraversable<EvenFTypeLambda>(traverseEvenF)
 }
 
 export const OddInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<OddTypeLambda>(mapOdd),
-  Foldable: /*#__PURE__*/ makeFoldable<OddTypeLambda>(reduceOdd),
+  Foldable: /*#__PURE__*/ makeFoldable<OddTypeLambda>(reduceOdd, foldRightOdd),
   Traversable: /*#__PURE__*/ makeTraversable<OddTypeLambda>(traverseOdd)
 }
 
 export const EvenInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<EvenTypeLambda>(mapEven),
-  Foldable: /*#__PURE__*/ makeFoldable<EvenTypeLambda>(reduceEven),
+  Foldable: /*#__PURE__*/ makeFoldable<EvenTypeLambda>(reduceEven, foldRightEven),
   Traversable: /*#__PURE__*/ makeTraversable<EvenTypeLambda>(traverseEven),
   Recursive: <A>(): Recursive<Even<A>, EvenFTypeLambda, never, never, A> =>
     ({ F: EvenFInstances.Covariant, project: t => t }),

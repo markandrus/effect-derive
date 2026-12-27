@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 import type { Located } from "./Located.ts"
-import { ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -23,6 +23,13 @@ export function reduceLocated<A, B>(self: Located<A>, b: B, f: (b: B, a: A) => B
   return b
 }
 
+export function foldRightLocated<A, B>(self: Located<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(
+    self.value,
+    () => ReadonlyArrayFoldable.foldRight(self.children, b, (x1, rest2) => foldRightLocated(x1, rest2, f))
+  )
+}
+
 export function traverseLocated<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Located<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Located<B>> {
@@ -35,6 +42,6 @@ export function traverseLocated<F extends TypeLambda>(F: Applicative<F>) {
 
 export const LocatedInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<LocatedTypeLambda>(mapLocated),
-  Foldable: /*#__PURE__*/ makeFoldable<LocatedTypeLambda>(reduceLocated),
+  Foldable: /*#__PURE__*/ makeFoldable<LocatedTypeLambda>(reduceLocated, foldRightLocated),
   Traversable: /*#__PURE__*/ makeTraversable<LocatedTypeLambda>(traverseLocated)
 }

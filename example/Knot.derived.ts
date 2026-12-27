@@ -2,7 +2,13 @@
 /* eslint-disable */
 
 import type { Knot, Tied } from "./Knot.ts"
-import { ArrayTraversable, isArray, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import {
+  ArrayFoldable,
+  ArrayTraversable,
+  isArray,
+  ReadonlyArrayFoldable,
+  ReadonlyArrayTraversable
+} from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -53,7 +59,7 @@ export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
           inner: (self.structural.inner === null ? null : mapKnot(self.structural.inner, f))
         }),
     matrix: self.matrix.map(x3 => x3.map(x4 => mapKnot(x4, f))),
-    lazy: (x6 => () => { const r5 = x6(); return (r5 === null ? null : mapKnot(r5, f)) })(self.lazy),
+    lazy: () => { const r5 = self.lazy(); return (r5 === null ? null : mapKnot(r5, f)) },
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),
       ...mapTied(self.intersection, f),
@@ -117,6 +123,43 @@ export function reduceKnot<A, B>(self: Knot<A>, b: B, f: (b: B, a: A) => B): B {
   b = reduceTied(self.intersection, b, f)
   b = f(b, self.intersection.extra)
   return f(b, self.last)
+}
+
+function foldRightTied<A, B>(self: Tied<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.tie, () => (self.back === null ? b() : foldRightKnot(self.back, b, f)))
+}
+
+export function foldRightKnot<A, B>(self: Knot<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  const rest1 = () => f(self.last, b)
+  const rest2 = () => foldRightTied(self.intersection, () => f(self.intersection.extra, rest1), f)
+  const rest4 = () => (r3 => (r3 === null ? rest2() : foldRightKnot(r3, rest2, f)))(self.lazy())
+  const rest9 = () => ReadonlyArrayFoldable.foldRight(
+    self.matrix,
+    rest4,
+    (x5, rest6) => ReadonlyArrayFoldable.foldRight(x5, rest6, (x7, rest8) => foldRightKnot(x7, rest8, f))
+  )
+  const rest17 = () => (typeof self.structural === "string"
+    ? rest9()
+    : isArray(self.structural)
+    ? (x14 => ArrayFoldable.foldRight(x14, rest9, (x15, rest16) => foldRightKnot(x15, rest16, f)))(self.structural)
+    : (x10 => f(x10.boxed, () => (x10.inner === null ? rest9() : foldRightKnot(x10.inner, rest9, f))))(self.structural))
+  const rest20 = () => (self.inline.kind === "leaf"
+    ? f(self.inline.value, rest17)
+    : (x19 => foldRightKnot(x19.left, () => f(x19.value, () => foldRightKnot(x19.right, rest17, f)), f))(self.inline))
+  const rest23 = () => (self.nested.deep.deeper === null ? rest20() : foldRightKnot(self.nested.deep.deeper, rest20, f))
+  const rest29 = () => (rest26 => (self.tuple[0] === null
+    ? rest26()
+    : foldRightKnot(self.tuple[0], rest26, f)))(() => f(
+    self.tuple[1],
+    () => ArrayFoldable.foldRight(
+      (self.tuple.slice(2) as Knot<A>[]),
+      rest23,
+      (x24, rest25) => foldRightKnot(x24, rest25, f)
+    )
+  ))
+  const rest31 = () => (self.optional === undefined ? rest29() : foldRightKnot(self.optional, rest29, f))
+  const rest34 = () => (self.nullable === null ? rest31() : foldRightKnot(self.nullable, rest31, f))
+  return f(self.value, rest34)
 }
 
 function traverseTied<F extends TypeLambda>(F: Applicative<F>) {
@@ -258,6 +301,6 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
 
 export const KnotInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<KnotTypeLambda>(mapKnot),
-  Foldable: /*#__PURE__*/ makeFoldable<KnotTypeLambda>(reduceKnot),
+  Foldable: /*#__PURE__*/ makeFoldable<KnotTypeLambda>(reduceKnot, foldRightKnot),
   Traversable: /*#__PURE__*/ makeTraversable<KnotTypeLambda>(traverseKnot)
 }

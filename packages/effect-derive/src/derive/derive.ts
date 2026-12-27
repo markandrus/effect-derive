@@ -9,10 +9,12 @@ import {
   baseClasses,
   checkDirectives,
   holeClasses,
+  pairClasses,
   parseDeriveTag,
   parseInstanceTag
 } from './directives.ts'
 import { Emitter, relativeModule } from './emit.ts'
+import { type Class, classOf } from './print.ts'
 
 export interface Options {
   /**
@@ -42,8 +44,13 @@ export interface Options {
 
 interface Resolved {
   tag: DeriveTag
-  /** The type parameter that the tag's Covariant, Foldable and Traversable are over, when it asks for any. */
+  /**
+   * The type parameter that the tag's classes are over, when it asks for any that are over one. For the classes
+   * over two it is the second, whose instances theirs are kept with.
+   */
   holeIndex: number | undefined
+  /** The two type parameters that the tag's Bicovariant and Profunctor are over, when it asks for either. */
+  pair: [number, number] | undefined
   /** The exported name of the instances over that hole, without its `Instances` or `TypeLambda` suffix. */
   stem: string | undefined
 }
@@ -57,21 +64,50 @@ function resolveTags(decl: Decl): Array<Resolved> {
 
   return readDirectives(decl, 'derive').map(text => {
     const tag = parseDeriveTag(text, decl)
-    const wanted = tag.classes.filter(cls => holeClasses.includes(cls))
-    if (wanted.length === 0) return { tag, holeIndex: undefined, stem: undefined }
-    if (typeParams.length === 0) {
-      throw new DeriveError(`${name} has no type parameters, so ${wanted.join(', ')} cannot be derived`, decl)
+    const single = tag.classes.filter(cls => holeClasses.includes(cls))
+    const double = tag.classes.filter(cls => pairClasses.includes(cls))
+    const wanted = [...single, ...double]
+    if (wanted.length === 0) return { tag, holeIndex: undefined, pair: undefined, stem: undefined }
+    const needed = double.length > 0 ? 2 : 1
+    if (typeParams.length < needed) {
+      throw new DeriveError(
+        `${name} has ${typeParams.length === 0 ? 'no type parameters' : 'one type parameter'}, so ${wanted.join(', ')} cannot be derived`,
+        decl
+      )
     }
-    // The last one unless the directive names another, as in Haskell and in Effect's `Kind`.
-    const holeIndex = tag.over == null ? typeParams.length - 1 : typeParams.findIndex(p => p.getName() === tag.over)
-    if (holeIndex < 0) throw new DeriveError(`${name} has no type parameter named ${tag.over}`, decl)
+    if (tag.over?.length === 2 && single.length > 0) {
+      throw new DeriveError(
+        `"over ${tag.over.join(', ')}" names two type parameters, and ${single.join(', ')} ${single.length > 1 ? 'are' : 'is'} over one; only Bicovariant and Profunctor are over two. Write a directive for each`,
+        decl
+      )
+    }
+    if (tag.over?.length === 1 && double.length > 0) {
+      throw new DeriveError(
+        `${double.join(', ')} ${double.length > 1 ? 'are' : 'is'} over two type parameters; write "over <Param>, <Param>", or leave it out for the last two`,
+        decl
+      )
+    }
+    // The last one, or two, unless the directive names others, as in Haskell and in Effect's `Kind`.
+    const indices = (tag.over ?? typeParams.slice(-needed).map(p => p.getName())).map(param => {
+      const index = typeParams.findIndex(p => p.getName() === param)
+      if (index < 0) throw new DeriveError(`${name} has no type parameter named ${param}`, decl)
+      return index
+    })
+    if (indices.length === 2 && indices[0] === indices[1]) {
+      throw new DeriveError(
+        `${double.join(', ')} ${double.length > 1 ? 'are' : 'is'} over two different type parameters`,
+        decl
+      )
+    }
+    const holeIndex = indices[indices.length - 1]
+    const pair: [number, number] | undefined = double.length > 0 ? [indices[0], indices[1]] : undefined
 
     const first = stems.keys().next().value
     const stem = stems.get(holeIndex) ?? tag.as ?? (first == null ? name : undefined)
     if (stem == null) {
       throw new DeriveError(
         `${name} already has instances over ${typeParams[first!].getName()}; name the ones over ${typeParams[holeIndex].getName()} with "as", for example:\n` +
-          `    // @derive ${tag.classes.join(', ')} over ${typeParams[holeIndex].getName()} as ${name}Over${typeParams[holeIndex].getName()}`,
+          `    // @derive ${tag.classes.join(', ')} over ${indices.map(i => typeParams[i].getName()).join(', ')} as ${name}Over${typeParams[holeIndex].getName()}`,
         decl
       )
     }
@@ -82,9 +118,11 @@ function resolveTags(decl: Decl): Array<Resolved> {
       )
     }
     stems.set(holeIndex, stem)
-    return { tag, holeIndex, stem }
+    return { tag, holeIndex, pair, stem }
   })
 }
+
+const classes: ReadonlyArray<Class> = Object.values(classOf)
 
 const defaultOut = '{dir}/{name}.derived.ts'
 
@@ -169,12 +207,17 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     try {
       for (const decl of roots) {
         attempt(decl, () => {
-          for (const { tag, holeIndex, stem } of resolved.get(decl) ?? []) {
-            if (holeIndex != null && stem != null) {
+          for (const { tag, holeIndex, pair, stem } of resolved.get(decl) ?? []) {
+            if (holeIndex != null && stem != null && tag.classes.some(cls => holeClasses.includes(cls))) {
               const d = analyzer.derivation(decl, holeIndex)
               emitter.typeLambda(d, stem)
               for (const cls of tag.classes) {
-                if (cls === 'Covariant' || cls === 'Foldable' || cls === 'Traversable') emitter.instanceOf(cls, d, stem)
+                if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
+              }
+            }
+            if (pair != null && stem != null) {
+              for (const cls of tag.classes) {
+                if (cls === 'Bicovariant' || cls === 'Profunctor') emitter.instanceOfTwo(cls, decl, pair, stem)
               }
             }
 

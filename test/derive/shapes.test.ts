@@ -8,7 +8,7 @@ describe('deriveSourceFile', () => {
   describe('unions without a tag', () => {
     test('are told apart by typeof and by being an array, with one object type as what is left', () => {
       const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = string | A[] | { value: A }')!
-      assert.match(out, /import \{ isArray \} from/)
+      assert.match(out, /import \{ ArrayFoldable, isArray \} from/)
       assert.match(
         out,
         /return \(typeof self === "string" \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/

@@ -30,6 +30,10 @@ export function reducePong<A, B>(self: Pong<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
+export function foldRightPong<A, B>(self: Pong<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+  return f(self.value, () => (self.next === null ? b() : PingInstances.Foldable.foldRight(self.next, b, f)))
+}
+
 export function traversePong<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Pong<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Pong<B>> {
     return F.map(
@@ -46,6 +50,6 @@ export function traversePong<F extends TypeLambda>(F: Applicative<F>) {
 
 export const PongInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<PongTypeLambda>(mapPong),
-  Foldable: /*#__PURE__*/ makeFoldable<PongTypeLambda>(reducePong),
+  Foldable: /*#__PURE__*/ makeFoldable<PongTypeLambda>(reducePong, foldRightPong),
   Traversable: /*#__PURE__*/ makeTraversable<PongTypeLambda>(traversePong)
 }

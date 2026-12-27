@@ -34,6 +34,15 @@ export function reducePeanoF<X, B>(self: PeanoF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
+export function foldRightPeanoF<X, B>(self: PeanoF<X>, b: () => B, f: (a: X, rest: () => B) => B): B {
+  switch (self.type) {
+    case "Z":
+      return b()
+    case "S":
+      return f(self.succ, b)
+  }
+}
+
 export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: PeanoF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, PeanoF<B>> {
     switch (self.type) {
@@ -55,7 +64,7 @@ export function unfoldPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
 
 export const PeanoFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<PeanoFTypeLambda>(mapPeanoF),
-  Foldable: /*#__PURE__*/ makeFoldable<PeanoFTypeLambda>(reducePeanoF),
+  Foldable: /*#__PURE__*/ makeFoldable<PeanoFTypeLambda>(reducePeanoF, foldRightPeanoF),
   Traversable: /*#__PURE__*/ makeTraversable<PeanoFTypeLambda>(traversePeanoF)
 }
 

@@ -7,9 +7,13 @@ import * as fc from 'fast-check'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
+import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { type Corecursive, ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
-import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { type Foldable, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
+import type { Profunctor } from '@markandrus/effect-derive-runtime/typeclass/Profunctor'
 import { type Recursive, cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 
@@ -61,9 +65,9 @@ export interface Instances<F extends TypeLambda> {
 type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) => unknown
 
 /**
- * Check the functor laws on a sample, the traversable laws (identity, naturality, composition), and that the three
- * derived instances agree with each other: `map` is `traverse` in the identity applicative, and `reduce` visits what
- * `traverse` visits, in the same order.
+ * Check the functor laws on a sample, the traversable laws (identity, naturality, composition), and that the
+ * derived instances agree with each other: `map` is `traverse` in the identity applicative, `reduce` visits what
+ * `traverse` visits, in the same order, and `foldRight` what `reduce` does.
  */
 export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   { Covariant, Foldable, Traversable }: Instances<F>,
@@ -105,6 +109,17 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
       mapOption(traverseOption(sample, fo), structure => mapOption(traverseOption(structure, go), view)),
       'composition of traversals'
     )
+  }
+
+  if (Foldable != null) {
+    const visited = Foldable.reduce(sample, [] as Array<number>, (as, a) => [...as, a])
+    // Through `toIterable`, which calls `rest` from a loop: an `f` that calls it itself recurses once for each element.
+    assert.deepStrictEqual([...toIterable(Foldable)(sample)], visited, 'foldRight visits what reduce visits')
+    const first = Foldable.foldRight(
+      (): Array<number> => [],
+      (a: number) => [a]
+    )(sample)
+    assert.deepStrictEqual(first, visited.slice(0, 1), 'data-last foldRight')
   }
 
   if (Foldable != null && Traversable != null) {
@@ -153,4 +168,137 @@ export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
     hylo(Recursive.F)(alg, coalg)(seed),
     'cata after ana is hylo'
   )
+}
+
+/**
+ * What to compare of two structures that consume their parameter: what they do with a value of it. A structure that
+ * only produces it is given the value too, and need not look at it.
+ */
+type Probe<F extends TypeLambda, In, O, E> = <A>(structure: Kind<F, In, O, E, A>, a: A) => unknown
+
+/** Identity, and composition, which for `contramap` is in the opposite order to that of `map`. */
+export function checkContravariantLaws<F extends TypeLambda, R, O, E>(
+  { contramap }: Contravariant<F>,
+  sample: Kind<F, R, O, E, number>,
+  probe: Probe<F, R, O, E>,
+  n: number,
+  f: (s: string) => number = s => s.length,
+  g: (n: number) => string = n => '#'.repeat(Math.abs(n) % 7)
+): void {
+  assert.deepStrictEqual(
+    probe(
+      contramap(sample, a => a),
+      n
+    ),
+    probe(sample, n),
+    'identity'
+  )
+  assert.deepStrictEqual(
+    probe(contramap(contramap(sample, f), g), n),
+    probe(
+      contramap(sample, (m: number) => f(g(m))),
+      n
+    ),
+    'composition'
+  )
+  assert.deepStrictEqual(probe(contramap(f)(sample), 'abc'), probe(contramap(sample, f), 'abc'), 'data-last contramap')
+}
+
+/** Identity and composition. `to` and `from` need not undo each other for these to hold. */
+export function checkInvariantLaws<F extends TypeLambda, R, O, E>(
+  { imap }: Invariant<F>,
+  sample: Kind<F, R, O, E, number>,
+  probe: Probe<F, R, O, E>,
+  n: number,
+  [to, from]: [(n: number) => string, (s: string) => number] = [n => `<${n}>`, s => s.length],
+  [to2, from2]: [(s: string) => number, (n: number) => string] = [s => s.length * 2, n => '#'.repeat(Math.abs(n) % 7)]
+): void {
+  assert.deepStrictEqual(
+    probe(
+      imap(
+        sample,
+        a => a,
+        a => a
+      ),
+      n
+    ),
+    probe(sample, n),
+    'identity'
+  )
+  assert.deepStrictEqual(
+    probe(imap(imap(sample, to, from), to2, from2), n),
+    probe(
+      imap(
+        sample,
+        a => to2(to(a)),
+        (m: number) => from(from2(m))
+      ),
+      n
+    ),
+    'composition'
+  )
+  assert.deepStrictEqual(probe(imap(to, from)(sample), 'abc'), probe(imap(sample, to, from), 'abc'), 'data-last imap')
+}
+
+export function checkBicovariantLaws<F extends TypeLambda, R, O>(
+  { bimap }: Bicovariant<F>,
+  sample: Kind<F, R, O, number, number>,
+  [f, g]: [(n: number) => string, (n: number) => boolean] = [n => `<${n}>`, n => n % 2 === 0],
+  [f2, g2]: [(s: string) => number, (b: boolean) => string] = [s => s.length, b => (b ? 'even' : 'odd')]
+): void {
+  assert.deepStrictEqual(
+    bimap(
+      sample,
+      a => a,
+      b => b
+    ),
+    sample,
+    'identity'
+  )
+  assert.deepStrictEqual(
+    bimap(bimap(sample, f, g), f2, g2),
+    bimap(
+      sample,
+      a => f2(f(a)),
+      b => g2(g(b))
+    ),
+    'composition'
+  )
+  assert.deepStrictEqual(bimap(f, g)(sample), bimap(sample, f, g), 'data-last bimap')
+}
+
+/** Identity and composition: `f` composes as in `contramap`, `g` as in `map`. `probe` is given an input. */
+export function checkProfunctorLaws<F extends TypeLambda, O, E>(
+  { dimap }: Profunctor<F>,
+  sample: Kind<F, number, O, E, number>,
+  probe: <A, B>(structure: Kind<F, A, O, E, B>, a: A) => unknown,
+  n: number,
+  [f, g]: [(s: string) => number, (n: number) => string] = [s => s.length, n => `<${n}>`],
+  [f2, g2]: [(n: number) => string, (s: string) => number] = [n => '#'.repeat(Math.abs(n) % 7), s => s.length * 2]
+): void {
+  assert.deepStrictEqual(
+    probe(
+      dimap(
+        sample,
+        (a: number) => a,
+        b => b
+      ),
+      n
+    ),
+    probe(sample, n),
+    'identity'
+  )
+  assert.deepStrictEqual(
+    probe(dimap(dimap(sample, f, g), f2, g2), n),
+    probe(
+      dimap(
+        sample,
+        (m: number) => f(f2(m)),
+        b => g2(g(b))
+      ),
+      n
+    ),
+    'composition'
+  )
+  assert.deepStrictEqual(probe(dimap(f, g)(sample), 'abc'), probe(dimap(sample, f, g), 'abc'), 'data-last dimap')
 }
