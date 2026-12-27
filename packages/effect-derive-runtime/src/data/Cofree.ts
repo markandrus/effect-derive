@@ -1,29 +1,11 @@
 import type { Kind, TypeLambda } from '../HKT.ts'
 
-import type { Covariant } from '../typeclass/Covariant.ts'
 import type { Carriers, Layer } from '../typeclass/CovariantFamily.ts'
 
 export type Cofree<F extends TypeLambda, R, O, E, A> = [A, Kind<F, R, O, E, Cofree<F, R, O, E, A>>]
 
-export const unwrap = <F extends TypeLambda, R, O, E, A>(
-  wa: Cofree<F, R, O, E, A>
-): Kind<F, R, O, E, Cofree<F, R, O, E, A>> => {
-  return wa[1]
-}
-
 export const extract = <F extends TypeLambda, R, O, E, A>(wa: Cofree<F, R, O, E, A>): A => {
   return wa[0]
-}
-
-export const extend = <F extends TypeLambda>(
-  F: Covariant<F>
-): (<R, O, E, A, B>(self: Cofree<F, R, O, E, A>, f: (wa: Cofree<F, R, O, E, A>) => B) => Cofree<F, R, O, E, B>) => {
-  return function extend<R, O, E, A, B>(
-    self: Cofree<F, R, O, E, A>,
-    f: (wa: Cofree<F, R, O, E, A>) => B
-  ): Cofree<F, R, O, E, B> {
-    return [f(self), F.map(unwrap(self), _ => extend(_, f))]
-  }
 }
 
 /**

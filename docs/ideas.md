@@ -107,7 +107,9 @@ quadratic for `histo`, and wrong results for `gzygo g distHisto`. So `histo`
 was rewritten directly, in commit 19a8df5, and the distributive laws were
 left unused. They are removed now: `distHisto`, `duplicate` and the `map` of
 Cofree are in the history up to commit 090e5b3
-(`git show 090e5b3:packages/effect-derive-runtime/src/data/Cofree.ts`). The
+(`git show 090e5b3:packages/effect-derive-runtime/src/data/Cofree.ts`).
+`extend` and `unwrap` of Cofree and the `map` of Free, which no scheme used
+either, went after them and are in commit a83ad5d. The
 design that fixes the problem is Gather and Scatter in Scala's droste
 (`gcata` with `Gather.histo`), which would be the way to bring combinable
 schemes and `zygo` back.
@@ -140,8 +142,8 @@ canonical answer.
   such an Applicative.
 - **Monad for Free over a derived functor.** `Free<F, A>` in `data/Free` is a
   Monad for any Covariant `F`: `flatMap` grafts a tree onto every `Pure`.
-  It needs no derivation, only a function `monad(F)` in the runtime next to
-  `mapComposition`. With a derived base functor that gives a monad of syntax
+  It needs no derivation, only a function `monad(F)` in the runtime, with the
+  `map` of Free that was removed with the generalised folds. With a derived base functor that gives a monad of syntax
   trees with variables in them.
 - **Substitution monads for syntax trees.** A type with a case that holds
   nothing but the type parameter, such as

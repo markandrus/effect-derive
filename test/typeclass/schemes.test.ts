@@ -1,7 +1,6 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import * as Cofree from '@markandrus/effect-derive-runtime/data/Cofree'
-import * as Free from '@markandrus/effect-derive-runtime/data/Free'
+import type * as Free from '@markandrus/effect-derive-runtime/data/Free'
 import { ReadonlyArrayFoldable } from '@markandrus/effect-derive-runtime/instances/Array'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { combineMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
@@ -205,88 +204,5 @@ describe('combineMap', () => {
 
   test('has a data-last form', () => {
     assert.strictEqual(text((n: number) => `<${n}>`)([1, 2]), '<1><2>')
-  })
-})
-
-describe('Free', () => {
-  type Program = Free.Free<ListFTypeLambda, never, never, string, number>
-  const program: Program = {
-    type: 'Free',
-    fa: {
-      type: 'Cons',
-      head: 'a',
-      tail: { type: 'Free', fa: { type: 'Cons', head: 'b', tail: { type: 'Pure', a: 1 } } }
-    }
-  }
-  const stopped: Program = { type: 'Free', fa: { type: 'Nil' } }
-  const map = Free.mapComposition(ListFCovariant)
-
-  test('map reaches the leaves through every layer, and keeps the layers', () => {
-    assert.deepStrictEqual(
-      map(program, n => n + 1),
-      {
-        type: 'Free',
-        fa: {
-          type: 'Cons',
-          head: 'a',
-          tail: { type: 'Free', fa: { type: 'Cons', head: 'b', tail: { type: 'Pure', a: 2 } } }
-        }
-      }
-    )
-    assert.deepStrictEqual(
-      map(stopped, n => n + 1),
-      stopped
-    )
-  })
-
-  test('map keeps the functor laws', () => {
-    for (const sample of [program, stopped, { type: 'Pure', a: 0 } satisfies Program]) {
-      assert.deepStrictEqual(
-        map(sample, n => n),
-        sample
-      )
-      assert.deepStrictEqual(
-        map(
-          map(sample, n => `${n}`),
-          s => s.length
-        ),
-        map(sample, n => `${n}`.length)
-      )
-    }
-  })
-})
-
-describe('Cofree', () => {
-  type Annotated<A> = Cofree.Cofree<ListFTypeLambda, never, never, string, A>
-  const nil: ListF<string, never> = { type: 'Nil' }
-  const annotated: Annotated<number> = [
-    1,
-    { type: 'Cons', head: 'a', tail: [2, { type: 'Cons', head: 'b', tail: [3, nil] }] }
-  ]
-  const labels = <A>(wa: Annotated<A>): Array<A> => {
-    const rest = Cofree.unwrap(wa)
-    return [Cofree.extract(wa), ...(rest.type === 'Nil' ? [] : labels(rest.tail))]
-  }
-  const extend = Cofree.extend(ListFCovariant)
-
-  test('extract and unwrap take the two halves', () => {
-    assert.strictEqual(Cofree.extract(annotated), 1)
-    assert.strictEqual(Cofree.unwrap(annotated), annotated[1])
-  })
-
-  test('extend labels each position with a function of everything from there on', () => {
-    assert.deepStrictEqual(labels(extend(annotated, wa => labels(wa).reduce((x, y) => x + y, 0))), [6, 5, 3])
-  })
-
-  test('the comonad laws', () => {
-    assert.deepStrictEqual(extend(annotated, Cofree.extract), annotated, 'extend(extract) is the identity')
-    const total = (wa: Annotated<number>): number => labels(wa).length
-    assert.strictEqual(Cofree.extract(extend(annotated, total)), total(annotated), 'extract after extend(f) is f')
-    const show = (wa: Annotated<number>): string => labels(wa).join()
-    assert.deepStrictEqual(
-      extend(extend(annotated, total), show),
-      extend(annotated, wa => show(extend(wa, total))),
-      'extend is associative'
-    )
   })
 })
