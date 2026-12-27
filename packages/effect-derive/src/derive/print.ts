@@ -88,6 +88,8 @@ export interface Context {
   inText(node: Node): string
   /** The type at `node` with each type parameter the function is over replaced by the one of `replacements` for it. */
   outText(node: Node, replacements: ReadonlyArray<string>): string
+  /** Whether the type at `node` can be written in the generated file: every type of the user's that it names is exported. */
+  nameable(node: Node): boolean
   resolve(cls: Class, target: Target, node: Node): Resolved
   /** Whether an `@instance` directive of the file is about the type. Its instances are then what the type has. */
   tagged(target: Target): boolean
@@ -169,6 +171,9 @@ function closed(lines: Array<string>): Array<string> {
 }
 
 const arrays = ['Array', 'ReadonlyArray']
+
+/** The longest element type that is written as the type argument of an array's `map`. */
+const maxElement = 60
 
 /**
  * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `bimap`, `dimap`,
@@ -742,7 +747,7 @@ export class Printer {
    */
   private apply(
     node: Node,
-    { target, shape: arg }: Arg,
+    { target, shape: arg, node: argNode }: Arg,
     x: string,
     dir: Dir,
     done: ReadonlyArray<number> = []
@@ -752,7 +757,9 @@ export class Printer {
     switch (v) {
       case produced:
         // Never `f` itself: `Array.prototype.map` would hand it the index too.
-        if (this.isArray('Covariant', target, node)) return `${x}.map(${this.mapper(arg, dir, true)})`
+        if (this.isArray('Covariant', target, node)) {
+          return `${x}.map${this.elementArg(argNode, dir)}(${this.mapper(arg, dir, true)})`
+        }
         return `${this.callee('map', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)})`
       case consumed:
         return `${this.callee('contramap', target, node, dir, done)}(${x}, ${this.mapper(arg, opposite(dir))})`
@@ -818,6 +825,22 @@ export class Printer {
           ? [...after, this.R, this.O, this.E]
           : after
     return `<${[...before, ...rest].join(', ')}>`
+  }
+
+  /**
+   * The type argument of `Array.prototype.map` on an array of the type at `node`: what the elements are after a
+   * conversion in direction `dir`. It is written for the same reason as {@link typeArgs}, and measured the same way:
+   * TypeScript infers it from the callback and from the type the result is returned as, and in a family of 153 types
+   * with a type parameter, whose layers have two, the output takes 1.7 seconds to check without it and 0.4 with.
+   *
+   * Two kinds of element type are left to be inferred: one that names a type which is not exported, since nothing
+   * else in the file may need that type by name, and one that is written inline and is too long to read as a type
+   * argument.
+   */
+  private elementArg(node: Node, dir: Dir): string {
+    if (!this.ctx.nameable(node)) return ''
+    const type = this.side(node, dir, true)
+    return type.includes('\n') || type.length > maxElement ? '' : `<${type}>`
   }
 
   /**

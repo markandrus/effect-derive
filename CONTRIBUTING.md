@@ -31,7 +31,7 @@ resolves to `lib`.
 pnpm install
 pnpm generate         # regenerate example/*.derived.ts
 pnpm generate:check   # the same with --check: fails when a checked-in output is missing or stale
-pnpm typecheck        # both packages, example and test; then example again with exactOptionalPropertyTypes
+pnpm typecheck        # both packages, example and test; then the runtime and example again, as below
 pnpm test             # test/**/*.test.ts, about 25 seconds
 pnpm test:all         # those, then all of them again on Effect 3, then test/**/*.slow.ts
 pnpm check            # lint and format; pnpm fix applies what it can
@@ -48,6 +48,13 @@ CommonJS declarations to TypeScript's `moduleResolution: node`, which does
 not read `exports`. A build for each is safe because no module of the
 runtime has state: there is no class, no symbol and no cache that the two
 copies would disagree about. The tool is ES modules only.
+
+The second pass of `pnpm typecheck` is `tsconfig.exact.json`: the runtime's
+sources and `example`, with `exactOptionalPropertyTypes` and
+`noUncheckedIndexedAccess`. A project that has those on compiles the files
+we generate, so they have to pass, and the runtime's sources are held to
+the same. The generator's own sources and the tests are not held to
+`noUncheckedIndexedAccess` (about 110 and 50 errors).
 
 A file named `*.test.ts` is part of `pnpm test`. One named `*.slow.ts` only
 runs in `pnpm test:slow` and `pnpm test:all`: `test/pack.slow.ts` packs both
@@ -99,9 +106,9 @@ A source file goes through these steps, each a file in
    functors and the `fold` and `unfold` of a type.
 5. `print.ts` writes the body of each function from a Shape, as plain
    recursive code: `map`, `contramap` and `imap` (one fold, `convert`),
-   `reduce`, `reduceRightLazy` and `traverse`. A call of another generated
-   function is given its type arguments (`Printer.typeArgs`), which
-   TypeScript is slow to infer in a large family of types.
+   `reduce`, `reduceRightLazy` and `traverse`. It writes type arguments
+   that TypeScript would infer; see
+   [below](#why-generated-code-writes-type-arguments-out).
 6. `Out.ts` collects the imports and declarations of one output file,
    checks that no two names clash, and renders the file; `layout.ts` then
    breaks the lines that are longer than 120
@@ -311,15 +318,18 @@ What `Emitter.family` adds is text: the record of sorts, the interface of
 the layers and its TypeLambda, whose `Target` is the record of carriers,
 the instances (`familyInstance`), and `cataX` and `anaX`. The one cast in
 the generated `cata` is explained there. `reduce` and `traverse` are tried
-in a scratch emitter for all the layers together (`whenSupported`), since a
-`TraversableFamily` needs every one.
+in a scratch emitter for each layer on its own (`whenSupported`), so a layer
+that cannot be folded or traversed costs the others nothing; the
+`Traversable` of the instances is declared when every layer has a
+`traverse`, since a `TraversableFamily` needs every one.
 
 In the runtime, `typeclass/CovariantFamily.ts` has the encoding: `Layer` is
 the functor of the family applied to a record of carriers, at one sort. The
 schemes in `RecursiveFamily.ts` and `CorecursiveFamily.ts` are those of
 `Recursive.ts` and `Corecursive.ts` with a function for each sort, built by
 `forEachSort`, which holds the only casts: the keys of a record as its
-sorts, and the record that the loop has filled. The type of a pair in
+sorts (`Reflect.ownKeys`, so that a sort named by a symbol is one), and the
+record that the loop has filled. The type of a pair in
 `CofreeFamily` is an alias of its own (`CofreeOf`) so that the compiler
 does not work out a layer while it is still working out the record that
 the layer is at.
@@ -354,6 +364,40 @@ helper otherwise; `Emitter.ensureFunction` turns a helper into an export
 when the directive comes later in the file. Constants inside a function,
 such as `traverseReadonlyArray`, are reserved through `Out.reserve`, so that
 they do not shadow a function of the file.
+
+## Why generated code writes type arguments out
+
+Nothing in the generated code needs a type argument to be correct:
+TypeScript infers every one of them. They are written because inferring
+them is what makes a large group of types that refer to one another slow to
+check, and a generated file is checked on every build of the user's. Two
+places write them, and a new call that the printer learns to write should
+be measured the same way.
+
+- A call from one generated function to another, `mapList<A, B>(x, f)`
+  (`Printer.typeArgs`): those of the type, then what the call puts in place
+  of the holes, or the accumulator's type, or the applicative's. On 153
+  types of one type parameter that refer to one another, with Covariant,
+  Foldable and Traversable, tsc 7.1.2 checks the output in 4.08 seconds
+  without them and in 0.22 with.
+- The `map` of an array, `self.args.map<Expr<B>>(x => ...)`
+  (`Printer.elementArg`): the type of the elements after the conversion.
+  Without it TypeScript infers the argument from the callback and from the
+  type that the result is returned as. On a family of 153 types with a type
+  parameter, whose layers have two (`P` and `R`), tsc 7.1.2 checks the output
+  in 1.72 seconds without it and in 0.37 with. It is written for every
+  array, also where the callback is `a => f(a)`, so that the output has one
+  form.
+
+The argument of an array's `map` is left out for an element type that names
+a type which is not exported, because the file may have no other need to
+import that type, and for one that is written inline and is longer than
+`maxElement` characters. A call through an instance, such as
+`OptionCovariant.map(x, f)`, has none: its type parameters are those of
+the class (`R`, `O`, `E`, `A`, `B`), which would not read as anything. In
+`traverse` the types are
+pinned already: `F.of` has its type arguments, and every callback of
+`F.map` has its result type.
 
 # Adding a kind of field
 

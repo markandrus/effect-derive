@@ -64,7 +64,9 @@ describe('a family of types, declared as a record of its sorts', () => {
       )
     )
     assert.ok(
-      code.includes('case "While": return { ...self, cond: f.Expr(self.cond), body: self.body.map(a => f.Stmt(a)) }')
+      code.includes(
+        'case "While": return { ...self, cond: f.Expr(self.cond), body: self.body.map<R2["Stmt"]>(a => f.Stmt(a)) }'
+      )
     )
     assert.ok(
       code.includes(
@@ -417,14 +419,41 @@ describe('an unlawful position in a family', () => {
 })
 
 describe('a family with a layer that cannot be folded or traversed', () => {
-  test('has map and cata, and neither reduce nor traverse for any of its layers', () => {
-    const out = derive(
-      "export type E = { t: 'a'; f: (n: number) => S }\nexport type S = { t: 'b'; e: E }\n" +
-        '// @family\n// @derive BaseFunctor, Recursive\nexport type Fam = { E: E; S: S }'
-    )!
+  const family = (field: string): string =>
+    `export type E = { t: 'a'; f: ${field} }\nexport type S = { t: 'b'; e: E; ss: S[] }\n` +
+    '// @family\n// @derive BaseFunctor, Recursive\nexport type Fam = { E: E; S: S }'
+  const exported = (out: string): Array<string> =>
+    [...out.matchAll(/^export function (\w+)/gm)].map(([, name]) => name).sort()
+
+  test('a sort as the result of a function: that layer has map alone, and the others have everything', () => {
+    const out = derive(family('(n: number) => S'))!
     assert.match(out, /f: \(n: number\) => R\["S"\]/)
-    assert.match(out, /export function mapFamEF</)
-    assert.match(out, /export function cataFam</)
-    assert.doesNotMatch(out, /reduce|traverse|Traversable/)
+    assert.deepStrictEqual(exported(out), [
+      'cataFam',
+      'mapFamEF',
+      'mapFamSF',
+      'reduceFamSF',
+      'reduceRightLazyFamSF',
+      'traverseFamSF'
+    ])
+  })
+
+  test('a sort in a Promise: the same, as Promise has map alone', () => {
+    const out = derive(family('Promise<S>'))!
+    assert.deepStrictEqual(exported(out), [
+      'cataFam',
+      'mapFamEF',
+      'mapFamSF',
+      'reduceFamSF',
+      'reduceRightLazyFamSF',
+      'traverseFamSF'
+    ])
+  })
+
+  test('the instances of the family have Covariant, and Traversable only when every layer can be traversed', () => {
+    const out = derive(family('(n: number) => S'))!
+    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantFamily</)
+    assert.doesNotMatch(out, /makeTraversableFamily/)
+    assert.match(derive(family('S[]'))!, /Traversable: \/\*#__PURE__\*\/ makeTraversableFamily</)
   })
 })

@@ -21,11 +21,11 @@ export function mapScalar<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Fn) => B): S
     case "Col":
       return self
     case "Call":
-      return { ...self, fn: f(self.fn), args: self.args.map(x1 => mapScalar<Col, Fn, B>(x1, f)) }
+      return { ...self, fn: f(self.fn), args: self.args.map<Scalar<Col, B>>(x1 => mapScalar<Col, Fn, B>(x1, f)) }
     case "Case":
       return {
         ...self,
-        arms: self.arms.map(x2 => mapArm<Col, Fn, B>(x2, f)),
+        arms: self.arms.map<Arm<Col, B>>(x2 => mapArm<Col, Fn, B>(x2, f)),
         otherwise: (self.otherwise === null ? null : mapScalar<Col, Fn, B>(self.otherwise, f))
       }
   }
@@ -132,11 +132,11 @@ export function mapScalarCol<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Col) => B
     case "Col":
       return { ...self, ref: f(self.ref) }
     case "Call":
-      return { ...self, args: self.args.map(x1 => mapScalarCol<Col, Fn, B>(x1, f)) }
+      return { ...self, args: self.args.map<Scalar<B, Fn>>(x1 => mapScalarCol<Col, Fn, B>(x1, f)) }
     case "Case":
       return {
         ...self,
-        arms: self.arms.map(x2 => mapArmOverC<Col, Fn, B>(x2, f)),
+        arms: self.arms.map<Arm<B, Fn>>(x2 => mapArmOverC<Col, Fn, B>(x2, f)),
         otherwise: (self.otherwise === null ? null : mapScalarCol<Col, Fn, B>(self.otherwise, f))
       }
   }
@@ -249,11 +249,15 @@ export function mapScalarSlots<Col, Fn, Col1, Fn1>(
     case "Col":
       return { ...self, ref: f.Col(self.ref) }
     case "Call":
-      return { ...self, fn: f.Fn(self.fn), args: self.args.map(x1 => mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)) }
+      return {
+        ...self,
+        fn: f.Fn(self.fn),
+        args: self.args.map<Scalar<Col1, Fn1>>(x1 => mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f))
+      }
     case "Case":
       return {
         ...self,
-        arms: self.arms.map(x2 => mapArmOverCF<Col, Fn, Col1, Fn1>(x2, { C: f.Col, F: f.Fn })),
+        arms: self.arms.map<Arm<Col1, Fn1>>(x2 => mapArmOverCF<Col, Fn, Col1, Fn1>(x2, { C: f.Col, F: f.Fn })),
         otherwise: (self.otherwise === null ? null : mapScalarSlots<Col, Fn, Col1, Fn1>(self.otherwise, f))
       }
   }

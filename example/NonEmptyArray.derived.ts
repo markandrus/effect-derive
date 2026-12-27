@@ -13,7 +13,7 @@ export interface NonEmptyArrayTypeLambda extends TypeLambda {
 }
 
 export function mapNonEmptyArray<A, B>(self: NonEmptyArray<A>, f: (a: A) => B): NonEmptyArray<B> {
-  return ([f(self[0]), ...(self.slice(1) as A[]).map(a => f(a))] satisfies readonly [B, ...B[]])
+  return ([f(self[0]), ...(self.slice(1) as A[]).map<B>(a => f(a))] satisfies readonly [B, ...B[]])
 }
 
 export function reduceNonEmptyArray<A, B>(self: NonEmptyArray<A>, b: B, f: (b: B, a: A) => B): B {

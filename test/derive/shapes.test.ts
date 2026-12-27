@@ -10,7 +10,7 @@ describe('deriveSourceFile', () => {
       assert.match(out, /import \{ ArrayFoldable, isArray \} from/)
       assert.match(
         out,
-        /return \(typeof self === "string" \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/
+        /return \(typeof self === "string" \? self : isArray\(self\) \? self\.map<B>\(a => f\(a\)\) : \{ \.\.\.self, value: f\(self\.value\) \}\)/
       )
       assert.match(
         out,
@@ -20,7 +20,7 @@ describe('deriveSourceFile', () => {
 
     test('need no test for members that stay as they are, when what is left does too', () => {
       const out = derive("// @derive Covariant\nexport type Foo<A> = 'none' | 1 | true | { fixed: string } | A[]")!
-      assert.match(out, /return \(isArray\(self\) \? self\.map\(a => f\(a\)\) : self\)/)
+      assert.match(out, /return \(isArray\(self\) \? self\.map<B>\(a => f\(a\)\) : self\)/)
     })
 
     test('several objects among the members are told apart by their tag', () => {
@@ -41,7 +41,7 @@ export type Box<T> = { value: T }
 export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
       assert.match(
         flat(out),
-        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : mapBox<A, B>\(self, f\)\)/
+        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? self\.map<B>\(a => f\(a\)\) : mapBox<A, B>\(self, f\)\)/
       )
     })
 
@@ -74,7 +74,7 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
     const out = derive('// @derive Covariant, Foldable\nexport type Foo<A> = [first: A, ...middle: A[], last: string]')!
     assert.match(
       flat(out),
-      /return \(\[f\(self\[0\]\), \.\.\.\(self\.slice\(1, -1\) as A\[\]\)\.map\(a => f\(a\)\), \(self\[self\.length - 1\] as string\)\] satisfies \[first: B, \.\.\.middle: B\[\], last: string\]\)/
+      /return \(\[f\(self\[0\]\), \.\.\.\(self\.slice\(1, -1\) as A\[\]\)\.map<B>\(a => f\(a\)\), \(self\[self\.length - 1\] as string\)\] satisfies \[first: B, \.\.\.middle: B\[\], last: string\]\)/
     )
     assert.match(
       out,
@@ -82,7 +82,7 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
     )
     assert.match(
       derive('// @derive Covariant\nexport type Foo<A> = readonly [string, ...A[]]')!,
-      /\[self\[0\], \.\.\.\(self\.slice\(1\) as A\[\]\)\.map\(a => f\(a\)\)\] satisfies readonly \[string, \.\.\.B\[\]\]/
+      /\[self\[0\], \.\.\.\(self\.slice\(1\) as A\[\]\)\.map<B>\(a => f\(a\)\)\] satisfies readonly \[string, \.\.\.B\[\]\]/
     )
   })
 
@@ -92,7 +92,7 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
 export interface Meta { id: number }
 // @derive Covariant, Foldable
 export type Foo<A> = Meta & { value: A } & { more: A[] }`)!
-      assert.match(out, /return \{ \.\.\.self, value: f\(self\.value\), more: self\.more\.map\(a => f\(a\)\) \}/)
+      assert.match(out, /return \{ \.\.\.self, value: f\(self\.value\), more: self\.more\.map<B>\(a => f\(a\)\) \}/)
       assert.match(out, /b = f\(b, self\.value\)\n {2}for \(const a of self\.more\) b = f\(b, a\)/)
     })
 
@@ -153,7 +153,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
       const out = unlawful("// @derive Covariant\nexport type Foo<A> = { a: A | A[] | 'none' | number | null }")
       assert.match(
         flat(out),
-        /a: \(self\.a === null \? null : \(\(typeof self\.a === "string" \|\| typeof self\.a === "number"\) \? \(self\.a as B \| B\[\] \| 'none' \| number \| null\) : isArray\(self\.a\) \? self\.a\.map\(a => f\(a\)\) : f\(self\.a\)\)\)/
+        /a: \(self\.a === null \? null : \(\(typeof self\.a === "string" \|\| typeof self\.a === "number"\) \? \(self\.a as B \| B\[\] \| 'none' \| number \| null\) : isArray\(self\.a\) \? self\.a\.map<B>\(a => f\(a\)\) : f\(self\.a\)\)\)/
       )
     })
 
@@ -209,7 +209,7 @@ export type Leaf<A> = { a: A }`)!
     })
 
     test('derives private helpers for the copies, and exports instances only for the base functor', () => {
-      assert.match(out, /bars: self\.bars\.map\(x1 => mapFooF_Bar<A, X, B>\(x1, f\)\)/)
+      assert.match(out, /bars: self\.bars\.map<FooF_Bar<A, B>>\(x1 => mapFooF_Bar<A, X, B>\(x1, f\)\)/)
       assert.match(out, /function mapFooF_Baz<A, X, B>\(self: FooF_Baz<A, X>, f: \(a: X\) => B\): FooF_Baz<A, B>/)
       assert.deepStrictEqual(out.match(/export const \w+/g), [
         'export const FooFInstances',

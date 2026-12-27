@@ -20,7 +20,7 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
     consume: (a: B) => self.consume(from(a)),
     both: (a: B) => to(self.both(from(a))),
     callback: (listener: (a: B) => void) => self.callback((a: A) => listener(to(a))),
-    variadic: (label: string, ...rest: B[]) => self.variadic(label, ...rest.map(a => from(a))),
+    variadic: (label: string, ...rest: B[]) => self.variadic(label, ...rest.map<A>(a => from(a))),
     flagged: (a: B, flag?: boolean) => {
       const r1 = self.flagged(from(a), flag)
       return ([to(r1[0]), to(r1[1])] satisfies [B, B])
@@ -34,7 +34,7 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
     inline: (self.inline.kind === "run"
       ? { ...self.inline, run: (x5 => (a: B) => to(x5(from(a))))(self.inline.run) }
       : { ...self.inline, value: to(self.inline.value) }),
-    list: self.list.map(x6 => (a: B) => to(x6(from(a)))),
+    list: self.list.map<(a: B) => B>(x6 => (a: B) => to(x6(from(a)))),
     predicate: PredicateInstances.Contravariant.contramap(self.predicate, from),
     twice: (predicate: Predicate<B>) => PredicateInstances.Contravariant.contramap(
       self.twice(PredicateInstances.Contravariant.contramap(predicate, to)),
@@ -44,9 +44,9 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
     tuple: (pair: [B, string], more: readonly [B, ...B[]]) => {
       const r9 = self.tuple(
         ([from(pair[0]), pair[1]] satisfies [A, string]),
-        ([from(more[0]), ...(more.slice(1) as B[]).map(a => from(a))] satisfies readonly [A, ...A[]])
+        ([from(more[0]), ...(more.slice(1) as B[]).map<A>(a => from(a))] satisfies readonly [A, ...A[]])
       )
-      return ([r9[0], ...(r9.slice(1) as A[]).map(a => to(a))] satisfies [string, ...B[]])
+      return ([r9[0], ...(r9.slice(1) as A[]).map<B>(a => to(a))] satisfies [string, ...B[]])
     },
     choice: (value: string | B[] | { boxed: B } | null) => {
       const r10 = self.choice((value === null
@@ -54,9 +54,9 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
         : (typeof value === "string"
             ? value
             : isArray(value)
-            ? value.map(a => from(a))
+            ? value.map<A>(a => from(a))
             : { ...value, boxed: from(value.boxed) })))
-      return (r10 === null ? null : r10.map(a => to(a)))
+      return (r10 === null ? null : r10.map<B>(a => to(a)))
     },
     tagged: (event: {
       kind: 'value'
@@ -66,7 +66,7 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
       ? {
           ...(event as Omit<typeof event, "previous">),
           value: from(event.value),
-          ...(event.previous === undefined ? {} : { previous: event.previous.map(a => from(a)) })
+          ...(event.previous === undefined ? {} : { previous: event.previous.map<A>(a => from(a)) })
         }
       : event)),
     dictionary: (byName: Record<string, B>, extra: Named & { value: B }) => MapCovariant<string>().map(

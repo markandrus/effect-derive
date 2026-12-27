@@ -30,17 +30,20 @@ export function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
     plain: f(self.plain),
     pair: ([f(self.pair[0]), f(self.pair[1])] satisfies [B, B]),
     labelled: ([self.labelled[0], f(self.labelled[1])] satisfies readonly [label: string, value: B]),
-    nonEmpty: ([f(self.nonEmpty[0]), ...(self.nonEmpty.slice(1) as A[]).map(a => f(a))] satisfies readonly [B, ...B[]]),
+    nonEmpty: ([
+      f(self.nonEmpty[0]),
+      ...(self.nonEmpty.slice(1) as A[]).map<B>(a => f(a))
+    ] satisfies readonly [B, ...B[]]),
     variadic: ([
       self.variadic[0],
-      ...(self.variadic.slice(1, -1) as A[]).map(a => f(a)),
+      ...(self.variadic.slice(1, -1) as A[]).map<B>(a => f(a)),
       f((self.variadic[self.variadic.length - 1] as A))
     ] satisfies [first: string, ...middle: B[], last: B]),
-    nullable: (self.nullable === null ? null : self.nullable.map(a => f(a))),
-    ...(self.optional === undefined ? {} : { optional: self.optional.map(a => f(a)) }),
+    nullable: (self.nullable === null ? null : self.nullable.map<B>(a => f(a))),
+    ...(self.optional === undefined ? {} : { optional: self.optional.map<B>(a => f(a)) }),
     nested: { ...self.nested, deep: { ...self.nested.deep, deeper: f(self.nested.deep.deeper) } },
-    list: self.list.map(a => f(a)),
-    matrix: self.matrix.map(x1 => x1.map(a => f(a))),
+    list: self.list.map<B>(a => f(a)),
+    matrix: self.matrix.map<ReadonlyArray<B>>(x1 => x1.map<B>(a => f(a))),
     dictionary: RecordCovariant<string>().map(self.dictionary, f),
     axes: RecordCovariant<'x' | 'y'>().map(self.axes, f),
     index: RecordCovariant<string>().map(self.index, f),
@@ -49,10 +52,10 @@ export function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
       ? {
           ...(self.inline as Omit<typeof self.inline, "fallback">),
           value: f(self.inline.value),
-          ...(self.inline.fallback === undefined ? {} : { fallback: self.inline.fallback.map(a => f(a)) })
+          ...(self.inline.fallback === undefined ? {} : { fallback: self.inline.fallback.map<B>(a => f(a)) })
         }
       : self.inline.kind === "many"
-      ? { ...self.inline, values: self.inline.values.map(a => f(a)) }
+      ? { ...self.inline, values: self.inline.values.map<B>(a => f(a)) }
       : self.inline),
     maybeNested: ((self.maybeNested === null || self.maybeNested === undefined)
       ? self.maybeNested
@@ -60,7 +63,7 @@ export function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
     structural: (typeof self.structural === "string"
       ? self.structural
       : isArray(self.structural)
-      ? self.structural.map(a => f(a))
+      ? self.structural.map<B>(a => f(a))
       : { ...self.structural, boxed: f(self.structural.boxed) }),
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Labelled<A>>),

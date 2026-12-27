@@ -31,7 +31,7 @@ export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
     tuple: ([
       (self.tuple[0] === null ? null : mapKnot<A, B>(self.tuple[0], f)),
       f(self.tuple[1]),
-      ...(self.tuple.slice(2) as Knot<A>[]).map(x1 => mapKnot<A, B>(x1, f))
+      ...(self.tuple.slice(2) as Knot<A>[]).map<Knot<B>>(x1 => mapKnot<A, B>(x1, f))
     ] satisfies [Knot<B> | null, B, ...Knot<B>[]]),
     nested: {
       ...self.nested,
@@ -51,13 +51,13 @@ export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
     structural: (typeof self.structural === "string"
       ? self.structural
       : isArray(self.structural)
-      ? self.structural.map(x2 => mapKnot<A, B>(x2, f))
+      ? self.structural.map<Knot<B>>(x2 => mapKnot<A, B>(x2, f))
       : {
           ...self.structural,
           boxed: f(self.structural.boxed),
           inner: (self.structural.inner === null ? null : mapKnot<A, B>(self.structural.inner, f))
         }),
-    matrix: self.matrix.map(x3 => x3.map(x4 => mapKnot<A, B>(x4, f))),
+    matrix: self.matrix.map<ReadonlyArray<Knot<B>>>(x3 => x3.map<Knot<B>>(x4 => mapKnot<A, B>(x4, f))),
     lazy: () => { const r5 = self.lazy(); return (r5 === null ? null : mapKnot<A, B>(r5, f)) },
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),

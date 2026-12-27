@@ -20,7 +20,7 @@ export function contramapRule<A, B>(self: Rule<A>, f: (b: B) => A): Rule<B> {
   return {
     ...self,
     when: contramapPredicate<A, B>(self.when, f),
-    unless: self.unless.map(x1 => contramapPredicate<A, B>(x1, f))
+    unless: self.unless.map<Predicate<B>>(x1 => contramapPredicate<A, B>(x1, f))
   }
 }
 

@@ -13,7 +13,7 @@ export interface LocatedTypeLambda extends TypeLambda {
 }
 
 export function mapLocated<A, B>(self: Located<A>, f: (a: A) => B): Located<B> {
-  return { ...self, value: f(self.value), children: self.children.map(x1 => mapLocated<A, B>(x1, f)) }
+  return { ...self, value: f(self.value), children: self.children.map<Located<B>>(x1 => mapLocated<A, B>(x1, f)) }
 }
 
 export function reduceLocated<A, B>(self: Located<A>, b: B, f: (b: B, a: A) => B): B {

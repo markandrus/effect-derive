@@ -141,14 +141,6 @@ schemes and the instances. Left out on purpose:
   types themselves.
 - Sorts at different type arguments, or with different type parameters from
   the family, which have no layers, as such a type has no base functor.
-- Type-checking time. A large group of types that refer to one another and
-  have two type parameters, as the layers of a family with a parameter have
-  (`P` and `R`), is slow to check: 1.7 seconds for 153 such types, against
-  0.3 without the parameter. It is the same for a single type with two
-  parameters, and comes from inferring the type argument of `Array.map` in
-  the generated `map`; writing it, as `self.items.map<ItemF<P, R2>>(...)`,
-  brings the 1.4 seconds of the maps down to 0.06. That would change the
-  output for every type, so it is a decision of its own.
 
 ## A Traversal for effect/Optic
 

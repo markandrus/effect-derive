@@ -16,7 +16,7 @@ export function mapSparse<A, B>(self: Sparse<A>, f: (a: A) => B): Sparse<B> {
   return {
     ...self,
     value: f(self.value),
-    children: self.children.map(x1 => (x1 === null ? null : mapSparse<A, B>(x1, f)))
+    children: self.children.map<Sparse<B> | null>(x1 => (x1 === null ? null : mapSparse<A, B>(x1, f)))
   }
 }
 

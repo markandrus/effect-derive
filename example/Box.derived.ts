@@ -15,7 +15,7 @@ export interface CrateTypeLambda extends TypeLambda {
 export function mapCrate<A, B>(self: Crate<A>, f: (a: A) => B): Crate<B> {
   return {
     ...self,
-    boxes: self.boxes.map(x1 => BoxCovariant.map(x1, f)),
+    boxes: self.boxes.map<Box<B>>(x1 => BoxCovariant.map(x1, f)),
     spare: (self.spare === null ? null : BoxCovariant.map(self.spare, f))
   }
 }

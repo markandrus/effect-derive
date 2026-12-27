@@ -96,7 +96,9 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
 A call from one generated function to another names its type arguments, here
 `mapList<A, B>`. TypeScript would infer them, but slowly in a large family
 of types that refer to one another: it checks one of 150 types in a fifth of
-a second with them, and in most of a minute without.
+a second with them, and in most of a minute without. The `map` of an array
+names its one for the same reason, `self.args.map<Expr<B>>(...)`: the type
+of the elements after mapping.
 
 The laws: `map(x, a => a)` is equal to `x`, and `map(map(x, f), g)` is equal
 to `map(x, a => g(f(a)))`. A derived `map` obeys them, with two exceptions
@@ -321,7 +323,11 @@ export function mapScalarSlots<Col, Fn, Col1, Fn1>(
     case "Col":
       return { ...self, ref: f.Col(self.ref) }
     case "Call":
-      return { ...self, fn: f.Fn(self.fn), args: self.args.map(x1 => mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)) }
+      return {
+        ...self,
+        fn: f.Fn(self.fn),
+        args: self.args.map<Scalar<Col1, Fn1>>(x1 => mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f))
+      }
   }
 }
 

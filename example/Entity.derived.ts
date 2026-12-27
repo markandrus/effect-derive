@@ -13,7 +13,7 @@ export interface EntityTypeLambda extends TypeLambda {
 }
 
 export function mapEntity<A, B>(self: Entity<A>, f: (a: A) => B): Entity<B> {
-  return { ...self, history: self.history.map(a => f(a)), current: f(self.current) }
+  return { ...self, history: self.history.map<B>(a => f(a)), current: f(self.current) }
 }
 
 export function reduceEntity<A, B>(self: Entity<A>, b: B, f: (b: B, a: A) => B): B {

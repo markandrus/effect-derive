@@ -58,7 +58,7 @@ function mapSqlF_Call<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(
   self: SqlF_Call<P, R>,
   f: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlF_Call<P, R2> {
-  return { ...self, args: self.args.map(a => f.Expr(a)) }
+  return { ...self, args: self.args.map<R2["Expr"]>(a => f.Expr(a)) }
 }
 
 function mapSqlF_Sub<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(
@@ -109,11 +109,11 @@ export function mapSqlSelectF<P extends Phase, R extends SqlSorts, R2 extends Sq
     ...(self as Omit<typeof self, "from" | "where">),
     exprs: ([
       f.Expr(self.exprs[0]),
-      ...(self.exprs.slice(1) as R["Expr"][]).map(a => f.Expr(a))
+      ...(self.exprs.slice(1) as R["Expr"][]).map<R2["Expr"]>(a => f.Expr(a))
     ] satisfies [R2["Expr"], ...R2["Expr"][]]),
     ...(self.from === undefined ? {} : { from: f.Table(self.from) }),
     ...(self.where === undefined ? {} : { where: f.Expr(self.where) }),
-    orderBy: self.orderBy.map(x1 => mapSqlF_OrderBy<P, R, R2>(x1, f))
+    orderBy: self.orderBy.map<SqlF_OrderBy<P, R2>>(x1 => mapSqlF_OrderBy<P, R, R2>(x1, f))
   }
 }
 

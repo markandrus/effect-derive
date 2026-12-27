@@ -21,7 +21,8 @@ const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => 
 }
 
 const reduceRightLazy = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (b: () => B, a: A) => B): B => {
-  const from = (i: number): B => (i < self.length ? f(() => from(i + 1), self[i]) : b())
+  // `i` is in range where `self[i]` is read, which the type of an indexed read does not say.
+  const from = (i: number): B => (i < self.length ? f(() => from(i + 1), self[i] as A) : b())
   return from(0)
 }
 

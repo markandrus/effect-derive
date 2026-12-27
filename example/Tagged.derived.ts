@@ -16,7 +16,7 @@ export interface TaggedTypeLambda extends TypeLambda {
 }
 
 export function mapTagged<T extends string, A, B>(self: Tagged<T, A>, f: (a: A) => B): Tagged<T, B> {
-  return { ...self, value: f(self.value), children: self.children.map(x1 => mapTagged<T, A, B>(x1, f)) }
+  return { ...self, value: f(self.value), children: self.children.map<Tagged<T, B>>(x1 => mapTagged<T, A, B>(x1, f)) }
 }
 
 export function reduceTagged<T extends string, A, B>(self: Tagged<T, A>, b: B, f: (b: B, a: A) => B): B {
@@ -60,7 +60,7 @@ export interface TaggedFTypeLambda extends TypeLambda {
 }
 
 export function mapTaggedF<T extends string, A, X, B>(self: TaggedF<T, A, X>, f: (a: X) => B): TaggedF<T, A, B> {
-  return { ...self, children: self.children.map(a => f(a)) }
+  return { ...self, children: self.children.map<B>(a => f(a)) }
 }
 
 export function reduceTaggedF<T extends string, A, X, B>(self: TaggedF<T, A, X>, b: B, f: (b: B, a: X) => B): B {

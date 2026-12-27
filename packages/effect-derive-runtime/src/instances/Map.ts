@@ -36,8 +36,9 @@ const reduceRightLazy = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (b: ()
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Map<K, B>> => {
-    const ks = [...self.keys()]
-    return F.map(ArrayTraversable.traverse(F)([...self.values()], f), bs => new Map(ks.map((k, i) => [k, bs[i]])))
+    // Each result is paired with its key inside the applicative, so that the new Map is built from entries.
+    const entries = ArrayTraversable.traverse(F)([...self], ([k, a]) => F.map(f(a), (b): [K, B] => [k, b]))
+    return F.map(entries, kbs => new Map(kbs))
   }
 
 // One instance serves every key type, and the readonly type as well: the functions above never look at either.

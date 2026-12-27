@@ -140,10 +140,10 @@ export type Remote<A> =
 ```ts
 export function mapRemote<A, B>(self: Remote<A>, f: (a: A) => B): Remote<B> {
   if (self.rows !== undefined) {
-    return { ...self, rows: self.rows.map(a => f(a)) }
+    return { ...self, rows: self.rows.map<B>(a => f(a)) }
   }
   if (self.error !== undefined) {
-    return { ...self, stale: self.stale.map(a => f(a)) }
+    return { ...self, stale: self.stale.map<B>(a => f(a)) }
   }
   return self
 }

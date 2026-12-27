@@ -23,7 +23,7 @@ export function mapExpr<Ann, B>(self: Expr<Ann>, f: (a: Ann) => B): Expr<B> {
     case "Neg":
       return { ...self, ann: f(self.ann), arg: mapExpr<Ann, B>(self.arg, f) }
     case "Add":
-      return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr<Ann, B>(x1, f)) }
+      return { ...self, ann: f(self.ann), args: self.args.map<Expr<B>>(x1 => mapExpr<Ann, B>(x1, f)) }
     case "Let":
       return { ...self, ann: f(self.ann), value: mapExpr<Ann, B>(self.value, f), body: mapExpr<Ann, B>(self.body, f) }
   }
@@ -121,7 +121,7 @@ export function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<
     case "Neg":
       return { ...self, arg: f(self.arg) }
     case "Add":
-      return { ...self, args: self.args.map(a => f(a)) }
+      return { ...self, args: self.args.map<B>(a => f(a)) }
     case "Let":
       return { ...self, value: f(self.value), body: f(self.body) }
   }

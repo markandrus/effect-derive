@@ -23,7 +23,7 @@ export function mapJsonF<X, B>(self: JsonF<X>, f: (a: X) => B): JsonF<B> {
     : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
         ? self
         : isArray(self)
-        ? self.map(a => f(a))
+        ? self.map<B>(a => f(a))
         : RecordCovariant<string>().map(self, f)))
 }
 
@@ -79,7 +79,7 @@ export interface NestedTypeLambda extends TypeLambda {
 export function mapNested<A, B>(self: Nested<A>, f: (a: A) => B): Nested<B> {
   return (self === null
     ? null
-    : (isArray(self) ? self.map(x1 => mapNested<A, B>(x1, f)) : { ...self, leaf: f(self.leaf) }))
+    : (isArray(self) ? self.map<Nested<B>>(x1 => mapNested<A, B>(x1, f)) : { ...self, leaf: f(self.leaf) }))
 }
 
 export function reduceNested<A, B>(self: Nested<A>, b: B, f: (b: B, a: A) => B): B {

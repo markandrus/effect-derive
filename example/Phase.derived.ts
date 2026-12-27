@@ -20,7 +20,7 @@ function mapCall<P extends Phase, P1 extends Phase>(
     ...(self as Omit<typeof self, "over">),
     ann: f.Expr(self.ann),
     name: f.Function(self.name),
-    args: self.args.map(x1 => mapColumnExpr<P, P1>(x1, f)),
+    args: self.args.map<ColumnExpr<P1>>(x1 => mapColumnExpr<P, P1>(x1, f)),
     ...(self.over === undefined ? {} : { over: f.Window(self.over) })
   }
 }
@@ -52,11 +52,11 @@ export function mapSelect<P extends Phase, P1 extends Phase>(
     ...(self as Omit<typeof self, "from" | "where">),
     exprs: ([
       mapColumnExpr<P, P1>(self.exprs[0], f),
-      ...(self.exprs.slice(1) as ColumnExpr<P>[]).map(x1 => mapColumnExpr<P, P1>(x1, f))
+      ...(self.exprs.slice(1) as ColumnExpr<P>[]).map<ColumnExpr<P1>>(x1 => mapColumnExpr<P, P1>(x1, f))
     ] satisfies [ColumnExpr<P1>, ...ColumnExpr<P1>[]]),
     ...(self.from === undefined ? {} : { from: mapTable<P, P1>(self.from, f) }),
     ...(self.where === undefined ? {} : { where: mapColumnExpr<P, P1>(self.where, f) }),
-    orderBy: self.orderBy.map(x2 => mapOrderBy<P, P1>(x2, f))
+    orderBy: self.orderBy.map<OrderBy<P1>>(x2 => mapOrderBy<P, P1>(x2, f))
   }
 }
 

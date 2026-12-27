@@ -6,6 +6,7 @@ import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Ident
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import * as Corecursive from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { ana, anaM, apo, apoM, futu, futuM } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { forEachSort, make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import * as Recursive from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata,
@@ -15,8 +16,10 @@ import {
   hylo,
   hyloM,
   para,
-  paraM
+  paraM,
+  type RecursiveFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import type { TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import { checkFamilyLaws } from '../laws.ts'
@@ -603,4 +606,57 @@ describe('a family with one sort', () => {
         )
       })
     ))
+})
+
+/** Natural numbers as two sorts, one of them named by a symbol and one by a number. */
+const odd = Symbol('Odd')
+type Even = { type: 'Zero' } | { type: 'Succ'; pred: Odd }
+type Odd = { pred: Even }
+type Parity = { 0: Even; [odd]: Odd }
+type ParitySorts = { 0: unknown; [odd]: unknown }
+type EvenF<R extends ParitySorts> = { type: 'Zero' } | { type: 'Succ'; pred: R[typeof odd] }
+type OddF<R extends ParitySorts> = { pred: R[0] }
+interface ParityF<R extends ParitySorts> {
+  0: EvenF<R>
+  [odd]: OddF<R>
+}
+interface ParityFTypeLambda extends TypeLambda {
+  readonly type: ParityF<this['Target'] & ParitySorts>
+}
+type ParityFunctions<A extends ParitySorts, B extends ParitySorts> = {
+  [K in keyof B & keyof ParitySorts]: (a: A[K]) => B[K]
+}
+
+const ParityRecursive: RecursiveFamily<Parity, ParityFTypeLambda> = {
+  F: makeCovariantFamily<ParityFTypeLambda, keyof ParitySorts>({
+    0: <A extends ParitySorts, B extends ParitySorts>(self: EvenF<A>, f: ParityFunctions<A, B>): EvenF<B> =>
+      self.type === 'Zero' ? self : { type: 'Succ', pred: f[odd](self.pred) },
+    [odd]: <A extends ParitySorts, B extends ParitySorts>(self: OddF<A>, f: ParityFunctions<A, B>): OddF<B> => ({
+      pred: f[0](self.pred)
+    })
+  }),
+  project: { 0: t => t, [odd]: t => t }
+}
+
+describe('the names of the sorts', () => {
+  test('forEachSort makes something for a sort named by a symbol, and for one named by a number', () => {
+    const seen: Array<PropertyKey> = []
+    const out = forEachSort<keyof ParitySorts, { 0: string; [odd]: string }>({ 0: null, [odd]: null }, sort => {
+      seen.push(sort)
+      return String(sort)
+    })
+    // A number is the string that it is stored as.
+    assert.deepStrictEqual(seen, ['0', odd])
+    assert.deepStrictEqual(out, { 0: '0', [odd]: 'Symbol(Odd)' })
+  })
+
+  test('cata folds a family with such sorts', () => {
+    const four: Even = { type: 'Succ', pred: { pred: { type: 'Succ', pred: { pred: { type: 'Zero' } } } } }
+    const value = cata(ParityRecursive)<{ 0: number; [odd]: number }>({
+      0: layer => (layer.type === 'Zero' ? 0 : layer.pred + 1),
+      [odd]: layer => layer.pred + 1
+    })
+    assert.strictEqual(value[0](four), 4)
+    assert.strictEqual(value[odd]({ pred: four }), 5)
+  })
 })

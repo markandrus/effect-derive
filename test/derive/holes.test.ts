@@ -113,7 +113,7 @@ describe('bimap and dimap in one pass', () => {
     )
     assert.match(
       flat(out),
-      /k: \(on: \(both: Both<D, D\[\]>\) => void\) => self\.k\(\(both: Both<B, B\[\]>\) => on\(bimapBoth<B, B\[\], D, D\[\]>\(both, g, x1 => x1\.map\(a => g\(a\)\)\)\)\)/
+      /k: \(on: \(both: Both<D, D\[\]>\) => void\) => self\.k\(\(both: Both<B, B\[\]>\) => on\(bimapBoth<B, B\[\], D, D\[\]>\(both, g, x1 => x1\.map<D>\(a => g\(a\)\)\)\)\)/
     )
   })
 
@@ -123,7 +123,7 @@ describe('bimap and dimap in one pass', () => {
     )!
     assert.match(
       flat(out),
-      /return \{ \.\.\.self, a: mapBox<A, C>\(self\.a, f\), b: self\.b\.map\(x1 => mapBox<\[A, B\], \[C, D\]>\(x1, x2 => \(\[f\(x2\[0\]\), g\(x2\[1\]\)\] satisfies \[C, D\]\)\)\) \}/
+      /return \{ \.\.\.self, a: mapBox<A, C>\(self\.a, f\), b: self\.b\.map<Box<\[C, D\]>>\(x1 => mapBox<\[A, B\], \[C, D\]>\(x1, x2 => \(\[f\(x2\[0\]\), g\(x2\[1\]\)\] satisfies \[C, D\]\)\)\) \}/
     )
   })
 
@@ -166,7 +166,7 @@ describe('bimap and dimap in one pass', () => {
         '// @instance Covariant Pair over X from "./pair.ts#First"\n// @instance Covariant Pair from "./pair.ts#Second"\n' +
         'export type P<A, B> = { pair: Pair<A, B[]> }'
     )!
-    assert.match(out, /pair: Second\.map\(First\.map\(self\.pair, f\), x1 => x1\.map\(a => g\(a\)\)\)/)
+    assert.match(out, /pair: Second\.map\(First\.map\(self\.pair, f\), x1 => x1\.map<D>\(a => g\(a\)\)\)/)
   })
 })
 
@@ -180,7 +180,7 @@ describe('several type parameters at once', () => {
     const out = derive(source)!
     assert.match(
       flat(out),
-      /export function mapP<A, B, C, A1, B2>\(self: P<A, B, C>, f: \{ A: \(a: A\) => A1; B: \(a: B\) => B2 \}\): P<A1, B2, C> \{ return \{ \.\.\.self, a: f\.A\(self\.a\), b: self\.b\.map\(a => f\.B\(a\)\), p: \(self\.p === null \? null : mapP<A, B, C, A1, B2>\(self\.p, f\)\), q: mapQOverXY<B, A, B2, A1>\(self\.q, \{ X: f\.B, Y: f\.A \}\) \} \}/
+      /export function mapP<A, B, C, A1, B2>\(self: P<A, B, C>, f: \{ A: \(a: A\) => A1; B: \(a: B\) => B2 \}\): P<A1, B2, C> \{ return \{ \.\.\.self, a: f\.A\(self\.a\), b: self\.b\.map<B2>\(a => f\.B\(a\)\), p: \(self\.p === null \? null : mapP<A, B, C, A1, B2>\(self\.p, f\)\), q: mapQOverXY<B, A, B2, A1>\(self\.q, \{ X: f\.B, Y: f\.A \}\) \} \}/
     )
     assert.match(
       out,
@@ -235,8 +235,8 @@ describe('several type parameters at once', () => {
     const out = derive(
       '// @derive Functor over A, B\nexport type P<A, B, C = string> = { a: A; b: B; c: C; p: P<A, B>[]; q: P<B[], A, C> | null }'
     )!
-    assert.match(out, /p: self\.p\.map\(x1 => mapP\(x1, f\)\)/)
-    assert.match(out, /mapP<B\[\], A, C, B2\[\], A1>\(self\.q, \{ A: x2 => x2\.map\(a => f\.B\(a\)\), B: f\.A \}\)/)
+    assert.match(out, /p: self\.p\.map<P<A1, B2>>\(x1 => mapP\(x1, f\)\)/)
+    assert.match(out, /mapP<B\[\], A, C, B2\[\], A1>\(self\.q, \{ A: x2 => x2\.map<B2>\(a => f\.B\(a\)\), B: f\.A \}\)/)
   })
 
   test('there is no instance and no TypeLambda: no class of the encoding is over several', () => {
@@ -264,7 +264,7 @@ describe('several type parameters at once', () => {
       '// @derive Functor over Col, Fn as ExprSlots\nexport type Expr<Col, Fn> = { col: Col; fn: Fn; body: Stmt<Col, Fn>[] }\n' +
         '// @derive Functor over Col, Fn as StmtSlots\nexport type Stmt<Col, Fn> = { value: Expr<Col, Fn> }'
     )!
-    assert.match(out, /body: self\.body\.map\(x1 => mapStmtSlots<Col, Fn, Col1, Fn1>\(x1, f\)\)/)
+    assert.match(out, /body: self\.body\.map<Stmt<Col1, Fn1>>\(x1 => mapStmtSlots<Col, Fn, Col1, Fn1>\(x1, f\)\)/)
     assert.match(
       out,
       /\): Stmt<Col1, Fn1> \{\n {2}return \{ \.\.\.self, value: mapExprSlots<Col, Fn, Col1, Fn1>\(self\.value, f\) \}/
@@ -312,7 +312,7 @@ describe('a type parameter that is a record of holes', () => {
     const out = derive(phase + expr)!
     assert.match(
       flat(out),
-      /export function mapExpr<P extends Phase, P1 extends Phase>\(self: Expr<P>, f: \{ \[K in keyof P1 & keyof Phase\]: \(a: P\[K\]\) => P1\[K\] \}\): Expr<P1> \{ switch \(self\.type\) \{ case "Col": return \{ \.\.\.self, ref: f\.Column\(self\.ref\) \} case "In": return \{ \.\.\.self, table: f\.Table\(self\.table\), args: self\.args\.map\(x1 => mapExpr<P, P1>\(x1, f\)\) \} \} \}/
+      /export function mapExpr<P extends Phase, P1 extends Phase>\(self: Expr<P>, f: \{ \[K in keyof P1 & keyof Phase\]: \(a: P\[K\]\) => P1\[K\] \}\): Expr<P1> \{ switch \(self\.type\) \{ case "Col": return \{ \.\.\.self, ref: f\.Column\(self\.ref\) \} case "In": return \{ \.\.\.self, table: f\.Table\(self\.table\), args: self\.args\.map<Expr<P1>>\(x1 => mapExpr<P, P1>\(x1, f\)\) \} \} \}/
     )
   })
 
@@ -401,7 +401,7 @@ describe('a type parameter that is a record of holes', () => {
       out['Expr.ts']!,
       /import \{ mapStmt, reduceRightLazyStmt, reduceStmt, traverseStmt \} from "\.\/Stmt\.derived\.ts"/
     )
-    assert.match(out['Expr.ts']!, /body: self\.body\.map\(x1 => mapStmt<P, P1>\(x1, f\)\)/)
+    assert.match(out['Expr.ts']!, /body: self\.body\.map<Stmt<P1>>\(x1 => mapStmt<P, P1>\(x1, f\)\)/)
     assert.match(out['Expr.ts']!, /traverseArray\(self\.body, x2 => traverseStmt\(F\)<P, P1, R, O, E>\(x2, f\)\)/)
     assert.match(
       out['Stmt.ts']!,

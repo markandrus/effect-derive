@@ -407,10 +407,13 @@ of their layers.
   Wrap it in a member with a tag.
 - An unlawful position, such as a child that may be absent, is the same
   error as elsewhere, and `// @allow-unlawful` goes above the family.
-- `reduce`, `reduceRightLazy` and `traverse` are generated for the layers
-  when every layer can have them, and for none otherwise. A layer with a
-  sort as the result of a function, for instance, has `map` alone, and the
-  family then has `cata` and `ana` but no scheme with effects.
+- Each layer has `reduce`, `reduceRightLazy` and `traverse` when it can. A
+  layer that holds a child inside a function that takes parameters, or
+  inside a Promise, can be mapped but not folded or traversed, exactly as a
+  single type with such a field: that layer has `map` alone, and the other
+  layers have everything. `SyntaxFInstances.Traversable` needs the
+  `traverse` of every layer, so such a family has `cata` and `ana` but no
+  scheme with effects.
 - The instances are of `CovariantFamily` and `TraversableFamily`. There is
   no class for the `reduce` of a layer.
 - An error is in terms of the family and the sort as you wrote them:

@@ -375,7 +375,8 @@ export class Emitter {
     if (entry != null) {
       const reason = entry.missing?.[cls]
       if (reason != null) {
-        const error = new DeriveError(
+        // Unsupported, so that a base functor or a layer through such a type has the classes that are left.
+        const error = new Unsupported(
           `No ${cls} instance for ${target.typeName}. ${reason}, or supply an instance of your own with:\n` +
             `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
           node
@@ -545,6 +546,15 @@ export class Emitter {
         outText: (node, replacements) => {
           this.importNamesIn(node)
           return rewrite(node, n => replacements[d.over.findIndex(hole => isReferenceTo(n, hole))])
+        },
+        nameable: node => {
+          try {
+            this.importNamesIn(node, new Out())
+            return true
+          } catch (error) {
+            if (error instanceof DeriveError) return false
+            throw error
+          }
         },
         resolve: (cls, target, node) => this.resolve(cls, target, node),
         tagged: target => this.options.instanceTags.some(tag => tag.typeName === target.typeName),
@@ -942,9 +952,9 @@ export class Emitter {
 
   /**
    * Generate what `run` asks of a scratch emitter, and keep it unless the shape does not allow it: a function-typed
-   * field rules Foldable and Traversable out, and that is not an error.
+   * field rules Foldable and Traversable out, and that is not an error. Returns whether it was kept.
    */
-  private whenSupported(run: (trial: Emitter) => void): void {
+  private whenSupported(run: (trial: Emitter) => void): boolean {
     const trial = new Emitter(this.analyzer, this.options)
     trial.virtual = this.virtual
     for (const id of this.done) trial.done.add(id)
@@ -953,7 +963,7 @@ export class Emitter {
     try {
       run(trial)
     } catch (error) {
-      if (error instanceof Unsupported) return
+      if (error instanceof Unsupported) return false
       throw error
     }
     const offset = this.out.chunks.length
@@ -965,6 +975,7 @@ export class Emitter {
     for (const [object, { owner, members }] of trial.objects) {
       for (const m of members) this.member(object, owner, m)
     }
+    return true
   }
 
   /**
@@ -1233,14 +1244,17 @@ export class Emitter {
 
     const maps = layers.map(d => this.ensureFunction('map', d, true))
     this.member(`${name}Instances`, decl, this.familyInstance('Covariant', lambda, record, sorts, maps))
-    this.whenSupported(trial => {
-      for (const d of layers)
+    // Each layer has the folds and the traversal that its own shape allows; the instance needs that of every layer.
+    for (const d of layers) {
+      this.whenSupported(trial => {
         for (const method of ['reduce', 'reduceRightLazy'] as const) trial.ensureFunction(method, d, true)
-    })
-    this.whenSupported(trial => {
-      const traverses = layers.map(d => trial.ensureFunction('traverse', d, true))
-      trial.member(`${name}Instances`, decl, trial.familyInstance('Traversable', lambda, record, sorts, traverses))
-    })
+      })
+    }
+    const traversed = layers.map(d => this.whenSupported(trial => void trial.ensureFunction('traverse', d, true)))
+    if (traversed.every(kept => kept)) {
+      const traverses = layers.map(d => this.ensureFunction('traverse', d, true))
+      this.member(`${name}Instances`, decl, this.familyInstance('Traversable', lambda, record, sorts, traverses))
+    }
 
     if (!wants.recursive && !wants.corecursive) return
 

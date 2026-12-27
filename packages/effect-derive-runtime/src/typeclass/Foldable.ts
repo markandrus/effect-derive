@@ -34,11 +34,9 @@ export const make = <F extends TypeLambda>(
     reduceRightLazy: dual(
       3,
       reduceRightLazy ??
-        (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B => {
-          const as = toArray(F)(self)
-          const from = (i: number): B => (i < as.length ? f(() => from(i + 1), as[i]) : b())
-          return from(0)
-        })
+        // From the last element back, each one's fold is a function that is given the fold of those after it.
+        (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
+          toArray(F)(self).reduceRight<() => B>((rest, a) => () => f(rest, a), b)())
     )
   }
   return F

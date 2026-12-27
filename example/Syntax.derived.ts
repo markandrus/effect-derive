@@ -43,7 +43,7 @@ export function mapSyntaxExprF<R extends SyntaxSorts, R2 extends SyntaxSorts>(
     case "Add":
       return { ...self, left: f.Expr(self.left), right: f.Expr(self.right) }
     case "Block":
-      return { ...self, body: self.body.map(a => f.Stmt(a)), result: f.Expr(self.result) }
+      return { ...self, body: self.body.map<R2["Stmt"]>(a => f.Stmt(a)), result: f.Expr(self.result) }
   }
 }
 
@@ -57,7 +57,7 @@ export function mapSyntaxStmtF<R extends SyntaxSorts, R2 extends SyntaxSorts>(
     case "Print":
       return { ...self, expr: f.Expr(self.expr) }
     case "While":
-      return { ...self, cond: f.Expr(self.cond), body: self.body.map(a => f.Stmt(a)) }
+      return { ...self, cond: f.Expr(self.cond), body: self.body.map<R2["Stmt"]>(a => f.Stmt(a)) }
   }
 }
 

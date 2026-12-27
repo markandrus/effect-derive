@@ -29,7 +29,7 @@ function mapTermF_Stmt<X, B>(self: TermF_Stmt<X>, f: (a: X) => B): TermF_Stmt<B>
     case "Let":
       return { ...self, value: f(self.value) }
     case "If":
-      return { ...self, test: f(self.test), then: self.then.map(x1 => mapTermF_Stmt<X, B>(x1, f)) }
+      return { ...self, test: f(self.test), then: self.then.map<TermF_Stmt<B>>(x1 => mapTermF_Stmt<X, B>(x1, f)) }
   }
 }
 
@@ -42,7 +42,7 @@ export function mapTermF<X, B>(self: TermF<X>, f: (a: X) => B): TermF<B> {
     case "Add":
       return { ...self, left: f(self.left), right: f(self.right) }
     case "Do":
-      return { ...self, body: self.body.map(x1 => mapTermF_Stmt<X, B>(x1, f)), result: f(self.result) }
+      return { ...self, body: self.body.map<TermF_Stmt<B>>(x1 => mapTermF_Stmt<X, B>(x1, f)), result: f(self.result) }
   }
 }
 

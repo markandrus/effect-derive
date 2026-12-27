@@ -96,7 +96,7 @@ export function bimapQuery<Tbl extends string, Col, Fn, Lit, Ann, C, D>(
       return {
         ...self,
         ann: g(self.ann),
-        args: self.args.map(a => f(a)),
+        args: self.args.map<C>(a => f(a)),
         from: bimapQuery<Tbl, Col, Fn, Lit, Ann, C, D>(self.from, f, g)
       }
   }

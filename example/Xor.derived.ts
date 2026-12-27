@@ -58,10 +58,10 @@ export interface RemoteTypeLambda extends TypeLambda {
 
 export function mapRemote<A, B>(self: Remote<A>, f: (a: A) => B): Remote<B> {
   if (self.rows !== undefined) {
-    return { ...self, rows: self.rows.map(a => f(a)) }
+    return { ...self, rows: self.rows.map<B>(a => f(a)) }
   }
   if (self.error !== undefined) {
-    return { ...self, stale: self.stale.map(a => f(a)) }
+    return { ...self, stale: self.stale.map<B>(a => f(a)) }
   }
   return self
 }
@@ -110,7 +110,7 @@ export function mapPages<A, B>(self: Pages<A>, f: (a: A) => B): Pages<B> {
     case undefined:
       return self
     default:
-      return { ...self, rows: self.rows.map(a => f(a)), rest: mapPages<A, B>(self.rest, f) }
+      return { ...self, rows: self.rows.map<B>(a => f(a)), rest: mapPages<A, B>(self.rest, f) }
   }
 }
 

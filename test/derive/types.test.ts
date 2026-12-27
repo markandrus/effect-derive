@@ -57,7 +57,7 @@ export interface Foo<A> extends Middle<A[]>, Named { own: A }
 interface Named { name: string }`)!
     assert.match(
       flat(out),
-      /return \{ \.\.\.self, first: self\.first\.map\(x1 => x1\.map\(a => f\(a\)\)\), second: self\.second\.map\(a => f\(a\)\), own: f\(self\.own\) \}/
+      /return \{ \.\.\.self, first: self\.first\.map<\(B\[\]\)>\(x1 => x1\.map<B>\(a => f\(a\)\)\), second: self\.second\.map<B>\(a => f\(a\)\), own: f\(self\.own\) \}/
     )
     assert.match(out, /import type \{ Foo \} from "\.\/Foo\.ts"/)
     assert.doesNotMatch(out, /__Foo|Middle|Base/)
@@ -217,7 +217,7 @@ export type Foo<A> = { v: 1n; a: A } | { v: -1n; b: A } | { v: -1; c: A } | { v:
 export type Foo<A> = { error: string; data: null } | { error: undefined; data: A } | { error: null; data: A[] }`)!
     assert.match(
       out,
-      /switch \(self\.error\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, data: f\(self\.data\) \}\n {4}case null:\n {6}return \{ \.\.\.self, data: self\.data\.map\(a => f\(a\)\) \}\n {4}default:\n {6}return self\n {2}\}/
+      /switch \(self\.error\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, data: f\(self\.data\) \}\n {4}case null:\n {6}return \{ \.\.\.self, data: self\.data\.map<B>\(a => f\(a\)\) \}\n {4}default:\n {6}return self\n {2}\}/
     )
     const nested = derive(
       '// @derive Covariant\nexport type Foo<A> = { r: { error: null; data: A } | { error: string; data: null } }'
@@ -285,7 +285,7 @@ describe('unions told apart by which property has a value', () => {
     )!
     assert.match(
       out,
-      /switch \(self\.value\) \{\n {4}case undefined:\n {6}return self\n {4}default:\n {6}return \{ \.\.\.self, value: self\.value\.map\(a => f\(a\)\) \}\n {2}\}/
+      /switch \(self\.value\) \{\n {4}case undefined:\n {6}return self\n {4}default:\n {6}return \{ \.\.\.self, value: self\.value\.map<B>\(a => f\(a\)\) \}\n {2}\}/
     )
     const both = derive('// @derive Covariant\nexport type Foo<A> = { a: A[]; b?: null } | { b: string; a: null }')!
     assert.match(both, /switch \(self\.a\) \{\n {4}case null:\n {6}return self\n {4}default:/)
@@ -303,7 +303,7 @@ export type Foo<A> =
         lines(
           'export function mapFoo<A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> {',
           '  if (self.a !== undefined) {',
-          '    return { ...self, a: self.a.map(a => f(a)) }',
+          '    return { ...self, a: self.a.map<B>(a => f(a)) }',
           '  }',
           '  if (self.b !== undefined) {',
           '    return { ...self, b: { ...self.b, value: f(self.b.value) } }',
@@ -347,7 +347,7 @@ export type Foo<A> =
 export type Foo<A> = { v: A[]; w: null; x?: never } | { w: number; v: null; x?: null } | { x: A[]; v?: undefined; w: undefined }`)!
     assert.match(
       out,
-      /if \(self\.v !== null && self\.v !== undefined\) \{\n {4}return \{ \.\.\.self, v: self\.v\.map\(a => f\(a\)\) \}\n {2}\}\n {2}if \(self\.w !== undefined\) \{\n {4}return self\n {2}\}\n {2}return \{ \.\.\.self, x: self\.x\.map\(a => f\(a\)\) \}/
+      /if \(self\.v !== null && self\.v !== undefined\) \{\n {4}return \{ \.\.\.self, v: self\.v\.map<B>\(a => f\(a\)\) \}\n {2}\}\n {2}if \(self\.w !== undefined\) \{\n {4}return self\n {2}\}\n {2}return \{ \.\.\.self, x: self\.x\.map<B>\(a => f\(a\)\) \}/
     )
   })
 
@@ -357,7 +357,7 @@ export type Foo<A> = { v: A[]; w: null; x?: never } | { w: number; v: null; x?: 
 export type Foo<A> = { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: number; a?: never; b?: never }`)!
     assert.match(
       out,
-      /if \(self\.a !== undefined\) \{\n {4}return \{ \.\.\.self, a: self\.a\.map\(a => f\(a\)\) \}\n {2}\}\n {2}return self\n\}/
+      /if \(self\.a !== undefined\) \{\n {4}return \{ \.\.\.self, a: self\.a\.map<B>\(a => f\(a\)\) \}\n {2}\}\n {2}return self\n\}/
     )
     assert.doesNotMatch(out, /self\.b/)
   })
@@ -368,7 +368,7 @@ export type Foo<A> = { a: A[]; b?: never; c?: never } | { b: string; a?: never; 
 export type Foo<A> = { r: { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: A[]; a?: never; b?: never } }`)!
     assert.match(
       flat(out),
-      /r: \(self\.r\.a !== undefined \? \{ \.\.\.self\.r, a: self\.r\.a\.map\(a => f\(a\)\) \} : self\.r\.b !== undefined \? self\.r : \{ \.\.\.self\.r, c: self\.r\.c\.map\(a => f\(a\)\) \}\)/
+      /r: \(self\.r\.a !== undefined \? \{ \.\.\.self\.r, a: self\.r\.a\.map<B>\(a => f\(a\)\) \} : self\.r\.b !== undefined \? self\.r : \{ \.\.\.self\.r, c: self\.r\.c\.map<B>\(a => f\(a\)\) \}\)/
     )
     assert.ok(
       out.includes(
@@ -467,7 +467,7 @@ export type Foo<A> = { a: A; b?: never; c?: never } | { b: A; a?: never; c?: nev
         lines(
           'export function mapFoo<A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> {',
           '  if (self.c !== undefined) {',
-          '    return { ...self, c: self.c.map(a => f(a)) }',
+          '    return { ...self, c: self.c.map<B>(a => f(a)) }',
           '  }',
           '  if (self.a !== undefined) {',
           '    const self1 = self as { a: A; b?: never; c?: never }',
@@ -512,7 +512,7 @@ export interface Err { error: Error; value?: never }
 export type Foo<A> = Ok<A[]> | Err`)!
     assert.match(
       refs,
-      /switch \(self\.error\) \{\n {4}case undefined:\n {6}return mapOk<A\[\], B\[\]>\(self, x1 => x1\.map\(a => f\(a\)\)\)\n {4}default:\n {6}return self/
+      /switch \(self\.error\) \{\n {4}case undefined:\n {6}return mapOk<A\[\], B\[\]>\(self, x1 => x1\.map<B>\(a => f\(a\)\)\)\n {4}default:\n {6}return self/
     )
 
     // The properties may be inherited, or those of a member of an intersection.
@@ -541,7 +541,7 @@ export type Foo<A> = Ok<A[]> | Err`)!
 export type Foo<A, B> = { left: A[]; right?: never; both?: never } | { right: B[]; left?: never; both?: never } | { both: [A, B][]; left?: never; right?: never }`)!
     assert.match(
       keyed,
-      /if \(self\.left !== undefined\) \{\n {4}return \{ \.\.\.self, left: self\.left\.map\(a => f\.A\(a\)\) \}\n {2}\}\n {2}if \(self\.right !== undefined\) \{\n {4}return \{ \.\.\.self, right: self\.right\.map\(a => f\.B\(a\)\) \}\n {2}\}\n {2}return \{/
+      /if \(self\.left !== undefined\) \{\n {4}return \{ \.\.\.self, left: self\.left\.map<A1>\(a => f\.A\(a\)\) \}\n {2}\}\n {2}if \(self\.right !== undefined\) \{\n {4}return \{ \.\.\.self, right: self\.right\.map<B2>\(a => f\.B\(a\)\) \}\n {2}\}\n {2}return \{/
     )
     assert.match(
       keyed,
@@ -556,7 +556,7 @@ export type Foo<A, B> = { left: A[]; right?: never; both?: never } | { right: B[
     )!
     assert.match(
       pair,
-      /switch \(self\.left\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, right: self\.right\.map\(a => g\(a\)\) \}\n {4}default:/
+      /switch \(self\.left\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, right: self\.right\.map<D>\(a => g\(a\)\) \}\n {4}default:/
     )
   })
 })
@@ -569,7 +569,7 @@ export type Pair<L, R> = { l: L; r: R }
 export type Foo<A> = { box: Box<A>; full: Box<A[], number>; pair: Pair<string, Foo<A>>; next: Foo<[A, A]> | null }`)!
 
   test('names its type arguments: those of the type, then what takes the place of the hole', () => {
-    assert.match(out, /full: mapBoxOverA<A\[\], number, B\[\]>\(self\.full, x1 => x1\.map\(a => f\(a\)\)\)/)
+    assert.match(out, /full: mapBoxOverA<A\[\], number, B\[\]>\(self\.full, x1 => x1\.map<B>\(a => f\(a\)\)\)/)
     assert.match(out, /pair: mapPair<string, Foo<A>, Foo<B>>\(self\.pair, x2 => mapFoo<A, B>\(x2, f\)\)/)
     assert.match(out, /mapFoo<\[A, A\], \[B, B\]>\(self\.next, x3 => /)
   })
@@ -592,6 +592,35 @@ export type Foo<A> = { box: Box<A>; full: Box<A[], number>; pair: Pair<string, F
   test('has none where the type is written with a type argument left to its default', () => {
     assert.match(out, /box: mapBoxOverA\(self\.box, f\)/)
     assert.match(out, /b = reduceBoxOverA\(self\.box, b, f\)/)
+  })
+})
+
+describe('the map of an array', () => {
+  const out = derive(`\
+type Hidden = { n: number }
+// @derive Covariant
+export type Foo<A> = {
+  hole: A[]
+  self: ReadonlyArray<Foo<A>>
+  nested: A[][]
+  inline: { v: A }[]
+  fn: Array<(n: number) => A>
+  long: { value: A; label: string; another: number; yetAnother: ReadonlyArray<string>; more: boolean }[]
+  hidden: { v: A; h: Hidden }[]
+}`)!
+
+  test('names its type argument, the type of the elements after mapping', () => {
+    assert.match(out, /hole: self\.hole\.map<B>\(a => f\(a\)\)/)
+    assert.match(out, /self: self\.self\.map<Foo<B>>\(x1 => mapFoo<A, B>\(x1, f\)\)/)
+    assert.match(out, /nested: self\.nested\.map<B\[\]>\(x2 => x2\.map<B>\(a => f\(a\)\)\)/)
+    assert.match(out, /inline: self\.inline\.map<\{ v: B \}>\(x3 => /)
+    assert.match(out, /fn: self\.fn\.map<\(n: number\) => B>\(x4 => /)
+  })
+
+  test('has none for an element type that is written inline and is long, or that names a type that is not exported', () => {
+    assert.match(out, /long: self\.long\.map\(x5 => /)
+    assert.match(out, /hidden: self\.hidden\.map\(x6 => /)
+    assert.doesNotMatch(out, /import type \{[^}]*Hidden/)
   })
 })
 
@@ -625,7 +654,7 @@ describe('types of the standard library', () => {
   test('a Promise is Covariant only', () => {
     assert.match(
       derive('// @derive Covariant\nexport type Foo<A> = { a: Promise<A[]> }')!,
-      /a: PromiseCovariant\.map\(self\.a, x1 => x1\.map\(a => f\(a\)\)\)/
+      /a: PromiseCovariant\.map\(self\.a, x1 => x1\.map<B>\(a => f\(a\)\)\)/
     )
     assert.throws(
       () => derive('// @derive Foldable\nexport type Foo<A> = { a: Promise<A> }'),

@@ -56,8 +56,8 @@ export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
   at: <K extends S>(sort: K) => Out[K]
 ): Out => {
   const out: Partial<Out> = {}
-  // Object.keys gives strings; these are the keys of `sorts`, which are the sorts.
-  for (const sort of Object.keys(sorts) as Array<S & string>) out[sort] = at(sort)
+  // The own keys of `sorts` are the sorts: its strings and its symbols, and a number as the string it is stored as.
+  for (const sort of Reflect.ownKeys(sorts) as Array<S>) out[sort] = at(sort)
   // Every property has been set.
   return out as Out
 }

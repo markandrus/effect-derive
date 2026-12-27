@@ -72,7 +72,7 @@ describe('the hole in function parameters', () => {
     )!
     assert.match(
       out,
-      /log: \(label: string, flag\?: boolean, \.\.\.rest: B\[\]\) => self\.log\(label, flag, \.\.\.rest\.map\(a => f\(a\)\)\)/
+      /log: \(label: string, flag\?: boolean, \.\.\.rest: B\[\]\) => self\.log\(label, flag, \.\.\.rest\.map<A>\(a => f\(a\)\)\)/
     )
   })
 

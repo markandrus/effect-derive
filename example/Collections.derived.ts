@@ -26,7 +26,7 @@ export function mapIndex<A, B>(self: Index<A>, f: (a: A) => B): Index<B> {
   return {
     ...self,
     byId: MapCovariant<string>().map(self.byId, f),
-    groups: ReadonlyMapCovariant<number>().map(self.groups, x1 => x1.map(a => f(a)))
+    groups: ReadonlyMapCovariant<number>().map(self.groups, x1 => x1.map<B>(a => f(a)))
   }
 }
 

@@ -15,7 +15,11 @@ export interface RoseTreeTypeLambda extends TypeLambda {
 }
 
 export function mapRoseTree<A, B>(self: RoseTree<A>, f: (a: A) => B): RoseTree<B> {
-  return { ...self, rootLabel: f(self.rootLabel), subForest: self.subForest.map(x1 => mapRoseTree<A, B>(x1, f)) }
+  return {
+    ...self,
+    rootLabel: f(self.rootLabel),
+    subForest: self.subForest.map<RoseTree<B>>(x1 => mapRoseTree<A, B>(x1, f))
+  }
 }
 
 export function reduceRoseTree<A, B>(self: RoseTree<A>, b: B, f: (b: B, a: A) => B): B {
@@ -55,7 +59,7 @@ export interface RoseTreeFTypeLambda extends TypeLambda {
 }
 
 export function mapRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, f: (a: X) => B): RoseTreeF<A, B> {
-  return { ...self, subForest: self.subForest.map(a => f(a)) }
+  return { ...self, subForest: self.subForest.map<B>(a => f(a)) }
 }
 
 export function reduceRoseTreeF<A, X, B>(self: RoseTreeF<A, X>, b: B, f: (b: B, a: X) => B): B {
