@@ -229,7 +229,7 @@ export type E =
   | Neg
   | Lit // a trailing comment
   | Add`)!
-      assert.match(out, /^export type EF<X> = \| EF_Neg<X> \| Lit \| EF_Add<X>$/m)
+      assert.match(out, /^export type EF<X> = EF_Neg<X> \| Lit \| EF_Add<X>$/m)
       assert.match(
         out,
         /export function mapEF<X, B>\(self: EF<X>, f: \(a: X\) => B\): EF<B> \{\n {2}switch \(self\.type\) \{\n {4}case "Neg":\n {6}return mapEF_Neg\(self, f\)\n {4}case "Lit":\n {6}return self\n {4}case "Add":\n {6}return mapEF_Add\(self, f\)\n {2}\}\n\}/
@@ -264,7 +264,7 @@ export type E =
   | { type: 'Url'; url: 'http://x' /* not the string */; next: E } // after the last member`)!
       assert.match(
         out,
-        /^export type EF<X> = \| EF_Neg<X> \| EF_Add<X> \| EF_Mul<X> \| \{ type: 'Url'; url: 'http:\/\/x'; next: X \}$/m
+        /^export type EF<X> = EF_Neg<X> \| EF_Add<X> \| EF_Mul<X> \| \{ type: 'Url'; url: 'http:\/\/x'; next: X \}$/m
       )
       assert.match(out, /^export type EF_Neg<X> = \{ type: 'Neg'; arg: X \}$/m)
       assert.match(out, /^export type EF_Add<X> = \{ type: 'Add'; left: X; right: X; \}$/m)

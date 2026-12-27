@@ -189,8 +189,8 @@ function flattenUnion(node: TypeNode): Array<TypeNode> {
 }
 
 /**
- * The values a tag can take, by their source text: `"Cons"`, `1`, `Kind.Leaf`, `undefined`. A member of an enum comes with the
- * enum, which the generated file has to import to compare with it.
+ * The values a tag can take, by their source text: `"Cons"`, `1`, `Kind.Leaf`, `null`, `undefined`. A member of an
+ * enum comes with the enum, which the generated file has to import to compare with it.
  */
 type Literals = Map<string, EnumDeclaration | undefined>
 
@@ -204,7 +204,7 @@ function literalsOf(node: TypeNode, seen: Set<Node>): Literals | undefined {
   if (node.getKind() === SyntaxKind.UndefinedKeyword) return new Map([['undefined', undefined]])
   if (Node.isLiteralTypeNode(node)) {
     const literal = node.getLiteral()
-    if (Node.isNullLiteral(literal)) return undefined
+    // `null`, a number (`-1` too), a bigint and a boolean are compared as they are written.
     return new Map([
       [Node.isStringLiteral(literal) ? JSON.stringify(literal.getLiteralValue()) : literal.getText(), undefined]
     ])
@@ -894,8 +894,9 @@ export class Analyzer {
   }
 
   /**
-   * Members without a literal tag, told apart by a property that is `null` or `undefined` in all of them but one:
-   * `{ error: null; data: A } | { error: string; data: null }`. That one is the last case, with no values.
+   * Members without a tag, told apart by a property that is `null` or `undefined` in all of them but one, where it
+   * is not a literal: `{ error: null; data: A } | { error: string; data: null }`. That one is the last case, with no
+   * values.
    */
   private nullTagged(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape | undefined {
     const props = members.map(member => membersOf(member)?.filter(Node.isPropertySignature))

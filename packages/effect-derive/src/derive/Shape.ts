@@ -57,7 +57,7 @@ export interface Elem {
   shape: Shape
 }
 
-/** A union of object types told apart by a literal-typed property; every member is listed. */
+/** A union of object types told apart by a literal-typed property, `null` and `undefined` included; every member is listed. */
 export interface Union {
   kind: 'Union'
   node: TypeNode

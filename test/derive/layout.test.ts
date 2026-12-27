@@ -21,6 +21,30 @@ describe('layout', () => {
     assert.match(out, /case "b":\n {6}return \{ \.\.\.self, b: f\(self\.b\) \}/)
   })
 
+  test('a union written with a leading bar keeps it only when it is broken across lines', () => {
+    const short = derive(`\
+// @derive BaseFunctor
+export type E =
+  // negation
+  | { type: 'Neg'; arg: E }
+  | { type: 'Lit'; value: number }
+  | { type: 'Add'; args: | E[] | null }`)!
+    assert.match(
+      short,
+      /\nexport type EF<X> = \{ type: 'Neg'; arg: X \} \| \{ type: 'Lit'; value: number \} \| \{ type: 'Add'; args: X\[\] \| null \}\n/
+    )
+    const long = derive(`\
+// @derive BaseFunctor
+export type E =
+  | { type: 'Neg'; arg: E }
+  | { type: 'Lit'; value: number; aPropertyWithALongName: string; anotherPropertyWithALongName: string }
+  | { type: 'Add'; args: E[] }`)!
+    assert.match(
+      long,
+      /\nexport type EF<X> =\n {2}\| \{ type: 'Neg'; arg: X \}\n {2}\| \{ type: 'Lit'; .*\}\n {2}\| \{ type: 'Add'; args: X\[\] \}\n/
+    )
+  })
+
   test('the header names the source, and takes further lines as given', () => {
     const source = '// @derive Covariant\nexport type Foo<A> = { a: A }'
     assert.deepStrictEqual(derive(source, { out: '{dir}/gen/{name}.ts' })!.split('\n').slice(0, 2), [

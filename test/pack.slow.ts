@@ -14,97 +14,198 @@ const run = (cwd: string, command: string, ...args: Array<string>): string =>
 const installed = (name: string): string =>
   JSON.parse(fs.readFileSync(path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version
 
-// What a user gets: the two packages as they would be published, installed from their tarballs into a project
+/** A project that installs the packages, as one of the configurations that the README says are supported. */
+type Consumer = {
+  name: string
+  /** `"type"` of its package.json: an ECMAScript project, or a CommonJS one when absent. */
+  type?: 'module'
+  effect: string
+  typescript: string
+  compilerOptions: Record<string, unknown>
+  /** For `--import-extension`, and what the project's own imports use. */
+  extension: '.ts' | '.js' | 'none'
+  /** The parameter of the function given to `cataTree`: its type is inferred from TypeScript 5.9 on. */
+  layer: string
+  /** What Node.js is given: the source, or what the compiler emitted. */
+  main: 'src/main.ts' | 'dist/main.js'
+}
+
+const strict = { strict: true, target: 'es2022', skipLibCheck: false }
+const source = { ...strict, noEmit: true, allowImportingTsExtensions: true }
+const emitted = { ...strict, rootDir: 'src', outDir: 'dist' }
+
+const consumers: Array<Consumer> = [
+  {
+    name: 'esm-nodenext',
+    type: 'module',
+    effect: installed('effect'),
+    typescript: installed('typescript'),
+    compilerOptions: { ...source, module: 'nodenext' },
+    extension: '.ts',
+    layer: 'layer',
+    main: 'src/main.ts'
+  },
+  {
+    name: 'esm-bundler',
+    type: 'module',
+    effect: installed('effect'),
+    typescript: installed('typescript'),
+    compilerOptions: { ...source, module: 'preserve', moduleResolution: 'bundler' },
+    extension: '.ts',
+    layer: 'layer',
+    main: 'src/main.ts'
+  },
+  {
+    name: 'cjs-node16',
+    effect: installed('effect-3'),
+    typescript: installed('typescript'),
+    compilerOptions: { ...emitted, module: 'node16' },
+    extension: '.js',
+    layer: 'layer',
+    main: 'dist/main.js'
+  },
+  // Effect 4 is ECMAScript only, which a CommonJS file may import from `nodenext` on, and Node.js 22.12 can load.
+  {
+    name: 'cjs-nodenext-effect4',
+    effect: installed('effect'),
+    typescript: installed('typescript'),
+    compilerOptions: { ...emitted, module: 'nodenext' },
+    extension: '.js',
+    layer: 'layer',
+    main: 'dist/main.js'
+  },
+  // The oldest that is supported: no `exports`, so the subpaths resolve through `typesVersions`.
+  {
+    name: 'cjs-node10-typescript5.6',
+    effect: installed('effect-3'),
+    typescript: '~5.6.3',
+    compilerOptions: { ...emitted, module: 'commonjs', moduleResolution: 'node' },
+    extension: 'none',
+    layer: 'layer: TreeF<number, number>',
+    main: 'dist/main.js'
+  }
+]
+
+// What a user gets: the two packages as they would be published, installed from their tarballs into projects
 // outside this repository, where nothing resolves through the workspace.
 describe('the packed packages', () => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'effect-derive-pack-'))
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'effect-derive-pack-'))
   const tarballs: Record<string, string> = {}
+  const subpath = '@markandrus/effect-derive-runtime/typeclass/Covariant'
 
   test('pack with what they need and nothing else', () => {
     for (const name of ['effect-derive', 'effect-derive-runtime']) {
-      run(path.join(root, 'packages', name), 'pnpm', 'pack', '--pack-destination', dir)
-      const tarball = fs.readdirSync(dir).find(file => file.startsWith(`markandrus-${name}-`) && file.endsWith('.tgz'))
+      run(path.join(root, 'packages', name), 'pnpm', 'pack', '--pack-destination', tmp)
+      const tarball = fs.readdirSync(tmp).find(file => file.startsWith(`markandrus-${name}-`) && file.endsWith('.tgz'))
       assert.ok(tarball, name)
-      tarballs[name] = path.join(dir, tarball)
+      tarballs[name] = path.join(tmp, tarball)
     }
 
-    const files = (name: string): Array<string> => run(dir, 'tar', '-tzf', tarballs[name]).trim().split('\n')
+    const files = (name: string): Array<string> => run(tmp, 'tar', '-tzf', tarballs[name]).trim().split('\n')
     const cli = files('effect-derive')
     for (const file of ['package.json', 'README.md', 'bin/effect-derive.js', 'lib/cli.js', 'lib/index.d.ts']) {
       assert.ok(cli.includes(`package/${file}`), file)
     }
     const runtime = files('effect-derive-runtime')
-    for (const file of ['README.md', 'lib/typeclass/Covariant.js', 'lib/typeclass/Covariant.d.ts.map', 'lib/dual.js']) {
+    for (const file of [
+      'README.md',
+      'lib/esm/typeclass/Covariant.js',
+      'lib/esm/typeclass/Covariant.d.ts.map',
+      'lib/esm/dual.js',
+      'lib/cjs/typeclass/Covariant.js',
+      'lib/cjs/typeclass/Covariant.d.ts',
+      'lib/cjs/package.json'
+    ]) {
       assert.ok(runtime.includes(`package/${file}`), file)
     }
     for (const file of [...cli, ...runtime]) assert.match(file, /^package\/(package\.json|README\.md|(bin|lib|src)\/)/)
   })
 
-  test('install into a project, where the tool runs and its output type-checks and runs', () => {
-    const write = (file: string, contents: string): void => {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-      fs.writeFileSync(path.join(dir, file), contents)
-    }
-    write(
-      'package.json',
-      JSON.stringify({
-        name: 'scratch',
-        private: true,
-        type: 'module',
-        dependencies: {
-          '@markandrus/effect-derive-runtime': `file:${tarballs['effect-derive-runtime']}`,
-          effect: installed('effect')
-        },
-        devDependencies: {
-          '@markandrus/effect-derive': `file:${tarballs['effect-derive']}`,
-          typescript: installed('typescript')
-        }
-      })
-    )
-    write(
-      'tsconfig.json',
-      JSON.stringify({
-        include: ['src'],
-        compilerOptions: {
-          strict: true,
-          noEmit: true,
-          target: 'es2022',
-          module: 'nodenext',
-          allowImportingTsExtensions: true,
-          skipLibCheck: false
-        }
-      })
-    )
-    write(
-      'src/Tree.ts',
-      `// @derive Functor, Foldable, Traversable
+  for (const consumer of consumers) {
+    const dir = path.join(tmp, consumer.name)
+    const extension = consumer.extension === 'none' ? '' : consumer.extension
+
+    test(`${consumer.name}: the tool runs, and its output type-checks and runs`, () => {
+      const write = (file: string, contents: string): void => {
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+        fs.writeFileSync(path.join(dir, file), contents)
+      }
+      write(
+        'package.json',
+        JSON.stringify({
+          name: 'scratch',
+          private: true,
+          type: consumer.type,
+          dependencies: {
+            '@markandrus/effect-derive-runtime': `file:${tarballs['effect-derive-runtime']}`,
+            effect: consumer.effect
+          },
+          devDependencies: {
+            '@markandrus/effect-derive': `file:${tarballs['effect-derive']}`,
+            typescript: consumer.typescript
+          }
+        })
+      )
+      write('tsconfig.json', JSON.stringify({ include: ['src'], compilerOptions: consumer.compilerOptions }))
+      write(
+        'src/Tree.ts',
+        `// @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive
 export type Tree<A> = { type: 'Leaf'; value: A } | { type: 'Node'; children: ReadonlyArray<Tree<A>> }
 `
-    )
-    write(
-      'src/main.ts',
-      `import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
-import { TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived.ts'
-import type { Tree } from './Tree.ts'
+      )
+      write(
+        'src/main.ts',
+        `import { OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
+import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import * as Option from 'effect/Option'
+import { type TreeF, TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived${extension}'
+import type { Tree } from './Tree${extension}'
 
 const tree: Tree<number> = { type: 'Node', children: [{ type: 'Leaf', value: 1 }, { type: 'Leaf', value: 2 }] }
-const doubled = await TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2), async n => n + 1)
-const depth = cataTree(tree, (layer): number => (layer.type === 'Leaf' ? 1 : 1 + Math.max(0, ...layer.children)))
-console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth]))
+const leaf: TreeF<number, number> = { type: 'Leaf', value: 1 }
+const depth = cataTree(tree, (${consumer.layer}): number => (layer.type === 'Leaf' ? 1 : 1 + Math.max(0, ...layer.children)))
+const some = Option.isSome(OptionCovariant.map(Option.some(leaf), layer => layer.type))
+TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2), async n => n + 1).then(doubled =>
+  console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth, some]))
+)
 `
-    )
+      )
 
-    run(dir, 'pnpm', 'install', '--prefer-offline', '--ignore-workspace')
-    assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', 'src/*.ts'), 'wrote src/Tree.derived.ts\n')
-    assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', '--check', 'src/*.ts'), '')
-    run(dir, 'pnpm', 'exec', 'tsc')
-    assert.strictEqual(run(dir, process.execPath, 'src/main.ts'), '[8,2]\n')
-  })
+      run(dir, 'pnpm', 'install', '--prefer-offline', '--ignore-workspace')
+      const flags = consumer.extension === '.ts' ? [] : ['--import-extension', consumer.extension]
+      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', ...flags, 'src/*.ts'), 'wrote src/Tree.derived.ts\n')
+      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', ...flags, '--check', 'src/*.ts'), '')
+      assert.match(
+        fs.readFileSync(path.join(dir, 'src/Tree.derived.ts'), 'utf8'),
+        new RegExp(` from "./Tree${extension}"`)
+      )
+      run(dir, 'pnpm', 'exec', 'tsc')
+      assert.strictEqual(run(dir, process.execPath, consumer.main), '[8,2,true]\n')
+    })
+
+    // Whatever the project is, a file in it may be of either kind (`.cjs`, `.mjs`), and each gets its own build.
+    test(`${consumer.name}: require() and import find the CommonJS and the ECMAScript build`, () => {
+      const required = run(dir, process.execPath, '-p', `require.resolve('${subpath}')`)
+      assert.match(required, /effect-derive-runtime\/lib\/cjs\/typeclass\/Covariant\.js\n$/)
+      const imported = run(
+        dir,
+        process.execPath,
+        '--input-type=module',
+        '-e',
+        `console.log(import.meta.resolve('${subpath}'))`
+      )
+      assert.match(imported, /effect-derive-runtime\/lib\/esm\/typeclass\/Covariant\.js\n$/)
+      if (consumer.main === 'dist/main.js') {
+        const mapped = `require('./dist/Tree.derived.js').TreeInstances.Covariant.map({ type: 'Leaf', value: 1 }, n => n + 1).value`
+        assert.strictEqual(run(dir, process.execPath, '-p', mapped), '2\n')
+      }
+    })
+  }
 
   test('the runtime without Option and Effect does not load the effect package', () => {
     const loaded = run(
-      dir,
+      path.join(tmp, consumers[0].name),
       process.execPath,
       '--input-type=module',
       '-e',

@@ -138,7 +138,14 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
   const visit = (n: Node): void => {
     const replacement = replace(n)
     if (replacement != null) edits.push([n.getStart() - start, n.getEnd() - start, replacement])
-    else n.forEachChild(visit)
+    else {
+      // The `|` before the first member of a union that is written one member to a line; `layout` puts it back
+      // when the union does not fit on one.
+      if ((Node.isUnionTypeNode(n) || Node.isIntersectionTypeNode(n)) && /^[|&]/.test(n.getText())) {
+        edits.push([n.getStart() - start, n.getTypeNodes()[0].getStart() - start, ''])
+      }
+      n.forEachChild(visit)
+    }
     // Members separated only by a line break need a separator once the text is on one line.
     if (Node.isTypeLiteral(n.getParent()) && n.getNextSibling() != null && !/[;,]$/.test(n.getText())) {
       edits.push([n.getEnd() - start, n.getEnd() - start, ';'])

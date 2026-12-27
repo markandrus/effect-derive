@@ -152,6 +152,52 @@ export type Foo<A> = { type: Empty } | { type: 'one' | 'some'; value: A }`)!
     }
   })
 
+  test('null is a value of a tag like any literal', () => {
+    const out = derive(
+      "// @derive Covariant\nexport type Foo<A> = { kind: 'a'; x: A } | { kind: 'b'; y: A } | { kind: null; z: A }"
+    )!
+    assert.match(
+      out,
+      /switch \(self\.kind\) \{\n {4}case "a":\n {6}return \{ \.\.\.self, x: f\(self\.x\) \}\n {4}case "b":\n {6}return \{ \.\.\.self, y: f\(self\.y\) \}\n {4}case null:\n {6}return \{ \.\.\.self, z: f\(self\.z\) \}\n {2}\}/
+    )
+    const state = derive(
+      "// @derive Covariant\nexport type Foo<A> = { state: null } | { state: 'loading' } | { state: 'done'; value: A }"
+    )!
+    assert.match(
+      state,
+      /switch \(self\.state\) \{\n {4}case null:\n {6}return self\n {4}case "loading":\n {6}return self\n {4}case "done":\n {6}return \{ \.\.\.self, value: f\(self\.value\) \}\n {2}\}/
+    )
+    // Together with `undefined`, in one member and in two.
+    const both = derive(
+      '// @derive Covariant\nexport type Foo<A> = { kind: null | undefined; x: A } | { kind: 1; y: A[] }'
+    )!
+    assert.match(both, /case null:\n {4}case undefined:\n {6}return \{ \.\.\.self, x: f\(self\.x\) \}\n {4}case 1:/)
+    const each = derive('// @derive Covariant\nexport type Foo<A> = { kind: null; x: A } | { kind?: 1; y: A[] }')!
+    assert.match(each, /case null:\n {6}return \{ \.\.\.self, x: f\(self\.x\) \}\n {4}case 1:\n {4}case undefined:/)
+  })
+
+  test('a tag that is null in two members does not tell them apart', () => {
+    for (const members of [
+      "{ kind: null; a: A } | { kind: 'b' | null; b: A }",
+      '{ kind?: null; a: A } | { kind: undefined; b: A }'
+    ]) {
+      assert.throws(
+        () => derive(`// @derive Covariant\nexport type Foo<A> = ${members}`),
+        /they share no literal-typed property with distinct values/
+      )
+    }
+  })
+
+  test('bigint, negative number and boolean literals are values of a tag', () => {
+    const out = derive(`\
+// @derive Covariant
+export type Foo<A> = { v: 1n; a: A } | { v: -1n; b: A } | { v: -1; c: A } | { v: 1; d: A } | { v: true; e: A } | { v: false }`)!
+    assert.match(
+      out,
+      /case 1n:\n {6}return \{ \.\.\.self, a: f\(self\.a\) \}\n {4}case -1n:\n {6}return \{ \.\.\.self, b: f\(self\.b\) \}\n {4}case -1:\n {6}return \{ \.\.\.self, c: f\(self\.c\) \}\n {4}case 1:\n {6}return \{ \.\.\.self, d: f\(self\.d\) \}\n {4}case true:\n {6}return \{ \.\.\.self, e: f\(self\.e\) \}\n {4}case false:\n {6}return self/
+    )
+  })
+
   test('a tag that is absent or undefined in two members, or declared in only one, does not tell them apart', () => {
     for (const members of [
       "{ kind?: 'a'; a: A } | { kind?: 'b'; b: A }",

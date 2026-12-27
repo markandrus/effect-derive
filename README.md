@@ -391,6 +391,36 @@ The lines are written as given, under the first one. For Biome 2 the lines
 are `// biome-ignore-all lint: generated`, and the same with `format` and
 `assist`. Give the same `--header` lines to `--check`.
 
+ESM and CommonJS
+----------------
+
+The runtime is published as both: `import` gets ES modules and `require`
+gets CommonJS, each with its own type declarations. It needs Node.js 18 or
+later. Nothing in it keeps state, so a program that loads both builds is
+none the worse for it. A generated file is TypeScript source, which your
+compiler turns into whichever your project is. These settings are tested:
+
+| Project    | `tsconfig.json`                                    | TypeScript                         |
+|:---------- |:-------------------------------------------------- |:---------------------------------- |
+| ES modules | `module: nodenext`, or `moduleResolution: bundler` | 5.6 or later                       |
+| CommonJS   | `module: node16` or `nodenext`                     | 5.6 or later                       |
+| CommonJS   | `module: commonjs` with `moduleResolution: node`   | 5.6 up to 6; 7 removed the setting |
+
+In a project whose imports end in `.js`, or in nothing, run the tool with
+`--import-extension .js` or `--import-extension none`: a source file with no
+relative import of its own gives it nothing to go by, and it writes `.ts`.
+Before TypeScript 5.9, write out the type of the layer that a function given
+to `cataExpr` takes, as in `(layer: ExprF<unknown, number>): number => ...`.
+
+Effect 3 is published as both as well. Effect 4 is ES modules only, so a
+CommonJS project can use it only with `module: nodenext` on TypeScript 5.8 or
+later, and its `instances/Option` and `instances/Effect` then need a Node.js
+that can `require` an ES module: 20.19, 22.12, or later. The rest of the
+runtime does not load Effect, whichever version it is.
+
+The tool, `@markandrus/effect-derive`, is ES modules only and needs Node.js
+22. It is a command, so a project of either kind can run it.
+
 Limitations
 -----------
 

@@ -52,15 +52,29 @@ next to them.
 
 ### Unions
 
-A union of object types is switched on a property whose value tells its
-members apart: string, number and boolean literals, unions of them
-(`'nil' | 'none'`), members of an enum, and `undefined` next to them, which
-an optional tag (`kind?: 'draft'`) can be too. The tool prefers `_tag`, `type`,
-`kind`, `tag`, `case` and `__typename`. A line `// @discriminator id` above
-the union type chooses another property to switch on, when several would do.
+A union of object types is switched on a tag: a property that every member
+has, with values that no two members share. The type of a tag is one of
+these, or a union of them (`'nil' | 'none'`), written out or behind an alias:
 
-Without such a property, one that is `null` or `undefined` in every member
-but one will do:
+- a string, number or bigint literal, negative ones included (`'Cons'`, `1`,
+  `-1`, `1n`);
+- `true` or `false`;
+- `null` or `undefined`, which is also what an optional tag
+  (`kind?: 'draft'`) is when it is absent;
+- a member of an enum, or a whole enum.
+
+Nothing else is a tag: not `string`, a template literal type or a symbol.
+The tool prefers `_tag`, `type`, `kind`, `tag`, `case` and `__typename`. A
+line `// @discriminator id` above the union type chooses another property to
+switch on, when several would do.
+
+```ts
+// @derive Functor
+export type Request<A> = { state: null } | { state: 'loading' } | { state: 'done'; value: A }
+```
+
+Without a tag, a property that is `null` or `undefined` in every member but
+one will do, whatever it is in that one:
 
 ```ts
 // @derive Functor

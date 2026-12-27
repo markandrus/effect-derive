@@ -22,7 +22,7 @@ Everything runs TypeScript directly on Node.js 23.6 or later (type
 stripping), so sources use erasable syntax only: no enums, namespaces or
 parameter properties. Nothing has to be built first. The `exports` of the
 runtime have a condition of our own, `effect-derive-source`, that leads to
-`src/*.ts` instead of `lib/*.js`; the test scripts pass it to Node
+`src/*.ts` instead of `lib`; the test scripts pass it to Node
 (`node -C effect-derive-source`) and the root `tsconfig.json` to the
 compiler (`customConditions`). Nobody else sets it, so a published package
 resolves to `lib`.
@@ -38,11 +38,24 @@ pnpm check            # lint and format; pnpm fix applies what it can
 pnpm build            # compile each package to its lib, as publishing does
 ```
 
+The runtime is built twice, with plain `tsc`: `tsconfig.json` writes ES
+modules to `lib/esm`, and `tsconfig.cjs.json` writes CommonJS to `lib/cjs`,
+where the build also puts a `package.json` that says `"type": "commonjs"`,
+so that Node.js and TypeScript read the `.js` and `.d.ts` files there as
+CommonJS. Every entry of `exports` has an `import` and a `require`
+condition, each with its `types`. `typesVersions` says the same about the
+CommonJS declarations to TypeScript's `moduleResolution: node`, which does
+not read `exports`. A build for each is safe because no module of the
+runtime has state: there is no class, no symbol and no cache that the two
+copies would disagree about. The tool is ES modules only.
+
 A file named `*.test.ts` is part of `pnpm test`. One named `*.slow.ts` only
 runs in `pnpm test:slow` and `pnpm test:all`: `test/pack.slow.ts` packs both
-packages, installs the tarballs into a project in the temporary directory
-with pnpm, and runs the tool and its output there. It needs the packages it
-installs to be in pnpm's store or reachable on the network. The other files
+packages and installs the tarballs with pnpm into projects in the temporary
+directory, one for each configuration that the README says is supported: ES
+modules and CommonJS, each module resolution, Effect 3 and 4, and TypeScript
+5.6. In each it runs the tool, compiles its output and runs that. It needs
+the packages it installs to be in pnpm's store or reachable on the network. The other files
 in `test` are helpers.
 
 `effect` is a peer dependency of the runtime, for `>=3.0.0 <5`. The
@@ -102,7 +115,7 @@ start reading. A Shape says how the hole occurs in a type:
 | Hole    | the hole itself                                                      |
 | Struct  | an object type or an intersection of them; only fields with the hole |
 | Tuple   | a tuple; every element, at most one of them a rest element           |
-| Union   | object types told apart by a property: a literal, a member of an enum, or `null` in all but one |
+| Union   | object types told apart by a property: a literal, `null`, `undefined`, a member of an enum, or one that is `null` in all but one |
 | Choice  | a union told apart by `typeof`, `Array.isArray`, `null`, `undefined` |
 | App     | another type constructor applied to something with the hole          |
 | Fn      | a function with the hole in its parameters, its result, or both      |
@@ -255,7 +268,7 @@ they do not shadow a function of the file.
 
 A type that only needs an instance, not new syntax, is a smaller change: an
 entry in `builtins` in `emit.ts`, a module in the runtime's `src/instances`,
-a line for it in the `exports` of the runtime's `package.json`, and its name
+an entry for it in the `exports` of the runtime's `package.json`, and its name
 in `objects` in `analyze.ts` if its values are objects.
 
 Things that could be added this way:

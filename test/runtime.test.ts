@@ -79,6 +79,23 @@ describe('the effect package', () => {
       .globSync('{typeclass,instances,data}/*.ts', { cwd: path.join(root, runtime) })
       .map(file => `./${file.replace(/\.ts$/, '')}`)
     assert.deepStrictEqual(Object.keys(manifest.exports).sort(), [...modules, './package.json'].sort())
+    // The source for this repository, then an ES module and a CommonJS build with the types of each.
+    for (const module of modules) {
+      const built = (kind: string) => ({
+        types: `./lib/${kind}/${module.slice(2)}.d.ts`,
+        default: `./lib/${kind}/${module.slice(2)}.js`
+      })
+      assert.deepStrictEqual(manifest.exports[module], {
+        'effect-derive-source': `./src/${module.slice(2)}.ts`,
+        import: built('esm'),
+        require: built('cjs')
+      })
+    }
+    // For `moduleResolution: node`, which does not read `exports`.
+    const directories = [...new Set(modules.map(module => module.split('/')[1]))].sort()
+    assert.deepStrictEqual(manifest.typesVersions, {
+      '*': Object.fromEntries(directories.map(directory => [`${directory}/*`, [`./lib/cjs/${directory}/*.d.ts`]]))
+    })
   })
 })
 
