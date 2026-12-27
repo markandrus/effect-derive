@@ -31,8 +31,11 @@ describe('examples', () => {
 
   test('the generated code has no any and no unknown', () => {
     for (const file of inputs.filter(file => file.endsWith('.derived.ts'))) {
-      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\b(any|unknown)\b/, file)
+      // But for the record of sorts of a family, which says that anything may stand for a sort.
+      const code = fs.readFileSync(file, 'utf8').replace(/^export type \w+Sorts = \{ (\w+: unknown(; )?)+ \}$/gm, '')
+      assert.doesNotMatch(code, /\b(any|unknown)\b/, file)
     }
+    assert.match(fs.readFileSync(path.join(dir, 'Syntax.derived.ts'), 'utf8'), /^export type SyntaxSorts = \{/m)
   })
 
   test('the instances are marked as pure, so that a bundler can drop the unused ones', () => {

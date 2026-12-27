@@ -174,11 +174,24 @@ export type Remote<A> =
 `
       )
       write(
+        'src/Syntax.ts',
+        `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr }
+
+// @family
+// @derive BaseFunctor, Recursive, Corecursive
+export type Syntax = { Expr: Expr; Stmt: Stmt }
+`
+      )
+      write(
         'src/main.ts',
         `import { OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
 import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import * as Option from 'effect/Option'
 import { mapFetched, reduceRemote } from './Fetched.derived${extension}'
+import { cata } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { type SyntaxExprF, type SyntaxStmtF, SyntaxInstances, cataSyntax } from './Syntax.derived${extension}'
+import type { Expr } from './Syntax${extension}'
 import { type TreeF, TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived${extension}'
 import type { Tree } from './Tree${extension}'
 
@@ -190,12 +203,29 @@ TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2)
   console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth, some]))
 )
 if (mapFetched({ data: 1 }, n => n + 1).data !== 2) throw new Error('mapFetched')
+
+// A family: the record of result types is written out, or is inferred from the parameters of the algebras.
+type Printed = { Expr: number; Stmt: string[] }
+const block: Expr = { type: 'Block', body: [{ type: 'Print', expr: { type: 'Lit', value: 1 } }], result: { type: 'Lit', value: 2 } }
+const print = cataSyntax<Printed>({
+  Expr: layer => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
+  Stmt: layer => ['print ' + layer.expr]
+})
+const annotated = cataSyntax({
+  Expr: (layer: SyntaxExprF<Printed>) => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
+  Stmt: (layer: SyntaxStmtF<Printed>) => ['print ' + layer.expr]
+})
+const viaInstances = cata(SyntaxInstances.Recursive)<Printed>({
+  Expr: layer => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
+  Stmt: layer => ['print ' + layer.expr]
+})
+if (print.Expr(block) !== 3 || annotated.Expr(block) !== 3 || viaInstances.Expr(block) !== 3) throw new Error('cataSyntax')
 if (reduceRemote({ rows: [1], more: { error: 'no', stale: [2] } }, 0, (sum, n) => sum + n) !== 3) throw new Error('reduceRemote')
 `
       )
 
       run(dir, 'pnpm', 'install', '--prefer-offline', '--ignore-workspace')
-      const wrote = 'wrote src/Fetched.derived.ts\nwrote src/Tree.derived.ts\n'
+      const wrote = 'wrote src/Fetched.derived.ts\nwrote src/Syntax.derived.ts\nwrote src/Tree.derived.ts\n'
       assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', 'src/*.ts'), wrote)
       assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', '--check', 'src/*.ts'), '')
       assert.match(

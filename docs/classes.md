@@ -344,13 +344,16 @@ The functions are the ones for a single hole with `f` made an object:
 - `map` and `traverse` need a function for every hole, because the type of
   the result follows from what they return. Write `x => x`, or `F.of` in a
   traversal, for a hole to leave alone.
-- `reduce` takes a function for any of them, and passes over the holes it
-  has none for. Its accumulator comes first, as always.
+- `reduce` and `reduceRightLazy` take a function for any of them, and pass
+  over the holes they have none for: the type of a fold's result is the
+  accumulator's, and does not depend on which functions are given. The
+  accumulator comes first, as always.
 - The holes are visited in the order of the fields, whichever parameter each
   belongs to, so `reduce` and `traverse` agree with each other and with the
-  functions over a single hole.
-- There is no `reduceRightLazy`, and no instance or TypeLambda: no class in
-  the encoding is over more than two parameters. `bimap` is the instance for
+  functions over a single hole, and `reduceRightLazy` visits them in the
+  opposite order.
+- There is no instance or TypeLambda: no class in the encoding is over more
+  than two parameters. `bimap` is the instance for
   two. Derive over one hole as well, under another name, for the instances.
 - Every hole has to be in a covariant position.
 - A call from one generated function to another names its type arguments,

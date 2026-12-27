@@ -21,6 +21,9 @@ const {
   mapScalarCol,
   mapScalarSlots,
   reduceColumnExpr,
+  reduceRightLazyColumnExpr,
+  reduceRightLazyScalarSlots,
+  reduceRightLazySelect,
   reduceSelect,
   reduceScalar,
   reduceScalarCol,
@@ -201,6 +204,43 @@ describe('a type indexed by a record of holes', () => {
     assert.deepStrictEqual(traversed, expected)
   })
 
+  test('reduceRightLazy visits them from the right, takes a function for some, and stops when one does', () => {
+    const tag =
+      (kind: string) =>
+      (rest: () => Array<string>, a: unknown): Array<string> => [
+        ...rest(),
+        a === undefined ? kind : `${kind} ${Array.isArray(a) ? a.join(kind === 'table' ? '.' : ',') : a}`
+      ]
+    const folded = reduceRightLazyColumnExpr(expr, (): Array<string> => [], {
+      Column: tag('column'),
+      Function: tag('function'),
+      Table: tag('table'),
+      Window: tag('window'),
+      Expr: tag('expr')
+    })
+    assert.deepStrictEqual(folded, visited.toReversed())
+
+    const tables = reduceRightLazyColumnExpr(expr, (): Array<string> => [], {
+      Table: (rest, name) => [name.join('.'), ...rest()]
+    })
+    assert.deepStrictEqual(tables, ['db.inner', 'db.outer'])
+    assert.strictEqual(
+      reduceRightLazyColumnExpr(expr, () => 0, {}),
+      0
+    )
+
+    // The first function name, without a look at what comes after it.
+    let seen = 0
+    const first = reduceRightLazySelect(query, (): string | undefined => undefined, {
+      Function: (_rest, name) => {
+        seen++
+        return name
+      }
+    })
+    assert.strictEqual(first, 'count')
+    assert.strictEqual(seen, 1)
+  })
+
   test('traverse fails as a whole when a function does, and is map in Identity', () => {
     const unknownTable = traverseColumnExpr(OptionApplicative)(expr, {
       ...same<Parsed>(),
@@ -320,6 +360,18 @@ describe('several type parameters at once', () => {
         }
         assert.deepStrictEqual(traverseScalarSlots(IdentityApplicative)(sample, { Col: note, Fn: note }), sample)
         assert.deepStrictEqual(reduceScalarSlots(sample, [], { Col: push, Fn: push }), seen)
+
+        const cons = (rest: () => Array<number>, n: number): Array<number> => [n, ...rest()]
+        const none = (): Array<number> => []
+        assert.deepStrictEqual(reduceRightLazyScalarSlots(sample, none, { Col: cons, Fn: cons }), seen)
+        assert.deepStrictEqual(
+          reduceRightLazyScalarSlots(sample, none, { Col: cons }),
+          reduceScalarSlots(sample, [], { Col: push })
+        )
+        assert.deepStrictEqual(
+          reduceRightLazyScalarSlots(sample, none, { Fn: cons }),
+          reduceScalarSlots(sample, [], { Fn: push })
+        )
       })
     )
   })

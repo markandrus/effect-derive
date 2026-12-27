@@ -14,7 +14,10 @@ export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
 /** Other names a class may be asked for by. */
 const aliases: Record<string, string> = { Functor: 'Covariant', Bifunctor: 'Bicovariant' }
 
-const tags = ['derive', 'instance', 'discriminator', 'allow-unlawful']
+/** The directive that says a record is a family of types: each of its properties is a sort. */
+export const familyTag = 'family'
+
+const tags = ['derive', 'instance', 'discriminator', 'allow-unlawful', familyTag]
 
 const literals = new Set<SyntaxKind | undefined>([
   SyntaxKind.StringLiteral,
@@ -108,14 +111,24 @@ export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Dec
 
   const read = new Set<number>()
   for (const decl of decls) {
+    let family: Place | undefined
+    let base = false
     for (const { pos, text } of commentsAbove(decl)) {
       read.add(pos)
       const match = /^\/\/\s*@([\w-]+)(.*)$/.exec(text)
       if (match == null) continue
       const [, tag, rest] = match
       const at = { sourceFile, pos }
-      if (tag === 'derive') attempt(() => parseDeriveTag(rest.trim(), at))
-      else if (tag === 'instance') attempt(() => parseInstanceTag(rest.trim(), at))
+      if (tag === 'derive') {
+        attempt(() => {
+          if (parseDeriveTag(rest.trim(), at).classes.includes('BaseFunctor')) base = true
+        })
+      } else if (tag === familyTag) {
+        family = at
+        if (rest.trim() !== '') {
+          errors.push(new DeriveError(`Cannot parse "${text}"; expected: // @${familyTag}, with nothing after it`, at))
+        }
+      } else if (tag === 'instance') attempt(() => parseInstanceTag(rest.trim(), at))
       else if (tag === 'discriminator') {
         if (!/^\s+\S+$/.test(rest)) {
           errors.push(new DeriveError(`Cannot parse "${text}"; expected: // @discriminator <property>`, at))
@@ -130,6 +143,14 @@ export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Dec
         const meant = tags.find(known => distance(tag, known) <= 2)
         if (meant != null) errors.push(new DeriveError(`Unknown directive "@${tag}"; did you mean "@${meant}"?`, at))
       }
+    }
+    if (family != null && !base) {
+      errors.push(
+        new DeriveError(
+          `"// @${familyTag}" above ${decl.getName()} does nothing by itself: it says that the record is a family for the line "// @derive BaseFunctor" (with Recursive and Corecursive, if wanted), which is missing`,
+          family
+        )
+      )
     }
   }
 

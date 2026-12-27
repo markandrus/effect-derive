@@ -322,6 +322,12 @@ The rules:
   output calls the functions that the others export.
 - There are no instances, as for several holes of any kind. BaseFunctor can
   be derived for such a type, and treats `P` as an ordinary type parameter.
+- `reduceRightLazyExpr` is derived with Foldable too, and takes a function
+  for any of the holes, as `reduceExpr` does.
+
+The layers of a [family of types](recursion-schemes.md#families-of-types)
+are types of this kind: their record of holes has a property for each type
+of the family.
 
 [example/Phase.ts](../example/Phase.ts) is a small tree of this kind.
 

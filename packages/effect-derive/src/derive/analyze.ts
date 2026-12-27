@@ -30,16 +30,20 @@ import type {
 } from './Shape.ts'
 
 /**
- * A scratch source file that a base functor is analysed in, where the recursive references of the user's type are a
- * type parameter. An error raised there is reported in the user's terms.
+ * A scratch source file that a base functor, or the layers of a family, are analysed in, where the recursive
+ * references of the user's types are a type parameter. An error raised there is reported in the user's terms.
  */
 export interface Origin {
-  /** The type the base functor is of. */
-  typeName: string
-  /** What the type parameter stands in for, as the user wrote it: `Expr<Ann>`. */
-  recursion: string
+  /** What a node of the user's source is part of: `the base functor of Expr`, or `the family Syntax, in Stmt`. */
+  where(at: Node): string
+  /** What a hole stands in for, as the user wrote it: `Expr<Ann>`. */
+  recursion(hole: Node): string
   /** The node of the user's source that a node of the scratch file was made from. */
   original(node: Node): Node
+  /** What an `@allow-unlawful` directive goes above: `the type`, or the family by its name. */
+  directive: string
+  /** What is said of a hole that is not in a covariant position: `such a type has no base functor`. */
+  lacks: string
 }
 
 export const origins = new WeakMap<SourceFile, Origin>()
@@ -84,7 +88,7 @@ export class DeriveError extends Error {
       const origin = Node.isNode(at) ? origins.get(at.getSourceFile()) : undefined
       if (Node.isNode(at) && origin != null) {
         at = origin.original(at)
-        reason = `In the base functor of ${origin.typeName}${fieldPath(at)}: ${reason}`
+        reason = `In ${origin.where(flattened.get(at.getSourceFile()) ?? at)}${fieldPath(at)}: ${reason}`
       }
       if (Node.isNode(at)) at = flattened.get(at.getSourceFile()) ?? at
       const sourceFile = Node.isNode(at) ? at.getSourceFile() : at.sourceFile
@@ -460,16 +464,17 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
  */
 export function holeName(...holes: ReadonlyArray<Node>): string {
   const names = holes.map(hole => (Node.isTypeParameterDeclaration(hole) ? hole.getName() : hole.getText()))
-  return origins.get(holes[0].getSourceFile())?.recursion ?? names.join(' or ')
+  return origins.get(holes[0].getSourceFile())?.recursion(holes[0]) ?? names.join(' or ')
 }
 
 /** A hole shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
 function unlawful(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError {
   const hole = holeName(at.node)
-  const value = origins.has(node.getSourceFile()) ? `what stands in for ${hole}` : hole
+  const origin = origins.get(node.getSourceFile())
+  const value = origin != null ? `what stands in for ${hole}` : hole
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)`,
+    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
     node
   )
 }
@@ -546,10 +551,11 @@ function indistinct(reason: string, node: Node): DeriveError {
  */
 function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError {
   const hole = holeName(at.node)
-  const value = origins.has(node.getSourceFile()) ? `what stands in for ${hole}` : hole
+  const origin = origins.get(node.getSourceFile())
+  const value = origin != null ? `what stands in for ${hole}` : hole
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
-    `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)`,
+    `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
     node
   )
 }
@@ -745,8 +751,9 @@ export class Analyzer {
     }
 
     const record = ctx.over[0].getName()
+    // In a scratch file the record is not the user's, and neither is this advice.
     const hint =
-      ctx.keys == null
+      ctx.keys == null || origins.has(node.getSourceFile())
         ? ''
         : `. ${record} is a record of holes: only its properties (${record}[${JSON.stringify(ctx.keys[0])}]) are understood, and ${record} itself as a type argument of another of your types`
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}${hint}`, node)

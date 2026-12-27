@@ -198,7 +198,26 @@ describe('several type parameters at once', () => {
       flat(out),
       /return reduceQOverXY<B, A, B1>\(self\.q, b, \{ X: \(b1, x2\) => \(f\.B === undefined \? b1 : f\.B\(b1, x2\)\), Y: \(b3, x4\) => \(f\.A === undefined \? b3 : f\.A\(b3, x4\)\) \}\)/
     )
-    assert.doesNotMatch(out, /reduceRightLazy/)
+  })
+
+  test('reduceRightLazy does the same from the right: without a function for a hole, it goes on to the rest', () => {
+    const out = flat(derive(source)!)
+    assert.ok(
+      out.includes(
+        'export function reduceRightLazyP<A, B, C, B1>(self: P<A, B, C>, b: () => B1, f: { A?: (b: () => B1, a: A) => B1; B?: (b: () => B1, a: B) => B1 }): B1 {'
+      )
+    )
+    assert.ok(out.includes('return (f.A === undefined ? rest11() : f.A(rest11, self.a))'))
+    assert.ok(
+      out.includes(
+        'ArrayFoldable.reduceRightLazy(self.b, rest8, (rest9, x10) => (f.B === undefined ? rest9() : f.B(rest9, x10)))'
+      )
+    )
+    assert.ok(
+      out.includes(
+        'reduceRightLazyQOverXY<B, A, B1>(self.q, b, { X: (rest1, x2) => (f.B === undefined ? rest1() : f.B(rest1, x2)), Y: (rest3, x4) => (f.A === undefined ? rest3() : f.A(rest3, x4)) })'
+      )
+    )
   })
 
   test('traverse takes a function with an effect for each', () => {
@@ -315,7 +334,17 @@ describe('a type parameter that is a record of holes', () => {
       out,
       /F\.product\(f\.Table\(self\.table\), traverseArray\(self\.args, x3 => go<P, P1, R, O, E>\(x3, f\)\)\)/
     )
-    assert.doesNotMatch(out, /Instances|TypeLambda \{|reduceRightLazy/)
+    assert.ok(
+      out.includes(
+        'export function reduceRightLazyExpr<P extends Phase, B>(self: Expr<P>, b: () => B, f: { [K in keyof Phase]?: (b: () => B, a: P[K]) => B }): B {'
+      )
+    )
+    assert.ok(
+      out.includes(
+        'case "In": { const rest3 = () => ArrayFoldable.reduceRightLazy(self.args, b, (rest1, x2) => reduceRightLazyExpr<P, B>(x2, rest1, f)) return (f.Table === undefined ? rest3() : f.Table(rest3, self.table)) }'
+      )
+    )
+    assert.doesNotMatch(out, /Instances|TypeLambda \{/)
   })
 
   test('the record may be written out as the constraint, stand next to other type parameters, and have any property names', () => {
@@ -368,10 +397,16 @@ describe('a type parameter that is a record of holes', () => {
         "export type Stmt<P extends Phase> = { from: P['Table']; where: Expr<P> | null }"
     })
     assert.strictEqual(out['Phase.ts'], null)
-    assert.match(out['Expr.ts']!, /import \{ mapStmt, reduceStmt, traverseStmt \} from "\.\/Stmt\.derived\.ts"/)
+    assert.match(
+      out['Expr.ts']!,
+      /import \{ mapStmt, reduceRightLazyStmt, reduceStmt, traverseStmt \} from "\.\/Stmt\.derived\.ts"/
+    )
     assert.match(out['Expr.ts']!, /body: self\.body\.map\(x1 => mapStmt<P, P1>\(x1, f\)\)/)
     assert.match(out['Expr.ts']!, /traverseArray\(self\.body, x2 => traverseStmt\(F\)<P, P1, R, O, E>\(x2, f\)\)/)
-    assert.match(out['Stmt.ts']!, /import \{ mapExpr, reduceExpr, traverseExpr \} from "\.\/Expr\.derived\.ts"/)
+    assert.match(
+      out['Stmt.ts']!,
+      /import \{ mapExpr, reduceExpr, reduceRightLazyExpr, traverseExpr \} from "\.\/Expr\.derived\.ts"/
+    )
     assert.match(out['Stmt.ts']!, /b = reduceExpr<P, B>\(self\.where, b, f\)/)
     assert.doesNotMatch(out['Stmt.ts']!, /function mapExpr/)
   })

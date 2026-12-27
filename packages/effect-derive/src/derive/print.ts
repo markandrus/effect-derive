@@ -18,8 +18,8 @@ export const methods = Object.keys(classOf) as Array<keyof typeof classOf>
 
 /**
  * Every function that is generated. `bimap` and `dimap` are over two holes and take a function for each. Over
- * several holes, or a record of them, `map`, `reduce` and `traverse` take one object `f` that has a function for
- * each hole under its name, and the others do not exist.
+ * several holes, or a record of them, `map`, `reduce`, `reduceRightLazy` and `traverse` take one object `f` that has
+ * a function for each hole under its name, and the others do not exist.
  */
 export type Method = keyof typeof classOf | 'bimap' | 'dimap'
 
@@ -220,7 +220,7 @@ export class Printer {
     return `Kind<${this.F}, ${this.R}, ${this.O}, ${this.E}, ${target}>`
   }
 
-  /** The function for a hole in `reduce` and `traverse`. */
+  /** The function for a hole in `reduce`, `reduceRightLazy` and `traverse`. */
   private f(hole: Hole): string {
     return this.keyed ? access('f', this.ctx.d.holes[hole.index]) : 'f'
   }
@@ -254,7 +254,7 @@ export class Printer {
     this.keyed = !pair && (d.holes.length > 1 || d.keys != null)
     if (pair) this.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
     else if (!this.keyed) this.outs = [B]
-    else if (method !== 'reduce') this.outs = d.over.map(hole => ctx.typeParam(hole.getName()))
+    else if (method === 'map' || method === 'traverse') this.outs = d.over.map(hole => ctx.typeParam(hole.getName()))
     const [C, D] = this.outs
     const output = `${d.typeName}<${d.params.map((param, i) => this.outs[d.indices.indexOf(i)] ?? param).join(', ')}>`
     // The type parameters of the type, and those of the output type: a record of holes has the same constraint.
@@ -323,8 +323,11 @@ export class Printer {
       }
       case 'reduceRightLazy': {
         const lines = this.root(d.shape, (shape, x) => this.steps(shape, x))
+        const f = this.keyed
+          ? this.record(a => `(b: () => ${B}, a: ${a}) => ${B}`, true)
+          : `(b: () => ${B}, a: ${A}) => ${B}`
         return [
-          `function ${ctx.name}<${params}>(self: ${input}, b: () => ${B}, f: (b: () => ${B}, a: ${A}) => ${B}): ${B} {`,
+          `function ${ctx.name}<${ctx.declared}, ${B}>(self: ${input}, b: () => ${B}, f: ${f}): ${B} {`,
           ...indent(lines),
           '}'
         ].join('\n')
@@ -568,7 +571,8 @@ export class Printer {
         ? ['a covariant position', 'Contravariant', 'Covariant']
         : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
     const where = `${holeName(at.node)} occurs in ${position}`
-    if (origins.has(at.node.getSourceFile())) throw new Mismatch(`${where}; such a type has no base functor`, at.node)
+    const origin = origins.get(at.node.getSourceFile())
+    if (origin != null) throw new Mismatch(`${where}; ${origin.lacks}`, at.node)
     const field = at.node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
     const instead = this.ctx.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
     const reason = this.keyed
@@ -1014,8 +1018,8 @@ export class Printer {
 
   /**
    * The body of `reduceRightLazy`, for the type or for one member of its union. An object with a few fields is one
-   * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent and so needs what
-   * follows it twice, the folds get names instead, last field first.
+   * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent, or its function may
+   * be, and so needs what follows it twice, the folds get names instead, last field first.
    */
   private steps(shape: Shape, x: string): Array<string> {
     if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [`return ${this.right(shape, x, 'b') ?? 'b()'}`]
@@ -1024,7 +1028,11 @@ export class Printer {
     const twice = inner
       .slice(0, -1)
       .some(
-        part => ('optional' in part && part.optional) || part.shape.kind === 'Choice' || part.shape.kind === 'Union'
+        part =>
+          ('optional' in part && part.optional) ||
+          part.shape.kind === 'Choice' ||
+          part.shape.kind === 'Union' ||
+          (this.keyed && part.shape.kind === 'Hole')
       )
     if (inner.length <= 3 && !twice) return [`return ${this.sequence(this.parts(shape, x), 'b') ?? 'b()'}`]
 
@@ -1050,8 +1058,12 @@ export class Printer {
       case 'Const':
         return null
 
-      case 'Hole':
-        return `f(${rest}, ${x})`
+      case 'Hole': {
+        if (!this.keyed) return `f(${rest}, ${x})`
+        // A hole that the record has no function for is passed over.
+        const f = this.f(shape)
+        return this.shared(rest, k => `(${f} === undefined ? ${force(k)} : ${f}(${k}, ${x}))`)
+      }
 
       case 'Struct':
       case 'Tuple':
@@ -1082,13 +1094,14 @@ export class Printer {
         })
 
       case 'App': {
-        // A function over one hole only meets types that have it in one argument.
+        const all = this.whole('Foldable', shape)
+        if (all != null) {
+          const fns = this.functions(shape, all, arg => [this.righter(arg.shape)])[0]
+          const fn = `${this.ctx.ensure('reduceRightLazy', all)}${this.typeArgs('reduceRightLazy', shape.node, all)}`
+          return `${fn}(${x}, ${rest}, ${fns})`
+        }
         const [{ target, shape: arg }] = shape.args
-        const fn = this.callee('reduceRightLazy', target, shape.node)
-        if (arg.kind === 'Hole') return `${fn}(${x}, ${rest}, f)`
-        const k = this.ctx.local('rest')
-        const v = this.ctx.local('x')
-        return `${fn}(${x}, ${rest}, (${k}, ${v}) => ${this.right(arg, v, k) ?? force(k)})`
+        return `${this.callee('reduceRightLazy', target, shape.node)}(${x}, ${rest}, ${this.righter(arg)})`
       }
 
       case 'Fn': {
@@ -1099,6 +1112,14 @@ export class Printer {
         return e == null ? null : `(${r} => ${e})(${x}())`
       }
     }
+  }
+
+  /** The function to hand to another type's `reduceRightLazy`: `f` itself, or one that folds what it is applied to. */
+  private righter(arg: Shape): string {
+    if (arg.kind === 'Hole' && !this.keyed) return 'f'
+    const k = this.ctx.local('rest')
+    const v = this.ctx.local('x')
+    return `(${k}, ${v}) => ${this.right(arg, v, k) ?? force(k)}`
   }
 
   // traverse ----------------------------------------------------------------------------------------------------------

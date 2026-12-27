@@ -5,11 +5,18 @@ import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Ap
 import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
 import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { ana, type Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana as anaFamily, type CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import type { Carriers, Layer } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { type Foldable, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import type { Profunctor } from '@markandrus/effect-derive-runtime/typeclass/Profunctor'
 import { cata, hylo, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import {
+  cata as cataFamily,
+  hylo as hyloFamily,
+  type RecursiveFamily
+} from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 import type { Kind, TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
@@ -166,6 +173,43 @@ export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
     hylo(Recursive.F)(alg, coalg)(seed),
     'cata after ana is hylo'
   )
+}
+
+/**
+ * The same three for a family, at each of its sorts: `samples` has structures of every sort, and `seeds` has seeds
+ * for every sort's unfold.
+ */
+export function checkFamilyLaws<
+  T extends Carriers<keyof T>,
+  F extends TypeLambda,
+  R,
+  O,
+  E,
+  S extends Carriers<keyof T>,
+  A extends Carriers<keyof T>
+>(
+  Recursive: RecursiveFamily<T, F, R, O, E>,
+  Corecursive: CorecursiveFamily<T, F, R, O, E>,
+  samples: { readonly [K in keyof T]: ReadonlyArray<T[K]> },
+  seeds: { readonly [K in keyof T]: ReadonlyArray<S[K]> },
+  coalgs: { readonly [K in keyof T]: (s: S[K]) => Layer<F, R, O, E, keyof T, S, K> },
+  algs: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K] }
+): void {
+  const rebuild = cataFamily(Recursive)<T>(Corecursive.embed)
+  const copy = anaFamily(Corecursive)<T>(Recursive.project)
+  const fold = cataFamily(Recursive)<A>(algs)
+  const unfold = anaFamily(Corecursive)<S>(coalgs)
+  const refold = hyloFamily<F, keyof T, R, O, E>(Recursive.F)<S, A>(algs, coalgs)
+  // Object.keys gives strings; these are the sorts.
+  for (const sort of Object.keys(samples) as Array<keyof T & string>) {
+    for (const sample of samples[sort]) {
+      assert.deepStrictEqual(rebuild[sort](sample), sample, `${sort}: cata(embed) is the identity`)
+      assert.deepStrictEqual(copy[sort](sample), sample, `${sort}: ana(project) is the identity`)
+    }
+    for (const seed of seeds[sort]) {
+      assert.deepStrictEqual(fold[sort](unfold[sort](seed)), refold[sort](seed), `${sort}: cata after ana is hylo`)
+    }
+  }
 }
 
 /**

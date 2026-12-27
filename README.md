@@ -208,8 +208,8 @@ const resolved: Expr<Resolved> = mapExpr(parsed, {
 const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
 ```
 
-`map` and `traverse` need a function for every property, and `reduce` takes
-any of them. Separate type parameters can be derived over together in the
+`map` and `traverse` need a function for every property, and `reduce` and
+`reduceRightLazy` take any of them. Separate type parameters can be derived over together in the
 same way, with `// @derive Functor over Col, Fn as ExprSlots`. See
 [A record of holes](docs/types.md#a-record-of-holes) and
 [Several holes at once](docs/classes.md#several-holes-at-once).
@@ -260,10 +260,70 @@ const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
 `cataExpr` is the catamorphism of Expr, a fold over the layers of its base
 functor ExprF, and `anaExpr` is the anamorphism, the unfold. They are named
 after `cata` and `ana` in the runtime, as in Haskell's recursion-schemes. The
-runtime has the other schemes (`para`, `histo`, `apo`, `futu`, `hylo`, and `cataM`
-and `anaM` for folds with effects), and Free and Cofree. See
-[docs/recursion-schemes.md](docs/recursion-schemes.md), which also covers
-mutually recursive types and lazy, infinite structures.
+runtime has the other schemes (`para`, `histo`, `apo`, `futu` and `hylo`), a
+form of each with effects in a monad (`cataM`, `anaM` and so on), and Free
+and Cofree. See [docs/recursion-schemes.md](docs/recursion-schemes.md),
+which also covers lazy, infinite structures.
+
+### Families of types
+
+Types that refer to one another can be folded together, each to a result of
+its own. Name them in a record, with `// @family` above it:
+
+```ts
+export type Expr =
+  | { type: 'Lit'; value: number }
+  | { type: 'Var'; name: string }
+  | { type: 'Add'; left: Expr; right: Expr }
+  | { type: 'Block'; body: Stmt[]; result: Expr }
+
+export type Stmt =
+  | { type: 'Let'; name: string; value: Expr }
+  | { type: 'Print'; expr: Expr }
+  | { type: 'While'; cond: Expr; body: Stmt[] }
+
+// @family
+// @derive BaseFunctor, Recursive, Corecursive
+export type Syntax = { Expr: Expr; Stmt: Stmt }
+```
+
+Each gets a layer, `SyntaxExprF<R>` and `SyntaxStmtF<R>`, in which a child
+is `R['Expr']` or `R['Stmt']`. `cataSyntax` takes a function for each, and
+the record says what each folds to:
+
+```ts
+const print = cataSyntax<{ Expr: string; Stmt: string[] }>({
+  Expr: layer => {
+    switch (layer.type) {
+      case 'Lit':
+        return String(layer.value)
+      case 'Var':
+        return layer.name
+      case 'Add':
+        return `${layer.left} + ${layer.right}`
+      case 'Block':
+        return `{ ${[...layer.body.flat(), layer.result].join('; ')} }`
+    }
+  },
+  Stmt: layer => {
+    switch (layer.type) {
+      case 'Let':
+        return [`let ${layer.name} = ${layer.value}`]
+      case 'Print':
+        return [`print(${layer.expr})`]
+      case 'While':
+        return [`while (${layer.cond}) {`, ...layer.body.flat().map(line => `  ${line}`), '}']
+    }
+  }
+})
+
+print.Expr(expr) // a string
+print.Stmt(stmt) // lines
+```
+
+The runtime has every scheme for a family as well. See
+[Families of types](docs/recursion-schemes.md#families-of-types), which
+also says when the base functor of one type is the better choice.
 
 What it understands
 -------------------
@@ -337,6 +397,7 @@ exported.
 | `// @derive <Class>, ... [over <Param>, ...] [as <Name>]` | Derives the classes. `over` names the hole, when it is not the last type parameter, or several to derive over at once. `as` names a second derivation for the same type. [More](docs/classes.md#derive) |
 | `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"` | Points at an instance you have written, for a type the tool cannot see inside, such as a class or a type from a package. [More](docs/classes.md#instance) |
 | `// @discriminator <property>` | Chooses the property that a union is switched on, when several would do. [More](docs/types.md#unions) |
+| `// @family` | With `// @derive BaseFunctor`, says that the record below is a family of types: each property is one of them, and each gets a layer and a result of its own. [More](docs/recursion-schemes.md#families-of-types) |
 | `// @allow-unlawful` | Accepts the hole where it cannot be told from the rest of a union at runtime, such as `A \| null`. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
 
 ```ts
@@ -509,7 +570,8 @@ Documentation
   `@discriminator` and `@allow-unlawful`, the errors, and how derived code
   behaves at runtime.
 - [docs/recursion-schemes.md](docs/recursion-schemes.md): base functors, the
-  schemes, folds with effects, mutual recursion and lazy structures.
+  schemes, folds with effects, mutual recursion, families of types and lazy
+  structures.
 - [docs/ideas.md](docs/ideas.md): what has been considered and not built,
   stack safety among it.
 

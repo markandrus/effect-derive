@@ -10,7 +10,8 @@ import {
   type SourceFile,
   SyntaxKind,
   type TypeAliasDeclaration,
-  type TypeParameterDeclaration
+  type TypeParameterDeclaration,
+  type TypeReferenceNode
 } from 'ts-morph'
 import {
   type Analyzer,
@@ -21,12 +22,13 @@ import {
   isReferenceTo,
   leftmost,
   mentions,
+  type Origin,
   origins,
   readDirectives,
   resolveDeclaration,
   Unsupported
 } from './analyze.ts'
-import type { InstanceTag } from './directives.ts'
+import { familyTag, type InstanceTag } from './directives.ts'
 import { width } from './layout.ts'
 import { Out } from './Out.ts'
 import {
@@ -689,14 +691,18 @@ export class Emitter {
    * type class of the encoding is over more than two type parameters.
    */
   functionOf(cls: string, d: Derivation): void {
-    const method = ({ Covariant: 'map', Foldable: 'reduce', Traversable: 'traverse' } as const)[cls]
-    if (method == null) {
+    const keyed: Record<string, ReadonlyArray<Method>> = {
+      Covariant: ['map'],
+      Foldable: ['reduce', 'reduceRightLazy'],
+      Traversable: ['traverse']
+    }
+    if (keyed[cls] == null) {
       throw new DeriveError(
         `${cls} cannot be derived for ${d.typeName} over ${d.holes.length} holes at once (${d.holes.join(', ')}); Covariant, Foldable and Traversable can`,
         d.decl
       )
     }
-    this.ensureFunction(method, d, true)
+    for (const method of keyed[cls]) this.ensureFunction(method, d, true)
   }
 
   /**
@@ -827,58 +833,74 @@ export class Emitter {
   }
 
   /**
-   * Declare the base functor of a recursive type: the same type with each recursive occurrence replaced by a new
-   * type parameter. Covariant is always derived for it; Foldable and Traversable whenever its shape allows.
+   * Cut the recursion of some types. Each of `roots` is written into a scratch source file, next to the output so
+   * that the same front end applies, as a type alias named `as` in which every reference to one of the roots is a
+   * hole. The other types that lie between two roots are written there as well, as copies named after `name`, with
+   * the references in them replaced too. Each has the type parameters of its source and then one more, for the
+   * holes: `X` itself for a single root, and for the roots of a family a record `R`, constrained to `record`, whose
+   * property `key` is the hole of a root.
    */
-  baseFunctor(decl: Decl, project: Project, wants: { recursive: boolean; corecursive: boolean }): void {
-    const typeName = decl.getName()
-    const name = `${typeName}F`
-    if (this.done.has(`BaseFunctor:${name}`)) return
-    this.done.add(`BaseFunctor:${name}`)
-
-    const params = decl.getTypeParameters().map(p => p.getName())
+  private cut(
+    owner: Decl,
+    project: Project,
+    name: string,
+    roots: ReadonlyArray<{ decl: Decl; as: string; key?: string }>,
+    record: string | undefined,
+    words: {
+      through: (member: Decl, theirs: string, ours: string) => string
+      elsewhere: (reference: TypeReferenceNode, root: boolean) => string
+      origin: Omit<Origin, 'original'>
+    }
+  ): { scratch: SourceFile; imports: Out; param: string; aliases: Array<{ name: string; text: string }> } {
+    const params = owner.getTypeParameters().map(p => p.getName())
     const body = (member: Decl): Decl => this.analyzer.body(member)
-    const used = [decl, body(decl)].flatMap(d => d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
-    const X = fresh('X', [...params, ...used])
+    const sorts = new Set(roots.map(root => root.decl))
+    const reached = new Set(roots.flatMap(root => [...reachable(root.decl, body)]))
+    const between = [...reached].filter(
+      member => !sorts.has(member) && [...reachable(member, body)].some(other => sorts.has(other))
+    )
+    const used = [...sorts, ...between].flatMap(member =>
+      [member, body(member)].flatMap(d => d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
+    )
+    const X = fresh(record == null ? 'X' : 'R', [...params, ...used])
+    const declared = record == null ? X : `${X} extends ${record}`
 
-    // The other types that the recursion goes through. Each gets a copy in which the recursion is cut as well.
-    const family = [...reachable(decl, body)].filter(member => member !== decl && reachable(member, body).has(decl))
-    const copies = new Map<Node, string>([[decl, X]])
-    for (const member of family) {
+    const copies = new Map<Node, string>(
+      roots.map(root => [root.decl, root.key == null ? X : `${X}[${JSON.stringify(root.key)}]`])
+    )
+    for (const member of between) {
       const theirs = member.getTypeParameters().map(p => p.getName())
       if (theirs.join() !== params.join()) {
-        throw new DeriveError(
-          `${typeName} recurs through ${member.getName()}, which has different type parameters (<${theirs.join(', ')}> rather than <${params.join(', ')}>); such a family has no base functor`,
-          member
-        )
+        throw new DeriveError(words.through(member, `<${theirs.join(', ')}>`, `<${params.join(', ')}>`), member)
       }
       copies.set(member, `${name}_${member.getName()}<${[...params, X].join(', ')}>`)
     }
 
     const replace = (n: Node): string | undefined => {
-      const copy = Node.isTypeReference(n) ? copies.get(resolveDeclaration(n.getTypeName())!) : undefined
+      const target = Node.isTypeReference(n) ? resolveDeclaration(n.getTypeName()) : undefined
+      const copy = target == null ? undefined : copies.get(target)
       if (!Node.isTypeReference(n) || copy == null) return undefined
       const args = n.getTypeArguments().map(arg => arg.getText())
       if (args.length !== params.length || args.some((arg, i) => arg !== params[i])) {
-        throw new DeriveError(
-          `${typeName} refers to ${copy === X ? 'itself' : n.getTypeName().getText()} at different type arguments (${n.getText()}); such a type has no base functor`,
-          n
-        )
+        const root = roots.some(candidate => candidate.decl === target)
+        throw new DeriveError(words.elsewhere(n, root), n)
       }
       return copy
     }
 
     const imports = new Out()
-    // The directive of the type holds for its base functor too, and so for every copy that is part of it.
-    const allowUnlawful = readDirectives(decl, 'allow-unlawful').length > 0 ? '// @allow-unlawful\n' : ''
-    const aliases = [decl, ...family].map(member => {
+    // The directive of the type holds for all that is made from it, and so for every copy.
+    const allowUnlawful = readDirectives(owner, 'allow-unlawful').length > 0 ? '// @allow-unlawful\n' : ''
+    const aliases = [
+      ...roots.map(root => ({ member: root.decl, copy: root.as })),
+      ...between.map(member => ({ member, copy: `${name}_${member.getName()}` }))
+    ].map(({ member, copy }) => {
       const source = body(member)
       const nodes = Node.isInterfaceDeclaration(source) ? source.getMembers() : [source.getTypeNodeOrThrow()]
       for (const node of nodes) this.importNamesIn(node, imports, copies)
       const texts = nodes.map(node => rewrite(node, replace).replace(/[;,]$/, ''))
       const definition = Node.isInterfaceDeclaration(source) ? `{ ${texts.join('; ')} }` : texts[0]
-      const copy = member === decl ? name : `${name}_${member.getName()}`
-      const typeParams = [...this.declared(source.getTypeParameters(), imports, copies), X]
+      const typeParams = [...this.declared(source.getTypeParameters(), imports, copies), declared]
       const directives = readDirectives(member, 'discriminator').map(text => `// @discriminator ${text}\n`)
       return {
         source,
@@ -888,20 +910,17 @@ export class Emitter {
       }
     })
 
-    // Analyse the new declarations in a scratch file next to the output, so that the same front end applies.
     const scratch = project.createSourceFile(
       path.join(this.options.outDir, `__effect-derive.${name}.ts`),
       `${imports.renderImports()}\n\n${aliases.map(alias => `${alias.directives}${alias.text}\n`).join('')}`,
       { overwrite: true }
     )
     this.virtual.add(scratch)
-    const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
     origins.set(scratch, {
-      typeName,
-      recursion: self,
+      ...words.origin,
       original: node => {
         const alias = node.getFirstAncestorByKind(SyntaxKind.TypeAliasDeclaration)
-        const source = aliases.find(a => a.name === alias?.getName())?.source ?? decl
+        const source = aliases.find(a => a.name === alias?.getName())?.source ?? owner
         if (alias == null) return source
         // The copy has the syntax tree of the source, except below the references that were replaced.
         const path: Array<number> = []
@@ -918,6 +937,86 @@ export class Emitter {
         return cur
       }
     })
+    return { scratch, imports, param: X, aliases }
+  }
+
+  /**
+   * Generate what `run` asks of a scratch emitter, and keep it unless the shape does not allow it: a function-typed
+   * field rules Foldable and Traversable out, and that is not an error.
+   */
+  private whenSupported(run: (trial: Emitter) => void): void {
+    const trial = new Emitter(this.analyzer, this.options)
+    trial.virtual = this.virtual
+    for (const id of this.done) trial.done.add(id)
+    for (const [id, lambda] of this.lambdas) trial.lambdas.set(id, lambda)
+    for (const [fn, { d: of }] of this.functions) trial.functions.set(fn, { at: -1, d: of })
+    try {
+      run(trial)
+    } catch (error) {
+      if (error instanceof Unsupported) return
+      throw error
+    }
+    const offset = this.out.chunks.length
+    this.out.merge(trial.out)
+    for (const id of trial.done) this.done.add(id)
+    for (const [fn, { at, d: of }] of trial.functions) {
+      if (!this.functions.has(fn)) this.functions.set(fn, { at: at + offset, d: of })
+    }
+    for (const [object, { owner, members }] of trial.objects) {
+      for (const m of members) this.member(object, owner, m)
+    }
+  }
+
+  /**
+   * Add Recursive or Corecursive, or the one of a family, to the instances of a type: `value`, which is of `type`,
+   * or for a type with type parameters a function of them that returns it.
+   */
+  private fixpoint(cls: string, owner: Decl, declared: Array<string>, type: string, value: string): void {
+    const object = `${owner.getName()}Instances`
+    if (declared.length === 0) {
+      this.member(object, owner, `${cls}: ${value} satisfies ${type} as ${type}`)
+      return
+    }
+    const head = `${cls}: <${declared.join(', ')}>(): ${type} =>`
+    // Broken after the arrow, not inside the type, when the whole does not fit on a line of the object.
+    const fits = `  ${head} (${value}),`.length <= width
+    this.member(object, owner, fits ? `${head} (${value})` : `${head}\n    (${value})`)
+  }
+
+  /**
+   * Declare the base functor of a recursive type: the same type with each recursive occurrence replaced by a new
+   * type parameter. Covariant is always derived for it; Foldable and Traversable whenever its shape allows. A record
+   * with a `// @family` directive gets the layers of its family instead ({@link family}).
+   */
+  baseFunctor(decl: Decl, project: Project, wants: { recursive: boolean; corecursive: boolean }): void {
+    const sorts = this.sortsOf(decl)
+    if (sorts != null) {
+      this.family(decl, sorts, project, wants)
+      return
+    }
+
+    const typeName = decl.getName()
+    const name = `${typeName}F`
+    if (this.done.has(`BaseFunctor:${name}`)) return
+    this.done.add(`BaseFunctor:${name}`)
+
+    const params = decl.getTypeParameters().map(p => p.getName())
+    const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
+    const { scratch, imports, aliases } = this.cut(decl, project, name, [{ decl, as: name }], undefined, {
+      through: (member, theirs, ours) =>
+        `${typeName} recurs through ${member.getName()}, which has different type parameters (${theirs} rather than ${ours}); such a family has no base functor`,
+      elsewhere: (reference, root) =>
+        `${typeName} refers to ${root ? 'itself' : reference.getTypeName().getText()} at different type arguments (${reference.getText()}); such a type has no base functor`,
+      origin: {
+        where: () => `the base functor of ${typeName}`,
+        recursion: () => self,
+        directive: 'the type',
+        lacks: 'such a type has no base functor'
+      }
+    })
+    const used = [decl, this.analyzer.body(decl)].flatMap(d =>
+      d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText())
+    )
     const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), [params.length])
 
     this.out.merge(imports)
@@ -926,29 +1025,7 @@ export class Emitter {
       this.out.chunks.push(alias.text)
     }
     const covariant = this.instanceOf('Covariant', d, name)
-    for (const cls of ['Foldable', 'Traversable'] as const) {
-      // Generate into a scratch emitter first: a function-typed field rules these two out, and that is not an error.
-      const trial = new Emitter(this.analyzer, this.options)
-      trial.virtual = this.virtual
-      for (const id of this.done) trial.done.add(id)
-      for (const [id, lambda] of this.lambdas) trial.lambdas.set(id, lambda)
-      for (const [fn, { d: of }] of this.functions) trial.functions.set(fn, { at: -1, d: of })
-      try {
-        trial.instanceOf(cls, d, name)
-      } catch (error) {
-        if (error instanceof Unsupported) continue
-        throw error
-      }
-      const offset = this.out.chunks.length
-      this.out.merge(trial.out)
-      for (const id of trial.done) this.done.add(id)
-      for (const [fn, { at, d: of }] of trial.functions) {
-        if (!this.functions.has(fn)) this.functions.set(fn, { at: at + offset, d: of })
-      }
-      for (const [object, { owner, members }] of trial.objects) {
-        for (const m of members) this.member(object, owner, m)
-      }
-    }
+    for (const cls of ['Foldable', 'Traversable'] as const) this.whenSupported(trial => trial.instanceOf(cls, d, name))
 
     if (!wants.recursive && !wants.corecursive) return
 
@@ -962,16 +1039,13 @@ export class Emitter {
 
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
       this.out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
-      const type = `${cls}<${self}, ${lambda.ref}${fill}>`
-      const value = `{ F: ${covariant}, ${method}: t => t }`
-      if (params.length === 0) {
-        this.member(`${typeName}Instances`, decl, `${cls}: ${value} satisfies ${type} as ${type}`)
-        return
-      }
-      const head = `${cls}: <${declared.join(', ')}>(): ${type} =>`
-      // Broken after the arrow, not inside the type, when the whole does not fit on a line of the object.
-      const fits = `  ${head} (${value}),`.length <= width
-      this.member(`${typeName}Instances`, decl, fits ? `${head} (${value})` : `${head}\n    (${value})`)
+      this.fixpoint(
+        cls,
+        decl,
+        declared,
+        `${cls}<${self}, ${lambda.ref}${fill}>`,
+        `{ F: ${covariant}, ${method}: t => t }`
+      )
     }
 
     // The fold and the unfold of the type as plain functions, which is `cata` and `ana` at its instances.
@@ -993,6 +1067,255 @@ export class Emitter {
           `  return ${mapF}<${[...params, S, self].join(', ')}>(coalg(seed), next => ana${typeName}<${[...params, S].join(', ')}>(next, coalg))\n}`
       )
     }
+  }
+
+  /**
+   * The sorts of a family of types, when `decl` declares one, which only its `// @family` directive says: the shape
+   * of a type never does. The type is then a record whose every property is a sort, under its name: a type alias or
+   * an interface of the user's, written at the type parameters of the family.
+   */
+  private sortsOf(decl: Decl): Array<{ key: string; decl: Decl }> | undefined {
+    if (readDirectives(decl, familyTag).length === 0) return undefined
+    const node = Node.isInterfaceDeclaration(decl) ? decl : decl.getTypeNodeOrThrow()
+    const record =
+      Node.isInterfaceDeclaration(node) && node.getExtends().length === 0
+        ? node
+        : Node.isTypeLiteral(node)
+          ? node
+          : undefined
+    const members: Array<Node> = record?.getMembers() ?? []
+    const sortOf = (member: Node): Decl | undefined => {
+      const type = Node.isPropertySignature(member) ? member.getTypeNode() : undefined
+      const target = Node.isTypeReference(type) ? resolveDeclaration(type.getTypeName()) : undefined
+      const own = Node.isTypeAliasDeclaration(target) || Node.isInterfaceDeclaration(target)
+      return own && !isExternal(target.getSourceFile()) ? target : undefined
+    }
+
+    const typeName = decl.getName()
+    const params = decl.getTypeParameters().map(p => p.getName())
+    const at = (sort: Decl): string =>
+      params.length === 0 ? sort.getName() : `${sort.getName()}<${params.join(', ')}>`
+    const wrong = (what: string, member: Node): DeriveError =>
+      new DeriveError(
+        `${typeName} has a "// @${familyTag}" directive, which says that it is a family of types: a record whose every property is a sort, under its name. ${what}`,
+        member
+      )
+    if (members.length === 0) {
+      throw wrong(
+        'It is not an object type with properties, written out (and not an interface that extends another)',
+        decl
+      )
+    }
+    const sorts: Array<{ key: string; decl: Decl }> = []
+    for (const member of members) {
+      const name = Node.isPropertySignature(member) ? member.getNameNode() : undefined
+      if (!Node.isPropertySignature(member) || !Node.isIdentifier(name) || member.hasQuestionToken()) {
+        throw wrong(`"${member.getText()}" is not a property with a plain name that is always there`, member)
+      }
+      const key = name.getText()
+      const type = member.getTypeNodeOrThrow()
+      const sort = sortOf(member)
+      if (sort == null) {
+        throw wrong(
+          `Its property "${key}" is "${type.getText()}", which is not a type alias or an interface of yours`,
+          member
+        )
+      }
+      const theirs = sort.getTypeParameters().map(p => p.getName())
+      if (theirs.join() !== params.join()) {
+        throw wrong(
+          `Its sort ${key} is ${sort.getName()}, which has different type parameters from the family (<${theirs.join(', ')}> rather than <${params.join(', ')}>)`,
+          member
+        )
+      }
+      if (type.getText().replace(/\s/g, '') !== at(sort).replace(/\s/g, '')) {
+        throw wrong(
+          `Its property "${key}" is "${type.getText()}"; a sort is written at the type parameters of the family, as ${at(sort)}`,
+          member
+        )
+      }
+      const twice = sorts.find(other => other.decl === sort)
+      if (twice != null) {
+        throw wrong(
+          `Its properties "${twice.key}" and "${key}" are the same type, ${sort.getName()}; list it once`,
+          member
+        )
+      }
+      if (reachable(sort, member => this.analyzer.body(member)).has(decl)) {
+        throw wrong(
+          `Its sort ${key} refers to ${typeName} itself, which is the record of the sorts and not one of them`,
+          member
+        )
+      }
+      sorts.push({ key, decl: sort })
+    }
+    return sorts
+  }
+
+  /**
+   * Declare the layers of a family of mutually recursive types, which `decl` lists as a record from the name of each
+   * sort to its type. A layer is one level of one sort, with a reference to any sort replaced by that sort's
+   * property of a new type parameter, a record of what stands for each. It is a base functor with several holes: the
+   * same scratch file, and the functions of a derivation over a record of holes, which take a function for each
+   * sort. The record of layers is the functor of the family, and has the instances that the schemes for families in
+   * the runtime take.
+   */
+  private family(
+    decl: Decl,
+    sorts: ReadonlyArray<{ key: string; decl: Decl }>,
+    project: Project,
+    wants: { recursive: boolean; corecursive: boolean }
+  ): void {
+    const typeName = decl.getName()
+    const name = `${typeName}F`
+    if (this.done.has(`BaseFunctor:${name}`)) return
+    this.done.add(`BaseFunctor:${name}`)
+
+    const params = decl.getTypeParameters().map(p => p.getName())
+    const at = (type: string): string => (params.length === 0 ? type : `${type}<${params.join(', ')}>`)
+    const self = at(typeName)
+    const record = `${typeName}Sorts`
+    const layerOf = (key: string): string => `${typeName}${key}F`
+    const recordText = `export type ${record} = { ${sorts.map(sort => `${sort.key}: unknown`).join('; ')} }`
+    const whole = (R: string): string =>
+      `export interface ${name}<${[...this.declared(decl.getTypeParameters()), `${R} extends ${record}`].join(', ')}> {\n` +
+      `${sorts.map(sort => `  ${sort.key}: ${layerOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
+
+    const {
+      scratch,
+      imports,
+      param: R,
+      aliases
+    } = this.cut(
+      decl,
+      project,
+      name,
+      sorts.map(sort => ({ decl: sort.decl, as: layerOf(sort.key), key: sort.key })),
+      record,
+      {
+        through: (member, theirs, ours) =>
+          `The family ${typeName} goes through ${member.getName()}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no layers`,
+        elsewhere: reference =>
+          `The family ${typeName} has ${reference.getTypeName().getText()} at its own type parameters, and it is used here at others (${reference.getText()}); such a family has no layers`,
+        origin: {
+          where: node => {
+            const inside = [node, ...node.getAncestors()].find(
+              n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n)
+            )
+            return `the family ${typeName}${inside == null || inside === decl ? '' : `, in ${inside.getName()}`}`
+          },
+          recursion: hole => {
+            const key = Node.isIndexedAccessTypeNode(hole) ? hole.getIndexTypeNode().getText() : undefined
+            const sort = sorts.find(candidate => JSON.stringify(candidate.key) === key)
+            return sort == null ? `a sort of ${typeName}` : at(sort.decl.getName())
+          },
+          directive: `${typeName}, the family`,
+          lacks: 'such a family has no layers'
+        }
+      }
+    )
+    // The record of sorts and the functor of the family are declared there as well: a layer is constrained to the one,
+    // and the TypeLambda is of the other.
+    scratch.replaceWithText(`${scratch.getFullText()}${recordText}\n${whole(R)}\n`)
+    const index = [params.length]
+    const layers = sorts.map(sort => this.analyzer.derivation(scratch.getTypeAliasOrThrow(layerOf(sort.key)), index))
+
+    this.out.merge(imports)
+    this.out.declare(record, 'type')
+    this.out.chunks.push(recordText)
+    for (const alias of aliases) {
+      this.out.declare(alias.name, 'type')
+      this.out.chunks.push(alias.text)
+    }
+    this.out.declare(name, 'type')
+    this.out.chunks.push(whole(R))
+    const lambda = this.typeLambda(this.analyzer.derivation(scratch.getInterfaceOrThrow(name), index), name)
+
+    const maps = layers.map(d => this.ensureFunction('map', d, true))
+    this.member(`${name}Instances`, decl, this.familyInstance('Covariant', lambda, record, sorts, maps))
+    this.whenSupported(trial => {
+      for (const d of layers)
+        for (const method of ['reduce', 'reduceRightLazy'] as const) trial.ensureFunction(method, d, true)
+    })
+    this.whenSupported(trial => {
+      const traverses = layers.map(d => trial.ensureFunction('traverse', d, true))
+      trial.member(`${name}Instances`, decl, trial.familyInstance('Traversable', lambda, record, sorts, traverses))
+    })
+
+    if (!wants.recursive && !wants.corecursive) return
+
+    this.importDecl(decl)
+    for (const sort of sorts) this.importDecl(sort.decl)
+    const declared = this.declared(decl.getTypeParameters())
+    const typeParams = [...declared, `${R} extends ${record}`].join(', ')
+    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
+    const hole = (key: string): string => `${R}[${JSON.stringify(key)}]`
+    const layer = (key: string, result: string): string => `${layerOf(key)}<${[...params, result].join(', ')}>`
+    /** Something for each sort, under its name, one to a line. */
+    const each = (write: (sort: { key: string; decl: Decl }, i: number) => string, separator = ''): string =>
+      sorts.map((sort, i) => `${sort.key}: ${write(sort, i)}`).join(`${separator}\n`)
+    const recordOf = (write: (sort: { key: string; decl: Decl }) => string): string =>
+      `{\n${each(write).replace(/^/gm, '  ')}\n}`
+
+    const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
+      this.out.addNamed(this.runtime(`typeclass/${cls}Family`), `${cls}Family`, `${cls}Family`, true)
+      const identity = sorts.map(sort => `${sort.key}: t => t`).join(', ')
+      const value = `{ F: ${name}Instances.Covariant${lambda.apply}, ${method}: { ${identity} } }`
+      this.fixpoint(cls, decl, declared, `${cls}Family<${self}, ${lambda.ref}${fill}>`, value)
+    }
+
+    // The fold and the unfold of the family as plain functions, which is `cata` and `ana` of a family at its instances.
+    if (wants.recursive) {
+      declare('Recursive', 'project')
+      const K = fresh('K', [...params, R])
+      const algs = recordOf(sort => `(layer: ${layer(sort.key, R)}) => ${hole(sort.key)}`)
+      const folds = recordOf(sort => `(self: ${at(sort.decl.getName())}) => ${hole(sort.key)}`)
+      const fold = each(
+        (sort, i) =>
+          `(self: ${at(sort.decl.getName())}): ${hole(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
+        ','
+      )
+      this.out.declare(`cata${typeName}`, 'value')
+      this.out.chunks.push(
+        `export function cata${typeName}<${typeParams}>(algs: ${algs}): ${folds} {\n` +
+          `  const fold = {\n${fold.replace(/^/gm, '    ')}\n  }\n` +
+          `  // The same record, typed as the map of a layer takes it: over the keys of ${R}, which the compiler does not work\n` +
+          '  // out for a type parameter.\n' +
+          `  const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }\n` +
+          '  return fold\n}'
+      )
+    }
+    if (wants.corecursive) {
+      declare('Corecursive', 'embed')
+      const coalgs = recordOf(sort => `(seed: ${hole(sort.key)}) => ${layer(sort.key, R)}`)
+      const unfolds = recordOf(sort => `(seed: ${hole(sort.key)}) => ${at(sort.decl.getName())}`)
+      const unfold = each(
+        (sort, i) =>
+          `(seed: ${hole(sort.key)}): ${at(sort.decl.getName())} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
+        ','
+      )
+      this.out.declare(`ana${typeName}`, 'value')
+      this.out.chunks.push(
+        `export function ana${typeName}<${typeParams}>(coalgs: ${coalgs}): ${unfolds} {\n` +
+          `  const unfold = {\n${unfold.replace(/^/gm, '    ')}\n  }\n` +
+          '  return unfold\n}'
+      )
+    }
+  }
+
+  /** Covariant or Traversable for the functor of a family, as a member of its instances: the function of each sort. */
+  private familyInstance(
+    cls: 'Covariant' | 'Traversable',
+    lambda: Lambda,
+    record: string,
+    sorts: ReadonlyArray<{ key: string }>,
+    fns: ReadonlyArray<string>
+  ): string {
+    this.out.addNamed(this.runtime(`typeclass/${cls}Family`), 'make', `make${cls}Family`)
+    const made = `make${cls}Family<${lambda.ref}, keyof ${record}>({\n${sorts.map((sort, i) => `    ${sort.key}: ${fns[i]}`).join(',\n')}\n  })`
+    return lambda.params.length === 0
+      ? `${cls}: /*#__PURE__*/ ${made}`
+      : `${cls}: <${lambda.params.join(', ')}>() => ${made}`
   }
 }
 

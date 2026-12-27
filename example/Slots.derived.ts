@@ -301,6 +301,60 @@ export function reduceScalarSlots<Col, Fn, B>(
   }
 }
 
+function reduceRightLazyArmOverCF<C, F, B>(
+  self: Arm<C, F>,
+  b: () => B,
+  f: { C?: (b: () => B, a: C) => B; F?: (b: () => B, a: F) => B }
+): B {
+  return reduceRightLazyScalarSlots<C, F, B>(
+    self.when,
+    () => reduceRightLazyScalarSlots<C, F, B>(
+      self.result,
+      b,
+      {
+        Col: (rest1, x2) => (f.C === undefined ? rest1() : f.C(rest1, x2)),
+        Fn: (rest3, x4) => (f.F === undefined ? rest3() : f.F(rest3, x4))
+      }
+    ),
+    {
+      Col: (rest5, x6) => (f.C === undefined ? rest5() : f.C(rest5, x6)),
+      Fn: (rest7, x8) => (f.F === undefined ? rest7() : f.F(rest7, x8))
+    }
+  )
+}
+
+export function reduceRightLazyScalarSlots<Col, Fn, B>(
+  self: Scalar<Col, Fn>,
+  b: () => B,
+  f: { Col?: (b: () => B, a: Col) => B; Fn?: (b: () => B, a: Fn) => B }
+): B {
+  switch (self.type) {
+    case "Col":
+      return (f.Col === undefined ? b() : f.Col(b, self.ref))
+    case "Call": {
+      const rest3 = () => ReadonlyArrayFoldable.reduceRightLazy(
+        self.args,
+        b,
+        (rest1, x2) => reduceRightLazyScalarSlots<Col, Fn, B>(x2, rest1, f)
+      )
+      return (f.Fn === undefined ? rest3() : f.Fn(rest3, self.fn))
+    }
+    case "Case":
+      return ReadonlyArrayFoldable.reduceRightLazy(
+        self.arms,
+        () => (self.otherwise === null ? b() : reduceRightLazyScalarSlots<Col, Fn, B>(self.otherwise, b, f)),
+        (rest6, x7) => reduceRightLazyArmOverCF<Col, Fn, B>(
+          x7,
+          rest6,
+          {
+            C: (rest8, x9) => (f.Col === undefined ? rest8() : f.Col(rest8, x9)),
+            F: (rest10, x11) => (f.Fn === undefined ? rest10() : f.Fn(rest10, x11))
+          }
+        )
+      )
+  }
+}
+
 function traverseArmOverCF<F1 extends TypeLambda>(F: Applicative<F1>) {
   return function go<C, F, C1, F2, R, O, E>(
     self: Arm<C, F>,

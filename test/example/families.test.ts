@@ -1,0 +1,419 @@
+import * as assert from 'node:assert'
+import { describe, test } from 'node:test'
+import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import { cata, cataM, para } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
+import type { Even, Odd } from '../../example/EvenOdd.ts'
+import type { Parity } from '../../example/Parity.ts'
+import type { ColumnExpr, Parsed, Select, Table } from '../../example/Phase.ts'
+import type { Sql } from '../../example/Sql.ts'
+import type { Expr, Stmt, Syntax } from '../../example/Syntax.ts'
+import { checkFamilyLaws } from '../laws.ts'
+import type {
+  ParityEvenF,
+  ParityFTypeLambda,
+  ParityOddF,
+  SqlExprF,
+  SqlFTypeLambda,
+  SqlSelectF,
+  SqlTableF,
+  SyntaxExprF,
+  SyntaxFTypeLambda,
+  SyntaxStmtF
+} from './derived.ts'
+import * as derived from './derived.ts'
+
+const {
+  ParityInstances,
+  SqlInstances,
+  SyntaxFInstances,
+  SyntaxInstances,
+  anaParity,
+  anaSyntax,
+  cataEven,
+  cataParity,
+  cataSql,
+  cataSyntax,
+  mapSyntaxStmtF,
+  reduceRightLazySyntaxExprF,
+  reduceSyntaxExprF,
+  reduceSyntaxStmtF
+} = derived
+
+const lit = (value: number): Expr => ({ type: 'Lit', value })
+const name = (of: string): Expr => ({ type: 'Var', name: of })
+const add = (left: Expr, right: Expr): Expr => ({ type: 'Add', left, right })
+
+// { let x = 1 + y; while (x) { print(x) } } then x + 2
+const loop: Stmt = { type: 'While', cond: name('x'), body: [{ type: 'Print', expr: name('x') }] }
+const block: Expr = {
+  type: 'Block',
+  body: [{ type: 'Let', name: 'x', value: add(lit(1), name('y')) }, loop],
+  result: add(name('x'), lit(2))
+}
+
+describe('Syntax, a family of expressions and statements', () => {
+  /** An expression is printed on one line, and a statement on one or more. */
+  type Printed = { Expr: string; Stmt: ReadonlyArray<string> }
+
+  const print = cataSyntax<Printed>({
+    Expr: layer => {
+      switch (layer.type) {
+        case 'Lit':
+          return String(layer.value)
+        case 'Var':
+          return layer.name
+        case 'Add':
+          return `${layer.left} + ${layer.right}`
+        case 'Block':
+          return `{ ${[...layer.body.flat(), layer.result].join('; ')} }`
+      }
+    },
+    Stmt: layer => {
+      switch (layer.type) {
+        case 'Let':
+          return [`let ${layer.name} = ${layer.value}`]
+        case 'Print':
+          return [`print(${layer.expr})`]
+        case 'While':
+          return [`while (${layer.cond}) {`, ...layer.body.flat().map(line => `  ${line}`), '}']
+      }
+    }
+  })
+
+  test('a fold has an algebra for each sort, and a result type for each', () => {
+    assert.strictEqual(print.Expr(add(lit(1), name('y'))), '1 + y')
+    assert.deepStrictEqual(print.Stmt(loop), ['while (x) {', '  print(x)', '}'])
+    assert.strictEqual(print.Expr(block), '{ let x = 1 + y; while (x) {;   print(x); }; x + 2 }')
+  })
+
+  test('the record of result types is inferred when the parameters of the algebras are annotated', () => {
+    type Counts = { Expr: number; Stmt: { statements: number } }
+    const statements = cataSyntax({
+      Expr: (layer: SyntaxExprF<Counts>) =>
+        layer.type === 'Block' ? layer.body.reduce((sum, stmt) => sum + stmt.statements, 0) + layer.result : 0,
+      Stmt: (layer: SyntaxStmtF<Counts>) => ({
+        statements:
+          layer.type === 'While'
+            ? 1 + layer.cond + layer.body.reduce((sum, stmt) => sum + stmt.statements, 0)
+            : 1 + (layer.type === 'Let' ? layer.value : layer.expr)
+      })
+    })
+    const count: number = statements.Expr(block)
+    assert.strictEqual(count, 3)
+    assert.deepStrictEqual(statements.Stmt(loop), { statements: 2 })
+  })
+
+  test('an unfold has a coalgebra for each sort, and a seed type for each', () => {
+    // An expression is grown from a depth, and a statement from the name that it binds.
+    const grow = anaSyntax<{ Expr: number; Stmt: string }>({
+      Expr: depth =>
+        depth === 0 ? { type: 'Lit', value: 0 } : { type: 'Block', body: [`x${depth}`], result: depth - 1 },
+      Stmt: of => ({ type: 'Let', name: of, value: 0 })
+    })
+    assert.deepStrictEqual(grow.Expr(2), {
+      type: 'Block',
+      body: [{ type: 'Let', name: 'x2', value: lit(0) }],
+      result: { type: 'Block', body: [{ type: 'Let', name: 'x1', value: lit(0) }], result: lit(0) }
+    })
+    assert.deepStrictEqual(grow.Stmt('y'), { type: 'Let', name: 'y', value: lit(0) })
+  })
+
+  test('a sort is its layer at the family, and the other way around', () => {
+    const layer: SyntaxExprF<Syntax> = block
+    const back: Expr = layer
+    const stmtLayer: SyntaxStmtF<Syntax> = loop
+    const stmt: Stmt = stmtLayer
+    assert.strictEqual(back, block)
+    assert.strictEqual(stmt, loop)
+  })
+
+  test('the functions of a layer are those of a type with several holes', () => {
+    const lengths = mapSyntaxStmtF<Printed, { Expr: number; Stmt: number }>(
+      { type: 'While', cond: 'x', body: [['a', 'b'], []] },
+      { Expr: text => text.length, Stmt: lines => lines.length }
+    )
+    assert.deepStrictEqual(lengths, { type: 'While', cond: 1, body: [2, 0] })
+
+    // The type arguments are given because the compiler narrows the constant to the member it is assigned, and
+    // does not infer the record from a member.
+    type Mixed = { Expr: number; Stmt: string }
+    const layer: SyntaxExprF<Mixed> = { type: 'Block', body: ['a', 'b'], result: 1 }
+    assert.strictEqual(reduceSyntaxExprF<Mixed, string>(layer, '', { Stmt: (all, stmt) => all + stmt }), 'ab')
+    assert.strictEqual(reduceSyntaxExprF<Mixed, number>(layer, 0, { Expr: (sum, n) => sum + n }), 1)
+    assert.deepStrictEqual(
+      reduceRightLazySyntaxExprF<Mixed, Array<string>>(layer, () => [], {
+        Expr: (rest, n) => [String(n), ...rest()],
+        Stmt: (rest, stmt) => [stmt, ...rest()]
+      }),
+      ['a', 'b', '1']
+    )
+    assert.strictEqual(reduceSyntaxStmtF<Printed, number>({ type: 'Print', expr: 'x' }, 0, {}), 0)
+  })
+
+  /** Seeds for both sorts: how deep to go. */
+  type Depths = { Expr: number; Stmt: number }
+  const grow = {
+    Expr: (depth: number): SyntaxExprF<Depths> =>
+      depth <= 0
+        ? { type: 'Lit', value: depth }
+        : depth % 2 === 0
+          ? { type: 'Add', left: depth - 1, right: depth - 2 }
+          : { type: 'Block', body: [depth - 1, depth - 2], result: depth - 1 },
+    Stmt: (depth: number): SyntaxStmtF<Depths> =>
+      depth <= 0
+        ? { type: 'Print', expr: 0 }
+        : depth % 2 === 0
+          ? { type: 'Let', name: `x${depth}`, value: depth - 1 }
+          : { type: 'While', cond: depth - 1, body: [depth - 1] }
+  }
+  type Sizes = { Expr: number; Stmt: ReadonlyArray<number> }
+  const sizes = {
+    Expr: (layer: SyntaxExprF<Sizes>): number =>
+      1 + reduceSyntaxExprF(layer, 0, { Expr: (sum, n) => sum + n, Stmt: (sum, ns) => sum + ns.length }),
+    Stmt: (layer: SyntaxStmtF<Sizes>): ReadonlyArray<number> =>
+      reduceSyntaxStmtF(layer, [0], { Expr: (all, n) => [...all, n], Stmt: (all, ns) => [...all, ...ns] })
+  }
+
+  test('laws, at every sort', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 6 }), depth => {
+        const samples = anaSyntax<Depths>(grow)
+        checkFamilyLaws<Syntax, SyntaxFTypeLambda, never, never, never, Depths, Sizes>(
+          SyntaxInstances.Recursive,
+          SyntaxInstances.Corecursive,
+          { Expr: [block, samples.Expr(depth)], Stmt: [loop, samples.Stmt(depth)] },
+          { Expr: [depth], Stmt: [depth] },
+          grow,
+          sizes
+        )
+      })
+    ))
+
+  test('the schemes of the runtime take the instances; cataSyntax is its cata', () => {
+    assert.strictEqual(cataSyntax<Sizes>(sizes).Expr(add(lit(1), lit(2))), 3)
+    assert.strictEqual(cataSyntax<Sizes>(sizes).Expr(block), cata(SyntaxInstances.Recursive)<Sizes>(sizes).Expr(block))
+
+    // The variables that are read before a statement of the same block has bound them.
+    type Free = { Expr: ReadonlyArray<string>; Stmt: ReadonlyArray<string> }
+    const free = para(SyntaxInstances.Recursive)<Free>({
+      Expr: layer => {
+        switch (layer.type) {
+          case 'Lit':
+            return []
+          case 'Var':
+            return [layer.name]
+          case 'Add':
+            return [...layer.left[1], ...layer.right[1]]
+          case 'Block': {
+            const bound = new Set<string>()
+            const all: Array<string> = []
+            for (const [stmt, names] of layer.body) {
+              all.push(...names.filter(of => !bound.has(of)))
+              if (stmt.type === 'Let') bound.add(stmt.name)
+            }
+            return [...all, ...layer.result[1].filter(of => !bound.has(of))]
+          }
+        }
+      },
+      Stmt: layer =>
+        layer.type === 'Let'
+          ? layer.value[1]
+          : layer.type === 'Print'
+            ? layer.expr[1]
+            : [...layer.cond[1], ...layer.body.flatMap(([, names]) => names)]
+    })
+    assert.deepStrictEqual(free.Expr(block), ['y'])
+    assert.deepStrictEqual(free.Stmt(loop), ['x', 'x'])
+
+    // Evaluate, where a statement gives nothing and a variable has no value.
+    const evaluate = cataM(
+      SyntaxInstances.Recursive,
+      SyntaxFInstances.Traversable,
+      OptionMonad
+    )<{ Expr: number; Stmt: null }, never, never, never>({
+      Expr: layer =>
+        layer.type === 'Lit'
+          ? Option.some(layer.value)
+          : layer.type === 'Var'
+            ? Option.none()
+            : Option.some(layer.type === 'Add' ? layer.left + layer.right : layer.result),
+      Stmt: () => Option.some(null)
+    })
+    assert.deepStrictEqual(evaluate.Expr(add(lit(1), add(lit(2), lit(3)))), Option.some(6))
+    assert.deepStrictEqual(evaluate.Expr(block), Option.none())
+  })
+})
+
+describe('Parity: Even and Odd as a family', () => {
+  const even: Even<number> = {
+    type: 'SuccEven',
+    head: 1,
+    tail: {
+      type: 'SuccOdd',
+      head: 2,
+      tail: { type: 'SuccEven', head: 3, tail: { type: 'SuccOdd', head: 4, tail: { type: 'Zero' } } }
+    }
+  }
+
+  test('each of the two has a layer and a result of its own', () => {
+    // An Even gives the sum of the elements at its even positions, and an Odd both sums.
+    type Sums = { Even: number; Odd: { even: number; odd: number } }
+    const sums = cataParity<number, Sums>({
+      Even: layer => (layer.type === 'Zero' ? 0 : layer.head + layer.tail.even),
+      Odd: layer => ({ even: layer.tail, odd: layer.head })
+    })
+    assert.strictEqual(sums.Even(even), 4)
+    assert.deepStrictEqual(sums.Odd({ type: 'SuccOdd', head: 5, tail: even }), { even: 4, odd: 5 })
+  })
+
+  test('with one result type, the fold of the family is the fold of Even with the Odd inside each layer', () =>
+    fc.assert(
+      fc.property(fc.array(fc.tuple(fc.integer(), fc.integer()), { maxLength: 8 }), pairs => {
+        const sample = anaParity<number, { Even: number; Odd: number }>({
+          Even: i => (i >= pairs.length ? { type: 'Zero' } : { type: 'SuccEven', head: pairs[i][0], tail: i }),
+          Odd: i => ({ type: 'SuccOdd', head: pairs[i][1], tail: i + 1 })
+        }).Even(0)
+        const asFamily = cataParity<number, { Even: number; Odd: number }>({
+          Even: layer => (layer.type === 'Zero' ? 0 : layer.head + layer.tail),
+          Odd: layer => layer.head + layer.tail
+        })
+        const asOne = cataEven<number, number>(sample, layer =>
+          layer.type === 'Zero' ? 0 : layer.head + layer.tail.head + layer.tail.tail
+        )
+        assert.strictEqual(asFamily.Even(sample), asOne)
+      })
+    ))
+
+  test('a sort is its layer at the family, and the other way around', () => {
+    const layer: ParityEvenF<number, Parity<number>> = even
+    const back: Even<number> = layer
+    const odd = (o: Odd<string>): ParityOddF<string, Parity<string>> => o
+    const oddBack = (o: ParityOddF<string, Parity<string>>): Odd<string> => o
+    assert.strictEqual(back, even)
+    assert.strictEqual(typeof odd, typeof oddBack)
+  })
+
+  test('laws, at both sorts', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 10 }), n => {
+        type Seeds = { Even: number; Odd: number }
+        const countdown = {
+          Even: (k: number): ParityEvenF<number, Seeds> =>
+            k <= 0 ? { type: 'Zero' } : { type: 'SuccEven', head: k, tail: k },
+          Odd: (k: number): ParityOddF<number, Seeds> => ({ type: 'SuccOdd', head: -k, tail: k - 1 })
+        }
+        const samples = anaParity<number, Seeds>(countdown)
+        checkFamilyLaws<Parity<number>, ParityFTypeLambda, never, never, number, Seeds, Seeds>(
+          ParityInstances.Recursive<number>(),
+          ParityInstances.Corecursive<number>(),
+          { Even: [samples.Even(n)], Odd: [samples.Odd(n)] },
+          { Even: [n], Odd: [n] },
+          countdown,
+          {
+            Even: layer => (layer.type === 'Zero' ? 0 : layer.head + layer.tail),
+            Odd: layer => layer.head * layer.tail
+          }
+        )
+      })
+    ))
+})
+
+describe('Sql: a family that is indexed by a phase', () => {
+  const column: ColumnExpr<Parsed> = { typ: 'Ident', ann: undefined, name: ['a'] }
+  const inner: Select<Parsed> = {
+    typ: 'Select',
+    exprs: [{ typ: 'Ident', ann: undefined, name: ['b'] }],
+    from: { typ: 'TIdent', name: ['db', 'inner'] },
+    orderBy: []
+  }
+  const query: Select<Parsed> = {
+    typ: 'Select',
+    exprs: [
+      column,
+      { typ: 'Call', ann: undefined, name: 'count', args: [column], over: 'w' },
+      { typ: 'Sub', ann: undefined, query: inner }
+    ],
+    from: { typ: 'TSub', query: { ...inner, from: { typ: 'TIdent', name: ['db', 'outer'] } } },
+    where: { typ: 'Call', ann: undefined, name: 'f', args: [column] },
+    orderBy: [{ expr: column, desc: true }]
+  }
+
+  /** An expression gives its depth, a table the names it reads, and a query both for all that is in it. */
+  type Summary = {
+    Expr: number
+    Table: ReadonlyArray<string>
+    Select: { depth: number; tables: ReadonlyArray<string> }
+  }
+
+  const summarize = cataSql<Parsed, Summary>({
+    Expr: layer =>
+      layer.typ === 'Ident' ? 1 : layer.typ === 'Call' ? 1 + Math.max(0, ...layer.args) : 1 + layer.query.depth,
+    Table: layer => (layer.typ === 'TIdent' ? [layer.name.join('.')] : layer.query.tables),
+    Select: layer => ({
+      depth: Math.max(...layer.exprs, layer.where ?? 0, ...layer.orderBy.map(by => by.expr)),
+      tables: layer.from ?? []
+    })
+  })
+
+  test('the layers keep the phase, and each of the three sorts has its own result', () => {
+    assert.deepStrictEqual(summarize.Select(query), { depth: 2, tables: ['db.outer'] })
+    assert.deepStrictEqual(summarize.Table({ typ: 'TSub', query: inner }), ['db.inner'])
+    assert.strictEqual(summarize.Expr({ typ: 'Sub', ann: undefined, query }), 3)
+  })
+
+  test('a sort is its layer at the family, and the other way around', () => {
+    const select: SqlSelectF<Parsed, Sql<Parsed>> = query
+    const back: Select<Parsed> = select
+    const expr = (e: ColumnExpr<Parsed>): SqlExprF<Parsed, Sql<Parsed>> => e
+    const exprBack = (e: SqlExprF<Parsed, Sql<Parsed>>): ColumnExpr<Parsed> => e
+    const table = (t: Table<Parsed>): SqlTableF<Parsed, Sql<Parsed>> => t
+    const tableBack = (t: SqlTableF<Parsed, Sql<Parsed>>): Table<Parsed> => t
+    assert.strictEqual(back, query)
+    assert.deepStrictEqual(
+      [expr, exprBack, table, tableBack].map(f => typeof f),
+      Array(4).fill('function')
+    )
+  })
+
+  test('laws, at every sort', () => {
+    type Seeds = { Expr: number; Table: number; Select: number }
+    const grow = {
+      Expr: (depth: number): SqlExprF<Parsed, Seeds> =>
+        depth <= 0
+          ? { typ: 'Ident', ann: undefined, name: [`c${depth}`] }
+          : depth % 2 === 0
+            ? { typ: 'Call', ann: undefined, name: 'f', args: [depth - 1, depth - 2] }
+            : { typ: 'Sub', ann: undefined, query: depth - 1 },
+      Table: (depth: number): SqlTableF<Parsed, Seeds> =>
+        depth <= 0 ? { typ: 'TIdent', name: ['t'] } : { typ: 'TSub', query: depth - 1 },
+      Select: (depth: number): SqlSelectF<Parsed, Seeds> => ({
+        typ: 'Select',
+        exprs: [depth - 1],
+        ...(depth > 1 ? { from: depth - 1 } : {}),
+        orderBy: depth > 2 ? [{ expr: depth - 2, desc: false }] : []
+      })
+    }
+    checkFamilyLaws<Sql<Parsed>, SqlFTypeLambda, never, never, Parsed, Seeds, Summary>(
+      SqlInstances.Recursive<Parsed>(),
+      SqlInstances.Corecursive<Parsed>(),
+      {
+        Expr: [column, { typ: 'Sub', ann: undefined, query }],
+        Table: [{ typ: 'TSub', query }],
+        Select: [query, inner]
+      },
+      { Expr: [0, 3, 4], Table: [0, 4], Select: [1, 5] },
+      grow,
+      {
+        Expr: layer =>
+          layer.typ === 'Ident' ? 1 : layer.typ === 'Call' ? 1 + Math.max(0, ...layer.args) : 1 + layer.query.depth,
+        Table: layer => (layer.typ === 'TIdent' ? [layer.name.join('.')] : layer.query.tables),
+        Select: layer => ({
+          depth: Math.max(...layer.exprs, layer.where ?? 0, ...layer.orderBy.map(by => by.expr)),
+          tables: layer.from ?? []
+        })
+      }
+    )
+  })
+})

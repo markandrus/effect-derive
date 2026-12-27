@@ -159,6 +159,17 @@
         "default": "./lib/cjs/typeclass/Corecursive.js"
       }
     },
+    "./typeclass/CorecursiveFamily": {
+      "effect-derive-source": "./src/typeclass/CorecursiveFamily.ts",
+      "import": {
+        "types": "./lib/esm/typeclass/CorecursiveFamily.d.ts",
+        "default": "./lib/esm/typeclass/CorecursiveFamily.js"
+      },
+      "require": {
+        "types": "./lib/cjs/typeclass/CorecursiveFamily.d.ts",
+        "default": "./lib/cjs/typeclass/CorecursiveFamily.js"
+      }
+    },
     "./typeclass/Covariant": {
       "effect-derive-source": "./src/typeclass/Covariant.ts",
       "import": {
@@ -168,6 +179,17 @@
       "require": {
         "types": "./lib/cjs/typeclass/Covariant.d.ts",
         "default": "./lib/cjs/typeclass/Covariant.js"
+      }
+    },
+    "./typeclass/CovariantFamily": {
+      "effect-derive-source": "./src/typeclass/CovariantFamily.ts",
+      "import": {
+        "types": "./lib/esm/typeclass/CovariantFamily.d.ts",
+        "default": "./lib/esm/typeclass/CovariantFamily.js"
+      },
+      "require": {
+        "types": "./lib/cjs/typeclass/CovariantFamily.d.ts",
+        "default": "./lib/cjs/typeclass/CovariantFamily.js"
       }
     },
     "./typeclass/Foldable": {
@@ -225,6 +247,17 @@
         "default": "./lib/cjs/typeclass/Recursive.js"
       }
     },
+    "./typeclass/RecursiveFamily": {
+      "effect-derive-source": "./src/typeclass/RecursiveFamily.ts",
+      "import": {
+        "types": "./lib/esm/typeclass/RecursiveFamily.d.ts",
+        "default": "./lib/esm/typeclass/RecursiveFamily.js"
+      },
+      "require": {
+        "types": "./lib/cjs/typeclass/RecursiveFamily.d.ts",
+        "default": "./lib/cjs/typeclass/RecursiveFamily.js"
+      }
+    },
     "./typeclass/Traversable": {
       "effect-derive-source": "./src/typeclass/Traversable.ts",
       "import": {
@@ -234,6 +267,17 @@
       "require": {
         "types": "./lib/cjs/typeclass/Traversable.d.ts",
         "default": "./lib/cjs/typeclass/Traversable.js"
+      }
+    },
+    "./typeclass/TraversableFamily": {
+      "effect-derive-source": "./src/typeclass/TraversableFamily.ts",
+      "import": {
+        "types": "./lib/esm/typeclass/TraversableFamily.d.ts",
+        "default": "./lib/esm/typeclass/TraversableFamily.js"
+      },
+      "require": {
+        "types": "./lib/cjs/typeclass/TraversableFamily.d.ts",
+        "default": "./lib/cjs/typeclass/TraversableFamily.js"
       }
     },
     "./package.json": "./package.json"

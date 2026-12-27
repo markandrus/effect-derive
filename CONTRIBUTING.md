@@ -226,7 +226,9 @@ because the instances would not visit the holes in the order of the fields.
 A derivation over one hole still rejects that hole in two type arguments.
 A keyed function has no class, so it gets no TypeLambda and no instance
 (`Emitter.functionOf`), and another file of the run imports the function
-itself.
+itself. `reduce` and `reduceRightLazy` take a function for some of the
+holes (`Printer.record` with optional properties); where a hole has none,
+`reduce` leaves the accumulator and `reduceRightLazy` goes on to the rest.
 
 ## TypeLambda slots
 
@@ -284,13 +286,51 @@ when the shape does not allow them. Errors raised in the scratch file are
 reported at the field of the user's declaration that they are about, and in
 its terms (`origins` in `analyze.ts`).
 
+## Families of types
+
+A record with a `// @family` directive is a family, and only the directive
+says so (`familyTag` in `directives.ts` is the one place that spells it;
+`Emitter.sortsOf` reads it and checks the record). The layers of a family
+are base functors with a record of holes, and are made from the two things
+above:
+
+- `Emitter.cut` is what `baseFunctor` and `family` share. It writes the
+  scratch file: each root as an alias with the references to the roots
+  replaced, and a copy of every type that lies between two roots. A base
+  functor has one root, replaced by `X`. A family has a root for each sort,
+  replaced by `R["Sort"]`, where `R` is one more type parameter that is
+  constrained to the record of sorts (`SyntaxSorts`), declared in the same
+  file.
+- In that file a layer is a type with a parameter that is a record of
+  holes, so `Analyzer.derivation` and the printer treat it as one
+  (`recordKeys`), and its `map`, `reduce`, `reduceRightLazy` and `traverse`
+  are the keyed functions, with nothing written for families in `print.ts`.
+  A copy takes `R` whole, as `Select<P>` takes `P`.
+
+What `Emitter.family` adds is text: the record of sorts, the interface of
+the layers and its TypeLambda, whose `Target` is the record of carriers,
+the instances (`familyInstance`), and `cataX` and `anaX`. The one cast in
+the generated `cata` is explained there. `reduce` and `traverse` are tried
+in a scratch emitter for all the layers together (`whenSupported`), since a
+`TraversableFamily` needs every one.
+
+In the runtime, `typeclass/CovariantFamily.ts` has the encoding: `Layer` is
+the functor of the family applied to a record of carriers, at one sort. The
+schemes in `RecursiveFamily.ts` and `CorecursiveFamily.ts` are those of
+`Recursive.ts` and `Corecursive.ts` with a function for each sort, built by
+`forEachSort`, which holds the only casts: the keys of a record as its
+sorts, and the record that the loop has filled. The type of a pair in
+`CofreeFamily` is an alias of its own (`CofreeOf`) so that the compiler
+does not work out a layer while it is still working out the record that
+the layer is at.
+
 ## Scratch source files
 
 The analyzer reads syntax, so two things that are not syntax of the
 declaration at hand are first written out as text, into a source file that
 exists only in the ts-morph project, and analysed there:
 
-- a base functor (above), in `Emitter.baseFunctor`;
+- a base functor and the layers of a family (above), in `Emitter.cut`;
 - an interface with an `extends` clause, in `Emitter.flatten`: its own
   members and the inherited ones, with the type arguments of each `extends`
   filled in, as one object type. `Analyzer.body` returns that in place of
@@ -370,7 +410,8 @@ from the syntax:
   classes over two parameters and `reduceRightLazy`; `holes.test.ts` types
   with more parameters than a TypeLambda has slots, `bimap` and `dimap` in
   one pass, and derivations over several type parameters and over a record
-  of holes; `types.test.ts`
+  of holes; `families.test.ts` the `// @family` directive: the layers, the
+  fold and unfold, and every error; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
   `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
   input with its message and location; `layout.test.ts` line breaking.
@@ -384,7 +425,8 @@ from the syntax:
   agreement of `map`, `reduce`, `reduceRightLazy` and `traverse` on one sample;
   `checkLawsOn`, the same as a fast-check property over generated samples and
   functions; identity and composition for `contramap`, `imap`, `bimap` and
-  `dimap`; and `checkRecursionLaws`, for `cata`, `ana` and `hylo`.
+  `dimap`; `checkRecursionLaws`, for `cata`, `ana` and `hylo`; and
+  `checkFamilyLaws`, the same at every sort of a family.
 - `test/example/laws.test.ts` and `types.test.ts`: `checkLaws` on hand-picked
   values of every example type, and assertions about specific results.
 - `test/example/positions.test.ts`: the same for types that have themselves
@@ -403,8 +445,15 @@ from the syntax:
 - `test/example/holes.test.ts`: the functions over several holes on the
   examples Phase, Slots and Query: that they agree with the functions over
   one hole, the laws for each hole, and the order of visits.
+- `test/example/families.test.ts`: the families Syntax, Parity and Sql:
+  folds with a result type for each sort, the laws, that a sort and its
+  layer at the family are assignable to each other, and that the fold of
+  Parity agrees with the fold of Even.
 - `test/typeclass`: the runtime on its own: the schemes on hand-written
-  instances, Free and Cofree, the Monad laws, the instances for Map, Set,
+  instances, those with effects in `monadic.test.ts` (in Identity, in Option
+  and, for the order of the effects, in a writer monad), those of a family
+  in `families.test.ts` (on a hand-written family, and on a family of one
+  sort against the schemes of the one type), Free and Cofree, the Monad laws, the instances for Map, Set,
   Promise, Task and Effect, and in `Foldable.test.ts` the lazy fold: where
   it stops, what it calls, and how much stack it takes.
 
