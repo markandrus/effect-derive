@@ -130,7 +130,12 @@ export function bimapParityEvenF<A, R extends ParitySorts, B, R2 extends ParityS
   f: (a: A) => B,
   g: { [K in keyof R2 & keyof ParitySorts]: (a: R[K]) => R2[K] }
 ): ParityEvenF<B, R2> {
-  return mapParityEvenF<B, R, R2>(mapParityEvenFOverA<A, R, B>(self, f), g)
+  switch (self.type) {
+    case "Zero":
+      return self
+    case "SuccEven":
+      return { ...self, head: f(self.head), tail: g.Odd(self.tail) }
+  }
 }
 
 export function mapParityOddFOverA<A, R extends ParitySorts, B>(
@@ -145,7 +150,7 @@ export function bimapParityOddF<A, R extends ParitySorts, B, R2 extends ParitySo
   f: (a: A) => B,
   g: { [K in keyof R2 & keyof ParitySorts]: (a: R[K]) => R2[K] }
 ): ParityOddF<B, R2> {
-  return mapParityOddF<B, R, R2>(mapParityOddFOverA<A, R, B>(self, f), g)
+  return { ...self, head: f(self.head), tail: g.Even(self.tail) }
 }
 
 export function cataParity<A, R extends ParitySorts>(algs: {

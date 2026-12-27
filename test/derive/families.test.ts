@@ -306,14 +306,20 @@ describe('the bimap of the base functors of a family', () => {
 
   test('is over what the map of every sort is over, and takes a function for each sort', () => {
     const out = derive(fam('// @derive Functor\n', '// @derive Functor\n'))!
-    for (const sort of ['E', 'S']) {
-      assert.ok(
-        flat(out).includes(
-          `export function bimapFam${sort}F<A, R extends FamSorts, B, R2 extends FamSorts>(self: Fam${sort}F<A, R>, f: (a: A) => B, g: { [K in keyof R2 & keyof FamSorts]: (a: R[K]) => R2[K] }): Fam${sort}F<B, R2> { ` +
-            `return mapFam${sort}F<B, R, R2>(mapFam${sort}FOverA<A, R, B>(self, f), g) }`
-        )
+    const g = 'g: { [K in keyof R2 & keyof FamSorts]: (a: R[K]) => R2[K] }'
+    assert.ok(
+      flat(out).includes(
+        `export function bimapFamEF<A, R extends FamSorts, B, R2 extends FamSorts>(self: FamEF<A, R>, f: (a: A) => B, ${g}): FamEF<B, R2> { ` +
+          'return { ...self, a: f(self.a), s: self.s.map<R2["S"]>(a => g.S(a)) } }'
       )
-    }
+    )
+    // A sort that has children and nothing of the type parameter does not use its function.
+    assert.ok(
+      flat(out).includes(
+        `export function bimapFamSF<A, R extends FamSorts, B, R2 extends FamSorts>(self: FamSF<A, R>, _f: (a: A) => B, ${g}): FamSF<B, R2> { ` +
+          'return { ...self, e: g.E(self.e) } }'
+      )
+    )
   })
 
   test('takes two records for a phase: a function for each extension field, and one for each sort', () => {
@@ -326,10 +332,17 @@ describe('the bimap of the base functors of a family', () => {
     assert.ok(
       flat(out).includes(
         'export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(self: SqlExprF<P, R>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }): SqlExprF<P1, R2> { ' +
-          'return mapSqlExprF<P1, R, R2>(mapSqlExprFOverP<P, R, P1>(self, f), g) }'
+          'switch (self.type) { case "Col": return { ...self, ref: f.Column(self.ref) } case "Sub": return { ...self, query: g.Query(self.query) } } }'
       )
     )
-    assert.match(out, /^export function bimapSqlQueryF</m)
+    // A sort without an extension field does not use the record of functions for them.
+    assert.ok(
+      flat(out).includes(
+        'export function bimapSqlQueryF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(self: SqlQueryF<P, R>, _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }): SqlQueryF<P1, R2> { ' +
+          'return { ...self, exprs: self.exprs.map<R2["Expr"]>(a => g.Expr(a)) } }'
+      )
+    )
+    assert.doesNotMatch(out, /mapSql\w+FOverP<P, R, P1>\(/)
   })
 
   test('is left out when a sort has no map under its own name, or the sorts map different type parameters', () => {

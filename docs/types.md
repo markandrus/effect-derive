@@ -536,8 +536,9 @@ write by hand as well.
   1,650 through an array field; and at about 1,650, 3,200, 1,250 and 1,650
   in [example/Phase.ts](../example/Phase.ts), a call inside the arguments of
   a call. `JSON.stringify` failed at about 3,300 levels through a field and
-  1,700 through an array.
-  [ideas.md](ideas.md#stack-safety) records what was tried. The functions
+  1,700 through an array. An array of 100,000 children is no deeper than one
+  child, and `node --stack-size=...` raises all of these. There is no
+  stack-safe mode: [ideas.md](ideas.md#stack-safety) records what was tried. The functions
   built on `reduceRightLazy`, such as `find` and `toIterable`, do not grow the
   stack; see [Foldable](classes.md#foldable).
 - **Spreads.** An object is rebuilt with a spread,
@@ -564,5 +565,30 @@ write by hand as well.
 - **Functions without parameters are not memoised**: `reduce` and `traverse`
   call one each time they run, and `map` wraps it without remembering its
   result.
+
+At compile time
+---------------
+
+The generated files are compiled in the tests with TypeScript 7.1, and one
+project with 5.6 (`test/pack.slow.ts`). TypeScript 5.9 and 6.0 are not part
+of the tests. Measured by hand in December 2026, on 5.9.3 and 6.0.3, they
+stop at a depth that 7.1.2 does not, with TS2321, "Excessive stack depth
+comparing types", in two cases:
+
+- **A large family.** `cataX`, `anaX` and the Recursive and Corecursive of
+  a family compare each sort with its base functor at the family. For a
+  family of 153 types that refer to one another, 5 of them sorts, that gave
+  24 errors in the generated file (17 of them TS2321, and the rest what
+  follows from those), and none on 7.1.2. The base functors, their `map`,
+  `reduce` and `traverse`, and the instances of the family were not
+  affected.
+- **A long chain, where a call infers from a generated function.** With
+  union types of two type parameters that refer to one another, handing a
+  generated function to a generic parameter, as in
+  `make<T0TypeLambda>(mapT0)` with `make` of `typeclass/Covariant`, was an
+  error from 24 types on, and not with 23. Calling the function,
+  `mapT0(value, f)`, was not, and neither is anything in the generated
+  file, which writes its type arguments out. Use the instance that the
+  file exports instead of making one.
 
 [trees_that_grow]: https://www.microsoft.com/en-us/research/publication/trees-that-grow/

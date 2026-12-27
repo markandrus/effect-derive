@@ -410,12 +410,41 @@ export function mapSqlExprFOverP<P extends Phase, R extends SqlSorts, P1 extends
   }
 }
 
+function bimapSqlF_Call<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
+  self: SqlF_Call<P, R>,
+  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
+  g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+): SqlF_Call<P1, R2> {
+  return {
+    ...(self as Omit<typeof self, "over">),
+    ann: f.Expr(self.ann),
+    name: f.Function(self.name),
+    args: self.args.map<R2["Expr"]>(a => g.Expr(a)),
+    ...(self.over === undefined ? {} : { over: f.Window(self.over) })
+  }
+}
+
+function bimapSqlF_Sub<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
+  self: SqlF_Sub<P, R>,
+  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
+  g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+): SqlF_Sub<P1, R2> {
+  return { ...self, ann: f.Expr(self.ann), query: g.Select(self.query) }
+}
+
 export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
   self: SqlExprF<P, R>,
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
   g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlExprF<P1, R2> {
-  return mapSqlExprF<P1, R, R2>(mapSqlExprFOverP<P, R, P1>(self, f), g)
+  switch (self.typ) {
+    case "Ident":
+      return mapIdent<P, P1>(self, f)
+    case "Call":
+      return bimapSqlF_Call<P, R, P1, R2>(self, f, g)
+    case "Sub":
+      return bimapSqlF_Sub<P, R, P1, R2>(self, f, g)
+  }
 }
 
 export function mapSqlTableFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
@@ -435,7 +464,12 @@ export function bimapSqlTableF<P extends Phase, R extends SqlSorts, P1 extends P
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
   g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlTableF<P1, R2> {
-  return mapSqlTableF<P1, R, R2>(mapSqlTableFOverP<P, R, P1>(self, f), g)
+  switch (self.typ) {
+    case "TIdent":
+      return { ...self, name: f.Table(self.name) }
+    case "TSub":
+      return { ...self, query: g.Select(self.query) }
+  }
 }
 
 export function mapSqlSelectFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
@@ -445,12 +479,29 @@ export function mapSqlSelectFOverP<P extends Phase, R extends SqlSorts, P1 exten
   return self
 }
 
+function bimapSqlF_OrderBy<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
+  self: SqlF_OrderBy<P, R>,
+  _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
+  g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+): SqlF_OrderBy<P1, R2> {
+  return { ...self, expr: g.Expr(self.expr) }
+}
+
 export function bimapSqlSelectF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(
   self: SqlSelectF<P, R>,
   f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
   g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlSelectF<P1, R2> {
-  return mapSqlSelectF<P1, R, R2>(mapSqlSelectFOverP<P, R, P1>(self, f), g)
+  return {
+    ...(self as Omit<typeof self, "from" | "where">),
+    exprs: ([
+      g.Expr(self.exprs[0]),
+      ...(self.exprs.slice(1) as R["Expr"][]).map<R2["Expr"]>(a => g.Expr(a))
+    ] satisfies [R2["Expr"], ...R2["Expr"][]]),
+    ...(self.from === undefined ? {} : { from: g.Table(self.from) }),
+    ...(self.where === undefined ? {} : { where: g.Expr(self.where) }),
+    orderBy: self.orderBy.map<SqlF_OrderBy<P1, R2>>(x1 => bimapSqlF_OrderBy<P, R, P1, R2>(x1, f, g))
+  }
 }
 
 export function cataSql<P extends Phase, R extends SqlSorts>(algs: {

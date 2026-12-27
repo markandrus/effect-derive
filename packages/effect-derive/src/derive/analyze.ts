@@ -22,6 +22,7 @@ import type {
   Derivation,
   Elem,
   Field,
+  Group,
   Presence,
   RuntimeKind,
   Shape,
@@ -438,8 +439,9 @@ function membersOf(node: TypeNode): Array<TypeElementTypes> | undefined {
 
 /** What a declaration is analysed for: the type parameters and the keys of a {@link Derivation}, and its directives. */
 interface Context {
+  groups: Array<Group>
+  /** The type parameters of every group. */
   over: Array<TypeParameterDeclaration>
-  keys: Array<string> | null
   discriminator: string | undefined
   /** A type parameter may share a position with null, undefined, primitives and arrays. */
   allowUnlawful: boolean
@@ -516,6 +518,19 @@ function directivePlace(node: Node): string {
   return inheriting == null || owner === inheriting
     ? owner.getName()
     : `${owner.getName()}, which declares the property, or above a type that inherits it`
+}
+
+/** The group of the phase that the type at `node` mentions, when it mentions one. */
+function phaseIn(node: Node, ctx: Context): Group | undefined {
+  return ctx.groups.find(group => group.keys != null && mentions(node, group.over[0]))
+}
+
+/** A type parameter that is derived over has a constraint, and is no phase. `at` is where the user declares it. */
+export function constrained(typeName: string, typeParam: TypeParameterDeclaration, at: Node): DeriveError {
+  return new DeriveError(
+    `${typeName}: the type parameter ${typeParam.getName()} is constrained (${written(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a phase, and the derivation is over its extension fields, written ${typeParam.getName()}["..."])`,
+    at
+  )
 }
 
 /** A type parameter shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
@@ -662,14 +677,23 @@ export class Analyzer {
     return this.flatten(decl)
   }
 
-  /** The derivation of `decl` over the type parameters at `indices`. */
+  /** The derivation of `decl` over the type parameters at `indices`, as one group. */
   derivation(decl: Decl, indices: ReadonlyArray<number>): Derivation {
+    return this.grouped(decl, [indices])
+  }
+
+  /**
+   * The derivation of `decl` over groups of its type parameters, each given by where they are. The function that is
+   * generated from it takes an argument for each group.
+   */
+  grouped(decl: Decl, groups: ReadonlyArray<ReadonlyArray<number>>): Derivation {
     let byIndices = this.cache.get(decl)
     if (byIndices == null) {
       byIndices = new Map()
       this.cache.set(decl, byIndices)
     }
-    const cached = byIndices.get(indices.join())
+    const id = groups.map(indices => indices.join()).join(';')
+    const cached = byIndices.get(id)
     if (cached != null) return cached
 
     const typeName = decl.getName()
@@ -681,38 +705,44 @@ export class Analyzer {
     }
     const body = this.body(decl)
     const typeParams = body.getTypeParameters()
-    const over = indices.map(index => {
-      const typeParam = typeParams[index]
-      if (typeParam == null) throw new DeriveError(`${typeName} has no type parameter at index ${index}`, decl)
-      return typeParam
+    let start = 0
+    const made = groups.map((indices): Group => {
+      const over = indices.map(index => {
+        const typeParam = typeParams[index]
+        if (typeParam == null) throw new DeriveError(`${typeName} has no type parameter at index ${index}`, decl)
+        return typeParam
+      })
+      const keys = over.length === 1 ? phaseKeys(over[0]) : null
+      for (const [i, typeParam] of over.entries()) {
+        if (typeParam.getConstraint() != null && keys == null) {
+          throw constrained(typeName, typeParam, decl.getTypeParameters()[indices[i]])
+        }
+      }
+      const names = keys ?? over.map(typeParam => typeParam.getName())
+      const group = { over, indices: [...indices], keys, names, start, record: keys != null || over.length > 1 }
+      start += names.length
+      return group
     })
-    const keys = over.length === 1 ? phaseKeys(over[0]) : null
-    for (const [i, typeParam] of over.entries()) {
-      if (typeParam.getConstraint() == null || keys != null) continue
-      throw new DeriveError(
-        `${typeName}: the type parameter ${typeParam.getName()} is constrained (${written(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a phase, and the derivation is over its extension fields, written ${typeParam.getName()}["..."])`,
-        decl.getTypeParameters()[indices[i]]
-      )
-    }
+    const over = made.flatMap(group => group.over)
 
     const derivation: Derivation = {
       decl,
+      groups: made,
       over,
-      indices: [...indices],
-      keys,
-      names: keys ?? over.map(typeParam => typeParam.getName()),
-      name: this.nameOf(decl, indices),
+      indices: groups.flat(),
+      names: made.flatMap(group => group.names),
+      name: this.nameOf(decl, groups.flat()),
       typeName,
       typeParams,
       params: typeParams.map(p => p.getName()),
       shape: { kind: 'Const' }
     }
     // Register before analysing the body, so that recursive references find this entry.
-    byIndices.set(indices.join(), derivation)
+    byIndices.set(id, derivation)
 
     const ctx: Context = {
+      groups: made,
       over,
-      keys,
       discriminator: readDirectives(decl, 'discriminator')[0],
       allowUnlawful: this.allowUnlawful || readDirectives(decl, 'allow-unlawful').length > 0
     }
@@ -728,22 +758,26 @@ export class Analyzer {
    */
   private typeParamAt(node: TypeNode, ctx: Context): number | undefined {
     node = unparenthesize(node)
-    if (ctx.keys == null) {
-      const index = ctx.over.findIndex(typeParam => isReferenceTo(node, typeParam))
-      return index < 0 ? undefined : index
+    for (const group of ctx.groups) {
+      if (group.keys == null) {
+        const index = group.over.findIndex(typeParam => isReferenceTo(node, typeParam))
+        if (index >= 0) return group.start + index
+        continue
+      }
+      if (!Node.isIndexedAccessTypeNode(node) || !isReferenceTo(node.getObjectTypeNode(), group.over[0])) continue
+      const key = node.getIndexTypeNode()
+      const literal = Node.isLiteralTypeNode(key) ? key.getLiteral() : undefined
+      const index = Node.isStringLiteral(literal) ? group.keys.indexOf(literal.getLiteralValue()) : -1
+      if (index < 0) {
+        const phase = group.over[0].getName()
+        throw new DeriveError(
+          `"${written(node)}" is not one of the extension fields of ${phase}. They are the properties of what ${phase} is constrained to, each written with its name: ${group.keys.map(name => `${phase}[${JSON.stringify(name)}]`).join(', ')}`,
+          node
+        )
+      }
+      return group.start + index
     }
-    if (!Node.isIndexedAccessTypeNode(node) || !isReferenceTo(node.getObjectTypeNode(), ctx.over[0])) return undefined
-    const key = node.getIndexTypeNode()
-    const literal = Node.isLiteralTypeNode(key) ? key.getLiteral() : undefined
-    const index = Node.isStringLiteral(literal) ? ctx.keys.indexOf(literal.getLiteralValue()) : -1
-    if (index < 0) {
-      const phase = ctx.over[0].getName()
-      throw new DeriveError(
-        `"${written(node)}" is not one of the extension fields of ${phase}. They are the properties of what ${phase} is constrained to, each written with its name: ${ctx.keys.map(name => `${phase}[${JSON.stringify(name)}]`).join(', ')}`,
-        node
-      )
-    }
-    return index
+    return undefined
   }
 
   private shape(node: TypeNode, ctx: Context): Shape {
@@ -803,12 +837,13 @@ export class Analyzer {
       }
     }
 
-    const phase = ctx.over[0].getName()
+    const group = phaseIn(node, ctx)
+    const phase = group?.over[0].getName()
     // In a scratch file the type parameter is not the user's, and neither is this advice.
     const hint =
-      ctx.keys == null || origins.has(node.getSourceFile())
+      group?.keys == null || origins.has(node.getSourceFile())
         ? ''
-        : `. ${phase} is a phase: only its extension fields (${phase}[${JSON.stringify(ctx.keys[0])}]) are understood, and ${phase} itself as a type argument of another of your types`
+        : `. ${phase} is a phase: only its extension fields (${phase}[${JSON.stringify(group.keys[0])}]) are understood, and ${phase} itself as a type argument of another of your types`
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}${hint}`, node)
   }
 
@@ -824,22 +859,39 @@ export class Analyzer {
       decl: null,
       local: null
     }
-    return { kind: 'App', node, args: [{ node: arg, target, shape: this.shape(arg, ctx) }], together: null }
+    return { kind: 'App', node, args: [{ node: arg, target, shape: this.shape(arg, ctx) }], phases: [], together: null }
   }
 
+  /**
+   * An App through a type that is referred to by name. Where several of its parameters are given something of the
+   * derivation, and the type is one of the user's, `together` is its derivation over all of them, in groups that
+   * follow ours: a parameter that is given a phase whole is a group; so is each one whose argument has only type
+   * parameters that take a function; and those whose arguments have the type parameters of one record are one group,
+   * for a record. An argument that has those of a record and others besides fits none, and there is no `together`.
+   */
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
     const args = node.getTypeArguments()
     const indices = args.flatMap((arg, i) => (has(arg, ctx) ? [i] : []))
-    const phase = ctx.keys == null ? undefined : ctx.over[0]
-    const whole = phase != null && indices.some(i => isReferenceTo(unparenthesize(args[i]), phase))
-    if (indices.length === 0 || (indices.length > 1 && (whole || (ctx.over.length === 1 && phase == null)))) {
-      if (phase != null) {
-        const name = phase.getName()
-        const how = whole
-          ? `"${written(node)}" passes it on next to other type arguments that mention it`
-          : 'it is used here as a type of its own'
+    const phases = indices.flatMap(paramIndex => {
+      const arg = unparenthesize(args[paramIndex])
+      const group = ctx.groups.find(candidate => candidate.keys != null && isReferenceTo(arg, candidate.over[0]))
+      return group == null ? [] : [{ group, paramIndex }]
+    })
+    // A phase that is handed on whole is in no other type argument.
+    const again = phases.find(({ group, paramIndex }) =>
+      indices.some(i => i !== paramIndex && mentions(args[i], group.over[0]))
+    )
+    const alone = ctx.over.length === 1 && ctx.groups[0].keys == null
+    if (indices.length === 0 || again != null || (indices.length > 1 && alone)) {
+      const group = again == null ? phaseIn(node, ctx) : again.group
+      if (group?.keys != null) {
+        const name = group.over[0].getName()
+        const how =
+          again != null
+            ? `"${written(node)}" passes it on next to other type arguments that mention it`
+            : 'it is used here as a type of its own'
         throw new DeriveError(
-          `${name} is a phase, and ${how}. Write one of its extension fields (${name}[${JSON.stringify(ctx.keys![0])}]), or pass ${name} on, alone, to another of your types that takes a phase with the same extension fields`,
+          `${name} is a phase, and ${how}. Write one of its extension fields (${name}[${JSON.stringify(group.keys[0])}]), or pass ${name} on, alone, to another of your types that takes a phase with the same extension fields`,
           node
         )
       }
@@ -868,8 +920,30 @@ export class Analyzer {
     const own = isDecl && !external
     // The generated file can import a declaration only from the top level of its file.
     const nested = own && !Node.isSourceFile(decl.getParent())
+    if (phases.length > 0 && !own) {
+      const { keys, over } = phases[0].group
+      const phase = over[0].getName()
+      throw new DeriveError(
+        `${phase} is a phase, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a phase with the same extension fields. Write one of its extension fields (${phase}[${JSON.stringify(keys![0])}])`,
+        node
+      )
+    }
+    /** What is wrong with a parameter of the type being a phase, or not being one, given what it is handed. */
+    const check = (d: Derivation): string | undefined => {
+      for (const group of d.groups) {
+        const handed = phases.find(phase => phase.paramIndex === group.indices[0])
+        if (handed == null) {
+          if (group.keys == null) continue
+          return `${typeName} takes a phase, its type parameter ${group.over[0].getName()}, which "${written(args[group.indices[0]])}" is not: give it a type parameter that is constrained to the same object type`
+        }
+        const ours = handed.group
+        if (group.keys?.join() === ours.keys!.join()) continue
+        return `"${written(node)}" passes the phase ${ours.over[0].getName()} on to ${typeName}, whose type parameter ${group.over[0].getName()} is not constrained to an object type with the same properties (${ours.keys!.join(', ')})`
+      }
+      return undefined
+    }
     /** Derive for the type, when it is one of the user's. */
-    const local = (over: ReadonlyArray<number>, check: (d: Derivation) => string | undefined) => (): Derivation => {
+    const local = (groups: ReadonlyArray<ReadonlyArray<number>>) => (): Derivation => {
       if (!own) throw new DeriveError(`${typeName} is not declared in your sources`, node)
       if (nested) {
         throw new DeriveError(
@@ -877,25 +951,35 @@ export class Analyzer {
           node
         )
       }
-      const d = this.derivation(decl, over)
+      const d = this.grouped(decl, groups)
       const wrong = check(d)
       if (wrong != null) throw new DeriveError(wrong, node)
       return d
     }
 
-    if (whole) {
-      if (!own) {
-        throw new DeriveError(
-          `${phase.getName()} is a phase, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a phase with the same extension fields. Write one of its extension fields (${phase.getName()}[${JSON.stringify(ctx.keys![0])}])`,
-          node
-        )
-      }
-      const together = local(indices, d =>
-        d.keys?.join() === ctx.keys!.join()
-          ? undefined
-          : `"${written(node)}" passes the phase ${phase.getName()} on to ${typeName}, whose type parameter ${d.over[0].getName()} is not constrained to an object type with the same properties (${ctx.keys!.join(', ')})`
+    const rest = indices.filter(i => !phases.some(phase => phase.paramIndex === i))
+    const groups: Array<Array<number>> = phases.map(phase => [phase.paramIndex])
+    const records = new Map<number, Array<number>>()
+    let fits = own
+    for (const i of rest) {
+      const mentioned = ctx.groups.flatMap((group, k) =>
+        group.over.some(param => mentions(args[i], param)) ? [k] : []
       )
-      return { kind: 'App', node, args: [], together }
+      if (mentioned.every(k => !ctx.groups[k].record)) groups.push([i])
+      else if (mentioned.length > 1) fits = false
+      else if (records.has(mentioned[0])) records.get(mentioned[0])!.push(i)
+      else {
+        const record = [i]
+        records.set(mentioned[0], record)
+        groups.push(record)
+      }
+    }
+    groups.sort((a, b) => a[0] - b[0])
+    if (phases.length > 0 && !fits) {
+      throw new DeriveError(
+        `"${written(node)}" is given a phase whole, next to a type argument that mentions type parameters of the derivation which do not go together; write that type argument out as a type of its own`,
+        node
+      )
     }
 
     const target = (paramIndex: number): Target => ({
@@ -906,19 +990,14 @@ export class Analyzer {
       external,
       sourcePath: decl?.getSourceFile().getFilePath(),
       decl: own && !nested ? decl : null,
-      local: !own
-        ? null
-        : local([paramIndex], d =>
-            d.keys == null
-              ? undefined
-              : `${typeName} takes a phase, its type parameter ${d.over[0].getName()}, which "${written(args[paramIndex])}" is not: give it a type parameter that is constrained to the same object type`
-          )
+      local: !own ? null : local([[paramIndex]])
     })
     return {
       kind: 'App',
       node,
-      args: indices.map(i => ({ node: args[i], target: target(i), shape: this.shape(args[i], ctx) })),
-      together: indices.length > 1 && own ? local(indices, () => undefined) : null
+      args: rest.map(i => ({ node: args[i], target: target(i), shape: this.shape(args[i], ctx) })),
+      phases,
+      together: fits && (phases.length > 0 || rest.length > 1) ? local(groups) : null
     }
   }
 

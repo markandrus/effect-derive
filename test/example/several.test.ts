@@ -6,7 +6,7 @@ import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import type { ColumnExpr, Parsed, Phase, Resolved, Select, Table } from '../../example/Phase.ts'
 import type { Query } from '../../example/Query.ts'
-import type { Scalar } from '../../example/Several.ts'
+import type { Entries, Scalar } from '../../example/Several.ts'
 import type { SqlExprF } from '../../example/Sql.derived.ts'
 import type { Sql } from '../../example/Sql.ts'
 import { checkBicovariantLaws, checkLaws, checkRecursionLaws } from '../laws.ts'
@@ -14,7 +14,12 @@ import * as derived from './derived.ts'
 
 const {
   QueryInstances,
+  bimapEntriesF,
   bimapSqlExprF,
+  cataEntries,
+  mapEntries,
+  mapEntriesF,
+  mapEntriesFOverKV,
   mapSqlExprFOverP,
   anaQuery,
   cataQuery,
@@ -449,4 +454,63 @@ describe('more type parameters than a TypeLambda has', () => {
       (layer): number => (layer.type === 'From' ? 1 : 1 + layer.from)
     )
   })
+})
+
+describe('the bimap of a base functor whose type is mapped over several type parameters at once', () => {
+  // Plain objects, as the derived functions build them.
+  const plain = { noNullPrototype: true } as const
+  const entries: fc.Arbitrary<Entries<number, number>> = fc.letrec<{ entries: Entries<number, number> }>(tie => ({
+    entries: fc.oneof(
+      { depthSize: 'small' },
+      fc.record({ type: fc.constant('Entry' as const), key: fc.integer(), value: fc.integer() }, plain),
+      fc.record(
+        {
+          type: fc.constant('Sections' as const),
+          sections: fc.array(fc.record({ label: fc.integer(), entries: tie('entries') }, plain), { maxLength: 3 })
+        },
+        plain
+      )
+    )
+  })).entries
+  const size = (layer: derived.EntriesF<unknown, unknown, number>): number =>
+    layer.type === 'Entry' ? 1 : layer.sections.reduce((n, section) => n + section.entries, 1)
+
+  test('it takes the record of that map and a function for the children, in one walk over a layer', () => {
+    const layer: derived.EntriesF<number, number, string> = {
+      type: 'Sections',
+      sections: [{ label: 1, entries: 'child' }]
+    }
+    assert.deepStrictEqual(
+      bimapEntriesF(layer, { K: String, V: String }, child => child.length),
+      { type: 'Sections', sections: [{ label: '1', entries: 5 }] }
+    )
+  })
+
+  test('it is the map of the base functor after the map over the type parameters alone', () =>
+    fc.assert(
+      fc.property(entries, fc.func(fc.string()), fc.func(fc.boolean()), fc.func(fc.string()), (sample, K, V, g) => {
+        cataEntries<number, number, number>(sample, layer => {
+          assert.deepStrictEqual(bimapEntriesF(layer, { K, V }, g), mapEntriesF(mapEntriesFOverKV(layer, { K, V }), g))
+          assert.deepStrictEqual(
+            bimapEntriesF(layer, { K: a => a, V: a => a }, a => a),
+            layer
+          )
+          return size(layer)
+        })
+      })
+    ))
+
+  test('a fold after a map is one fold whose algebra maps the layer first', () =>
+    fc.assert(
+      fc.property(entries, fc.func(fc.string()), fc.func(fc.boolean()), (sample, K, V) => {
+        const show = (layer: derived.EntriesF<string, boolean, string>): string =>
+          layer.type === 'Entry'
+            ? `${layer.key}=${layer.value}`
+            : `[${layer.sections.map(section => `${section.label}:${section.entries}`).join(',')}]`
+        assert.strictEqual(
+          cataEntries(mapEntries(sample, { K, V }), show),
+          cataEntries<number, number, string>(sample, layer => show(bimapEntriesF(layer, { K, V }, child => child)))
+        )
+      })
+    ))
 })

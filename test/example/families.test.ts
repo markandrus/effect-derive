@@ -31,10 +31,18 @@ const {
   SyntaxInstances,
   anaParity,
   anaSyntax,
+  bimapParityEvenF,
+  bimapParityOddF,
   bimapSqlExprF,
   mapSqlExprFOverP,
   bimapSqlSelectF,
   bimapSqlTableF,
+  mapParityEvenF,
+  mapParityEvenFOverA,
+  mapParityOddF,
+  mapParityOddFOverA,
+  mapSqlSelectFOverP,
+  mapSqlTableFOverP,
   cataEven,
   cataParity,
   cataSql,
@@ -295,6 +303,33 @@ describe('Parity: Even and Odd as a family', () => {
       })
     ))
 
+  test('bimap of a base functor, a function and a record, is its map after the map over the type parameter alone', () =>
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.integer(), fc.integer()), { maxLength: 8 }),
+        fc.func(fc.string()),
+        fc.func(fc.boolean()),
+        fc.func(fc.integer()),
+        (pairs, f, toEven, toOdd) => {
+          const sample = anaParity<number, { Even: number; Odd: number }>({
+            Even: i => (i >= pairs.length ? { type: 'Zero' } : { type: 'SuccEven', head: pairs[i][0], tail: i }),
+            Odd: i => ({ type: 'SuccOdd', head: pairs[i][1], tail: i + 1 })
+          }).Even(0)
+          const g = { Even: toEven, Odd: toOdd }
+          cataParity<number, { Even: number; Odd: number }>({
+            Even: layer => {
+              assert.deepStrictEqual(bimapParityEvenF(layer, f, g), mapParityEvenF(mapParityEvenFOverA(layer, f), g))
+              return layer.type === 'Zero' ? 0 : layer.head + layer.tail
+            },
+            Odd: layer => {
+              assert.deepStrictEqual(bimapParityOddF(layer, f, g), mapParityOddF(mapParityOddFOverA(layer, f), g))
+              return layer.head + layer.tail
+            }
+          }).Even(sample)
+        }
+      )
+    ))
+
   test('a sort is its base functor at the family, and the other way around', () => {
     const layer: ParityEvenF<number, Parity<number>> = even
     const back: Even<number> = layer
@@ -451,6 +486,78 @@ describe('Sql: a family that is indexed by a phase', () => {
         return 1
       }
     }).Select(query)
+  })
+
+  test('on generated queries, bimap of every base functor is its map after the map over the phase alone', () => {
+    // Plain objects, as the derived functions build them.
+    const plain = { noNullPrototype: true } as const
+    const names = fc.array(fc.string(), { minLength: 1, maxLength: 2 })
+    const { select } = fc.letrec<{ expr: ColumnExpr<Parsed>; table: Table<Parsed>; select: Select<Parsed> }>(tie => ({
+      expr: fc.oneof(
+        { depthSize: 'small' },
+        fc.record({ typ: fc.constant('Ident' as const), ann: fc.constant(undefined), name: names }, plain),
+        fc.record(
+          {
+            typ: fc.constant('Call' as const),
+            ann: fc.constant(undefined),
+            name: fc.string(),
+            args: fc.array(tie('expr'), { maxLength: 2 }),
+            over: fc.string()
+          },
+          { ...plain, requiredKeys: ['typ', 'ann', 'name', 'args'] }
+        ),
+        fc.record({ typ: fc.constant('Sub' as const), ann: fc.constant(undefined), query: tie('select') }, plain)
+      ),
+      table: fc.oneof(
+        { depthSize: 'small' },
+        fc.record({ typ: fc.constant('TIdent' as const), name: names }, plain),
+        fc.record({ typ: fc.constant('TSub' as const), query: tie('select') }, plain)
+      ),
+      select: fc.record(
+        {
+          typ: fc.constant('Select' as const),
+          exprs: fc
+            .tuple(tie('expr'), fc.array(tie('expr'), { maxLength: 2 }))
+            .map(([first, rest]): [ColumnExpr<Parsed>, ...ColumnExpr<Parsed>[]] => [first, ...rest]),
+          from: tie('table'),
+          where: tie('expr'),
+          orderBy: fc.array(fc.record({ expr: tie('expr'), desc: fc.boolean() }, plain), { maxLength: 2 })
+        },
+        { ...plain, requiredKeys: ['typ', 'exprs', 'orderBy'] }
+      )
+    }))
+    type Sizes = { Expr: number; Table: number; Select: number }
+    return fc.assert(
+      fc.property(
+        select,
+        fc.func(fc.string()),
+        fc.func(fc.boolean()),
+        fc.func(fc.integer()),
+        (sample, Expr, Table, Select) => {
+          const g = { Expr, Table, Select }
+          cataSql<Parsed, Sizes>({
+            Expr: layer => {
+              assert.deepStrictEqual(bimapSqlExprF(layer, resolve, g), mapSqlExprF(mapSqlExprFOverP(layer, resolve), g))
+              return layer.typ === 'Ident' ? 1 : layer.typ === 'Call' ? layer.args.length : layer.query
+            },
+            Table: layer => {
+              assert.deepStrictEqual(
+                bimapSqlTableF(layer, resolve, g),
+                mapSqlTableF(mapSqlTableFOverP(layer, resolve), g)
+              )
+              return layer.typ === 'TIdent' ? 1 : layer.query
+            },
+            Select: layer => {
+              assert.deepStrictEqual(
+                bimapSqlSelectF(layer, resolve, g),
+                mapSqlSelectF(mapSqlSelectFOverP(layer, resolve), g)
+              )
+              return layer.exprs.length + (layer.from ?? 0) + (layer.where ?? 0) + layer.orderBy.length
+            }
+          }).Select(sample)
+        }
+      )
+    )
   })
 
   test('hoist rebuilds every sort a layer at a time: with bimap of the base functors it is map', () => {

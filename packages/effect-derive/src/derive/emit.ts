@@ -15,6 +15,7 @@ import {
 } from 'ts-morph'
 import {
   type Analyzer,
+  constrained,
   DeriveError,
   declarationOf,
   flattened,
@@ -47,7 +48,7 @@ import {
   through,
   type Variance
 } from './print.ts'
-import type { Decl, Derivation, Shape, Target } from './Shape.ts'
+import { type Decl, type Derivation, nameIndex, type Shape, type Target } from './Shape.ts'
 
 export interface EmitOptions {
   /** Directory the generated file is written to; import paths are relative to it. */
@@ -499,12 +500,19 @@ export class Emitter {
       case 'Fn':
         return this.variance(shape.ret, index) | flip(any((shape.params ?? []).map(param => param.shape)))
       case 'App': {
-        // A type that is given the phase whole is over the same extension fields, in the same order.
-        const whole = shape.together == null ? undefined : this.varianceOf(shape.together())
-        if (whole != null && shape.args.length === 0) return whole[index]
+        const whole = shape.together?.()
+        const vs = whole == null ? undefined : this.varianceOf(whole)
+        // A type that is given a phase whole has the same extension fields, in the same order.
+        const given = shape.phases.find(({ group }) => group.start <= index && index < group.start + group.names.length)
+        const own = given == null ? 0 : vs![nameIndex(whole!, given.paramIndex) + index - given.group.start]
         return shape.args.reduce(
-          (v, arg, i) => v | through(whole?.[i] ?? this.through(arg.target), this.variance(arg.shape, index)),
-          0
+          (v, arg) =>
+            v |
+            through(
+              vs?.[nameIndex(whole!, arg.target.paramIndex)] ?? this.through(arg.target),
+              this.variance(arg.shape, index)
+            ),
+          own
         )
       }
     }
@@ -527,12 +535,12 @@ export class Emitter {
   }
 
   /**
-   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two parameters
+   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two groups
    * alone, since that is where their instance is kept; when another pair of the type has that name, after the two.
    */
   private functionName(method: Method, d: Derivation): string {
     if (method !== 'bimap' && method !== 'dimap') return `${method}${d.name}`
-    const name = `${method}${this.analyzer.nameOf(d.decl, [d.indices[1]])}`
+    const name = `${method}${this.analyzer.nameOf(d.decl, d.groups[1].indices)}`
     const owner = this.pairs.get(name) ?? d
     this.pairs.set(name, owner)
     return owner === d ? name : `${method}${d.name}`
@@ -549,8 +557,12 @@ export class Emitter {
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
     const cls = method === 'bimap' ? 'Bicovariant' : method === 'dimap' ? 'Profunctor' : classOf[method]
+    // No directive asks for a function of two groups that takes a record, so no other file exports one.
+    const directive = d.groups.length === 1 || d.groups.every(group => !group.record)
     const theirs =
-      d.decl.getSourceFile() === this.options.inputFile ? undefined : this.options.exported?.(d.decl, d.indices, cls)
+      !directive || d.decl.getSourceFile() === this.options.inputFile
+        ? undefined
+        : this.options.exported?.(d.decl, d.indices, cls)
     if (theirs != null) {
       this.out.addNamed(this.outputOf(theirs.path), `${method}${theirs.stem}`)
       return `${method}${theirs.stem}`
@@ -824,7 +836,7 @@ export class Emitter {
     }
     if (keyed[cls] == null) {
       throw new DeriveError(
-        `${cls} cannot be derived for ${d.typeName} over ${d.keys == null ? `${d.names.length} type parameters at once` : `the extension fields of ${d.over[0].getName()}`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
+        `${cls} cannot be derived for ${d.typeName} over ${d.groups[0].keys == null ? `${d.names.length} type parameters at once` : `the extension fields of ${d.over[0].getName()}`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
         d.decl
       )
     }
@@ -841,7 +853,11 @@ export class Emitter {
     }
     this.done.add(`${cls}Instance:${stem}`)
 
-    const d = this.analyzer.derivation(decl, [first, second])
+    const d = this.analyzer.grouped(decl, [[first], [second]])
+    // Each is alone in its group, where a phase would be accepted; these classes take a function for each.
+    for (const { keys, over, indices } of d.groups) {
+      if (keys != null) throw constrained(d.typeName, over[0], decl.getTypeParameters()[indices[0]])
+    }
     try {
       this.pair(cls, d, stem)
     } catch (error) {
@@ -878,10 +894,10 @@ export class Emitter {
 
   /**
    * `bimap` for a base functor, as Haskell's has it: over what the `map` of the type itself is over, the type
-   * parameters at `over`, and over the children, at `children`, in one layer. It takes what each of those two
-   * functions takes. Two type parameters make it the `bimap` of Bicovariant, with the instance. A record for
-   * either, of several type parameters, of the extension fields of a phase or of the sorts of a family, is nothing
-   * that one walk over the shape is written for, so the function is then the one `map` after the other.
+   * parameters at `over`, and over the children, at `children`, in one layer. It is the function of the derivation
+   * over those two groups, so it takes what each of the two `map`s takes: a function, or a record for several type
+   * parameters, for the extension fields of a phase and for the sorts of a family. Two functions make it the `bimap`
+   * of Bicovariant, with the instance.
    *
    * The `map` over the first alone is exported with it, under the name that a derivation which is not over the last
    * type parameter has ({@link Analyzer.nameOf}): `mapExprFOverP`. It changes what one layer has of the type's own
@@ -890,29 +906,12 @@ export class Emitter {
    */
   private bimapOf(alias: Decl, over: ReadonlyArray<number>, children: number, stem: string): void {
     const first = this.analyzer.derivation(alias, over)
-    const second = this.analyzer.derivation(alias, [children])
-    const single = (d: Derivation): boolean => d.names.length === 1 && d.keys == null
     this.whenSupported(
       trial => {
-        const mapFirst = trial.ensureFunction('map', first, true)
-        if (single(first) && single(second)) {
-          trial.pair('Bicovariant', this.analyzer.derivation(alias, [over[0], children]), stem)
-          return
-        }
-        const name = `bimap${second.name}`
-        const mapSecond = trial.ensureFunction('map', second, true)
-        const f = trial.printer(name, first).mapSignature()
-        const g = trial.printer(name, second, f.outs).mapSignature()
-        const { typeName, params } = second
-        const replaced = (args: ReadonlyArray<string>, d: Derivation, outs: ReadonlyArray<string>): Array<string> =>
-          args.map((arg, i) => outs[d.indices.indexOf(i)] ?? arg)
-        const middle = replaced(params, first, f.outs)
-        const declared = [...trial.declared(second.typeParams), ...f.declared, ...g.declared]
-        trial.out.declare(name, 'value')
-        trial.out.chunks.push(
-          `export function ${name}<${declared.join(', ')}>(self: ${typeName}<${params.join(', ')}>, f: ${f.f}, g: ${g.f}): ${typeName}<${replaced(middle, second, g.outs).join(', ')}> {\n` +
-            `  return ${mapSecond}<${[...middle, ...g.outs].join(', ')}>(${mapFirst}<${[...params, ...f.outs].join(', ')}>(self, f), g)\n}`
-        )
+        trial.ensureFunction('map', first, true)
+        const d = this.analyzer.grouped(alias, [over, [children]])
+        if (d.groups.some(group => group.record)) trial.ensureFunction('bimap', d, true)
+        else trial.pair('Bicovariant', d, stem)
       },
       error => error instanceof Mismatch
     )

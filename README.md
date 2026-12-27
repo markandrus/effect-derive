@@ -573,8 +573,15 @@ Limitations
 Some follow from what JavaScript values are
 ([docs/types.md](docs/types.md#at-runtime) explains each):
 
-- The derived functions and the recursion schemes recurse, so a structure
-  that is a thousand or more levels deep can overflow the call stack.
+- **The call stack, at run time.** The derived functions and the recursion
+  schemes recurse, so a structure that is deep enough overflows the stack
+  with a RangeError. How deep depends on the function and on the shape: on
+  Node.js 23 with the default stack, between about 1,250 and 9,000 levels.
+  It is lowest for `traverse` and `cata` through array fields, which is
+  roughly where `JSON.stringify` fails on the same value. Width does not
+  count: an array of 100,000 elements is fine. `node --stack-size` raises
+  the limit. There is no stack-safe mode;
+  [docs/ideas.md](docs/ideas.md#stack-safety) has what was tried.
 - An object is rebuilt with a spread, so the result is always a plain
   object: an instance of a class loses its prototype, and a getter is read
   once and copied.
@@ -582,8 +589,19 @@ Some follow from what JavaScript values are
 - `map(x, a => a)` is equal to `x`, not identical to it.
 
 Others are limits of the tool
-([the full list](docs/types.md#what-is-not-understood)):
+([the full list](docs/types.md#what-is-not-understood)), and one is a limit
+of the compiler:
 
+- **The compiler's stack, on TypeScript 5.9 and 6.0.** Those versions give
+  up on some large groups of types that refer to one another, with TS2321,
+  "Excessive stack depth comparing types". TypeScript 7 has neither of the
+  two cases that are known. The `cata` and `ana` of a large family, and its
+  Recursive and Corecursive, do not compile: a family of 153 types with 5
+  sorts has 24 errors in its generated file. And a generated function that
+  is handed to a generic function, as in `make<T0TypeLambda>(mapT0)`, is an
+  error from a chain of 24 union types of two type parameters on; calling
+  it is not. The generated files are tested on TypeScript 7.1 and 5.6, not
+  on 5.9 or 6.0. See [docs/types.md](docs/types.md#at-compile-time).
 - Mapped types, conditional types and the utility types built from them
   (`Partial`, `Pick`) are not understood where they mention the type
   parameter.

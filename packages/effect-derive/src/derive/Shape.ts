@@ -120,9 +120,14 @@ export interface App {
   /** The type arguments that mention one. A derivation over one type parameter has one. */
   args: Array<Arg>
   /**
-   * The type's own derivation over the parameters of all `args` at once, when they are several and the type is one
-   * of the user's: `Both<A, B>`. In a derivation over a phase it is also there for a type that is given the
-   * phase itself, `Stmt<P>`, which has no `args`; its derivation is over the same phase.
+   * The phases of the derivation that the type is given whole, `Stmt<P>`: the {@link Group} of the derivation that
+   * each is, and which parameter of the type it is the argument for. They are not among `args`.
+   */
+  phases: Array<{ group: Group; paramIndex: number }>
+  /**
+   * The type's own derivation over all of its parameters that `args` and `phases` are for, at once, when they are
+   * several or one is a phase, and the type is one of the user's: `Both<A, B>`, `Stmt<P>`. Its groups follow those
+   * of the derivation at hand (see {@link Analyzer.reference}), so that its function takes what this one has.
    */
   together: (() => Derivation) | null
 }
@@ -175,19 +180,48 @@ export interface Target {
 export type Decl = TypeAliasDeclaration | InterfaceDeclaration
 
 /**
- * A declaration analysed with respect to the type parameters that a derivation is over: one, or several. One that
- * is constrained to an object type, `P extends Phase`, is a phase, and the derivation is over its extension fields,
- * written `P['Column']`. They are analysed as if they were type parameters named by their keys, so "a type
- * parameter" in the comments of the generator is also an extension field.
+ * The type parameters that one argument of a generated function is for. One type parameter takes a function. Several
+ * take a record with a function for each, under its name. One that is constrained to an object type,
+ * `P extends Phase`, is a phase, and is always a group of its own: the argument is a record with a function for each
+ * of its extension fields, written `P['Column']`. Those are analysed as if they were type parameters named by their
+ * keys, so "a type parameter" in the comments of the generator is also an extension field.
  */
-export interface Derivation {
-  decl: Decl
-  /** The type parameters it is over, and where each is among those of the type. */
+export interface Group {
+  /** The type parameters, and where each is among those of the type. */
   over: Array<TypeParameterDeclaration>
   indices: Array<number>
   /** The names of the extension fields, for a phase. */
   keys: Array<string> | null
   /** A name for each thing it is over: `keys`, or the names of the type parameters in `over`. */
+  names: Array<string>
+  /** Where `names` begin in {@link Derivation.names}. */
+  start: number
+  /** The argument is a record of functions, one under each of `names`, and not a function. */
+  record: boolean
+}
+
+/**
+ * A declaration analysed with respect to the type parameters that a derivation is over, in groups: one group for
+ * `map`, with one type parameter or several; two for `bimap` and `dimap`, each with an argument of its own.
+ */
+/** The group that the name at `index` of {@link Derivation.names} is in. */
+export function groupAt(d: Derivation, index: number): Group {
+  return d.groups.findLast(group => group.start <= index)!
+}
+
+/** Where in {@link Derivation.names} the type parameter at `paramIndex` of the type is, when it is not a phase. */
+export function nameIndex(d: Derivation, paramIndex: number): number {
+  const group = d.groups.find(candidate => candidate.indices.includes(paramIndex))!
+  return group.start + group.indices.indexOf(paramIndex)
+}
+
+export interface Derivation {
+  decl: Decl
+  groups: Array<Group>
+  /** The type parameters of every group, in that order, and where each is among those of the type. */
+  over: Array<TypeParameterDeclaration>
+  indices: Array<number>
+  /** The names of every group, in that order. A {@link TypeParam} is one of them. */
   names: Array<string>
   /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
   name: string

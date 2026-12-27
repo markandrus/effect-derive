@@ -12,3 +12,16 @@ export type Scalar<Col, Fn> =
   | { type: 'Col'; ref: Col }
   | { type: 'Call'; fn: Fn; args: ReadonlyArray<Scalar<Col, Fn>> }
   | { type: 'Case'; arms: ReadonlyArray<Arm<Col, Fn>>; otherwise: Scalar<Col, Fn> | null }
+
+/** A part of Entries: the base functor has it too, with a child where this has the tree. */
+export type Section<K, V> = { label: K; entries: Entries<K, V> }
+
+/**
+ * Derived over both type parameters at once under its own name, so the `bimap` of its base functor takes the same
+ * record for them, and a function for the children: `bimapEntriesF(layer, { K: ..., V: ... }, child => ...)`.
+ */
+// @derive Functor over K, V
+// @derive BaseFunctor, Recursive
+export type Entries<K, V> =
+  | { type: 'Entry'; key: K; value: V }
+  | { type: 'Sections'; sections: ReadonlyArray<Section<K, V>> }

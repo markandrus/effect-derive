@@ -953,18 +953,44 @@ describe('the bimap of a base functor', () => {
     assert.doesNotMatch(derive(foo('// @derive Invariant\n// @derive BaseFunctor', both))!, /bimap/)
   })
 
-  test('takes the record that a map over several type parameters takes, and is then the one map after the other', () => {
+  test('takes the record that a map over several type parameters takes, and is still one walk', () => {
     const out = derive(
       foo('// @derive Covariant over A, B\n// @derive BaseFunctor', 'Foo<A, B> = { a: A; b: B; next: Foo<A, B>[] }')
     )!
     assert.ok(
       flat(out).includes(
         'export function bimapFooF<A, B, X, A1, B2, B1>(self: FooF<A, B, X>, f: { A: (a: A) => A1; B: (a: B) => B2 }, g: (a: X) => B1): FooF<A1, B2, B1> { ' +
-          'return mapFooF<A1, B2, X, B1>(mapFooFOverAB<A, B, X, A1, B2>(self, f), g) }'
+          'return { ...self, a: f.A(self.a), b: f.B(self.b), next: self.next.map<B1>(a => g(a)) } }'
       )
     )
     assert.match(out, /^export function mapFooFOverAB</m)
+    // It is exported, and nothing calls it.
+    assert.strictEqual(out.match(/mapFooFOverAB/g)?.length, 1)
     assert.doesNotMatch(out, /Bicovariant/)
+  })
+
+  test('a part of the base functor has a bimap of its own, and a type outside it the function over what it is given', () => {
+    const out = derive(
+      'export type Both<A, B> = { a: A; b: B }\n' +
+        "export type Either<L, R> = { t: 'l'; l: L } | { t: 'r'; r: R }\n" +
+        'export type Arm<A, B> = { both: Both<A, B>; swapped: Both<B, A>; rec: Foo<A, B>; e: Either<A, Foo<A, B>> }\n' +
+        '// @derive Covariant over A, B\n// @derive BaseFunctor\n' +
+        'export type Foo<A, B> = { a: A; arms: Arm<A, B>[]; next: () => Foo<A, B> }'
+    )!
+    assert.ok(
+      flat(out).includes(
+        'export function bimapFooF<A, B, X, A1, B2, B1>(self: FooF<A, B, X>, f: { A: (a: A) => A1; B: (a: B) => B2 }, g: (a: X) => B1): FooF<A1, B2, B1> { ' +
+          'return { ...self, a: f.A(self.a), arms: self.arms.map<FooF_Arm<A1, B2, B1>>(x1 => bimapFooF_Arm<A, B, X, A1, B2, B1>(x1, f, g)), next: () => g(self.next()) } }'
+      )
+    )
+    // The record itself where the names agree, a record of its functions where they do not, and for two type
+    // parameters of which one is a child, the bimap of that type.
+    assert.ok(
+      flat(out).includes(
+        'function bimapFooF_Arm<A, B, X, A1, B2, B1>(self: FooF_Arm<A, B, X>, f: { A: (a: A) => A1; B: (a: B) => B2 }, g: (a: X) => B1): FooF_Arm<A1, B2, B1> { ' +
+          'return { ...self, both: mapBothOverAB<A, B, A1, B2>(self.both, f), swapped: mapBothOverAB<B, A, B2, A1>(self.swapped, { A: f.B, B: f.A }), rec: g(self.rec), e: bimapEither<A, X, A1, B1>(self.e, f.A, g) } }'
+      )
+    )
   })
 
   test('takes a function for each extension field of a phase', () => {
@@ -976,7 +1002,8 @@ describe('the bimap of a base functor', () => {
     assert.ok(
       flat(out).includes(
         'export function bimapExprF<P extends Phase, X, P1 extends Phase, B>(self: ExprF<P, X>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: (a: X) => B): ExprF<P1, B> { ' +
-          'return mapExprF<P1, X, B>(mapExprFOverP<P, X, P1>(self, f), g) }'
+          'switch (self.type) { case "Col": return { ...self, col: f.Col(self.col) } ' +
+          'case "Call": return { ...self, fn: f.Fn(self.fn), args: self.args.map<B>(a => g(a)) } } }'
       )
     )
   })
@@ -989,7 +1016,7 @@ describe('the bimap of a base functor', () => {
           '  return { ...self, a: f(self.a) }\n}'
       )
     )
-    // The bimap over two type parameters is one walk, and does not call it.
+    // The bimap is one walk, and does not call it.
     assert.strictEqual(plain.match(/mapFooFOverA/g)?.length, 1)
     const phase = derive(
       'export interface Phase { Col: unknown }\n// @derive Functor\n// @derive BaseFunctor\n' +

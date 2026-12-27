@@ -189,10 +189,10 @@ parameter that is not the last: `mapExprFOverAnn(layer, width)`,
 `mapSqlExprFOverP(layer, resolve)`. No function is needed for the children.
 
 `bimapExprF` is over what the `map` under the type's own name is over, not
-one named with `as`. Over one type parameter it is also
-`ExprFInstances.Bicovariant`; with a record it is the two maps one after the
-other, on one layer. A family has it when every sort derives Functor under
-its own name, over the same type parameters.
+one named with `as`. It rebuilds a layer once, whatever it takes. Over one
+type parameter it is also `ExprFInstances.Bicovariant`; with a record there
+is no instance, only the function. A family has it when every sort derives
+Functor under its own name, over the same type parameters.
 
 Folds and unfolds with effects
 ------------------------------

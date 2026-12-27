@@ -96,6 +96,22 @@ order. The four are in the history up to commit 6143cec
 and `Corecursive.ts`, `RecursiveFamily.ts` and `CorecursiveFamily.ts` next
 to it), with their tests in `test/typeclass`.
 
+## Generalised folds
+
+Haskell's recursion-schemes defines each fold as `gcata` with a
+distributive law: `histo` is `gcata distHisto`, and `para` and `zygo` are
+others. That lets schemes be combined, as in `gzygo g distHisto`. The first
+`histo` here was a port of that. It rebuilt the history at every node, which
+an issue on Haskell's recursion-schemes describes (number 50 there):
+quadratic for `histo`, and wrong results for `gzygo g distHisto`. So `histo`
+was rewritten directly, in commit 19a8df5, and the distributive laws were
+left unused. They are removed now: `distHisto`, `duplicate` and the `map` of
+Cofree are in the history up to commit 090e5b3
+(`git show 090e5b3:packages/effect-derive-runtime/src/data/Cofree.ts`). The
+design that fixes the problem is Gather and Scatter in Scala's droste
+(`gcata` with `Gather.histo`), which would be the way to bring combinable
+schemes and `zygo` back.
+
 ## Iterators
 
 `toIterable` in `typeclass/Foldable` is built on `reduceRightLazy`, which
@@ -149,12 +165,6 @@ functors, the schemes and the instances. Left out on purpose:
 - Working out the record of carriers from the algebras. TypeScript does
   not infer it from what the algebras return, so it is written once, as a
   type argument or on the parameters.
-- One walk for the `bimap` of a base functor that takes a record: over the
-  extension fields of a phase or several type parameters, or of a family.
-  `bimapSqlExprF` is the map over `P` and then the map over the carriers,
-  so it copies a layer twice. One walk needs a derivation over groups of
-  type parameters, each with an argument of its own, which the analyzer and
-  the printer do not have: to them a phase is always derived over alone.
 - Sorts at different type arguments, or with different type parameters from
   the family, which have no base functors, as such a type has none.
 

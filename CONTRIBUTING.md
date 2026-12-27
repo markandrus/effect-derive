@@ -227,38 +227,56 @@ and `traverse` have no direction: they reject every Fn that takes parameters.
 
 ## Several type parameters
 
-A derivation is over a list of type parameters (`Derivation.over`), and its
-Shape is the result of one walk that classifies every field against all of
-them: a TypeParam says which it is, by its index in `Derivation.names`.
-There are three ways to get more than one:
+A derivation is over groups of type parameters (`Derivation.groups`,
+`Analyzer.grouped`), and the function that is generated from it takes an
+argument for each group. Its Shape is the result of one walk that classifies
+every field against all of them: a TypeParam says which it is, by its index
+in `Derivation.names`, which has the names of every group one after the
+other. A Group is one of three things, and its `record` says whether its
+argument is a function or a record of them:
 
-- `bimap` and `dimap` are over two (`Emitter.instanceOfTwo`). The printer
-  gives each its function and direction (`Printer.fns`): `f` and `g` both
-  `to` for `bimap`, `f` `from` and `g` `to` for `dimap`.
-- `// @derive ... over A, B` with Covariant, Foldable or Traversable. The
-  functions take one record `f`, and the function for `A` is `f.A`
-  (`Printer.keyed`, `Printer.f`).
+- One type parameter. The argument is a function.
+- Several, from `// @derive ... over A, B` with Covariant, Foldable or
+  Traversable. The argument is a record, and the function for `A` is `f.A`.
 - One type parameter that is a phase: constrained to an object type of the
-  user's (`phaseKeys`). The derivation is then over its extension fields,
-  `Derivation.keys`; one is written `P['Key']` (`Analyzer.typeParamAt`), and the
-  functions are the keyed ones.
+  user's (`phaseKeys`). The group is then over its extension fields,
+  `Group.keys`; one is written `P['Key']` (`Analyzer.typeParamAt`), and the
+  argument is a record with a function for each. A phase is always a group
+  of its own.
 
-Variance is computed for each of them (`Emitter.varianceOf` gives an array),
-and the keyed functions require every one to be covariant.
+`map`, `reduce`, `reduceRightLazy` and `traverse` are over one group, and
+their argument is `f`. `bimap` and `dimap` are over two, `f` and `g`
+(`Printer.holders`). Two groups of one type parameter each are Bicovariant
+and Profunctor (`Emitter.instanceOfTwo`); the `bimap` of a base functor has
+whatever groups its two `map`s have ([below](#base-functors)). The printer
+looks a type parameter up in one table, `Printer.fns`: the parameter of the
+function that converts it, by direction, `f` and `g` both `to` for `bimap`,
+`f` `from` and `g` `to` for `dimap`. `Printer.at` writes it, as `g` or as
+`g.Expr`, and notes that the parameter is used: one that no part of the body
+asked for is declared with an underscore (`parameters`), which is decided
+from that and never from the text of the body. `self` is used when the
+function tests it or finds something in it.
 
-An App has an Arg for every type argument with one of them in it. With one, it is
-as it always was: the target's function over that parameter. With several,
-and a target of the user's, `App.together` is the target's own derivation
-over those parameters, and the printer calls its one function
-(`Printer.together`): `bimap` or `dimap` from a function of two, when the
-target varies that way, and the keyed function from a keyed one, with a
-record of functions built from the arguments (`Printer.functions`), which is
-`f` itself where the names agree. A type that is handed the phase whole
-(`Select<P>`) is an App without Args, and takes `f` as it is. Where
-there is no such function, a type of the standard library or one with
-`@instance` directives, `convert` goes through the instances one argument
-after the other, and `reduce` and `traverse` are an error (`Printer.whole`),
-because the instances would not visit the values in the order of the fields.
+Variance is computed for each of the names (`Emitter.varianceOf` gives an
+array), and a function for a record requires every one to be covariant.
+
+An App has an Arg for every type argument with one of them in it, and lists
+the phases that it is given whole, `Select<P>`, in `App.phases`. With one
+Arg and no phase, it is as it always was: the target's function over that
+parameter. Otherwise, for a target of the user's, `App.together` is the
+target's own derivation over all of those parameters, in groups that follow
+ours (`Analyzer.reference` says how), and the printer calls its one function
+(`Printer.together`) with an argument for each of its groups: the record at
+hand for a phase; a function that converts what the parameter is applied to
+for one type parameter; and for several a record of those
+(`Printer.functions`), which is the record at hand where the names agree.
+So a function of two is called with two functions (`bimap`, or `dimap` when
+the target varies that way), a keyed one with a record, and the `bimap` of a
+part of a base functor with `f` and `g` as they are. Where there is no such
+function, a type of the standard library or one with `@instance` directives,
+`convert` goes through the instances one argument after the other, and
+`reduce` and `traverse` are an error (`Printer.whole`), because the
+instances would not visit the values in the order of the fields.
 
 A derivation over one type parameter still rejects it in two type arguments.
 A keyed function has no class, so it gets no TypeLambda and no instance
@@ -331,21 +349,21 @@ its terms (`origins` in `analyze.ts`).
 `Emitter.bimapOf` adds the `bimap` of a base functor, as Haskell's
 recursion-schemes has it, when the type has a `map` under its own name
 (`mapped` in `derive.ts`); for a family, when every sort has one over the
-same type parameters. It is over what that `map` is over and over the
-children. With one type parameter each, that is the derivation over two
-which Bicovariant has, and its instance. With a record for either (several
-type parameters, a phase, the sorts of a family) there is no derivation
-over both, so the function calls the `map` over the first, named
-`mapExprFOverP` as any derivation that is not over the last type parameter
-is, and then the `map` of the base functor
-(`Printer.mapSignature` gives the type parameters and the argument of
-each). The `map` over the first is exported in every case, also where `bimap`
-is one walk and does not call it: it is what changes the type's own
-parameters in one layer and leaves the children. Both are tried in a
-scratch emitter, and left out when the base functor is not Covariant in
-the first. A part of a base functor that is given the phase and has none
-of its extension fields gets no function over them: the printer leaves the
-value as it is (`Printer.inert`).
+same type parameters. It is the function of the derivation over two groups:
+what that `map` is over, and the children. So it is one walk over a layer in
+every form, and takes what each of the two `map`s takes: with one type
+parameter each, two functions, which is the derivation that Bicovariant
+has, and its instance; with several type parameters, a phase or the sorts
+of a family, a record for that group, and no instance. A part of the base
+functor (`SqlF_Call`) gets a `bimap` of its own, a helper, also when it has
+nothing of one group, and that parameter then has an underscore. The `map`
+over the first, named `mapExprFOverP` as any derivation that is not over the
+last type parameter is, is exported with it, and `bimap` does not call it:
+it is what changes the type's own parameters in one layer and leaves the
+children. Both are tried in a scratch emitter, and left out when the base
+functor is not Covariant in the first. A part of a base functor that is
+given a phase and has nothing of the derivation in it gets no function: the
+printer leaves the value as it is (`Printer.inert`).
 
 ## Families of types
 
@@ -487,7 +505,13 @@ be measured the same way.
 `project: t => t` is checked by comparing a type with its base functor at
 itself, which are two types, and that comparison is what the line is for.
 In a large family it is most of what is left, and on TypeScript 5.9 and
-6.0 it is where a family of 153 types still fails.
+6.0 it is where a family of 153 types still fails: measured in December
+2026, with 5 sorts, 24 errors in `cataX`, `anaX`, Recursive and Corecursive
+on 5.9.3 and on 6.0.3 (17 of them TS2321), and none on 7.1.2. The other
+case that is left is in a user's code: `make<T0TypeLambda>(mapT0)`, which
+infers as the generated files once did, is TS2321 on those two versions from
+a chain of 24 types of two type parameters on. Neither version is part of
+the tests; `docs/types.md` has both cases under "At compile time".
 
 The argument of an array's `map` is left out for an element type that names
 a type which is not exported, because the file may have no other need to

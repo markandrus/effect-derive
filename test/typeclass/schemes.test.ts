@@ -267,17 +267,11 @@ describe('Cofree', () => {
     const rest = Cofree.unwrap(wa)
     return [Cofree.extract(wa), ...(rest.type === 'Nil' ? [] : labels(rest.tail))]
   }
-  const map = Cofree.mapComposition(ListFCovariant)
   const extend = Cofree.extend(ListFCovariant)
-  const duplicate = Cofree.duplicate(ListFCovariant)
 
   test('extract and unwrap take the two halves', () => {
     assert.strictEqual(Cofree.extract(annotated), 1)
     assert.strictEqual(Cofree.unwrap(annotated), annotated[1])
-  })
-
-  test('map changes every label and keeps the shape', () => {
-    assert.deepStrictEqual(labels(map(annotated, n => n * 10)), [10, 20, 30])
   })
 
   test('extend labels each position with a function of everything from there on', () => {
@@ -294,21 +288,5 @@ describe('Cofree', () => {
       extend(annotated, wa => show(extend(wa, total))),
       'extend is associative'
     )
-    assert.deepStrictEqual(
-      duplicate(annotated),
-      extend(annotated, wa => wa),
-      'duplicate is extend with the identity'
-    )
-    assert.deepStrictEqual(map(duplicate(annotated), Cofree.extract), annotated)
-  })
-
-  test('distHisto turns a layer of annotated structures into an annotated structure of layers', () => {
-    const layer: ListF<string, Annotated<number>> = { type: 'Cons', head: 'z', tail: annotated }
-    const distributed = Cofree.distHisto(ListFCovariant)(layer)
-    assert.deepStrictEqual(Cofree.extract(distributed), { type: 'Cons', head: 'z', tail: 1 })
-    const next = Cofree.unwrap(distributed)
-    assert.ok(next.type === 'Cons')
-    assert.deepStrictEqual(Cofree.extract(next.tail), { type: 'Cons', head: 'a', tail: 2 })
-    assert.deepStrictEqual(Cofree.unwrap(Cofree.distHisto(ListFCovariant)(nil)), nil)
   })
 })
