@@ -1,6 +1,5 @@
-import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
  * Haskell's Functor. Structurally compatible with `@effect/typeclass/Covariant`, minus `imap`.

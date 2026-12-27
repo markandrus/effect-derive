@@ -1,5 +1,6 @@
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { type Monad, make as makeMonad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
+// Effect's, on purpose: a TypeLambda that is declared with `effect/HKT` is one of the runtime's.
 import type { TypeLambda } from 'effect/HKT'
 
 /** A value with a log of what was done to get it. */

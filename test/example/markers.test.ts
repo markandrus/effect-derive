@@ -1,11 +1,11 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { makeAt as makeBicovariantAt } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
 import { makeAt as makeCovariantAt } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { makeAt as makeFoldableAt } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { makeAt as makeTraversableAt } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import {
   bimapThese,
   mapThese,

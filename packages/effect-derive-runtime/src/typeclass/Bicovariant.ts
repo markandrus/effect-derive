@@ -1,6 +1,5 @@
-import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
  * Haskell's Bifunctor: a type that is {@link Covariant} in two parameters, which are the `Out1` and `Target` of its

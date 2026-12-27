@@ -1,6 +1,6 @@
+import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { type Monad, make as makeMonad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
-import type { TypeLambda } from 'effect/HKT'
 import * as fc from 'fast-check'
 
 export interface ArbitraryTypeLambda extends TypeLambda {

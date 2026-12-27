@@ -9,7 +9,7 @@ from Haskell or Scala: Functor, Foldable, Traversable, Contravariant,
 Invariant, Bifunctor, Profunctor, and base functors for recursion schemes.
 
 ```sh
-npm install @markandrus/effect-derive-runtime effect
+npm install @markandrus/effect-derive-runtime
 npm install --save-dev @markandrus/effect-derive
 ```
 
@@ -62,10 +62,13 @@ ListInstances.Covariant.map(xs, n => n + 1)
 `@markandrus/effect-derive` is the tool, a development dependency.
 `@markandrus/effect-derive-runtime` is what the generated code imports: the
 type classes, instances for arrays, records and the like, and the recursion
-schemes. It has no dependencies. Effect is its peer dependency, for
-`>=3.0.0 <5`, and is used for its types only: nothing of Effect is loaded
-when derived code runs, unless you import `instances/Option` or
-`instances/Effect`, which are about Effect's own types.
+schemes. It has no dependencies, and the generated code needs nothing else:
+the runtime declares `TypeLambda` and `Kind` itself, in its `HKT`, as
+`effect/HKT` does, so a TypeLambda of either is one of the other. Effect is
+an optional peer dependency, for `>=3.0.0 <5`. Install it when a type of
+yours holds an Effect's Option, or when you import `instances/Option` or
+`instances/Effect`, which are about Effect's own types; nothing else imports
+it, for its types or at runtime.
 
 Terms
 -----
@@ -546,6 +549,21 @@ later, and its `instances/Option` and `instances/Effect` then need a Node.js
 that can `require` an ES module: 20.19, 22.12, or later. The rest of the
 runtime does not load Effect, whichever version it is.
 
+The classes are those of `@effect/typeclass`, which is for Effect 3, and an
+instance of either library is one of the other. Passed straight to a
+function of the other library, though, it needs the type argument written,
+because `F` is inferred from a property whose key is a symbol of the
+library, and the runtime's is its own:
+
+```ts
+import * as OptionInstances from '@effect/typeclass/data/Option'
+import type { OptionTypeLambda } from 'effect/Option'
+
+traverseList<OptionTypeLambda>(OptionInstances.Applicative)(xs, f)
+```
+
+The runtime's own `OptionApplicative`, from `instances/Option`, needs none.
+
 The tool, `@markandrus/effect-derive`, is ES modules only and needs Node.js
 22. It is a command, so a project of either kind can run it.
 
@@ -556,7 +574,7 @@ Some follow from what JavaScript values are
 ([docs/types.md](docs/types.md#at-runtime) explains each):
 
 - The derived functions and the recursion schemes recurse, so a structure
-  that is thousands of levels deep overflows the call stack.
+  that is a thousand or more levels deep can overflow the call stack.
 - An object is rebuilt with a spread, so the result is always a plain
   object: an instance of a class loses its prototype, and a getter is read
   once and copied.

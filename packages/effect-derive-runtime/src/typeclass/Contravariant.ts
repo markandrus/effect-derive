@@ -1,6 +1,5 @@
-import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
  * A type that consumes its parameter, such as a predicate or an encoder: a function into what it accepts makes it

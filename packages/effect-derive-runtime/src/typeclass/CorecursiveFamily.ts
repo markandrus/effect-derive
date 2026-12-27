@@ -1,6 +1,5 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import type { FreeFamily } from '../data/Free.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
 import { type Carriers, type CovariantFamily, forEachSort, type Layer } from './CovariantFamily.ts'
 import type { Monad } from './Monad.ts'
 import type { TraversableFamily } from './TraversableFamily.ts'

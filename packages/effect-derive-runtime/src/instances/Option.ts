@@ -1,5 +1,5 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
 import * as O from 'effect/Option'
+import type { Kind, TypeLambda } from '../HKT.ts'
 
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'

@@ -1,4 +1,4 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'

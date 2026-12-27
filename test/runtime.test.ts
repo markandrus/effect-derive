@@ -49,6 +49,18 @@ describe('the effect package', () => {
     assert.deepStrictEqual(offending, [])
   })
 
+  // The encoding is the runtime's own `HKT`, so a project that has no Option or Effect in its types has no need of
+  // the package, for its types either.
+  test('is not imported at all outside the two instance modules and the generated files of types that hold an Option', () => {
+    const anyImport = /\bfrom\s*['"]effect(?:\/[^'"]*)?['"]/
+    const derived = fs.globSync('example/**/*.derived.ts', { cwd: root })
+    const files = [...fs.globSync('packages/*/src/**/*.ts', { cwd: root }), ...derived].filter(
+      file => !allowed.has(file) && anyImport.test(fs.readFileSync(path.join(root, file), 'utf8'))
+    )
+    assert.deepStrictEqual(files, ['example/Wrapped.derived.ts'])
+    assert.ok(derived.length > 30 && !anyImport.test("import('effect')") && anyImport.test('from "effect/HKT"'))
+  })
+
   // `pnpm test:effect3` is only worth its name if its hook reaches the process of every test file.
   test('is Effect 3 under test/effect3.ts and Effect 4 otherwise', () => {
     const expected = process.execArgv.some(arg => arg.endsWith('effect3.ts')) ? '3' : '4'
@@ -74,10 +86,13 @@ describe('the effect package', () => {
   test('the runtime has no dependencies, and its exports list exactly its public modules', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, runtime, '../package.json'), 'utf8'))
     assert.strictEqual(manifest.dependencies, undefined)
-    assert.deepStrictEqual(Object.keys(manifest.peerDependencies), ['effect'])
+    // Only `instances/Option` and `instances/Effect` need it, so a project that uses neither installs nothing.
+    assert.deepStrictEqual(manifest.peerDependencies, { effect: '>=3.0.0 <5' })
+    assert.deepStrictEqual(manifest.peerDependenciesMeta, { effect: { optional: true } })
     const modules = fs
-      .globSync('{typeclass,instances,data}/*.ts', { cwd: path.join(root, runtime) })
+      .globSync('{HKT,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
       .map(file => `./${file.replace(/\.ts$/, '')}`)
+    assert.ok(modules.includes('./HKT') && modules.includes('./typeclass/Covariant'))
     assert.deepStrictEqual(Object.keys(manifest.exports).sort(), [...modules, './package.json'].sort())
     // The source for this repository, then an ES module and a CommonJS build with the types of each.
     for (const module of modules) {
@@ -92,9 +107,9 @@ describe('the effect package', () => {
       })
     }
     // For `moduleResolution: node`, which does not read `exports`.
-    const directories = [...new Set(modules.map(module => module.split('/')[1]))].sort()
+    const patterns = [...new Set(modules.map(module => module.slice(2).replace(/\/.*$/, '/*')))].sort()
     assert.deepStrictEqual(manifest.typesVersions, {
-      '*': Object.fromEntries(directories.map(directory => [`${directory}/*`, [`./lib/cjs/${directory}/*.d.ts`]]))
+      '*': Object.fromEntries(patterns.map(pattern => [pattern, [`./lib/cjs/${pattern}.d.ts`]]))
     })
   })
 })

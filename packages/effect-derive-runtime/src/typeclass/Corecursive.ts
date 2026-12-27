@@ -1,6 +1,5 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import type { Free } from '../data/Free.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Covariant } from './Covariant.ts'
 import type { Monad } from './Monad.ts'
 import type { Traversable } from './Traversable.ts'

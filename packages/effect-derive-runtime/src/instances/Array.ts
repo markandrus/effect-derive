@@ -1,5 +1,4 @@
-import type { ReadonlyArrayTypeLambda } from 'effect/Array'
-import type { Kind, TypeLambda } from 'effect/HKT'
+import type { Kind, TypeLambda } from '../HKT.ts'
 
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
@@ -8,6 +7,11 @@ import { make as makeTraversable, type Traversable } from '../typeclass/Traversa
 
 export interface ArrayTypeLambda extends TypeLambda {
   readonly type: Array<this['Target']>
+}
+
+/** The same as `ReadonlyArrayTypeLambda` of `effect/Array`, which may be used in its place. */
+export interface ReadonlyArrayTypeLambda extends TypeLambda {
+  readonly type: ReadonlyArray<this['Target']>
 }
 
 /** `Array.isArray`, typed so that it also narrows readonly arrays and tuples. */

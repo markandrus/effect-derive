@@ -214,7 +214,7 @@ When a field refers to another of your generic types, the tool derives a
 private helper function for that type in the same output file. Nothing needs
 registering. When that type lives in another file of the same run and has
 its own `@derive` for the class and the type parameter needed, the tool
-imports what that file's output exports instead. For
+imports the function that that file's output exports instead. For
 `type Entry<A> = { key: string; values: Pair<A>; fallback: Maybe<A> }`, with
 Pair a plain type next to it and Maybe derived in `src/Maybe.ts`:
 
@@ -224,7 +224,7 @@ function mapPair<A, B>(self: Pair<A>, f: (a: A) => B): Pair<B> {
 }
 
 export function mapEntry<A, B>(self: Entry<A>, f: (a: A) => B): Entry<B> {
-  return { ...self, values: mapPair<A, B>(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
+  return { ...self, values: mapPair<A, B>(self.values, f), fallback: mapMaybe<A, B>(self.fallback, f) }
 }
 ```
 
@@ -232,7 +232,8 @@ A call from one generated function to another names its type arguments; see
 [Covariant](classes.md#covariant) for why.
 
 The import happens only when `src/Maybe.ts` is among the files of the same
-run. Files may refer to each other in a cycle.
+run, and is of the plain function, never of that file's instances. Files
+may refer to each other in a cycle.
 
 For a type the tool cannot see inside, such as a class or a type from a
 package, see [`@instance`](classes.md#instance).
@@ -308,6 +309,22 @@ they fit. This is tested on TypeScript 5.6 and 7. Two things to know:
   as it does for `const e: Expr<Parsed> = { typ: 'Ident', ... }`, no longer
   says what `P` is. Give the type arguments, `mapExpr<Parsed, Resolved>(e, ...)`,
   or pass a value that has not been narrowed, such as a parameter.
+
+To change one extension field and leave the others, write the record of
+identities once and spread it:
+
+```ts
+const same = <P extends Phase>(): { [K in keyof Phase]: (a: P[K]) => P[K] } => ({
+  Column: a => a,
+  Table: a => a,
+  Expr: a => a
+})
+
+const counted = mapExpr(parsed, { ...same<Parsed>(), Expr: () => 1 })
+```
+
+The same record serves every function that takes one for the extension
+fields: those of a base functor, `mapExprFOverP` and `bimapExprF`, too.
 
 The rules:
 
@@ -509,9 +526,17 @@ write by hand as well.
 
 - **Call-stack depth.** The derived functions and the recursion schemes
   recurse, so a structure that is deep enough overflows the stack with a
-  RangeError. On one machine (Node 23.6, default stack) that happened on a
-  List of somewhere between 4,500 and 8,800 elements, and on an Expr nested
-  between 2,800 and 6,600 levels deep. Width does not matter, only depth.
+  RangeError. Width does not matter, only depth, and a level costs one call
+  where the child is a field, two where it is in an array (the callback of
+  `Array.map`), and three where its variant is an interface with a helper
+  function of its own. On one machine (Node 23.6, default stack), `map`,
+  `reduce`, `traverse` and `cata` overflowed at about 9,000, 9,000, 6,000
+  and 3,000 elements of a List; at about 6,000, 5,500, 5,000 and 2,400
+  levels of an Expr nested through a field; at about 2,100, 4,000, 1,650 and
+  1,650 through an array field; and at about 1,650, 3,200, 1,250 and 1,650
+  in [example/Phase.ts](../example/Phase.ts), a call inside the arguments of
+  a call. `JSON.stringify` failed at about 3,300 levels through a field and
+  1,700 through an array.
   [ideas.md](ideas.md#stack-safety) records what was tried. The functions
   built on `reduceRightLazy`, such as `find` and `toIterable`, do not grow the
   stack; see [Foldable](classes.md#foldable).

@@ -51,11 +51,12 @@ describe('examples', () => {
     assert.throws(() => deriveSourceFile(without), /accept this with a line "\/\/ @allow-unlawful" above Field/)
   })
 
-  test('a file derived on its own does not import the instances of another', () => {
+  test('a file derived on its own does not import the functions of another', () => {
     const [together] = deriveFiles([path.join(dir, 'Zipper.ts'), path.join(dir, 'List.ts')])
-    assert.match(together.contents, /import \{ ListInstances \} from "\.\/List\.derived\.ts"/)
+    assert.match(together.contents, /import \{ mapList, [\w, ]+ \} from "\.\/List\.derived\.ts"/)
+    assert.doesNotMatch(together.contents, /ListInstances|function mapList</)
     const [alone] = deriveFiles([path.join(dir, 'Zipper.ts')])
-    assert.doesNotMatch(alone.contents, /ListInstances/)
+    assert.doesNotMatch(alone.contents, /List\.derived/)
     assert.match(alone.contents, /function mapList</)
   })
 

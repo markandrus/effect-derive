@@ -1,4 +1,4 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
+import type { Kind, TypeLambda } from '../HKT.ts'
 
 import type { Covariant } from './Covariant.ts'
 

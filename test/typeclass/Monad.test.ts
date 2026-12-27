@@ -3,6 +3,7 @@ import { describe, test } from 'node:test'
 import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Monad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
+// Effect's, on purpose: the laws are stated with the `Kind` of `effect/HKT` and checked on the runtime's instances.
 import type { Kind, TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 

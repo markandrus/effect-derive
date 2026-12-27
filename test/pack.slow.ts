@@ -19,7 +19,8 @@ type Consumer = {
   name: string
   /** `"type"` of its package.json: an ECMAScript project, or a CommonJS one when absent. */
   type?: 'module'
-  effect: string
+  /** The version of Effect to install, or none: the project then has no Option or Effect of its own either. */
+  effect?: string
   typescript: string
   compilerOptions: Record<string, unknown>
   /** What the project's own imports end in, which the tool is to find out from the compiler options. */
@@ -34,6 +35,8 @@ const strict = {
   strict: true,
   exactOptionalPropertyTypes: true,
   noUncheckedIndexedAccess: true,
+  noUnusedLocals: true,
+  noUnusedParameters: true,
   target: 'es2022',
   skipLibCheck: false
 }
@@ -76,6 +79,24 @@ const consumers: Array<Consumer> = [
     effect: installed('effect'),
     typescript: installed('typescript'),
     compilerOptions: { ...emitted, module: 'nodenext' },
+    extension: '.js',
+    layer: 'layer',
+    main: 'dist/main.js'
+  },
+  // Without Effect: nothing that is generated, and nothing of the runtime that it imports, needs a file of it.
+  {
+    name: 'esm-nodenext-without-effect',
+    type: 'module',
+    typescript: installed('typescript'),
+    compilerOptions: { ...source, module: 'nodenext' },
+    extension: '.ts',
+    layer: 'layer',
+    main: 'src/main.ts'
+  },
+  {
+    name: 'cjs-node16-without-effect',
+    typescript: installed('typescript'),
+    compilerOptions: { ...emitted, module: 'node16' },
     extension: '.js',
     layer: 'layer',
     main: 'dist/main.js'
@@ -144,7 +165,7 @@ describe('the packed packages', () => {
           type: consumer.type,
           dependencies: {
             '@markandrus/effect-derive-runtime': `file:${tarballs['effect-derive-runtime']}`,
-            effect: consumer.effect
+            ...(consumer.effect === undefined ? {} : { effect: consumer.effect })
           },
           devDependencies: {
             '@markandrus/effect-derive': `file:${tarballs['effect-derive']}`,
@@ -153,6 +174,18 @@ describe('the packed packages', () => {
         })
       )
       write('tsconfig.json', JSON.stringify({ include: ['src'], compilerOptions: consumer.compilerOptions }))
+      // A layer inside an instance of the runtime: Effect's Option where the project has Effect.
+      const wrapper =
+        consumer.effect === undefined
+          ? {
+              imports: `import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'`,
+              some: `IdentityApplicative.map(leaf, layer => layer.type) === 'Leaf'`
+            }
+          : {
+              imports: `import { OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
+import * as Option from 'effect/Option'`,
+              some: `Option.isSome(OptionCovariant.map(Option.some(leaf), layer => layer.type))`
+            }
       write(
         'src/Tree.ts',
         `// @derive Functor, Foldable, Traversable
@@ -171,26 +204,31 @@ export type Remote<A> =
   | { rows: A[]; more?: Remote<A>; error?: never; pending?: never }
   | { error: string; stale: A[]; rows?: never; pending?: never }
   | { pending: true; rows?: never; error?: never }
+
+// Nothing of \`_A\` to map, fold or traverse, and no child: parameters that the generated code declares and has no use for.
+// @derive Functor, Foldable, Traversable
+// @derive BaseFunctor, Recursive, Corecursive
+export type Label<_A> = { text: string }
 `
       )
       write(
         'src/Syntax.ts',
         `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
-export type Stmt = { type: 'Print'; expr: Expr }
+export type Stmt = { type: 'Print'; expr: Expr; at: Position }
+export type Position = { line: number }
 
 // @family
 // @derive BaseFunctor, Recursive, Corecursive
-export type Syntax = { Expr: Expr; Stmt: Stmt }
+export type Syntax = { Expr: Expr; Stmt: Stmt; Position: Position }
 `
       )
       write(
         'src/main.ts',
-        `import { OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
+        `${wrapper.imports}
 import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
-import * as Option from 'effect/Option'
 import { mapFetched, reduceRemote } from './Fetched.derived${extension}'
 import { cata } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
-import { type SyntaxExprF, type SyntaxStmtF, SyntaxInstances, cataSyntax } from './Syntax.derived${extension}'
+import { type SyntaxExprF, type SyntaxPositionF, type SyntaxStmtF, SyntaxInstances, cataSyntax } from './Syntax.derived${extension}'
 import type { Expr } from './Syntax${extension}'
 import { type TreeF, TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived${extension}'
 import type { Tree } from './Tree${extension}'
@@ -198,26 +236,29 @@ import type { Tree } from './Tree${extension}'
 const tree: Tree<number> = { type: 'Node', children: [{ type: 'Leaf', value: 1 }, { type: 'Leaf', value: 2 }] }
 const leaf: TreeF<number, number> = { type: 'Leaf', value: 1 }
 const depth = cataTree(tree, (${consumer.layer}): number => (layer.type === 'Leaf' ? 1 : 1 + Math.max(0, ...layer.children)))
-const some = Option.isSome(OptionCovariant.map(Option.some(leaf), layer => layer.type))
+const some = ${wrapper.some}
 TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2), async n => n + 1).then(doubled =>
   console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth, some]))
 )
 if (mapFetched({ data: 1 }, n => n + 1).data !== 2) throw new Error('mapFetched')
 
 // A family: the record of result types is written out, or is inferred from the parameters of the algebras.
-type Printed = { Expr: number; Stmt: string[] }
-const block: Expr = { type: 'Block', body: [{ type: 'Print', expr: { type: 'Lit', value: 1 } }], result: { type: 'Lit', value: 2 } }
+type Printed = { Expr: number; Stmt: string[]; Position: number }
+const block: Expr = { type: 'Block', body: [{ type: 'Print', expr: { type: 'Lit', value: 1 }, at: { line: 1 } }], result: { type: 'Lit', value: 2 } }
 const print = cataSyntax<Printed>({
   Expr: layer => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
-  Stmt: layer => ['print ' + layer.expr]
+  Stmt: layer => ['print ' + layer.expr],
+  Position: layer => layer.line
 })
 const annotated = cataSyntax({
   Expr: (layer: SyntaxExprF<Printed>) => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
-  Stmt: (layer: SyntaxStmtF<Printed>) => ['print ' + layer.expr]
+  Stmt: (layer: SyntaxStmtF<Printed>) => ['print ' + layer.expr],
+  Position: (layer: SyntaxPositionF<Printed>) => layer.line
 })
 const viaInstances = cata(SyntaxInstances.Recursive)<Printed>({
   Expr: layer => (layer.type === 'Lit' ? layer.value : layer.body.flat().length + layer.result),
-  Stmt: layer => ['print ' + layer.expr]
+  Stmt: layer => ['print ' + layer.expr],
+  Position: layer => layer.line
 })
 if (print.Expr(block) !== 3 || annotated.Expr(block) !== 3 || viaInstances.Expr(block) !== 3) throw new Error('cataSyntax')
 if (reduceRemote({ rows: [1], more: { error: 'no', stale: [2] } }, 0, (sum, n) => sum + n) !== 3) throw new Error('reduceRemote')
@@ -225,6 +266,7 @@ if (reduceRemote({ rows: [1], more: { error: 'no', stale: [2] } }, 0, (sum, n) =
       )
 
       run(dir, 'pnpm', 'install', '--prefer-offline', '--ignore-workspace')
+      assert.strictEqual(fs.existsSync(path.join(dir, 'node_modules/effect')), consumer.effect !== undefined)
       const wrote = 'wrote src/Fetched.derived.ts\nwrote src/Syntax.derived.ts\nwrote src/Tree.derived.ts\n'
       assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', 'src/*.ts'), wrote)
       assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', '--check', 'src/*.ts'), '')

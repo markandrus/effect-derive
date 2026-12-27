@@ -235,7 +235,9 @@ The effects run in order and the first failure stops the rest.
 ### An Applicative of your own
 
 An Applicative of your own is an object with `map`, `of` and `product`; any
-from `@effect/typeclass` fits.
+from `@effect/typeclass` fits, with its type argument written:
+`traverseTree<OptionTypeLambda>(OptionInstances.Applicative)`. The
+[README](../README.md#esm-and-commonjs) says why.
 
 Contravariant and Invariant
 ---------------------------
@@ -399,7 +401,9 @@ TypeLambda
 
 An instance is indexed by a TypeLambda, the type-level name of a type in
 Effect's [encoding of higher-kinded types][hkt]. Every class declares one,
-and `// @derive TypeLambda` declares it alone.
+and `// @derive TypeLambda` declares it alone. `TypeLambda` and `Kind` are
+imported from the runtime's `HKT`, which declares them as `effect/HKT` does:
+one that is declared with either is one of the other.
 
 ```ts
 export interface ListTypeLambda extends TypeLambda {

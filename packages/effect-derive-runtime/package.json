@@ -5,6 +5,17 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./HKT": {
+      "effect-derive-source": "./src/HKT.ts",
+      "import": {
+        "types": "./lib/esm/HKT.d.ts",
+        "default": "./lib/esm/HKT.js"
+      },
+      "require": {
+        "types": "./lib/cjs/HKT.d.ts",
+        "default": "./lib/cjs/HKT.js"
+      }
+    },
     "./data/Cofree": {
       "effect-derive-source": "./src/data/Cofree.ts",
       "import": {
@@ -284,6 +295,9 @@
   },
   "typesVersions": {
     "*": {
+      "HKT": [
+        "./lib/cjs/HKT.d.ts"
+      ],
       "data/*": [
         "./lib/cjs/data/*.d.ts"
       ],
@@ -320,6 +334,11 @@
   "license": "BSD-3-Clause",
   "peerDependencies": {
     "effect": ">=3.0.0 <5"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "effect": "^4.2.2"

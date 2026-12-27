@@ -7,11 +7,15 @@ import * as fc from 'fast-check'
 import type { ColumnExpr, Parsed, Phase, Resolved, Select, Table } from '../../example/Phase.ts'
 import type { Query } from '../../example/Query.ts'
 import type { Scalar } from '../../example/Several.ts'
+import type { SqlExprF } from '../../example/Sql.derived.ts'
+import type { Sql } from '../../example/Sql.ts'
 import { checkBicovariantLaws, checkLaws, checkRecursionLaws } from '../laws.ts'
 import * as derived from './derived.ts'
 
 const {
   QueryInstances,
+  bimapSqlExprF,
+  mapSqlExprFOverP,
   anaQuery,
   cataQuery,
   mapColumnExpr,
@@ -285,6 +289,19 @@ describe('a type indexed by a phase', () => {
       assert.notDeepStrictEqual(map(expr, one), expr, key)
     }
     assert.deepStrictEqual(mapColumnExpr(resolved, same<Resolved>()), resolved)
+  })
+
+  // The example of "Phases and extension fields" in docs/types.md: `same`, above, is the record it spreads.
+  test('one extension field alone: the identity for every field, spread, and the function for that one', () => {
+    type Counted = Omit<Parsed, 'Expr'> & { Expr: number }
+    const counted: ColumnExpr<Counted> = mapColumnExpr(expr, { ...same<Parsed>(), Expr: () => 1 })
+    assert.strictEqual(counted.ann, 1)
+    assert.deepStrictEqual(mapColumnExpr(counted, { ...same<Counted>(), Expr: () => undefined }), expr)
+    // The same record serves the functions of a base functor that take one for the extension fields.
+    const layer: SqlExprF<Parsed, Sql<Parsed>> = expr
+    const over = { ...same<Parsed>(), Expr: () => 1 }
+    assert.strictEqual(mapSqlExprFOverP(layer, over).ann, 1)
+    assert.strictEqual(bimapSqlExprF(layer, over, { Expr: () => 'e', Table: () => 't', Select: () => 's' }).ann, 1)
   })
 })
 

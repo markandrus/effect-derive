@@ -1,4 +1,5 @@
 import * as assert from 'node:assert'
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
@@ -18,7 +19,6 @@ import {
   type RecursiveFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 

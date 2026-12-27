@@ -1,6 +1,5 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import { type Cofree, extract } from '../data/Cofree.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 import type { Monad } from './Monad.ts'

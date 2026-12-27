@@ -16,7 +16,10 @@ Base functors
 same type with every recursive occurrence replaced by a new type parameter.
 Recursive and Corecursive add what connects the two. A type that does not
 refer to itself has a base functor too, one that does not use its new
-parameter, and its `cata` applies the algebra once.
+parameter, and its `cata` applies the algebra once. A base functor keeps
+every type parameter of its type, in its place; one that it no longer
+mentions is declared with an underscore, `TreeF<_A, X>`, so that a project
+with `noUnusedParameters` compiles it.
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -337,7 +340,9 @@ cast. A base functor has the functions of a type with
 [a phase](types.md#phases-and-extension-fields), which take a function for
 each sort: `mapSyntaxExprF`, `reduceSyntaxExprF`,
 `reduceRightLazySyntaxExprF` and `traverseSyntaxExprF`, and the same for
-Stmt.
+Stmt. Given a whole tree, `mapSyntaxExprF(expr, ...)` with `expr: Expr`,
+the `map` does not infer the carriers: write the type arguments, or
+annotate the value as a layer, `SyntaxExprF<Syntax>`.
 
 ### Folding a family
 
@@ -470,8 +475,10 @@ of their base functors.
   [phase](types.md#phases-and-extension-fields).
 - A type of yours that is not a sort and leads to one is part of the base
   functors that it is in, as it is for a single type: it is copied with `R`
-  in it, as `SyntaxF_Body<R>`. To give it a carrier of its own, make it a
-  sort.
+  in it, as `SyntaxF_Body<R>`, and the copy is private to the generated
+  file. To handle its layers yourself, with a carrier of its own, make it a
+  sort: add it to the record of the family. The type itself needs no
+  directive.
 - A sort that no sort refers to is allowed. Its base functor does not
   mention it, and nothing calls its algebra but its own fold.
 - A sort that stands directly in a union next to object types, as in

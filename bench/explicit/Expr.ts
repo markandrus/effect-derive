@@ -2,8 +2,8 @@
 // recursive fields and an array of children. Here a resumed frame may enter another child, so the two loops sit in
 // an outer one.
 
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import type { Expr } from '../../example/Expr.ts'
 
 /** A list that grows at its end and shares everything before it: what `traverse` collects the `Add` arguments in. */

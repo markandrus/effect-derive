@@ -2,6 +2,7 @@ import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import type { Cofree, CofreeFamily } from '@markandrus/effect-derive-runtime/data/Cofree'
 import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
+import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import * as Corecursive from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
@@ -18,7 +19,6 @@ import {
   para,
   type RecursiveFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
-import type { TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import { checkFamilyLaws } from '../laws.ts'

@@ -1,4 +1,4 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
+import type { Kind, TypeLambda } from '../HKT.ts'
 
 import type { Covariant } from '../typeclass/Covariant.ts'
 import type { Carriers, Layer } from '../typeclass/CovariantFamily.ts'

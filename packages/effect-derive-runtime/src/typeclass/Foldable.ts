@@ -1,6 +1,5 @@
-import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
   /** A strict left fold: every element, in order. */

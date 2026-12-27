@@ -1,4 +1,4 @@
-import type { TypeLambda } from 'effect/HKT'
+import type { TypeLambda } from '../HKT.ts'
 
 import type { Applicative as Applicative_ } from '../typeclass/Applicative.ts'
 import { make } from '../typeclass/Covariant.ts'

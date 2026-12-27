@@ -139,6 +139,17 @@ function once(shape: Shape): boolean {
 }
 
 /** Names that a generated function uses itself, which a parameter of a function field may therefore not have. */
+/**
+ * The parameters of a generated function as it declares them. One that its body, `lines`, does not mention gets an
+ * underscore, for projects that compile with `noUnusedParameters`: the `f` of a `map` over a type parameter that the
+ * type does not hold a value of. A property that is named as the parameter (`f: `, `.f`) is not a mention.
+ */
+function parameters(args: ReadonlyArray<[name: string, type: string]>, lines: ReadonlyArray<string>): string {
+  const body = lines.join('\n')
+  const mentioned = (name: string): boolean => new RegExp(`(?<![.\\w$"'])${name}(?![\\w$"':])`).test(body)
+  return args.map(([name, type]) => `${mentioned(name) ? '' : '_'}${name}: ${type}`).join(', ')
+}
+
 const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
 
 function indent(lines: Array<string>, by = '  '): Array<string> {
@@ -199,7 +210,6 @@ export class Printer {
   private readonly hoisted = new Map<string, string>()
   /** The functions that convert each parameter, by direction: `map` has one, `contramap` the other and `imap` both. */
   private fns: Array<{ to?: string; from?: string }> = []
-  private readonly used = new Set<string>()
   /** Property paths that a test around the code being written has narrowed, which a closure does not see. */
   private readonly tested: Array<string> = []
   /** Parameters of the function fields being written, innermost last. */
@@ -296,12 +306,8 @@ export class Printer {
     const convert = (args: Array<[name: string, type: string]>, fns: Printer['fns']): string => {
       this.fns = fns
       const lines = this.root(d.shape, (shape, x) => [`return ${this.convert(shape, x, 'to') ?? x}`])
-      // A parameter that is not used gets an underscore, for projects that compile with noUnusedParameters.
-      const declared = args.map(
-        ([name, type]) => `${args.length === 1 || this.used.has(name) ? '' : '_'}${name}: ${type}`
-      )
       return [
-        `function ${ctx.name}<${params}>(self: ${input}, ${declared.join(', ')}): ${output} {`,
+        `function ${ctx.name}<${params}>(${parameters([['self', input], ...args], lines)}): ${output} {`,
         ...indent(lines),
         '}'
       ].join('\n')
@@ -342,27 +348,35 @@ export class Printer {
       case 'reduce': {
         const lines = this.root(d.shape, (shape, x) => returning(this.reduce(shape, x, 'b'), 'b'))
         const f = this.keyed ? this.record(a => `(b: ${B}, a: ${a}) => ${B}`, true) : `(b: ${B}, a: ${A}) => ${B}`
-        return [
-          `function ${ctx.name}<${ctx.declared}, ${B}>(self: ${input}, b: ${B}, f: ${f}): ${B} {`,
-          ...indent(lines),
-          '}'
-        ].join('\n')
+        const declared = parameters(
+          [
+            ['self', input],
+            ['b', B],
+            ['f', f]
+          ],
+          lines
+        )
+        return [`function ${ctx.name}<${ctx.declared}, ${B}>(${declared}): ${B} {`, ...indent(lines), '}'].join('\n')
       }
       case 'reduceRightLazy': {
         const lines = this.root(d.shape, (shape, x) => this.steps(shape, x))
         const f = this.keyed
           ? this.record(a => `(b: () => ${B}, a: ${a}) => ${B}`, true)
           : `(b: () => ${B}, a: ${A}) => ${B}`
-        return [
-          `function ${ctx.name}<${ctx.declared}, ${B}>(self: ${input}, b: () => ${B}, f: ${f}): ${B} {`,
-          ...indent(lines),
-          '}'
-        ].join('\n')
+        const declared = parameters(
+          [
+            ['self', input],
+            ['b', `() => ${B}`],
+            ['f', f]
+          ],
+          lines
+        )
+        return [`function ${ctx.name}<${ctx.declared}, ${B}>(${declared}): ${B} {`, ...indent(lines), '}'].join('\n')
       }
       case 'traverse': {
         ctx.import(ctx.runtime('typeclass/Applicative'), 'Applicative', true)
-        ctx.import('effect/HKT', 'Kind', true)
-        ctx.import('effect/HKT', 'TypeLambda', true)
+        ctx.import(ctx.runtime('HKT'), 'Kind', true)
+        ctx.import(ctx.runtime('HKT'), 'TypeLambda', true)
         const lines = this.root(d.shape, (shape, x) => [
           `return ${this.traverse(shape, x, output) ?? this.of(output, x)}`
         ])
@@ -372,7 +386,13 @@ export class Printer {
         return [
           `function ${ctx.name}<${this.F} extends TypeLambda>(F: Applicative<${this.F}>) {`,
           ...[...this.hoisted].map(([instance, name]) => `  const ${name} = ${instance}.traverse(F)`),
-          `  return function go<${params}, ${this.R}, ${this.O}, ${this.E}>(self: ${input}, f: ${f}): ${this.kind(output)} {`,
+          `  return function go<${params}, ${this.R}, ${this.O}, ${this.E}>(${parameters(
+            [
+              ['self', input],
+              ['f', f]
+            ],
+            lines
+          )}): ${this.kind(output)} {`,
           ...indent(lines, '    '),
           '  }',
           '}'
@@ -588,10 +608,7 @@ export class Printer {
    */
   private fn(dir: Dir, at: Pick<TypeParam, 'node' | 'index'>): string {
     const name = this.fns[at.index][dir]
-    if (name != null) {
-      this.used.add(name)
-      return name
-    }
+    if (name != null) return name
     const { d } = this.ctx
     const [position, missing, other] =
       dir === 'to'

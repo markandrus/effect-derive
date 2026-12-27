@@ -1,4 +1,4 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
+import type { Kind, TypeLambda } from '../HKT.ts'
 
 /** A type for each of the sorts `S`. */
 export type Carriers<S extends PropertyKey> = { readonly [K in S]: unknown }

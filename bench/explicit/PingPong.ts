@@ -7,8 +7,8 @@
 // each is assigned before it is read: they are declared with `!`. That is two unchecked declarations per type of
 // the group. The alternative without `!` is to allocate a tagged object for every call and every return.
 
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import type { Ping } from '../../example/Ping.ts'
 import type { Pong } from '../../example/Pong.ts'
 

@@ -1,5 +1,6 @@
 {
   "extends": "./tsconfig.json",
+  "exclude": [],
   "compilerOptions": {
     "paths": {
       "effect": ["./node_modules/effect-3"],

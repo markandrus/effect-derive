@@ -814,7 +814,7 @@ describe('a fold and an unfold as plain functions', () => {
     )
   })
 
-  test('of a type that is not recursive take a base functor that does not use its parameter', () => {
+  test('of a type that is not recursive take a base functor that does not use its parameter, `_X`', () => {
     for (const [name, type] of [
       ['Flat', "{ typ: 'A' } | { typ: 'B' }"],
       ['Refs', 'Leaf | { leaves: Leaf[] }'],
@@ -824,7 +824,7 @@ describe('a fold and an unfold as plain functions', () => {
         `export type Leaf = { n: number }\n// @derive BaseFunctor, Recursive, Corecursive\nexport type ${name} = ${type}`
       )!
       const [stem, self, params] = name === 'Gen<T>' ? ['Gen', 'Gen<T>', 'T, '] : [name, name, '']
-      assert.ok(out.includes(`export type ${stem}F<${params}X> = ${type}\n`))
+      assert.ok(out.includes(`export type ${stem}F<${params}_X> = ${type}\n`))
       // The type arguments say what the child is: it cannot be inferred from a base functor that has no child.
       assert.ok(
         out.includes(
@@ -845,6 +845,69 @@ describe('a fold and an unfold as plain functions', () => {
     assert.doesNotMatch(derive(source('BaseFunctor'))!, /cataNat|anaNat/)
     assert.doesNotMatch(derive(source('Recursive'))!, /anaNat/)
     assert.doesNotMatch(derive(source('Corecursive'))!, /function cataNat/)
+  })
+})
+
+// What a project that compiles with `noUnusedParameters` is told of otherwise: TS6196 for a type parameter of an
+// alias, TS6133 for a parameter of a function. Neither is reported for a name that starts with an underscore.
+describe('what a generated declaration declares and does not mention', () => {
+  test('a type parameter of a base functor gets an underscore, and keeps its place', () => {
+    const out = derive('// @derive Covariant, BaseFunctor, Recursive\nexport type Tree<A> = { kids: Tree<A>[] }')!
+    assert.match(out, /^export type TreeF<_A, X> = \{ kids: X\[\] \}$/m)
+    assert.match(out, /readonly type: TreeF<this\["Out1"\], this\["Target"\]>/)
+    assert.match(out, /^export function mapTreeF<A, X, B>\(self: TreeF<A, X>, f: \(a: X\) => B\): TreeF<A, B> \{$/m)
+    assert.match(out, /alg: \(layer: TreeF<A, B>\) => B\)/)
+  })
+
+  test('one that is mentioned only in the constraint of another is left', () => {
+    const out = derive(
+      '// @derive BaseFunctor\nexport type Tree<A, K extends keyof A> = { key: K; kids: Tree<A, K>[] }'
+    )!
+    assert.match(out, /^export type TreeF<A, K extends keyof A, X> = \{ key: K; kids: X\[\] \}$/m)
+  })
+
+  test('the new name is not one that the alias has or mentions', () => {
+    const taken = derive('// @derive BaseFunctor\nexport type Tree<A, _A> = { a: _A; kids: Tree<A, _A>[] }')!
+    assert.match(taken, /^export type TreeF<_A1, _A, X> = \{ a: _A; kids: X\[\] \}$/m)
+    const named = derive(
+      'export type _A = { n: number }\n// @derive BaseFunctor\nexport type Tree<A> = { a: _A; kids: Tree<A>[] }'
+    )!
+    assert.match(named, /^export type TreeF<_A1, X> = \{ a: _A; kids: X\[\] \}$/m)
+  })
+
+  test('one that has an underscore already is left as well', () => {
+    const out = derive('// @derive Covariant, BaseFunctor\nexport type Tag<_A> = { tag: string }')!
+    assert.match(out, /^export type TagF<_A, _X> = \{ tag: string \}$/m)
+    assert.match(out, /^export function mapTag<_A, B>\(self: Tag<_A>, _f: \(a: _A\) => B\): Tag<B> \{$/m)
+  })
+
+  test('a property that is named as a type parameter is not a mention of it', () => {
+    const out = derive('// @derive BaseFunctor\nexport type Tree<A> = { A: number; kids: Tree<A>[] }')!
+    assert.match(out, /^export type TreeF<_A, X> = \{ A: number; kids: X\[\] \}$/m)
+  })
+
+  test('a parameter of a function gets one too: of a type that holds no value of its type parameter', () => {
+    const out = derive('// @derive Covariant, Foldable, Traversable\nexport type Tag<A> = { tag: string }')!
+    assert.match(
+      out,
+      /^export function mapTag<A, B>\(self: Tag<A>, _f: \(a: A\) => B\): Tag<B> \{\n {2}return self\n\}/m
+    )
+    assert.match(
+      out,
+      /^export function reduceTag<A, B>\(_self: Tag<A>, b: B, _f: \(b: B, a: A\) => B\): B \{\n {2}return b\n\}/m
+    )
+    assert.match(out, /^export function reduceRightLazyTag<A, B>\(_self: Tag<A>, b: \(\) => B, _f: /m)
+    assert.match(out, /return function go<A, B, R, O, E>\(self: Tag<A>, _f: \(a: A\) => Kind<F, R, O, E, B>\)/)
+  })
+
+  test('a property that is named as a parameter is not a mention of it', () => {
+    const out = derive('// @derive Bicovariant\nexport type Pair<A, B> = { f: A; g: string }')!
+    assert.match(out, /_g: \(b: B\) => D\): Pair<C, D> \{\n {2}return \{ \.\.\.self, f: f\(self\.f\) \}/)
+    const other = derive('// @derive Bicovariant\nexport type Pair<A, B> = { f: string; g: B }')!
+    assert.match(
+      other,
+      /_f: \(a: A\) => C, g: \(b: B\) => D\): Pair<C, D> \{\n {2}return \{ \.\.\.self, g: g\(self\.g\) \}/
+    )
   })
 })
 

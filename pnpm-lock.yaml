@@ -11,6 +11,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.12
         version: 2.6.12
+      '@effect/typeclass':
+        specifier: ^0.41.0
+        version: 0.41.0(effect@4.2.2)
       '@markandrus/effect-derive':
         specifier: workspace:*
         version: link:packages/effect-derive
@@ -117,6 +120,11 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@effect/typeclass@0.41.0':
+    resolution: {integrity: sha512-Tsv94iDPUWgmz/JsYUh7awx5mmFukEJZB+duyzlLRlCHxNUz5LHBBzTaEfUPNMzAE1s8FTUSVwdPSpL0DznXKg==}
+    peerDependencies:
+      effect: ^3.22.0
 
   '@isaacs/nonrecursive-glob-match@1.1.13':
     resolution: {integrity: sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==}
@@ -369,6 +377,10 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.12':
     optional: true
+
+  '@effect/typeclass@0.41.0(effect@4.2.2)':
+    dependencies:
+      effect: 4.2.2
 
   '@isaacs/nonrecursive-glob-match@1.1.13': {}
 

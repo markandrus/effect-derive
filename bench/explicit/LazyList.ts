@@ -7,8 +7,8 @@
 //
 // `reduce` and `traverse` call every tail, so they are loops like List's, with `self.tail()` for `self.tail`.
 
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import type { LazyList, Stream } from '../../example/Stream.ts'
 
 type Cons<A> = Extract<LazyList<A>, { type: 'Cons' }>

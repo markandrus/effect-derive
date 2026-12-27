@@ -1,6 +1,5 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Applicative } from './Applicative.ts'
 
 /**

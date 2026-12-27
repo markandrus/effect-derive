@@ -19,6 +19,7 @@
   "license": "BSD-3-Clause",
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@effect/typeclass": "^0.41.0",
     "@markandrus/effect-derive": "workspace:*",
     "@markandrus/effect-derive-runtime": "workspace:*",
     "@tsconfig/node22": "^22.0.8",
@@ -29,5 +30,12 @@
     "ts-morph": "^29.1.1",
     "typescript": "^7.1.2"
   },
-  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"
+  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0",
+  "pnpm": {
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "@effect/typeclass>effect": "4"
+      }
+    }
+  }
 }

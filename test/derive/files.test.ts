@@ -71,12 +71,13 @@ describe('deriveSourceFile', () => {
     }
     const foo = '// @derive Covariant, Foldable\nexport type Foo<A> = { maybe: Maybe<string, A>; again: Foo<A> | null }'
 
-    test('imports the instances that file exports, and derives no helper for the type', () => {
+    test('imports the functions that file exports, not its instances, and derives no helper for the type', () => {
       const out = deriveWith('// @derive Covariant, Foldable, Traversable', foo)
-      assert.match(out, /import \{ MaybeInstances \} from "\.\/lib\/Maybe\.derived\.ts"/)
-      assert.match(out, /maybe: MaybeInstances\.Covariant\.map\(self\.maybe, f\)/)
-      assert.match(out, /b = MaybeInstances\.Foldable\.reduce\(self\.maybe, b, f\)/)
-      assert.doesNotMatch(out, /function \w+Maybe|import type \{ Maybe \}/)
+      assert.match(out, /import \{ mapMaybe, reduceMaybe, reduceRightLazyMaybe \} from "\.\/lib\/Maybe\.derived\.ts"/)
+      assert.match(out, /maybe: mapMaybe<string, A, B>\(self\.maybe, f\)/)
+      assert.match(out, /b = reduceMaybe<string, A, B>\(self\.maybe, b, f\)/)
+      assert.match(out, /return reduceRightLazyMaybe<string, A, B>\(/)
+      assert.doesNotMatch(out, /function \w+Maybe|import type \{ Maybe \}|MaybeInstances/)
       assert.match(
         out,
         /again: \(self\.again === null \? null : mapFoo<A, B>\(self\.again, f\)\)/,
@@ -84,38 +85,42 @@ describe('deriveSourceFile', () => {
       )
     })
 
-    test('goes through traverse(F) for Traversable', () => {
+    test("calls that file's traverse with the applicative, for Traversable", () => {
       const out = deriveWith(
         '// @derive Traversable',
         '// @derive Traversable\nexport type Foo<A> = Maybe<string, A>[]'
       )
-      assert.match(out, /traverseArray\(self, x1 => MaybeInstances\.Traversable\.traverse\(F\)\(x1, f\)\)/)
+      assert.match(out, /import \{ traverseMaybe \} from "\.\/lib\/Maybe\.derived\.ts"/)
+      assert.match(out, /traverseArray\(self, x1 => traverseMaybe\(F\)<string, A, B, R, O, E>\(x1, f\)\)/)
     })
 
     test('derives a helper for a class that file does not derive', () => {
       const out = deriveWith('// @derive Covariant', foo)
-      assert.match(out, /maybe: MaybeInstances\.Covariant\.map\(self\.maybe, f\)/)
-      assert.match(out, /function reduceMaybe</)
+      assert.match(out, /import \{ mapMaybe \} from "\.\/lib\/Maybe\.derived\.ts"/)
+      assert.match(out, /maybe: mapMaybe<string, A, B>\(self\.maybe, f\)/)
+      assert.match(out, /\nfunction reduceMaybe</)
       assert.match(out, /b = reduceMaybe<string, A, B>\(self\.maybe, b, f\)/)
       assert.match(out, /import type \{ Maybe \} from "\.\/lib\/Maybe\.ts"/)
     })
 
     test('derives a helper when that file derives over another type parameter', () => {
       const out = deriveWith('// @derive Covariant, Foldable over E', foo)
-      assert.doesNotMatch(out, /MaybeInstances/)
+      assert.doesNotMatch(out, /Maybe\.derived/)
+      assert.match(out, /\nfunction mapMaybe<E, A, B>\(self: Maybe<E, A>, f: \(a: A\) => B\): Maybe<E, B>/)
       assert.match(out, /maybe: mapMaybe<string, A, B>\(self\.maybe, f\)/)
       const base = deriveWith('// @derive BaseFunctor', foo)
       assert.doesNotMatch(base, /Maybe\w*Instances/)
     })
 
-    test('uses the name that "as" gave the instances, for each type parameter', () => {
+    test('uses the name that "as" gave the functions, for each type parameter', () => {
       const out = deriveWith(
         '// @derive Covariant as Perhaps\n// @derive Covariant over E as Failing',
         '// @derive Covariant\nexport type Foo<A> = { value: Maybe<string, A>; why: Maybe<A, string> }'
       )
-      assert.match(out, /import \{ FailingInstances, PerhapsInstances \} from "\.\/lib\/Maybe\.derived\.ts"/)
-      assert.match(out, /value: PerhapsInstances\.Covariant\.map\(self\.value, f\)/)
-      assert.match(out, /why: FailingInstances\.Covariant\.map\(self\.why, f\)/)
+      assert.match(out, /import \{ mapFailing, mapPerhaps \} from "\.\/lib\/Maybe\.derived\.ts"/)
+      assert.match(out, /value: mapPerhaps<string, A, B>\(self\.value, f\)/)
+      // Those of the type, as that file declares them, and then what `f` gives: `mapFailing<E, A, B>`.
+      assert.match(out, /why: mapFailing<A, string, B>\(self\.why, f\)/)
     })
 
     test('imports from where "out" and importExtension put that file\'s output', () => {
@@ -123,7 +128,10 @@ describe('deriveSourceFile', () => {
         out: '{dir}/__generated__/{name}.derived.ts',
         importExtension: '.js'
       })
-      assert.match(out, /import \{ MaybeInstances \} from "\.\.\/lib\/__generated__\/Maybe\.derived\.js"/)
+      assert.match(
+        out,
+        /import \{ mapMaybe, reduceMaybe, reduceRightLazyMaybe \} from "\.\.\/lib\/__generated__\/Maybe\.derived\.js"/
+      )
     })
 
     test('gives way to @instance', () => {
@@ -132,12 +140,12 @@ describe('deriveSourceFile', () => {
         '// @derive Covariant\n// @instance Covariant Maybe from "./mine.ts#MaybeCovariant"\nexport type Foo<A> = Maybe<string, A>[]'
       )
       assert.match(out, /x1 => MaybeCovariant\.map\(x1, f\)/)
-      assert.doesNotMatch(out, /MaybeInstances/)
+      assert.doesNotMatch(out, /Maybe\.derived/)
     })
 
     test('derives a helper when the files of the run are not given', () => {
       const out = deriveWith('// @derive Covariant, Foldable', foo, undefined, true)
-      assert.doesNotMatch(out, /MaybeInstances/)
+      assert.doesNotMatch(out, /Maybe\.derived/)
       assert.match(out, /function mapMaybe<E, A, B>/)
     })
 
@@ -146,7 +154,7 @@ describe('deriveSourceFile', () => {
         '// @derive Covariant',
         "// @derive BaseFunctor\nexport type Foo = { type: 'Leaf' } | { type: 'Node'; next: Maybe<string, Foo> }"
       )
-      assert.match(out, /next: MaybeInstances\.Covariant\.map\(self\.next, f\)/)
+      assert.match(out, /next: mapMaybe<string, X, B>\(self\.next, f\)/)
     })
   })
 

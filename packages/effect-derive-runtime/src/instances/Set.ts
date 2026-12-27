@@ -1,4 +1,4 @@
-import type { TypeLambda } from 'effect/HKT'
+import type { TypeLambda } from '../HKT.ts'
 
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
 import { ArrayFoldable } from './Array.ts'

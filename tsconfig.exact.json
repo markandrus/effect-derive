@@ -3,6 +3,8 @@
   "include": ["packages/effect-derive-runtime/src/**/*.ts", "example/**/*.ts"],
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "noUnusedParameters": true,
+    "noUnusedLocals": true
   }
 }

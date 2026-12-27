@@ -217,8 +217,47 @@ describe('the types of a family that are not sorts', () => {
       "export type A = { type: 'Z' } | { type: 'S'; pred: A }\nexport type B = { n: number }\n" +
         '// @family\n// @derive BaseFunctor, Recursive\nexport type AB = { A: A; B: B }'
     )!
-    assert.match(alone, /^export type ABBF<R extends ABSorts> = \{ n: number \}$/m)
+    assert.match(alone, /^export type ABBF<_R extends ABSorts> = \{ n: number \}$/m)
     assert.ok(flat(alone).includes('): ABBF<R2> { return self }'))
+  })
+})
+
+// A project that compiles with `noUnusedParameters` is told of a type parameter that an alias declares and does not
+// mention (TS6196), unless its name starts with an underscore.
+describe('a type parameter that a base functor of a family no longer mentions', () => {
+  const out = derive(
+    'export interface Phase { Column: unknown }\n' +
+      "export type Expr<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }\n" +
+      'export type Query<P extends Phase> = { exprs: Expr<P>[]; order: OrderBy<P>[]; limit: Limit<P> }\n' +
+      'export type OrderBy<P extends Phase> = { expr: Expr<P>; desc: boolean }\n' +
+      'export type Limit<P extends Phase> = { rows: number }\n' +
+      '// @family\n// @derive BaseFunctor, Recursive\n' +
+      'export type Sql<P extends Phase> = { Expr: Expr<P>; Query: Query<P>; Limit: Limit<P> }'
+  )!
+
+  test('is declared with an underscore, in its place: in the base functor of a sort, and in a copy', () => {
+    assert.match(
+      out,
+      /^export type SqlF_OrderBy<_P extends Phase, R extends SqlSorts> = \{ expr: R\["Expr"\]; desc: boolean \}$/m
+    )
+    assert.match(out, /^export type SqlLimitF<_P extends Phase, _R extends SqlSorts> = \{ rows: number \}$/m)
+  })
+
+  test('one that reaches the alias only through a copy is mentioned', () => {
+    assert.ok(
+      flat(out).includes(
+        'export type SqlQueryF<P extends Phase, R extends SqlSorts> = { exprs: R["Expr"][] order: SqlF_OrderBy<P, R>[] limit: R["Limit"] }'
+      )
+    )
+  })
+
+  test('the functions and the functor of the family are as they were', () => {
+    assert.match(
+      out,
+      /^function mapSqlF_OrderBy<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>\(\n {2}self: SqlF_OrderBy<P, R>,/m
+    )
+    assert.match(out, /^ {2}Limit: SqlLimitF<P, R>$/m)
+    assert.doesNotMatch(out, /_P\b(?! extends Phase, _?R extends SqlSorts> = )/)
   })
 })
 
@@ -343,9 +382,9 @@ describe('what is read as a family', () => {
       "export type Tree = { type: 'Leaf' } | { type: 'Node'; left: Tree; right: Tree }\n" +
       '// @derive BaseFunctor\nexport type Pair = { left: Tree; right: Tree }'
     const out = derive(pair)!
-    assert.match(out, /^export type PairF<X> = \{ left: Tree; right: Tree \}$/m)
+    assert.match(out, /^export type PairF<_X> = \{ left: Tree; right: Tree \}$/m)
     assert.doesNotMatch(out, /PairSorts/)
-    assert.match(derive(family('BaseFunctor').replace('// @family\n', ''))!, /^export type SyntaxF<X> = /m)
+    assert.match(derive(family('BaseFunctor').replace('// @family\n', ''))!, /^export type SyntaxF<_X> = /m)
   })
 
   test('the directive is for a record, and goes with @derive BaseFunctor', () => {

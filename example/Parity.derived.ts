@@ -2,6 +2,7 @@
 
 import type { Even, Odd } from "./EvenOdd.ts"
 import type { Parity } from "./Parity.ts"
+import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
 import {
@@ -10,7 +11,6 @@ import {
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
-import type { Kind, TypeLambda } from "effect/HKT"
 
 export type ParitySorts = { Even: unknown; Odd: unknown }
 

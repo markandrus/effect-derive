@@ -2,6 +2,7 @@
 
 import type { ColumnExpr, Ident, Phase, Select, Table } from "./Phase.ts"
 import type { Sql } from "./Sql.ts"
+import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
@@ -11,7 +12,6 @@ import {
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
-import type { Kind, TypeLambda } from "effect/HKT"
 
 export type SqlSorts = { Expr: unknown; Table: unknown; Select: unknown }
 
@@ -45,7 +45,7 @@ export type SqlF_Sub<P extends Phase, R extends SqlSorts> = {
   query: R["Select"]
 }
 
-export type SqlF_OrderBy<P extends Phase, R extends SqlSorts> = { expr: R["Expr"]; desc: boolean }
+export type SqlF_OrderBy<_P extends Phase, R extends SqlSorts> = { expr: R["Expr"]; desc: boolean }
 
 export interface SqlF<P extends Phase, R extends SqlSorts> {
   Expr: SqlExprF<P, R>
@@ -440,7 +440,7 @@ export function bimapSqlTableF<P extends Phase, R extends SqlSorts, P1 extends P
 
 export function mapSqlSelectFOverP<P extends Phase, R extends SqlSorts, P1 extends Phase>(
   self: SqlSelectF<P, R>,
-  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
+  _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
 ): SqlSelectF<P1, R> {
   return self
 }

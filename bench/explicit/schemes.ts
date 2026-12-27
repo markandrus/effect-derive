@@ -13,12 +13,12 @@
 //     generator knows which ones they are.
 //   - `traverse` (for `cataM`) calls its function in that same order.
 
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Monad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
 import type { Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
-import type { Kind, TypeLambda } from 'effect/HKT'
 
 function push<X>(xs: Array<X>, x: X): Array<X> {
   xs.push(x)

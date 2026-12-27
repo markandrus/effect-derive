@@ -6,7 +6,7 @@ at the root, which is not.
 | Path                             | What it is                                                         |
 |:-------------------------------- |:------------------------------------------------------------------ |
 | `packages/effect-derive`         | `@markandrus/effect-derive`: the command line and the generator. Depends on ts-morph. |
-| `packages/effect-derive-runtime` | `@markandrus/effect-derive-runtime`: type classes, instances, schemes, Free and Cofree. No dependencies; `effect` is a peer. |
+| `packages/effect-derive-runtime` | `@markandrus/effect-derive-runtime`: type classes, instances, schemes, Free and Cofree. No dependencies; `effect` is an optional peer. |
 | `example`                        | Types with directives, and their checked-in `.derived.ts` files.   |
 | `test`                           | Tests of both packages and of the examples.                        |
 | `bench`                          | The measurements behind the note on stack safety in `docs/ideas.md`. |
@@ -50,8 +50,9 @@ runtime has state: there is no class, no symbol and no cache that the two
 copies would disagree about. The tool is ES modules only.
 
 The second pass of `pnpm typecheck` is `tsconfig.exact.json`: the runtime's
-sources and `example`, with `exactOptionalPropertyTypes` and
-`noUncheckedIndexedAccess`. A project that has those on compiles the files
+sources and `example`, with `exactOptionalPropertyTypes`,
+`noUncheckedIndexedAccess`, `noUnusedParameters` and `noUnusedLocals`. A
+project that has those on compiles the files
 we generate, so they have to pass, and the runtime's sources are held to
 the same. The generator's own sources and the tests are not held to
 `noUncheckedIndexedAccess` (about 110 and 50 errors).
@@ -60,15 +61,16 @@ A file named `*.test.ts` is part of `pnpm test`. One named `*.slow.ts` only
 runs in `pnpm test:slow` and `pnpm test:all`: `test/pack.slow.ts` packs both
 packages and installs the tarballs with pnpm into projects in the temporary
 directory, one for each configuration that the README says is supported: ES
-modules and CommonJS, each module resolution, Effect 3 and 4, and TypeScript
-5.6. In each it runs the tool, which goes by the project's `tsconfig.json`
-for the extension of the imports it writes, compiles its output with
-`exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, and runs that. It needs
+modules and CommonJS, each module resolution, Effect 3, Effect 4 and no
+Effect at all, and TypeScript 5.6. In each it runs the tool, which goes by
+the project's `tsconfig.json` for the extension of the imports it writes,
+compiles its output with the options of `tsconfig.exact.json` and without
+`skipLibCheck`, and runs that. It needs
 the packages it installs to be in pnpm's store or reachable on the network. The other files
 in `test` are helpers.
 
-`effect` is a peer dependency of the runtime, for `>=3.0.0 <5`. The
-development dependency is Effect 4, and Effect 3 is installed next to it
+`effect` is an optional peer dependency of the runtime, for `>=3.0.0 <5`.
+The development dependency is Effect 4, and Effect 3 is installed next to it
 under the name `effect-3`. Two scripts run against that one:
 
 ```
@@ -76,12 +78,25 @@ pnpm typecheck:effect3   # tsconfig.effect3.json maps `effect` to `effect-3`
 pnpm test:effect3        # the fast tests, with test/effect3.ts as a resolve hook that does the same
 ```
 
-Both packages and the generated code import `effect` for its types only, so
-that nothing of it is loaded when derived code runs. The runtime's
-`src/dual.ts` is there for that reason. `instances/Option` and
-`instances/Effect` are the exceptions, since they have to build Effect's own
-values. `test/runtime.test.ts` fails on any other import, and on a module of
-the runtime that its `exports` do not list.
+Neither package imports `effect`, and neither does the generated code, so
+that a project without Option and Effect in its types needs no file of it.
+The runtime's `src/HKT.ts` (`TypeLambda`, `Kind` and `TypeClass`, as in
+`effect/HKT`) and `src/dual.ts` are there for that reason.
+`instances/Option` and `instances/Effect` are the exceptions, since they
+have to build Effect's own values. `test/runtime.test.ts` fails on any other
+import, and on a module of the runtime that its `exports` do not list.
+
+The two encodings are the same structurally, which
+`test/typeclass/interop.ts` states in types for both versions of Effect. The
+one difference is `URI`, the symbol that keys the property which the `F` of
+an instance is inferred from: across the two libraries `F` has to be
+written. `test/typeclass/effect-typeclass.ts` shows that on the instances
+of `@effect/typeclass`. That package is for Effect 3, so the file is left
+out of `tsconfig.json` and checked by `pnpm typecheck:effect3` alone, and
+`pnpm.peerDependencyRules` in the root `package.json` says that Effect 4
+next to it is meant. A few tests import `effect/HKT` on purpose
+(`test/typeclass/writer.ts`, `Monad.test.ts`), and so does `bench/impl.ts`,
+which imports nothing of the packages.
 
 # Words
 
@@ -274,16 +289,17 @@ emitter resolves the Target when it generates code, for the class that
 `through` says the target has, in this order (`Emitter.resolve`):
 
 1. an `@instance` directive of the file;
-2. the instances exported by another file of the run, when the target is
-   declared there with a `@derive` for this class and type parameter, or
-   its function, when the target has more type parameters than a TypeLambda
-   has, whose instances would need type arguments;
-3. a built-in instance, from the table `builtins` in `emit.ts`: Array,
+2. a built-in instance, from the table `builtins` in `emit.ts`: Array,
    ReadonlyArray, Record, Map, ReadonlyMap, Set, ReadonlySet, Promise and
    Effect's Option. An entry says which module of the runtime has the
    instances, and for a class the type has no lawful instance of, why;
-4. a private helper function, derived on demand from the target's own Shape;
-5. otherwise an error that shows the `@instance` line to add.
+3. the function of the target, which is one of the user's types
+   (`Emitter.ensureFunction`): imported from the output of another file of
+   the run, when the target is declared there with a `@derive` for this
+   class and type parameter, and otherwise a private helper, derived on
+   demand from the target's own Shape. Another file's instances are never
+   used: a plain function calls plain functions;
+4. otherwise an error that shows the `@instance` line to add.
 
 Expanding the alias instead would be simpler to analyse and wrong in three
 ways: a recursive type has no finite expansion; the generated code would
@@ -305,7 +321,9 @@ the type's source text, with the recursive references replaced by a new type
 parameter and without its comments (`rewrite`, which every piece of type
 text in the output goes through), into a scratch source file and derives over that parameter there.
 Types that the recursion goes through are rewritten into the same file, as
-copies. Foldable and Traversable are tried in a scratch emitter and dropped
+copies. In the output, a type parameter that an alias no longer mentions is
+declared with an underscore (the end of `Emitter.cut`); the scratch file
+keeps the names, since the functions are derived from it. Foldable and Traversable are tried in a scratch emitter and dropped
 when the shape does not allow them. Errors raised in the scratch file are
 reported at the field of the user's declaration that they are about, and in
 its terms (`origins` in `analyze.ts`).
@@ -544,8 +562,10 @@ from the syntax:
 - `test/cli.test.ts`: the command line, run as a process.
 - `test/examples.test.ts`: that the files in `example` are up to date.
 - `test/runtime.test.ts`: that the packages and the generated examples
-  import `effect` for its types only, which version of Effect a run has
-  loaded, the `exports` of the runtime, and `dual`.
+  do not import `effect`, but for the two instance modules, which version of
+  Effect a run has loaded, the `exports` of the runtime, and `dual`.
+- `test/typeclass/interop.ts` and `effect-typeclass.ts`: types only, never
+  run; see [Tools](#tools).
 - `test/pack.slow.ts`: the packages as published (see above).
 - `test/laws.ts`: `checkLaws`, the functor and traversable laws and the
   agreement of `map`, `reduce`, `reduceRightLazy` and `traverse` on one sample;

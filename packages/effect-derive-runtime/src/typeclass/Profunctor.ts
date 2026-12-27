@@ -1,6 +1,5 @@
-import type { Kind, TypeClass, TypeLambda } from 'effect/HKT'
-
 import { dual } from '../dual.ts'
+import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
  * A type that consumes one parameter and produces another, as a function does: `dimap` changes what goes in with

@@ -1,9 +1,9 @@
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import type { RecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import { make as makeTraversableFamily } from '@markandrus/effect-derive-runtime/typeclass/TraversableFamily'
-import type { Kind, TypeLambda } from 'effect/HKT'
 import type { List, ListF } from './samples.ts'
 
 // Hand-written families and their instances, independent of the code generator.

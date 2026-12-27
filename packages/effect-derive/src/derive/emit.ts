@@ -393,20 +393,8 @@ export class Emitter {
       return { kind: 'instance', builtin: undefined, expr }
     }
 
-    // A type of another source file that derives this instance itself: use what that file's output exports. With
-    // more type parameters than the TypeLambda has, the instance is a function, and `ensureFunction` imports
-    // the plain function instead.
-    if (target.decl != null && target.decl.getSourceFile() !== this.options.inputFile) {
-      const found = this.options.exported?.(target.decl, [target.paramIndex], cls)
-      if (found != null && target.decl.getTypeParameters().length <= 3) {
-        const expr = (): string => {
-          this.out.addNamed(this.outputOf(found.path), `${found.stem}Instances`)
-          return `${found.stem}Instances.${cls}`
-        }
-        return { kind: 'instance', builtin: undefined, expr }
-      }
-    }
-
+    // A type of another file of the run is one of the user's like any other (`local`, below): `ensureFunction`
+    // imports its plain function from that file's output when that file derives it, and never its instances.
     const entry = this.builtin(target)
     if (entry != null) {
       const reason = entry.missing?.[cls]
@@ -753,7 +741,7 @@ export class Emitter {
     this.lambdas.set(`${name}:${d.name}`, lambda)
 
     this.importDecl(d.decl)
-    this.out.addNamed('effect/HKT', 'TypeLambda', 'TypeLambda', true)
+    this.out.addNamed(this.runtime('HKT'), 'TypeLambda', 'TypeLambda', true)
     this.out.chunks.push(
       `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends TypeLambda {\n  readonly type: ${d.typeName}<${args.join(', ')}>\n}`
     )
@@ -1101,13 +1089,16 @@ export class Emitter {
         source,
         name: copy,
         directives: (everywhere || allows(member) ? '// @allow-unlawful\n' : '') + directives.join(''),
-        text: `export type ${copy}<${typeParams.join(', ')}> = ${definition}`
+        typeParams,
+        definition
       }
     })
+    const text = (alias: { name: string; typeParams: ReadonlyArray<string>; definition: string }): string =>
+      `export type ${alias.name}<${alias.typeParams.join(', ')}> = ${alias.definition}`
 
     const scratch = project.createSourceFile(
       path.join(this.options.outDir, `__effect-derive.${name}.ts`),
-      `${imports.renderImports()}\n\n${aliases.map(alias => `${alias.directives}${alias.text}\n`).join('')}`,
+      `${imports.renderImports()}\n\n${aliases.map(alias => `${alias.directives}${text(alias)}\n`).join('')}`,
       { overwrite: true }
     )
     this.virtual.add(scratch)
@@ -1147,7 +1138,29 @@ export class Emitter {
         return cur
       }
     })
-    return { scratch, imports, param: X, aliases }
+    // In the output, a type parameter that the alias no longer mentions is declared with an underscore, which is what
+    // a project that compiles with `noUnusedParameters` wants of it. It stays where it is: the functions, the
+    // TypeLambda and the user's code give every base functor of a type the same type arguments.
+    const written = aliases.map(alias => {
+      const declaration = scratch.getTypeAliasOrThrow(alias.name)
+      const all = declaration.getTypeParameters()
+      const names = all.map(typeParam => typeParam.getName())
+      const taken = [...names, ...(alias.definition.match(/[\w$]+/g) ?? [])]
+      const typeParams = alias.typeParams.map((declared, i) => {
+        const mentions = (node: Node | undefined): boolean =>
+          node?.getDescendantsOfKind(SyntaxKind.TypeReference).some(ref => ref.getTypeName().getText() === names[i]) ??
+          false
+        const used =
+          mentions(declaration.getTypeNodeOrThrow()) ||
+          all.some((other, j) => j !== i && (mentions(other.getConstraint()) || mentions(other.getDefault())))
+        if (used || names[i].startsWith('_')) return declared
+        const renamed = fresh(`_${names[i]}`, taken)
+        taken.push(renamed)
+        return renamed + declared.slice(names[i].length)
+      })
+      return { name: alias.name, text: text({ ...alias, typeParams }) }
+    })
+    return { scratch, imports, param: X, aliases: written }
   }
 
   /**
