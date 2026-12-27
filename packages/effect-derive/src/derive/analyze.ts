@@ -46,6 +46,12 @@ function written(node: Node): string {
   return original(node).getText()
 }
 
+/** `, field "a.b"` for a node that is, or is inside, the field `b` of the field `a`; nothing outside of any field. */
+function fieldPath(node: Node): string {
+  const fields = [node, ...node.getAncestors()].filter(Node.isPropertySignature).reverse()
+  return fields.length === 0 ? '' : `, field "${fields.map(field => propertyName(field) ?? field.getName()).join('.')}"`
+}
+
 /** A place in a source file: a node, or a position, for what is not a node, such as a comment. */
 export type Place = Node | { sourceFile: SourceFile; pos: number }
 
@@ -65,9 +71,7 @@ export class DeriveError extends Error {
       const origin = Node.isNode(at) ? origins.get(at.getSourceFile()) : undefined
       if (Node.isNode(at) && origin != null) {
         at = origin.original(at)
-        const field = at.getFirstAncestorByKind(SyntaxKind.PropertySignature) ?? at
-        const where = Node.isPropertySignature(field) ? `, field "${field.getName()}"` : ''
-        reason = `In the base functor of ${origin.typeName}${where}: ${reason}`
+        reason = `In the base functor of ${origin.typeName}${fieldPath(at)}: ${reason}`
       }
       if (Node.isNode(at)) at = flattened.get(at.getSourceFile()) ?? at
       const sourceFile = Node.isNode(at) ? at.getSourceFile() : at.sourceFile
@@ -185,7 +189,7 @@ function flattenUnion(node: TypeNode): Array<TypeNode> {
 }
 
 /**
- * The values a tag can take, by their source text: `"Cons"`, `1`, `Kind.Leaf`. A member of an enum comes with the
+ * The values a tag can take, by their source text: `"Cons"`, `1`, `Kind.Leaf`, `undefined`. A member of an enum comes with the
  * enum, which the generated file has to import to compare with it.
  */
 type Literals = Map<string, EnumDeclaration | undefined>
@@ -197,6 +201,7 @@ type Literals = Map<string, EnumDeclaration | undefined>
 function literalsOf(node: TypeNode, seen: Set<Node>): Literals | undefined {
   node = unparenthesize(node)
 
+  if (node.getKind() === SyntaxKind.UndefinedKeyword) return new Map([['undefined', undefined]])
   if (Node.isLiteralTypeNode(node)) {
     const literal = node.getLiteral()
     if (Node.isNullLiteral(literal)) return undefined
@@ -299,10 +304,12 @@ function tagsOfInterface(decl: InterfaceDeclaration, seen: Set<Node>): Tags {
 function tagsOfMembers(members: Array<TypeElementTypes>): Tags {
   const out: Tags = new Map()
   for (const member of members) {
-    if (!Node.isPropertySignature(member) || member.hasQuestionToken()) continue
+    if (!Node.isPropertySignature(member)) continue
     const name = propertyName(member)
     const typeNode = member.getTypeNode()
     const literals = typeNode == null ? undefined : literalsOf(typeNode, new Set())
+    // An optional property is read as `undefined` when it is absent.
+    if (member.hasQuestionToken()) literals?.set('undefined', undefined)
     if (name != null && literals != null) out.set(name, literals)
   }
   return out
@@ -425,6 +432,19 @@ function unlawful(node: Node, kinds: Array<RuntimeKind>, ctx: Context): DeriveEr
     `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)`,
     node
   )
+}
+
+/**
+ * The members of the union at `node`, or the one member that is, cannot be told apart. The message names the type and
+ * the field the union is in, as one about a base functor does (which {@link DeriveError} sees to itself).
+ */
+function indistinct(reason: string, node: Node): DeriveError {
+  const sourceFile = node.getSourceFile()
+  if (origins.has(sourceFile)) return new DeriveError(reason, node)
+  const decl =
+    flattened.get(sourceFile) ??
+    node.getFirstAncestor(n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n))
+  return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
 }
 
 /**
@@ -776,7 +796,7 @@ export class Analyzer {
     const kinds = members.map(member => {
       const result = kindsOf(member, new Set())
       if (result == null) {
-        throw new DeriveError(
+        throw indistinct(
           `Cannot tell the members of this union apart at runtime: "${written(member)}" is not an object type, a primitive or an array`,
           member
         )
@@ -786,7 +806,7 @@ export class Analyzer {
     const objects = members.filter((_, i) => kinds[i][0] === 'object')
     if (bare) {
       if (objects.length > 0) {
-        throw new DeriveError(
+        throw indistinct(
           `Cannot tell the members of this union apart at runtime: ${holeName(ctx.hole)} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${written(objects[0])}"`,
           objects[0]
         )
@@ -804,7 +824,7 @@ export class Analyzer {
     const tested = cases.flatMap(c => c.kinds)
     const clash = tested.find((kind, i) => tested.indexOf(kind) !== i || unchanged.has(kind))
     if (clash != null) {
-      throw new DeriveError(
+      throw indistinct(
         `Cannot tell the members of this union apart at runtime: more than one of them can be ${kindNames[clash]}`,
         node
       )
@@ -826,7 +846,7 @@ export class Analyzer {
     const tags = members.map(member => {
       const result = tagsOf(member, new Set())
       if (result == null) {
-        throw new DeriveError(
+        throw indistinct(
           `Cannot tell the members of this union apart at runtime: "${written(member)}" is not an object type`,
           member
         )
@@ -847,7 +867,7 @@ export class Analyzer {
     let tag: string | undefined
     if (ctx.discriminator != null) {
       if (!candidates.includes(ctx.discriminator)) {
-        throw new DeriveError(`"${ctx.discriminator}" does not discriminate the members of this union`, node)
+        throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, node)
       }
       tag = ctx.discriminator
     } else {
@@ -856,7 +876,7 @@ export class Analyzer {
     if (tag == null) {
       const nullable = this.nullTagged(node, members, ctx)
       if (nullable != null) return nullable
-      throw new DeriveError(
+      throw indistinct(
         'Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values',
         node
       )

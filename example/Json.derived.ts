@@ -65,7 +65,7 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataJson<B>(self: Json, alg: (layer: JsonF<B>) => B): B {
-  return alg(mapJsonF(self, child => cataJson(child, alg)))
+  return alg(mapJsonF(self, (child: Json) => cataJson(child, alg)))
 }
 
 export function anaJson<S>(seed: S, coalg: (seed: S) => JsonF<S>): Json {

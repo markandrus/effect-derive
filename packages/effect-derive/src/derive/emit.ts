@@ -107,7 +107,31 @@ function fresh(base: string, taken: Array<string>): string {
   return name
 }
 
-/** Replace some descendants of `node` with other text, leaving the rest of its source text alone. */
+/**
+ * The comments inside a node, each with the white space around it: all that lies between two tokens, where anything
+ * but white space is a comment. ts-morph makes a node of a JSDoc comment, and of a comment that has a line of a
+ * member list to itself; those are no tokens.
+ */
+function comments(node: Node): Array<[from: number, to: number]> {
+  const out: Array<[number, number]> = []
+  const text = node.getSourceFile().getFullText()
+  let end = node.getStart()
+  const visit = (n: Node): void => {
+    if (Node.isJSDoc(n) || Node.isCommentNode(n)) return
+    const children = n.getChildren()
+    for (const child of children) visit(child)
+    if (children.length > 0) return
+    if (/\S/.test(text.slice(end, n.getStart()))) out.push([end, n.getStart()])
+    end = Math.max(end, n.getEnd())
+  }
+  visit(node)
+  return out
+}
+
+/**
+ * The source text of `node` on one line, with some of its descendants replaced by other text and without its
+ * comments: a `//` comment would otherwise take in whatever follows it on the line.
+ */
 function rewrite(node: Node, replace: (node: Node) => string | undefined): string {
   const start = node.getStart()
   const edits: Array<[number, number, string]> = []
@@ -123,6 +147,17 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
   visit(node)
 
   let text = node.getText()
+  if (/\/[/*]/.test(text)) {
+    const replaced = [...edits]
+    for (const [from, to] of comments(node)) {
+      if (!replaced.some(edit => edit[0] <= from - start && to - start <= edit[1])) {
+        // No space where the source would have none: after an opening bracket, before a closing one or a separator.
+        const tight = /[<([]/.test(text[from - start - 1]) || /[>)\],;]/.test(text[to - start])
+        edits.push([from - start, to - start, tight ? '' : ' '])
+      }
+    }
+    edits.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  }
   for (const [from, to, replacement] of edits.reverse()) text = text.slice(0, from) + replacement + text.slice(to)
   return text.replace(/\s*\n\s*/g, ' ')
 }
@@ -863,10 +898,11 @@ export class Emitter {
     if (wants.recursive) {
       declare('Recursive', 'project')
       const B = fresh('B', [...params, ...used])
+      // The child is given its type: nothing else says what the base functor of a type that is not recursive holds.
       this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
         `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${layer(B)}) => ${B}): ${B} {\n` +
-          `  return alg(${mapF}(self, child => cata${typeName}(child, alg)))\n}`
+          `  return alg(${mapF}(self, (child: ${self}) => cata${typeName}(child, alg)))\n}`
       )
     }
     if (wants.corecursive) {

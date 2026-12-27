@@ -71,7 +71,7 @@ export function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTree<A, B>(self: Tree<A>, alg: (layer: TreeF<A, B>) => B): B {
-  return alg(mapTreeF(self, child => cataTree(child, alg)))
+  return alg(mapTreeF(self, (child: Tree<A>) => cataTree(child, alg)))
 }
 
 export function anaTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree<A> {

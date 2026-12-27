@@ -83,7 +83,7 @@ export function traverseTaggedF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTagged<T extends string, A, B>(self: Tagged<T, A>, alg: (layer: TaggedF<T, A, B>) => B): B {
-  return alg(mapTaggedF(self, child => cataTagged(child, alg)))
+  return alg(mapTaggedF(self, (child: Tagged<T, A>) => cataTagged(child, alg)))
 }
 
 export function anaTagged<T extends string, A, S>(seed: S, coalg: (seed: S) => TaggedF<T, A, S>): Tagged<T, A> {

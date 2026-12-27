@@ -217,4 +217,88 @@ export type Leaf<A> = { a: A }`)!
       ])
     })
   })
+
+  describe('comments in a type', () => {
+    test('after a member of a union are not copied into its base functor, which keeps every member', () => {
+      const out = derive(`\
+export type Neg = { type: 'Neg'; arg: E }
+export type Lit = { type: 'Lit'; value: number }
+export type Add = { type: 'Add'; left: E; right: E }
+// @derive BaseFunctor, Recursive
+export type E =
+  | Neg
+  | Lit // a trailing comment
+  | Add`)!
+      assert.match(out, /^export type EF<X> = \| EF_Neg<X> \| Lit \| EF_Add<X>$/m)
+      assert.match(
+        out,
+        /export function mapEF<X, B>\(self: EF<X>, f: \(a: X\) => B\): EF<B> \{\n {2}switch \(self\.type\) \{\n {4}case "Neg":\n {6}return mapEF_Neg\(self, f\)\n {4}case "Lit":\n {6}return self\n {4}case "Add":\n {6}return mapEF_Add\(self, f\)\n {2}\}\n\}/
+      )
+    })
+
+    test('of every kind and in every place are left out of a base functor and its copies', () => {
+      const out = derive(`\
+export type Neg = { type: 'Neg'; /* why */ arg: E // the argument
+}
+export type Add = {
+  // before the first field
+  type: 'Add' // no separator but the line break
+  /** The left one. */
+  left: E /* l */
+  /* before a field */ right: E; // after a separator
+  // after the last field
+}
+export interface Mul {
+  // before the first member
+  type: 'Mul' // tag
+  /** The factors. */
+  args: Array</* of */ E> // after the last member
+}
+// @derive BaseFunctor
+export type E =
+  // before the first member
+  | Neg /* a block */
+  /** JSDoc on a member. */
+  | Add // a trailing comment
+  | Mul
+  | { type: 'Url'; url: 'http://x' /* not the string */; next: E } // after the last member`)!
+      assert.match(
+        out,
+        /^export type EF<X> = \| EF_Neg<X> \| EF_Add<X> \| EF_Mul<X> \| \{ type: 'Url'; url: 'http:\/\/x'; next: X \}$/m
+      )
+      assert.match(out, /^export type EF_Neg<X> = \{ type: 'Neg'; arg: X \}$/m)
+      assert.match(out, /^export type EF_Add<X> = \{ type: 'Add'; left: X; right: X; \}$/m)
+      assert.match(out, /^export type EF_Mul<X> = \{ type: 'Mul'; args: Array<X> \}$/m)
+      assert.deepStrictEqual(/^export function mapEF<[\s\S]*?^\}/m.exec(out)?.[0].match(/case "\w+"/g), [
+        'case "Neg"',
+        'case "Add"',
+        'case "Mul"',
+        'case "Url"'
+      ])
+      // After the first line of the file, only the marks on the instances are comments.
+      assert.doesNotMatch(out.replace(/^.*\n/, '').replaceAll("'http://x'", ''), /\/\/|\/\*(?!#__PURE__\*\/)/)
+    })
+
+    test('are left out of the types that the functions of any derivation are annotated with', () => {
+      const out = derive(`\
+// @derive Covariant
+export interface Foo<K extends string // or
+  | number, A> {
+  // before
+  pair: [A, // the second
+    K] // after
+  /** A function. */
+  f?: (x: number /* p */) => /* result */ A
+  u: { t: 1; a: A } // one
+    | { t: 2 } // two
+}`)!
+      assert.match(out, /readonly type: Foo<this\["Out1"\] & \(string \| number\), this\["Target"\]>/)
+      assert.match(
+        out,
+        /export function mapFoo<K extends string \| number, A, B>\(self: Foo<K, A>, f: \(a: A\) => B\): Foo<K, B> \{/
+      )
+      assert.match(flat(out), /pair: \(\[f\(self\.pair\[0\]\), self\.pair\[1\]\] satisfies \[B, K\]\)/)
+      assert.doesNotMatch(out.replace(/^.*\n/, ''), /\/\/|\/\*(?!#__PURE__\*\/)/)
+    })
+  })
 })

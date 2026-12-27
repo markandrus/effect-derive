@@ -65,7 +65,7 @@ export function traverseStreamF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataStream<A, B>(self: Stream<A>, alg: (layer: StreamF<A, B>) => B): B {
-  return alg(mapStreamF(self, child => cataStream(child, alg)))
+  return alg(mapStreamF(self, (child: Stream<A>) => cataStream(child, alg)))
 }
 
 export function anaStream<A, S>(seed: S, coalg: (seed: S) => StreamF<A, S>): Stream<A> {

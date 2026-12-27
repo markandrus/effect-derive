@@ -103,7 +103,7 @@ export function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataList<A, B>(self: List<A>, alg: (layer: ListF<A, B>) => B): B {
-  return alg(mapListF(self, child => cataList(child, alg)))
+  return alg(mapListF(self, (child: List<A>) => cataList(child, alg)))
 }
 
 export function anaList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List<A> {

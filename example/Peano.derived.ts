@@ -54,7 +54,7 @@ export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
-  return alg(mapPeanoF(self, child => cataPeano(child, alg)))
+  return alg(mapPeanoF(self, (child: Peano) => cataPeano(child, alg)))
 }
 
 export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {

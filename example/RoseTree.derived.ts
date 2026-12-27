@@ -78,7 +78,7 @@ export function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataRoseTree<A, B>(self: RoseTree<A>, alg: (layer: RoseTreeF<A, B>) => B): B {
-  return alg(mapRoseTreeF(self, child => cataRoseTree(child, alg)))
+  return alg(mapRoseTreeF(self, (child: RoseTree<A>) => cataRoseTree(child, alg)))
 }
 
 export function anaRoseTree<A, S>(seed: S, coalg: (seed: S) => RoseTreeF<A, S>): RoseTree<A> {

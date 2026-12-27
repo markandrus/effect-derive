@@ -148,7 +148,7 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataEven<A, B>(self: Even<A>, alg: (layer: EvenF<A, B>) => B): B {
-  return alg(mapEvenF(self, child => cataEven(child, alg)))
+  return alg(mapEvenF(self, (child: Even<A>) => cataEven(child, alg)))
 }
 
 export function anaEven<A, S>(seed: S, coalg: (seed: S) => EvenF<A, S>): Even<A> {

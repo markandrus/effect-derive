@@ -54,7 +54,8 @@ next to them.
 
 A union of object types is switched on a property whose value tells its
 members apart: string, number and boolean literals, unions of them
-(`'nil' | 'none'`), and members of an enum. The tool prefers `_tag`, `type`,
+(`'nil' | 'none'`), members of an enum, and `undefined` next to them, which
+an optional tag (`kind?: 'draft'`) can be too. The tool prefers `_tag`, `type`,
 `kind`, `tag`, `case` and `__typename`. A line `// @discriminator id` above
 the union type chooses another property to switch on, when several would do.
 
@@ -244,11 +245,13 @@ export type Shape<A> = { radius: A } | { width: A; height: A }
 ```
 
 ```
-effect-derive: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
+effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
     at src/Shape.ts:2:24
 ```
 
 Give each member a tag, such as `kind: 'circle'` and `kind: 'rectangle'`.
+The message names the type and, for a union inside it, the field:
+`In Drawing, field "layers.shape": ...`.
 
 **A type with no instance.** The error has the `@instance` line to add:
 

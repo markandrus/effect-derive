@@ -170,6 +170,75 @@ export type Expr<Ann> =
   })
 })
 
+describe('a union whose members cannot be told apart', () => {
+  const reasonOf = (source: string): string => {
+    try {
+      derive(source)
+    } catch (error) {
+      if (error instanceof DeriveErrors) return error.errors[0].message
+      throw error
+    }
+    return ''
+  }
+  const apart = 'Cannot tell the members of this union apart at runtime: '
+  const untagged = `${apart}they share no literal-typed property with distinct values`
+
+  test('is reported with the type it is in', () => {
+    assert.strictEqual(
+      reasonOf('// @derive Covariant\nexport type Foo<A> = { a: A } | { b: A }'),
+      `In Foo: ${untagged}\n    at /Foo.ts:2:22`
+    )
+    assert.strictEqual(
+      reasonOf('// @derive Covariant\nexport type Foo<A> = A[] | readonly [A, A]'),
+      `In Foo: ${apart}more than one of them can be an array\n    at /Foo.ts:2:22`
+    )
+    assert.strictEqual(
+      reasonOf('// @derive Covariant\nexport type Foo<A> = { a: A } | unknown'),
+      `In Foo: ${apart}"unknown" is not an object type, a primitive or an array\n    at /Foo.ts:2:33`
+    )
+    assert.strictEqual(
+      reasonOf("// @discriminator id\n// @derive Covariant\nexport type Foo<A> = { t: 'a'; a: A } | { t: 'b' }"),
+      'In Foo: "id" does not discriminate the members of this union\n    at /Foo.ts:3:22'
+    )
+  })
+
+  test('and with the path of the field it is in', () => {
+    assert.strictEqual(
+      reasonOf('// @derive Covariant\nexport type Foo<A> = { outer: { "in-ner": Array<{ a: A } | { b: A }> } }'),
+      `In Foo, field "outer.in-ner": ${untagged}\n    at /Foo.ts:2:49`
+    )
+    assert.strictEqual(
+      reasonOf('// @allow-unlawful\n// @derive Covariant\nexport interface Foo<A> { u: { v: A | { a: A } } }'),
+      `In Foo, field "u.v": ${apart}A can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "{ a: A }"\n    at /Foo.ts:3:39`
+    )
+  })
+
+  test('in the type that declares it, when that is another one than has the directive', () => {
+    assert.strictEqual(
+      reasonOf(
+        '// @derive Covariant\nexport type Foo<A> = { bar: Bar<A> }\nexport type Bar<A> = { u: { a: A } | { b: A } }'
+      ),
+      `In Bar, field "u": ${untagged}\n    at /Foo.ts:3:27`
+    )
+  })
+
+  test('in the interface, when its members are listed with those it inherits', () => {
+    assert.strictEqual(
+      reasonOf(
+        'export interface Base { id: number }\n// @derive Covariant\nexport interface Foo<A> extends Base { u: { a: A } | { b: A } }'
+      ),
+      `In Foo, field "u": ${untagged}\n    at /Foo.ts:3:1`
+    )
+  })
+
+  test('in a base functor, as its other errors are', () => {
+    assert.strictEqual(
+      reasonOf('// @derive BaseFunctor\nexport type Foo = { deep: { x: { a: Foo } | { b: Foo } } }'),
+      `In the base functor of Foo, field "deep.x": ${untagged}\n    at /Foo.ts:2:32`
+    )
+  })
+})
+
 describe('errors', () => {
   const project = new Project({ useInMemoryFileSystem: true, compilerOptions: { strict: true } })
   const errorsOf = (source: string): ReadonlyArray<DeriveError> => {

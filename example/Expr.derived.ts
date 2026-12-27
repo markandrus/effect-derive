@@ -174,7 +174,7 @@ export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF(self, child => cataExpr(child, alg)))
+  return alg(mapExprF(self, (child: Expr<Ann>) => cataExpr(child, alg)))
 }
 
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {

@@ -143,7 +143,7 @@ export function traverseTermF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTerm<B>(self: Term, alg: (layer: TermF<B>) => B): B {
-  return alg(mapTermF(self, child => cataTerm(child, alg)))
+  return alg(mapTermF(self, (child: Term) => cataTerm(child, alg)))
 }
 
 export function anaTerm<S>(seed: S, coalg: (seed: S) => TermF<S>): Term {

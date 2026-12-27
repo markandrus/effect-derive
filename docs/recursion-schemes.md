@@ -13,7 +13,9 @@ Base functors
 
 `// @derive BaseFunctor` declares the base functor of a recursive type: the
 same type with every recursive occurrence replaced by a new type parameter.
-Recursive and Corecursive add what connects the two.
+Recursive and Corecursive add what connects the two. A type that does not
+refer to itself has a base functor too, one that does not use its new
+parameter, and its `cata` applies the algebra once.
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -37,7 +39,7 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF(self, child => cataExpr(child, alg)))
+  return alg(mapExprF(self, (child: Expr<Ann>) => cataExpr(child, alg)))
 }
 
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {

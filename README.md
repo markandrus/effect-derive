@@ -272,7 +272,7 @@ export type Shape<A> = { radius: A } | { width: A; height: A }
 ```
 
 ```
-effect-derive: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
+effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
     at src/Shape.ts:2:24
 ```
 

@@ -147,7 +147,7 @@ export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataChain<A, B>(self: Chain<A>, alg: (layer: ChainF<A, B>) => B): B {
-  return alg(mapChainF(self, child => cataChain(child, alg)))
+  return alg(mapChainF(self, (child: Chain<A>) => cataChain(child, alg)))
 }
 
 export function anaChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Chain<A> {

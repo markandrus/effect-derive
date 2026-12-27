@@ -140,6 +140,31 @@ export type Foo<A> = { type: Empty } | { type: 'one' | 'some'; value: A }`)!
     )
   })
 
+  test('undefined is a value of a tag like any literal, and what an optional tag is when it is absent', () => {
+    for (const last of ['kind: undefined', 'kind?: undefined', "kind?: 'c' | 'd'"]) {
+      const out = derive(
+        `// @derive Covariant\nexport type Foo<A> = { kind: 'a'; a: A } | { kind: 'b' } | { ${last}; c: A }`
+      )!
+      assert.match(
+        out,
+        /switch \(self\.kind\) \{\n {4}case "a":\n {6}return \{ \.\.\.self, a: f\(self\.a\) \}\n {4}case "b":\n {6}return self\n(?: {4}case "[cd]":\n)* {4}case undefined:\n {6}return \{ \.\.\.self, c: f\(self\.c\) \}\n {2}\}/
+      )
+    }
+  })
+
+  test('a tag that is absent or undefined in two members, or declared in only one, does not tell them apart', () => {
+    for (const members of [
+      "{ kind?: 'a'; a: A } | { kind?: 'b'; b: A }",
+      "{ kind: 'a' | undefined; a: A } | { kind?: 'b'; b: A }",
+      "{ kind: 'a'; a: A } | { b: A }"
+    ]) {
+      assert.throws(
+        () => derive(`// @derive Covariant\nexport type Foo<A> = ${members}`),
+        /they share no literal-typed property with distinct values/
+      )
+    }
+  })
+
   test('a property that is null or undefined in all members but one tells them apart, the other one last', () => {
     const out = derive(`\
 // @derive Covariant
@@ -268,12 +293,35 @@ describe('a fold and an unfold as plain functions', () => {
     const out = derive(source('Recursive, Corecursive'))!
     assert.match(
       out,
-      /export function cataNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF\(self, child => cataNat\(child, alg\)\)\)\n\}/
+      /export function cataNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF\(self, \(child: Nat\) => cataNat\(child, alg\)\)\)\n\}/
     )
     assert.match(
       out,
       /export function anaNat<S>\(seed: S, coalg: \(seed: S\) => NatF<S>\): Nat \{\n {2}return mapNatF\(coalg\(seed\), next => anaNat\(next, coalg\)\)\n\}/
     )
+  })
+
+  test('of a type that is not recursive take a base functor that does not use its parameter', () => {
+    for (const [name, type] of [
+      ['Flat', "{ typ: 'A' } | { typ: 'B' }"],
+      ['Refs', 'Leaf | { leaves: Leaf[] }'],
+      ['Gen<T>', "{ typ: 'A'; t: T } | { typ: 'B' }"]
+    ]) {
+      const out = derive(
+        `export type Leaf = { n: number }\n// @derive BaseFunctor, Recursive, Corecursive\nexport type ${name} = ${type}`
+      )!
+      const [stem, self, params] = name === 'Gen<T>' ? ['Gen', 'Gen<T>', 'T, '] : [name, name, '']
+      assert.ok(out.includes(`export type ${stem}F<${params}X> = ${type}\n`))
+      // The parameter of the callback has its type: it cannot be inferred from a base functor that has no child.
+      assert.ok(
+        out.includes(
+          `export function cata${stem}<${params}B>(self: ${self}, alg: (layer: ${stem}F<${params}B>) => B): B {\n` +
+            `  return alg(map${stem}F(self, (child: ${self}) => cata${stem}(child, alg)))\n}`
+        )
+      )
+      assert.ok(out.includes(`  return map${stem}F(coalg(seed), next => ana${stem}(next, coalg))\n`))
+      assert.match(out, new RegExp(`export function map${stem}F<${params}X, B>\\(.*\\{\\n {2}return self\\n\\}`))
+    }
   })
 
   test('each only with its class', () => {

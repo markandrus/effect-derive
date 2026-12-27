@@ -198,7 +198,8 @@ are about what a value is, not about where the hole is.
 
 A base functor is not a different analysis. `Emitter.baseFunctor` rewrites
 the type's source text, with the recursive references replaced by a new type
-parameter, into a scratch source file and derives over that parameter there.
+parameter and without its comments (`rewrite`, which every piece of type
+text in the output goes through), into a scratch source file and derives over that parameter there.
 Types that the recursion goes through are rewritten into the same file, as
 copies. Foldable and Traversable are tried in a scratch emitter and dropped
 when the shape does not allow them. Errors raised in the scratch file are
