@@ -38,13 +38,13 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
 
 export function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B { /* ... */ }
 
-export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: () => B) => B): B { /* ... */ }
+export function reduceRightLazyList<A, B>(self: List<A>, b: () => B, f: (b: () => B, a: A) => B): B { /* ... */ }
 
 export function traverseList<F extends TypeLambda>(F: Applicative<F>) { /* ... */ }
 
 export const ListInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
-  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, foldRightList),
+  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList, reduceRightLazyList),
   Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList)
 }
 ```
@@ -76,14 +76,14 @@ one, as in Haskell, unless the directive says otherwise.
 | `@derive`                 | You get               | What it does                                                    | In Haskell                                    |
 |:------------------------- |:--------------------- |:--------------------------------------------------------------- |:--------------------------------------------- |
 | Covariant, or Functor     | `map`                 | Changes every `A` inside into a `B`, and keeps the shape.       | [Functor][h_functor]                          |
-| Foldable                  | `reduce`, `foldRight` | Combines every `A` inside into one value.                       | [Foldable][h_foldable]                        |
+| Foldable                  | `reduce`, `reduceRightLazy` | Combines every `A` inside into one value.                | [Foldable][h_foldable]: `foldl'`, `foldr`     |
 | Traversable               | `traverse`            | Runs a function with an effect, such as an async one, on every `A`, and collects the results in the same shape. | [Traversable][h_traversable] |
 | Contravariant             | `contramap`           | For a type that takes `A`s in: makes it take `B`s, given a function from `B` to `A`. | [Contravariant][h_contravariant] |
 | Invariant                 | `imap`                | For a type that both takes `A`s and gives them: changes `A`, given a function each way. | [Invariant][h_invariant] |
 | Bicovariant, or Bifunctor | `bimap`               | Maps two type parameters at once.                               | [Bifunctor][h_bifunctor]                      |
 | Profunctor                | `dimap`               | For a type that takes one parameter in and gives the other out: adapts both ends. | [Profunctor][h_profunctor]  |
 | BaseFunctor               | `ListF`, `mapListF`   | Declares one layer of a recursive type, with a type parameter where the children were. | [`makeBaseFunctor`][recursion_schemes] |
-| Recursive, Corecursive    | `foldList`, `unfoldList` | Folds a recursive value one layer at a time, and builds one from a seed. | [recursion-schemes][recursion_schemes] |
+| Recursive, Corecursive    | `cataList`, `anaList` | Folds a recursive value one layer at a time, and builds one from a seed. | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 Scala's Cats has the same classes under the same names, except that
 Traversable is Traverse there. [docs/classes.md](docs/classes.md) describes
@@ -95,18 +95,19 @@ A short tour
 ### Mapping, folding and traversing
 
 For a type List, a generated file exports `mapList`, `reduceList`,
-`foldRightList` and `traverseList`, whichever you derived. They take the
+`reduceRightLazyList` and `traverseList`, whichever you derived. They take the
 value first. It also exports ListInstances, an object with a member for each
 class, whose methods are the same functions; they can be called without the
 value too, to get a function that waits for it:
 `ListInstances.Covariant.map(f)(xs)`.
 
-`reduce` folds from the left and visits every element. `foldRight` hands its
-function an element and a function `rest` that folds what follows, so a fold
-can stop early:
+`reduce` folds from the left and visits every element. `reduceRightLazy` is
+the lazy fold from the right, Haskell's `foldr` and Cats' `foldRight`, with
+the accumulator first as in `reduce`. It hands its function a function `rest`
+that folds what follows, and an element, so a fold can stop early:
 
 ```ts
-const firstNegative = foldRightList(xs, () => undefined, (n, rest) => (n < 0 ? n : rest()))
+const firstNegative = reduceRightLazyList(xs, () => undefined, (rest, n) => (n < 0 ? n : rest()))
 ```
 
 `traverse` takes an Applicative, which says what the effect is, and returns
@@ -190,15 +191,15 @@ export type Expr<Ann> =
 ```
 
 The second directive declares `ExprF<Ann, X>`, which is Expr with `X` in
-place of every `Expr<Ann>`, and the functions `foldExpr` and `unfoldExpr`.
-Annotate the result of the function you pass to `foldExpr`, and the rest is
+place of every `Expr<Ann>`, and the functions `cataExpr` and `anaExpr`.
+Annotate the result of the function you pass to `cataExpr`, and the rest is
 inferred:
 
 ```ts
 type Env = Readonly<Record<string, number>>
 
 const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
-  foldExpr(expr, (layer): ((env: Env) => number) => env => {
+  cataExpr(expr, (layer): ((env: Env) => number) => env => {
     switch (layer.type) {
       case 'Lit':
         return layer.value
@@ -214,8 +215,10 @@ const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
   })
 ```
 
-`foldExpr` is a catamorphism and `unfoldExpr` an anamorphism. The runtime
-has the other schemes (`para`, `histo`, `apo`, `futu`, `hylo`, and `cataM`
+`cataExpr` is the catamorphism of Expr, a fold over the layers of its base
+functor ExprF, and `anaExpr` is the anamorphism, the unfold. They are named
+after `cata` and `ana` in the runtime, as in Haskell's recursion-schemes. The
+runtime has the other schemes (`para`, `histo`, `apo`, `futu`, `hylo`, and `cataM`
 and `anaM` for folds with effects), and Free and Cofree. See
 [docs/recursion-schemes.md](docs/recursion-schemes.md), which also covers
 mutually recursive types and lazy, infinite structures.
@@ -325,6 +328,8 @@ Options:
                              parameter where it cannot be told from the rest of a union at runtime ("A | null",
                              "a?: A", "A | string"). The derived map then breaks the composition law
   --check                    Do not write; exit with status 1 if any output is missing, stale or left over
+  --header <line>            A line to put under the first line of every output, as given; may be repeated.
+                             For comments that switch your linter or formatter off for the file
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
@@ -366,23 +371,25 @@ directive. Give the tool the same files every time, because what it writes
 for one file can depend on the others
 (see [A field of another of your types](docs/types.md#a-field-of-another-of-your-types)).
 
-**Keep linters and formatters away from them.** Every output starts with
+**Keep linters and formatters away from them.** `--check` compares byte for
+byte, so a formatter that rewrites a generated file makes it stale. Either
+ignore `*.derived.ts` in the tool's own configuration (`.prettierignore`,
+`files.includes` in `biome.json`, `ignores` in `eslint.config.js`), or have
+the comments that switch it off written into every file with `--header`,
+which may be given more than once:
+
+```sh
+effect-derive --header '/* eslint-disable */' 'src/**/*.ts'
+```
 
 ```ts
 // @generated by effect-derive from ./List.ts. Do not edit.
 /* eslint-disable */
-// biome-ignore-all lint: generated file
-// biome-ignore-all format: generated file
-// biome-ignore-all assist: generated file
 ```
 
-ESLint skips the file because of the second line. Biome 2 skips it because
-of the other three: one each for its linter, its formatter and its import
-sorting. Other formatters have to be told: add `*.derived.ts` to
-`.prettierignore`. Biome 1 does not know these comments and reports them, so
-there, add `*.derived.ts` to the ignored files in `biome.json`. `--check`
-compares byte for byte, so a formatter that rewrites a generated file makes
-it stale.
+The lines are written as given, under the first one. For Biome 2 the lines
+are `// biome-ignore-all lint: generated`, and the same with `format` and
+`assist`. Give the same `--header` lines to `--check`.
 
 Limitations
 -----------

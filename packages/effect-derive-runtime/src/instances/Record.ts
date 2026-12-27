@@ -34,8 +34,8 @@ const reduce = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B,
   return b
 }
 
-const foldRight = <K extends PropertyKey, A, B>(self: Record<K, A>, b: () => B, f: (a: A, rest: () => B) => B): B =>
-  ArrayFoldable.foldRight(keys(self), b, (k, rest) => f(self[k], rest))
+const reduceRightLazy = <K extends PropertyKey, A, B>(self: Record<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
+  ArrayFoldable.reduceRightLazy(keys(self), b, (rest, k) => f(rest, self[k]))
 
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
@@ -57,7 +57,7 @@ const traverse =
 
 // One instance serves every key type: the functions above never look at it.
 const covariant = makeCovariant<RecordTypeLambda<PropertyKey>>(map)
-const foldable = makeFoldable<RecordTypeLambda<PropertyKey>>(reduce, foldRight)
+const foldable = makeFoldable<RecordTypeLambda<PropertyKey>>(reduce, reduceRightLazy)
 const traversable = makeTraversable<RecordTypeLambda<PropertyKey>>(traverse)
 
 export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<RecordTypeLambda<K>> =>

@@ -262,16 +262,16 @@ describe('classes over two type parameters', () => {
   })
 })
 
-describe('foldRight', () => {
+describe('reduceRightLazy', () => {
   test('nests the folds of a few fields, each given the fold of those after it', () => {
     const out = derive(
       "// @derive Foldable\nexport type Foo<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: Foo<A> }"
     )!
     assert.match(
       out,
-      /export function foldRightFoo<A, B>\(self: Foo<A>, b: \(\) => B, f: \(a: A, rest: \(\) => B\) => B\): B \{\n {2}switch \(self\.type\) \{\n {4}case "Nil":\n {6}return b\(\)\n {4}case "Cons":\n {6}return f\(self\.head, \(\) => foldRightFoo\(self\.tail, b, f\)\)/
+      /export function reduceRightLazyFoo<A, B>\(self: Foo<A>, b: \(\) => B, f: \(b: \(\) => B, a: A\) => B\): B \{\n {2}switch \(self\.type\) \{\n {4}case "Nil":\n {6}return b\(\)\n {4}case "Cons":\n {6}return f\(\(\) => reduceRightLazyFoo\(self\.tail, b, f\), self\.head\)/
     )
-    assert.match(out, /Foldable: \/\*#__PURE__\*\/ makeFoldable<FooTypeLambda>\(reduceFoo, foldRightFoo\)/)
+    assert.match(out, /Foldable: \/\*#__PURE__\*\/ makeFoldable<FooTypeLambda>\(reduceFoo, reduceRightLazyFoo\)/)
   })
 
   test('names them, last first, where there are many or one of them needs what follows it twice', () => {
@@ -280,16 +280,19 @@ describe('foldRight', () => {
     )!
     assert.match(
       out,
-      /case "a": \{\n {6}const rest1 = \(\) => f\(self\.c\(\), b\)\n {6}const rest3 = \(\) => \(self\.next === undefined \? rest1\(\) : foldRightFoo\(self\.next, rest1, f\)\)\n {6}return f\(self\.a, rest3\)\n {4}\}/
+      /case "a": \{\n {6}const rest1 = \(\) => f\(b, self\.c\(\)\)\n {6}const rest3 = \(\) => \(self\.next === undefined \? rest1\(\) : reduceRightLazyFoo\(self\.next, rest1, f\)\)\n {6}return f\(rest3, self\.a\)\n {4}\}/
     )
-    assert.match(out, /case "b":\n {6}return f\(self\.x\[0\], \(\) => ArrayFoldable\.foldRight\(self\.x\[2\], b, f\)\)/)
+    assert.match(
+      out,
+      /case "b":\n {6}return f\(\(\) => ArrayFoldable\.reduceRightLazy\(self\.x\[2\], b, f\), self\.x\[0\]\)/
+    )
   })
 
-  test('goes through the foldRight of other types, and calls a function without parameters when it gets there', () => {
+  test('goes through the reduceRightLazy of other types, and calls a function without parameters when it gets there', () => {
     const out = derive('// @derive Foldable\nexport type Foo<A> = { head: A; tail: () => Foo<A>[] | null }')!
     assert.match(
       flat(out),
-      /return f\(self\.head, \(\) => \(r1 => \(r1 === null \? b\(\) : ArrayFoldable\.foldRight\(r1, b, \(x2, rest3\) => foldRightFoo\(x2, rest3, f\)\)\)\)\(self\.tail\(\)\)\)/
+      /return f\(\(\) => \(r1 => \(r1 === null \? b\(\) : ArrayFoldable\.reduceRightLazy\(r1, b, \(rest2, x3\) => reduceRightLazyFoo\(x3, rest2, f\)\)\)\)\(self\.tail\(\)\), self\.head\)/
     )
   })
 })

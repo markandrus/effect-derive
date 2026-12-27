@@ -96,11 +96,11 @@ of its parameters, for which there is a class only when it produces both
 
 ## Iterators
 
-`toIterable` in `typeclass/Foldable` is built on `foldRight`, which allocates
-a function for each element. A derived generator, `function* iterate(self)`,
+`toIterable` in `typeclass/Foldable` is built on `reduceRightLazy`, which
+allocates a function for each element. A derived generator, `function* iterate(self)`,
 would not, but nested `yield*` is slow for deep trees, and it would be one
-more function for every type. Not built; `foldRight` covers stopping early
-and infinite structures.
+more function for every type. Not built; `reduceRightLazy` covers stopping
+early and infinite structures.
 
 ## Deriving Applicative and Monad
 
@@ -143,7 +143,7 @@ record:
 
     type EvenOddResults = { Even: number; Odd: string }
 
-    foldFamily<EvenOddResults>({
+    cataFamily<EvenOddResults>({
       Even: layer => ...,   // sees Odd positions as string, returns number
       Odd: layer => ...     // sees Even positions as number, returns string
     })

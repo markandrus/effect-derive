@@ -30,8 +30,8 @@ const reduce = <K, A, B>(self: ReadonlyMap<K, A>, b: B, f: (b: B, a: A) => B): B
 }
 
 // The values are copied first: an iterator can be stepped once, and `rest` may be called any number of times.
-const foldRight = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (a: A, rest: () => B) => B): B =>
-  ArrayFoldable.foldRight([...self.values()], b, f)
+const reduceRightLazy = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
+  ArrayFoldable.reduceRightLazy([...self.values()], b, f)
 
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
@@ -42,7 +42,7 @@ const traverse =
 
 // One instance serves every key type, and the readonly type as well: the functions above never look at either.
 const covariant = makeCovariant<MapTypeLambda>(map)
-const foldable = makeFoldable<MapTypeLambda>(reduce, foldRight)
+const foldable = makeFoldable<MapTypeLambda>(reduce, reduceRightLazy)
 const traversable = makeTraversable<MapTypeLambda>(traverse)
 
 export const MapCovariant = <K>(): Covariant<MapTypeLambda<K>> => covariant as unknown as Covariant<MapTypeLambda<K>>

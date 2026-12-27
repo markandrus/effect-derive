@@ -13,7 +13,7 @@ export const OptionCovariant: Covariant<O.OptionTypeLambda> = makeCovariant<O.Op
 
 export const OptionFoldable: Foldable<O.OptionTypeLambda> = makeFoldable<O.OptionTypeLambda>(
   (self, b, f) => (O.isSome(self) ? f(b, self.value) : b),
-  (self, b, f) => (O.isSome(self) ? f(self.value, b) : b())
+  (self, b, f) => (O.isSome(self) ? f(b, self.value) : b())
 )
 
 export const OptionTraversable: Traversable<O.OptionTypeLambda> = makeTraversable<O.OptionTypeLambda>(

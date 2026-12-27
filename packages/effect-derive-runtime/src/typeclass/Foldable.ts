@@ -9,33 +9,34 @@ export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B): B
   }
   /**
-   * A right fold that is lazy in what follows, as Haskell's `foldr`: `f` gets an element and a function that folds
-   * the rest, and nothing of the rest is looked at unless `f` calls it. `b` is called at the end. So a fold can stop
-   * early, and can work on a structure without an end. An `f` that always calls `rest` recurses as deep as the
-   * structure is long; use `reduce` for that.
+   * A right fold that is lazy in what follows: Haskell's `foldr` and Cats' `foldRight`, with the accumulator first
+   * as in `reduce` and in JavaScript's `reduceRight`. `f` gets a function that folds the rest, and an element;
+   * nothing of the rest is looked at unless `f` calls that function. The `b` given at the start is called at the
+   * end. So a fold can stop early, and can work on a structure without an end. An `f` that always calls its `b`
+   * recurses as deep as the structure is long; use `reduce` for that.
    */
-  readonly foldRight: {
-    <A, B>(b: () => B, f: (a: A, rest: () => B) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
-    <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (a: A, rest: () => B) => B): B
+  readonly reduceRightLazy: {
+    <A, B>(b: () => B, f: (b: () => B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
+    <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B
   }
 }
 
 /**
- * Build a {@link Foldable} from a data-first `reduce`, and a `foldRight` where there is one. Without, `foldRight`
- * first collects every element with `reduce`, so it is lazy in name only.
+ * Build a {@link Foldable} from a data-first `reduce`, and a `reduceRightLazy` where there is one. Without,
+ * `reduceRightLazy` first collects every element with `reduce`, so it is lazy in name only.
  */
 export const make = <F extends TypeLambda>(
   reduce: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B) => B,
-  foldRight?: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (a: A, rest: () => B) => B) => B
+  reduceRightLazy?: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B) => B
 ): Foldable<F> => {
   const F: Foldable<F> = {
     reduce: dual(3, reduce),
-    foldRight: dual(
+    reduceRightLazy: dual(
       3,
-      foldRight ??
-        (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (a: A, rest: () => B) => B): B => {
+      reduceRightLazy ??
+        (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B => {
           const as = toArray(F)(self)
-          const from = (i: number): B => (i < as.length ? f(as[i], () => from(i + 1)) : b())
+          const from = (i: number): B => (i < as.length ? f(() => from(i + 1), as[i]) : b())
           return from(0)
         })
     )
@@ -43,12 +44,32 @@ export const make = <F extends TypeLambda>(
   return F
 }
 
-/** Map every element into a monoid, given as its `empty` value and its `combine`, and combine the results in order. */
-export const foldMap =
+/**
+ * What `combineMap` needs of a monoid: its `empty` value and its `combine`. A `Monoid` of `@effect/typeclass` is
+ * one, and so is any object with these two members.
+ */
+export interface Monoid<M> {
+  readonly empty: M
+  readonly combine: (self: M, that: M) => M
+}
+
+/**
+ * Map every element into a monoid and combine the results in order: Haskell's `foldMap`, under the name it has in
+ * `@effect/typeclass`, and with the same arguments.
+ */
+export const combineMap =
   <F extends TypeLambda>(F: Foldable<F>) =>
-  <M>(empty: M, combine: (x: M, y: M) => M) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, f: (a: A) => M): M =>
-    F.reduce(self, empty, (m, a) => combine(m, f(a)))
+  <M>(
+    M: Monoid<M>
+  ): {
+    <A>(f: (a: A) => M): <R, O, E>(self: Kind<F, R, O, E, A>) => M
+    <R, O, E, A>(self: Kind<F, R, O, E, A>, f: (a: A) => M): M
+  } =>
+    dual(
+      2,
+      <R, O, E, A>(self: Kind<F, R, O, E, A>, f: (a: A) => M): M =>
+        F.reduce(self, M.empty, (m, a) => M.combine(m, f(a)))
+    )
 
 export const toArray =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -58,12 +79,12 @@ export const toArray =
       return as
     })
 
-/** What `foldRight` gives when `f` never calls `rest`: the first element, and a function for the others. */
+/** What `reduceRightLazy` gives when `f` never calls its `b`: the first element, and a function for the others. */
 type Cell<A> = { head: A; tail: () => Cell<A> } | null
 
 /**
  * The elements one at a time, each found only when it is asked for, so a loop over it may stop early and the
- * structure may be without an end. The loop calls `rest` itself, from the top of the stack: going from one element
+ * structure may be without an end. The loop calls that function itself, from the top of the stack: going from one element
  * to the next takes stack in proportion to how deeply the structure is nested there, not to how many elements came
  * before.
  */
@@ -72,10 +93,10 @@ export const toIterable =
   <R, O, E, A>(self: Kind<F, R, O, E, A>): Iterable<A> => ({
     *[Symbol.iterator]() {
       const first = (): Cell<A> =>
-        F.foldRight(
+        F.reduceRightLazy(
           self,
           (): Cell<A> => null,
-          (head: A, tail) => ({ head, tail })
+          (tail, head: A) => ({ head, tail })
         )
       for (let cell = first(); cell !== null; cell = cell.tail()) yield cell.head
     }

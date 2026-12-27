@@ -83,7 +83,7 @@ A source file goes through these steps, each a file in
    functors and the `fold` and `unfold` of a type.
 5. `print.ts` writes the body of each function from a Shape, as plain
    recursive code: `map`, `contramap` and `imap` (one fold, `convert`),
-   `reduce`, `foldRight` and `traverse`.
+   `reduce`, `reduceRightLazy` and `traverse`.
 6. `Out.ts` collects the imports and declarations of one output file,
    checks that no two names clash, and renders the file; `layout.ts` then
    breaks the lines that are longer than 120
@@ -155,8 +155,8 @@ The class decides which functions there are: Covariant has only the one for
 `to`, Contravariant only the one for `from`, Invariant both. Needing the one
 that is absent is the error (`Printer.fn`), reported at the hole, with the
 class that `variance` says the type does have. No polarity is rejected earlier,
-so the error is always about the class asked for. `reduce`, `foldRight` and
-`traverse` have no direction: they reject every Fn that takes parameters.
+so the error is always about the class asked for. `reduce`, `reduceRightLazy`
+and `traverse` have no direction: they reject every Fn that takes parameters.
 
 Bicovariant and Profunctor are not a walk of their own. `bimap` and `dimap`
 call the two functions over one parameter each (`Emitter.instanceOfTwo`), as
@@ -285,7 +285,7 @@ from the syntax:
   files; `shapes.test.ts` the generated text for unions, functions,
   intersections, unlawful positions and families of types;
   `variance.test.ts` function parameters, Contravariant, Invariant, the
-  classes over two parameters and `foldRight`; `types.test.ts`
+  classes over two parameters and `reduceRightLazy`; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
   `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
   input with its message and location; `layout.test.ts` line breaking.
@@ -296,7 +296,7 @@ from the syntax:
   loaded, the `exports` of the runtime, and `dual`.
 - `test/pack.slow.ts`: the packages as published (see above).
 - `test/laws.ts`: `checkLaws`, the functor and traversable laws and the
-  agreement of `map`, `reduce`, `foldRight` and `traverse` on one sample;
+  agreement of `map`, `reduce`, `reduceRightLazy` and `traverse` on one sample;
   `checkLawsOn`, the same as a fast-check property over generated samples and
   functions; identity and composition for `contramap`, `imap`, `bimap` and
   `dimap`; and `checkRecursionLaws`, for `cata`, `ana` and `hylo`.

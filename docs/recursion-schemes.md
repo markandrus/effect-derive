@@ -3,7 +3,7 @@ Recursion schemes
 
 A recursion scheme separates how a recursive structure is walked from what
 is done at each node. You write a function for a single layer, and a scheme
-such as `foldExpr` applies it to the whole structure. This page covers the
+such as `cataExpr` applies it to the whole structure. This page covers the
 classes BaseFunctor, Recursive and Corecursive, the schemes in the runtime,
 mutually recursive types and lazy structures. For the other classes, see
 [classes.md](classes.md).
@@ -36,12 +36,12 @@ export type ExprF<Ann, X> =
   | { type: 'Add'; ann: Ann; args: ReadonlyArray<X> }
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 
-export function foldExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF(self, child => foldExpr(child, alg)))
+export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return alg(mapExprF(self, child => cataExpr(child, alg)))
 }
 
-export function unfoldExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return mapExprF(coalg(seed), next => unfoldExpr(next, coalg))
+export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
+  return mapExprF(coalg(seed), next => anaExpr(next, coalg))
 }
 ```
 
@@ -53,15 +53,17 @@ Folds and unfolds
 -----------------
 
 A fold is one function that handles a single layer, in which the children
-have already been replaced by their results. `foldExpr` comes with Recursive
-and `unfoldExpr` with Corecursive. Annotate the result of the function you
+have already been replaced by their results. `cataExpr` is the catamorphism
+of Expr, which is the name for such a fold over the layers of a base functor,
+and `anaExpr` is the anamorphism, the unfold. `cataExpr` comes with Recursive
+and `anaExpr` with Corecursive. Annotate the result of the function you
 pass, and the rest is inferred:
 
 ```ts
 type Env = Readonly<Record<string, number>>
 
 const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
-  foldExpr(expr, (layer): ((env: Env) => number) => env => {
+  cataExpr(expr, (layer): ((env: Env) => number) => env => {
     switch (layer.type) {
       case 'Lit':
         return layer.value
@@ -83,7 +85,7 @@ layer, with a seed where each child will be.
 The schemes
 -----------
 
-`foldExpr` is `cata` and `unfoldExpr` is `ana`, written out for one type. The
+`cataExpr` is `cata` and `anaExpr` is `ana`, written out for one type. The
 other schemes are functions of the instances:
 
 ```ts
@@ -186,13 +188,13 @@ lazy, and possibly infinite:
 export type Stream<A> = { head: A; tail: () => Stream<A> }
 ```
 
-`mapStream` and `unfoldStream` do no work until a tail is called, so they
+`mapStream` and `anaStream` do no work until a tail is called, so they
 work on an infinite stream, and walking the result does not grow the stack.
-`foldRightStream` calls a tail only when its function asks for the rest.
+`reduceRightLazyStream` calls a tail only when its function asks for the rest.
 `reduce`, `traverse` and a fold with a strict result visit everything and do
 not terminate on one; a fold is lazy when its result is itself a function.
 See [example/Stream.ts](../example/Stream.ts), and
-[Foldable](classes.md#foldable) for `foldRight` and the functions built on
+[Foldable](classes.md#foldable) for `reduceRightLazy` and the functions built on
 it.
 
 What to watch for

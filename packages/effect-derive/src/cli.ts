@@ -17,6 +17,8 @@ Options:
                              parameter where it cannot be told from the rest of a union at runtime ("A | null",
                              "a?: A", "A | string"). The derived map then breaks the composition law
   --check                    Do not write; exit with status 1 if any output is missing, stale or left over
+  --header <line>            A line to put under the first line of every output, as given; may be repeated.
+                             For comments that switch your linter or formatter off for the file
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
@@ -34,6 +36,7 @@ const parse = (args: Array<string>) =>
     options: {
       'allow-unlawful': { type: 'boolean' },
       check: { type: 'boolean' },
+      header: { type: 'string', multiple: true },
       help: { type: 'boolean', short: 'h' },
       'import-extension': { type: 'string' },
       out: { type: 'string' },
@@ -104,6 +107,7 @@ function run(argv: Array<string>): number {
   const results = deriveFiles(files, {
     importExtension: extension === 'none' ? '' : extension,
     allowUnlawful: values['allow-unlawful'],
+    header: values.header,
     out: values.out,
     tsConfigFilePath: values.tsconfig ?? nearestTsconfig(process.cwd())
   })

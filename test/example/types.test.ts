@@ -140,9 +140,9 @@ describe('Map, Set and Promise', () => {
 })
 
 describe('the fold and the unfold of a type as plain functions', () => {
-  const { foldList, unfoldList, foldExpr, ListInstances } = derived
+  const { cataList, anaList, cataExpr, ListInstances } = derived
   const countdown = (n: number): List<number> =>
-    unfoldList(
+    anaList(
       n,
       (seed): derived.ListF<number, number> =>
         seed === 0 ? { type: 'Nil' } : { type: 'Cons', head: seed, tail: seed - 1 }
@@ -152,7 +152,7 @@ describe('the fold and the unfold of a type as plain functions', () => {
     const xs = countdown(3)
     assert.deepStrictEqual(toArray(ListInstances.Foldable)(xs), [3, 2, 1])
     // The element type comes from the list and the result type from the annotation: no type arguments.
-    const sum = foldList(xs, (layer): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))
+    const sum = cataList(xs, (layer): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))
     assert.strictEqual(sum, 6)
     assert.strictEqual(
       cata(ListInstances.Recursive<number>())<number>(layer => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))(
@@ -163,7 +163,7 @@ describe('the fold and the unfold of a type as plain functions', () => {
   })
 
   test('fold of a tree whose children are in arrays', () => {
-    const depth = foldExpr(
+    const depth = cataExpr(
       { type: 'Add', ann: null, args: [{ type: 'Lit', ann: null, value: 1 }, { type: 'Neg', ann: null, arg: { type: 'Lit', ann: null, value: 2 } }] }, // biome-ignore format: one tree
       (layer): number => {
         switch (layer.type) {

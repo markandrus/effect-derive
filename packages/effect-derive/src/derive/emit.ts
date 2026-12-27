@@ -863,19 +863,19 @@ export class Emitter {
     if (wants.recursive) {
       declare('Recursive', 'project')
       const B = fresh('B', [...params, ...used])
-      this.out.declare(`fold${typeName}`, 'value')
+      this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
-        `export function fold${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${layer(B)}) => ${B}): ${B} {\n` +
-          `  return alg(${mapF}(self, child => fold${typeName}(child, alg)))\n}`
+        `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${layer(B)}) => ${B}): ${B} {\n` +
+          `  return alg(${mapF}(self, child => cata${typeName}(child, alg)))\n}`
       )
     }
     if (wants.corecursive) {
       declare('Corecursive', 'embed')
       const S = fresh('S', [...params, ...used])
-      this.out.declare(`unfold${typeName}`, 'value')
+      this.out.declare(`ana${typeName}`, 'value')
       this.out.chunks.push(
-        `export function unfold${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${layer(S)}): ${self} {\n` +
-          `  return ${mapF}(coalg(seed), next => unfold${typeName}(next, coalg))\n}`
+        `export function ana${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${layer(S)}): ${self} {\n` +
+          `  return ${mapF}(coalg(seed), next => ana${typeName}(next, coalg))\n}`
       )
     }
   }

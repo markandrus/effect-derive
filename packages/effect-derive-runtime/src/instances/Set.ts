@@ -17,8 +17,8 @@ const reduce = <A, B>(self: ReadonlySet<A>, b: B, f: (b: B, a: A) => B): B => {
 }
 
 // The elements are copied first: an iterator can be stepped once, and `rest` may be called any number of times.
-const foldRight = <A, B>(self: ReadonlySet<A>, b: () => B, f: (a: A, rest: () => B) => B): B =>
-  ArrayFoldable.foldRight([...self], b, f)
+const reduceRightLazy = <A, B>(self: ReadonlySet<A>, b: () => B, f: (b: () => B, a: A) => B): B =>
+  ArrayFoldable.reduceRightLazy([...self], b, f)
 
 /**
  * A Set folds in the order its elements were added. There is no Covariant: a Set merges equal elements, and a
@@ -26,9 +26,9 @@ const foldRight = <A, B>(self: ReadonlySet<A>, b: () => B, f: (a: A, rest: () =>
  * the same value and `g = x => ({ x })`, mapping with `f` and then `g` leaves one element where mapping once with
  * their composition leaves two, which breaks the composition law. Traversable needs Covariant.
  */
-export const SetFoldable: Foldable<SetTypeLambda> = makeFoldable<SetTypeLambda>(reduce, foldRight)
+export const SetFoldable: Foldable<SetTypeLambda> = makeFoldable<SetTypeLambda>(reduce, reduceRightLazy)
 
 export const ReadonlySetFoldable: Foldable<ReadonlySetTypeLambda> = makeFoldable<ReadonlySetTypeLambda>(
   reduce,
-  foldRight
+  reduceRightLazy
 )

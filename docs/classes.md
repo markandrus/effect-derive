@@ -13,18 +13,18 @@ for BaseFunctor, Recursive and Corecursive, see
 | Invariant                      | `imap`                | [Invariant][h_invariant]                 |
 | Bicovariant, or Bifunctor      | `bimap`               | [Bifunctor][h_bifunctor]                 |
 | Profunctor                     | `dimap`               | [Profunctor][h_profunctor]               |
-| Foldable                       | `reduce`, `foldRight` | [Foldable][h_foldable]                   |
+| Foldable                       | `reduce`, `reduceRightLazy` | [Foldable][h_foldable]: `foldl'`, `foldr` |
 | Traversable                    | `traverse`            | [Traversable][h_traversable]             |
 | BaseFunctor                    | the type `ListF`      | [`makeBaseFunctor`][recursion_schemes]   |
-| Recursive, Corecursive         | `foldList`, `unfoldList` | [recursion-schemes][recursion_schemes] |
+| Recursive, Corecursive         | `cataList`, `anaList` | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 What a generated file exports
 -----------------------------
 
 A generated file exports, for a type List:
 
-- `mapList`, `reduceList`, `foldRightList` and `traverseList`, whichever you
-  derived. They take the value first. `traverseList` takes an Applicative and
+- `mapList`, `reduceList`, `reduceRightLazyList` and `traverseList`, whichever
+  you derived. They take the value first. `traverseList` takes an Applicative and
   returns the function: `traverseList(OptionApplicative)(xs, f)`.
 - ListInstances, an object with a member for each class. Its methods are the
   same functions, and can also be called without the value, to get a
@@ -104,17 +104,19 @@ Foldable
 --------
 
 Foldable has two folds. `reduce` is the strict one from the left: it visits
-every element. `foldRight` is Haskell's `foldr`: the function gets an element
-and a function `rest` that folds what follows, and nothing that follows is
-looked at unless it calls `rest`.
+every element. `reduceRightLazy` is the lazy one from the right: Haskell's
+`foldr` and Cats' `foldRight`, with the accumulator first, as in `reduce` and
+in JavaScript's `reduceRight`. The function gets a function `rest` that folds
+what follows, and an element, and nothing that follows is looked at unless it
+calls `rest`.
 
 ```ts
-export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: () => B) => B): B {
+export function reduceRightLazyList<A, B>(self: List<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   switch (self.type) {
     case "Nil":
       return b()
     case "Cons":
-      return f(self.head, () => foldRightList(self.tail, b, f))
+      return f(() => reduceRightLazyList(self.tail, b, f), self.head)
   }
 }
 ```
@@ -122,22 +124,25 @@ export function foldRightList<A, B>(self: List<A>, b: () => B, f: (a: A, rest: (
 So a fold can stop early, and can work on a structure that has no end. An
 `f` that calls `rest` before it returns recurses on the call stack, once for
 each element, as in Haskell; use `reduce` to fold everything.
-`typeclass/Foldable` has functions built on `foldRight` that do not:
+`typeclass/Foldable` has functions built on `reduceRightLazy` that do not:
 `toIterable`, for a `for` loop that may `break`, and `find`, `some`, `every`
 and `head`. They go from one element to the next without growing the stack,
 so they work on a long List, where `reduceList` overflows, and on an infinite
-Stream. It also has `toArray` and `foldMap`, which use `reduce`.
+Stream. It also has `toArray` and `combineMap`, which use `reduce`.
+`combineMap` is Haskell's `foldMap` under the name it has in
+`@effect/typeclass`: `combineMap(F)(M)(self, f)` maps every element into the
+monoid `M`, an object with `empty` and `combine`, and combines the results.
 
 ```ts
 import { find, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 
-const firstNegative = foldRightList(xs, () => undefined, (n, rest) => (n < 0 ? n : rest()))
+const firstNegative = reduceRightLazyList(xs, () => undefined, (rest, n) => (n < 0 ? n : rest()))
 find(ListInstances.Foldable)(xs, n => n < 0) // the same
 for (const n of toIterable(StreamInstances.Foldable)(naturals)) if (n > 10) break
 ```
 
-`reduce` and `foldRight` visit the same elements in the same order, which is
-the order `traverse` visits them in.
+`reduce` and `reduceRightLazy` visit the same elements in the same order,
+which is the order `traverse` visits them in.
 [Lazy structures](recursion-schemes.md#lazy-structures) has the Stream type
 used above.
 
@@ -332,8 +337,8 @@ one class per line. A relative module is resolved from the annotated file.
 The class is one of Covariant, Contravariant, Invariant, Foldable and
 Traversable. The export may be a dotted path into an exported object, such as
 `"./List.derived.ts#ListInstances.Covariant"`, and must have the class's
-methods; `make` in `typeclass/Foldable` gives a Foldable its `foldRight` when
-it is given `reduce` alone. An `@instance` directive applies to
+methods; `make` in `typeclass/Foldable` gives a Foldable its
+`reduceRightLazy` when it is given `reduce` alone. An `@instance` directive applies to
 every derivation in its file, and takes precedence over everything else the
 tool would use for that type. [example/Box.ts](../example/Box.ts) has such
 instances written out.

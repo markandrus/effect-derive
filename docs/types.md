@@ -206,7 +206,7 @@ export type Expr<A> =
 the first line derives without complaint: an `Expr<A>` is never `undefined`,
 so `else?: Expr<A>` is a lawful position. The base functor of the second
 line needs the directive: in `ExprF<A, X>` the child is `else?: X`, and `X`
-can be anything. In a fold, `X` is the result type, so a `foldExpr` to
+can be anything. In a fold, `X` is the result type, so a `cataExpr` to
 `number` is fine, while one whose algebra can return `undefined` will see a
 missing `else` where a child returned it.
 
@@ -295,7 +295,7 @@ write by hand as well.
   List of somewhere between 4,500 and 8,800 elements, and on an Expr nested
   between 2,800 and 6,600 levels deep. Width does not matter, only depth.
   [ideas.md](ideas.md#stack-safety) records what was tried. The functions
-  built on `foldRight`, such as `find` and `toIterable`, do not grow the
+  built on `reduceRightLazy`, such as `find` and `toIterable`, do not grow the
   stack; see [Foldable](classes.md#foldable).
 - **Spreads.** An object is rebuilt with a spread,
   `{ ...self, head: f(self.head) }`, which keeps the fields a derivation is

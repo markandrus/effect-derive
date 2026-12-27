@@ -1,6 +1,7 @@
 /**
- * An infinite stream. Its tail is a function without parameters, which `map` leaves uncalled, and which `foldRight`
- * calls only when asked for the rest. `reduce` is derived with it and never returns; `traverse` is left out.
+ * An infinite stream. Its tail is a function without parameters, which `map` leaves uncalled, and which
+ * `reduceRightLazy` calls only when asked for the rest. `reduce` is derived with it and never returns; `traverse` is
+ * left out.
  */
 // @derive Covariant, Foldable
 // @derive BaseFunctor, Recursive, Corecursive

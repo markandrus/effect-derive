@@ -22,6 +22,11 @@ export interface Options {
    */
   importExtension?: string
   /**
+   * Lines to put under the first line of every generated file, as given: comments that switch a linter or formatter
+   * off for the file, say. The tool knows nothing about any of them.
+   */
+  header?: ReadonlyArray<string>
+  /**
    * Where the generated file goes. `{dir}` stands for the directory of the source file and `{name}` for its name
    * without the extension. The default is `{dir}/{name}.derived.ts`.
    */
@@ -233,7 +238,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     } finally {
       emitter.dispose(project)
     }
-    if (found.length === 0) return emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()))
+    if (found.length === 0)
+      return emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()), options.header)
   }
 
   // A type that two declarations refer to fails for both of them.

@@ -65,7 +65,7 @@ type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) =
 /**
  * Check the functor laws on a sample, the traversable laws (identity, naturality, composition), and that the
  * derived instances agree with each other: `map` is `traverse` in the identity applicative, `reduce` visits what
- * `traverse` visits, in the same order, and `foldRight` what `reduce` does.
+ * `traverse` visits, in the same order, and `reduceRightLazy` what `reduce` does.
  */
 export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   { Covariant, Foldable, Traversable }: Instances<F>,
@@ -112,12 +112,12 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   if (Foldable != null) {
     const visited = Foldable.reduce(sample, [] as Array<number>, (as, a) => [...as, a])
     // Through `toIterable`, which calls `rest` from a loop: an `f` that calls it itself recurses once for each element.
-    assert.deepStrictEqual([...toIterable(Foldable)(sample)], visited, 'foldRight visits what reduce visits')
-    const first = Foldable.foldRight(
+    assert.deepStrictEqual([...toIterable(Foldable)(sample)], visited, 'reduceRightLazy visits what reduce visits')
+    const first = Foldable.reduceRightLazy(
       (): Array<number> => [],
-      (a: number) => [a]
+      (_rest, a: number) => [a]
     )(sample)
-    assert.deepStrictEqual(first, visited.slice(0, 1), 'data-last foldRight')
+    assert.deepStrictEqual(first, visited.slice(0, 1), 'data-last reduceRightLazy')
   }
 
   if (Foldable != null && Traversable != null) {

@@ -13,7 +13,7 @@ export type Foo<K extends string = 'a', A = number> = { key: K; a: A; next: Foo<
     assert.match(out, /return function go<K extends string, A, B, R, O, E>\(/)
     assert.match(out, /export type FooF<K extends string, A, X> = /)
     assert.match(out, /Recursive: <K extends string, A>\(\): Recursive<Foo<K, A>, FooFTypeLambda, never, K, A> =>/)
-    assert.match(out, /export function foldFoo<K extends string, A, B>\(self: Foo<K, A>, alg: /)
+    assert.match(out, /export function cataFoo<K extends string, A, B>\(self: Foo<K, A>, alg: /)
   })
 
   test('the slot of a TypeLambda is intersected with the constraint, which may be about another parameter', () => {
@@ -268,18 +268,18 @@ describe('a fold and an unfold as plain functions', () => {
     const out = derive(source('Recursive, Corecursive'))!
     assert.match(
       out,
-      /export function foldNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF\(self, child => foldNat\(child, alg\)\)\)\n\}/
+      /export function cataNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF\(self, child => cataNat\(child, alg\)\)\)\n\}/
     )
     assert.match(
       out,
-      /export function unfoldNat<S>\(seed: S, coalg: \(seed: S\) => NatF<S>\): Nat \{\n {2}return mapNatF\(coalg\(seed\), next => unfoldNat\(next, coalg\)\)\n\}/
+      /export function anaNat<S>\(seed: S, coalg: \(seed: S\) => NatF<S>\): Nat \{\n {2}return mapNatF\(coalg\(seed\), next => anaNat\(next, coalg\)\)\n\}/
     )
   })
 
   test('each only with its class', () => {
-    assert.doesNotMatch(derive(source('BaseFunctor'))!, /foldNat|unfoldNat/)
-    assert.doesNotMatch(derive(source('Recursive'))!, /unfoldNat/)
-    assert.doesNotMatch(derive(source('Corecursive'))!, /function foldNat/)
+    assert.doesNotMatch(derive(source('BaseFunctor'))!, /cataNat|anaNat/)
+    assert.doesNotMatch(derive(source('Recursive'))!, /anaNat/)
+    assert.doesNotMatch(derive(source('Corecursive'))!, /function cataNat/)
   })
 })
 

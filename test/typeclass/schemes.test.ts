@@ -4,7 +4,7 @@ import * as Cofree from '@markandrus/effect-derive-runtime/data/Cofree'
 import * as Free from '@markandrus/effect-derive-runtime/data/Free'
 import { ReadonlyArrayFoldable } from '@markandrus/effect-derive-runtime/instances/Array'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { foldMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { combineMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as fc from 'fast-check'
 import { checkRecursionLaws } from '../laws.ts'
@@ -152,22 +152,27 @@ describe('futu', () => {
   })
 })
 
-describe('foldMap', () => {
-  const fold = foldMap(ReadonlyArrayFoldable)
+describe('combineMap', () => {
+  const into = combineMap(ReadonlyArrayFoldable)
+  const text = into({ empty: '', combine: (x: string, y: string) => x + y })
 
   test('combines in order, starting from the empty value', () => {
     assert.strictEqual(
-      fold('', (x: string, y: string) => x + y)([1, 2, 3], n => `<${n}>`),
+      text([1, 2, 3], n => `<${n}>`),
       '<1><2><3>'
     )
     assert.strictEqual(
-      fold(0, (x: number, y: number) => x + y)(['a', 'bcd'], s => s.length),
+      into({ empty: 0, combine: (x: number, y: number) => x + y })(['a', 'bcd'], s => s.length),
       4
     )
     assert.strictEqual(
-      fold(true, (x: boolean, y: boolean) => x && y)([], () => false),
+      into({ empty: true, combine: (x: boolean, y: boolean) => x && y })([], () => false),
       true
     )
+  })
+
+  test('has a data-last form', () => {
+    assert.strictEqual(text((n: number) => `<${n}>`)([1, 2]), '<1><2>')
   })
 })
 

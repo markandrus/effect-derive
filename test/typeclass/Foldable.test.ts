@@ -20,7 +20,8 @@ import type { List } from '../../example/List.ts'
 import type { LazyList, Stream } from '../../example/Stream.ts'
 import * as derived from '../example/derived.ts'
 
-const { ExprInstances, ListInstances, LazyListInstances, RoseTreeInstances, StreamInstances, foldRightList } = derived
+const { ExprInstances, ListInstances, LazyListInstances, RoseTreeInstances, StreamInstances, reduceRightLazyList } =
+  derived
 
 const naturals = (n = 0): Stream<number> => ({ head: n, tail: () => naturals(n + 1) })
 
@@ -33,18 +34,18 @@ function list(length: number): List<number> {
 /** The elements that `f` was given, and how often each `rest` may be called without anything changing. */
 const firstOver =
   <A>(limit: A, seen: Array<A>) =>
-  (a: A, rest: () => A | undefined): A | undefined => {
+  (rest: () => A | undefined, a: A): A | undefined => {
     seen.push(a)
     if (a > limit) return a
     rest()
     return rest()
   }
 
-describe('foldRight', () => {
+describe('reduceRightLazy', () => {
   test('stops where f does not call rest', () => {
     const seen: Array<number> = []
     assert.strictEqual(
-      foldRightList(list(10), () => undefined, firstOver(2, seen)),
+      reduceRightLazyList(list(10), () => undefined, firstOver(2, seen)),
       3
     )
     // Each element up to the first match twice as often as the one before it: `rest` is called twice.
@@ -54,13 +55,16 @@ describe('foldRight', () => {
 
   test('built-in instances: every element in order, any number of times, and none after f stops', () => {
     const cases: Array<[name: string, fold: (seen: Array<number>) => number | undefined]> = [
-      ['Array', seen => ArrayFoldable.foldRight([1, 2, 3, 4], () => undefined, firstOver(2, seen))],
-      ['Record', seen => RecordFoldable().foldRight({ a: 1, b: 2, c: 3, d: 4 }, () => undefined, firstOver(2, seen))],
-      ['Set', seen => SetFoldable.foldRight(new Set([1, 2, 3, 4]), () => undefined, firstOver(2, seen))],
+      ['Array', seen => ArrayFoldable.reduceRightLazy([1, 2, 3, 4], () => undefined, firstOver(2, seen))],
+      [
+        'Record',
+        seen => RecordFoldable().reduceRightLazy({ a: 1, b: 2, c: 3, d: 4 }, () => undefined, firstOver(2, seen))
+      ],
+      ['Set', seen => SetFoldable.reduceRightLazy(new Set([1, 2, 3, 4]), () => undefined, firstOver(2, seen))],
       [
         'Map',
         seen =>
-          MapFoldable<string>().foldRight(
+          MapFoldable<string>().reduceRightLazy(
             new Map(Object.entries({ a: 1, b: 2, c: 3, d: 4 })),
             () => undefined,
             firstOver(2, seen)
@@ -73,18 +77,18 @@ describe('foldRight', () => {
       assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3], name)
     }
     assert.strictEqual(
-      OptionFoldable.foldRight(
+      OptionFoldable.reduceRightLazy(
         Option.some(1),
         () => 0,
-        (a, rest) => a + rest()
+        (rest, a) => rest() + a
       ),
       1
     )
     assert.strictEqual(
-      OptionFoldable.foldRight(
+      OptionFoldable.reduceRightLazy(
         Option.none<number>(),
         () => 0,
-        (a, rest) => a + rest()
+        (rest, a) => rest() + a
       ),
       0
     )
@@ -94,7 +98,7 @@ describe('foldRight', () => {
     const viaReduce = make<ArrayTypeLambda>((self, b, f) => self.reduce((acc, a) => f(acc, a), b))
     const seen: Array<number> = []
     assert.strictEqual(
-      viaReduce.foldRight([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
+      viaReduce.reduceRightLazy([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
       3
     )
     assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3])
@@ -103,10 +107,10 @@ describe('foldRight', () => {
 
   test('works on a structure without an end', () => {
     const firstSquareOver = (n: number): number =>
-      StreamInstances.Foldable.foldRight(
+      StreamInstances.Foldable.reduceRightLazy(
         naturals(),
         () => -1,
-        (a, rest) => (a * a > n ? a * a : rest())
+        (rest, a) => (a * a > n ? a * a : rest())
       )
     assert.strictEqual(firstSquareOver(50), 64)
   })
@@ -223,10 +227,10 @@ describe('toIterable, find, some, every and head', () => {
 
   test('an f that always calls rest recurses as deep as the structure is long', () => {
     const sum = (xs: List<number>): number =>
-      foldRightList(
+      reduceRightLazyList(
         xs,
         () => 0,
-        (n, rest) => n + rest()
+        (rest, n) => rest() + n
       )
     assert.strictEqual(sum(list(100)), 4950)
     assert.throws(() => sum(list(200_000)), RangeError)

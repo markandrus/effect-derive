@@ -85,12 +85,12 @@ export type Tree<A> = { type: 'Leaf'; value: A } | { type: 'Node'; children: Rea
     write(
       'src/main.ts',
       `import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
-import { TreeInstances, foldTree, mapTree, reduceTree } from './Tree.derived.ts'
+import { TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived.ts'
 import type { Tree } from './Tree.ts'
 
 const tree: Tree<number> = { type: 'Node', children: [{ type: 'Leaf', value: 1 }, { type: 'Leaf', value: 2 }] }
 const doubled = await TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2), async n => n + 1)
-const depth = foldTree(tree, (layer): number => (layer.type === 'Leaf' ? 1 : 1 + Math.max(0, ...layer.children)))
+const depth = cataTree(tree, (layer): number => (layer.type === 'Leaf' ? 1 : 1 + Math.max(0, ...layer.children)))
 console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth]))
 `
     )

@@ -8,7 +8,7 @@ export const classOf = {
   contramap: 'Contravariant',
   imap: 'Invariant',
   reduce: 'Foldable',
-  foldRight: 'Foldable',
+  reduceRightLazy: 'Foldable',
   traverse: 'Traversable'
 } as const
 
@@ -151,7 +151,7 @@ function returning(lines: Array<string>, b: string): Array<string> {
 const arrays = ['Array', 'ReadonlyArray']
 
 /**
- * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `foldRight` and
+ * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `reduceRightLazy` and
  * `traverse` as one expression, `reduce` as statements that update an accumulator.
  */
 export class Printer {
@@ -238,10 +238,10 @@ export class Printer {
           '}'
         ].join('\n')
       }
-      case 'foldRight': {
+      case 'reduceRightLazy': {
         const lines = this.root(ctx.d.shape, shape => this.steps(shape))
         return [
-          `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: () => ${B}, f: (a: ${A}, rest: () => ${B}) => ${B}): ${B} {`,
+          `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: () => ${B}, f: (b: () => ${B}, a: ${A}) => ${B}): ${B} {`,
           ...indent(lines),
           '}'
         ].join('\n')
@@ -689,7 +689,7 @@ export class Printer {
     return new Unsupported(`${hole} occurs in ${where}; ${cls} cannot be derived`, shape.node)
   }
 
-  // foldRight ---------------------------------------------------------------------------------------------------------
+  // reduceRightLazy -----------------------------------------------------------------------------------------------
 
   /**
    * `rest` is written out where it is used. One that is not a name, and is used more than once, is given a name
@@ -734,9 +734,9 @@ export class Printer {
   }
 
   /**
-   * The body of `foldRight`, for the type or for one member of its union. An object with a few fields is one nested
-   * expression, `f(x, () => f(y, b))`. With more of them, or where one may be absent and so needs what follows it
-   * twice, the folds get names instead, last field first.
+   * The body of `reduceRightLazy`, for the type or for one member of its union. An object with a few fields is one
+   * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent and so needs what
+   * follows it twice, the folds get names instead, last field first.
    */
   private steps(shape: Shape): Array<string> {
     if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [`return ${this.right(shape, 'self', 'b') ?? 'b()'}`]
@@ -772,7 +772,7 @@ export class Printer {
         return null
 
       case 'Hole':
-        return `f(${x}, ${rest})`
+        return `f(${rest}, ${x})`
 
       case 'Struct':
       case 'Tuple':
@@ -800,11 +800,11 @@ export class Printer {
         })
 
       case 'App': {
-        const fn = this.callee('foldRight', shape.target, shape.node)
+        const fn = this.callee('reduceRightLazy', shape.target, shape.node)
         if (shape.arg.kind === 'Hole') return `${fn}(${x}, ${rest}, f)`
-        const v = this.ctx.local('x')
         const k = this.ctx.local('rest')
-        return `${fn}(${x}, ${rest}, (${v}, ${k}) => ${this.right(shape.arg, v, k) ?? force(k)})`
+        const v = this.ctx.local('x')
+        return `${fn}(${x}, ${rest}, (${k}, ${v}) => ${this.right(shape.arg, v, k) ?? force(k)})`
       }
 
       case 'Fn': {
