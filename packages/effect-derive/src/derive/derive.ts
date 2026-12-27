@@ -7,6 +7,7 @@ import {
   checkDirectives,
   type DeriveTag,
   holeClasses,
+  keyedClasses,
   pairClasses,
   parseDeriveTag,
   parseInstanceTag
@@ -49,10 +50,10 @@ export interface Options {
 interface Resolved {
   tag: DeriveTag
   /**
-   * The type parameter that the tag's classes are over, when it asks for any that are over one. For the classes
-   * over two it is the second, whose instances theirs are kept with.
+   * The type parameters that the tag's classes are over, when it asks for any that are over one, or over several at
+   * once. For the classes over two it is the second, whose instances theirs are kept with.
    */
-  holeIndex: number | undefined
+  holes: Array<number> | undefined
   /** The two type parameters that the tag's Bicovariant and Profunctor are over, when it asks for either. */
   pair: [number, number] | undefined
   /** The exported name of the instances over that hole, without its `Instances` or `TypeLambda` suffix. */
@@ -63,29 +64,37 @@ interface Resolved {
 function resolveTags(decl: Decl): Array<Resolved> {
   const typeParams = decl.getTypeParameters()
   const name = decl.getName()
-  /** The exported name of the instances over each hole. The first hole derived gets the type's own name. */
-  const stems = new Map<number, string>()
+  /** The exported name of the instances over each hole, or holes. The first derived gets the type's own name. */
+  const stems = new Map<string, string>()
 
   return readDirectives(decl, 'derive').map(text => {
     const tag = parseDeriveTag(text, decl)
     const single = tag.classes.filter(cls => holeClasses.includes(cls))
     const double = tag.classes.filter(cls => pairClasses.includes(cls))
     const wanted = [...single, ...double]
-    if (wanted.length === 0) return { tag, holeIndex: undefined, pair: undefined, stem: undefined }
+    if (wanted.length === 0) return { tag, holes: undefined, pair: undefined, stem: undefined }
     const needed = double.length > 0 ? 2 : 1
+    const several = tag.over != null && tag.over.length > 1
     if (typeParams.length < needed) {
       throw new DeriveError(
         `${name} has ${typeParams.length === 0 ? 'no type parameters' : 'one type parameter'}, so ${wanted.join(', ')} cannot be derived`,
         decl
       )
     }
-    if (tag.over?.length === 2 && single.length > 0) {
+    if (several && single.length > 0 && double.length > 0) {
       throw new DeriveError(
-        `"over ${tag.over.join(', ')}" names two type parameters, and ${single.join(', ')} ${single.length > 1 ? 'are' : 'is'} over one; only Bicovariant and Profunctor are over two. Write a directive for each`,
+        `"over ${tag.over!.join(', ')}" means two things here: ${single.join(', ')} over all of them at once, with a function for each, and ${double.join(', ')}, whose instance is kept with those over ${tag.over!.at(-1)} alone. Write a directive for each`,
         decl
       )
     }
-    if (tag.over?.length === 1 && double.length > 0) {
+    const unkeyed = single.filter(cls => !keyedClasses.includes(cls))
+    if (several && unkeyed.length > 0) {
+      throw new DeriveError(
+        `${unkeyed.join(', ')} cannot be derived over several type parameters at once ("over ${tag.over!.join(', ')}"); Covariant, Foldable and Traversable can, and Bicovariant and Profunctor are over two`,
+        decl
+      )
+    }
+    if (tag.over != null && tag.over.length !== 2 && double.length > 0) {
       throw new DeriveError(
         `${double.join(', ')} ${double.length > 1 ? 'are' : 'is'} over two type parameters; write "over <Param>, <Param>", or leave it out for the last two`,
         decl
@@ -97,32 +106,37 @@ function resolveTags(decl: Decl): Array<Resolved> {
       if (index < 0) throw new DeriveError(`${name} has no type parameter named ${param}`, decl)
       return index
     })
-    if (indices.length === 2 && indices[0] === indices[1]) {
+    if (new Set(indices).size < indices.length) {
       throw new DeriveError(
-        `${double.join(', ')} ${double.length > 1 ? 'are' : 'is'} over two different type parameters`,
+        `${wanted.join(', ')} ${wanted.length > 1 ? 'are' : 'is'} over ${indices.length === 2 ? 'two ' : ''}different type parameters`,
         decl
       )
     }
-    const holeIndex = indices[indices.length - 1]
+    const holes = double.length > 0 ? indices.slice(-1) : indices
     const pair: [number, number] | undefined = double.length > 0 ? [indices[0], indices[1]] : undefined
+    const names = (over: string): string =>
+      over
+        .split(',')
+        .map(i => typeParams[Number(i)].getName())
+        .join(', ')
 
     const first = stems.keys().next().value
-    const stem = stems.get(holeIndex) ?? tag.as ?? (first == null ? name : undefined)
+    const stem = stems.get(holes.join()) ?? tag.as ?? (first == null ? name : undefined)
     if (stem == null) {
       throw new DeriveError(
-        `${name} already has instances over ${typeParams[first!].getName()}; name the ones over ${typeParams[holeIndex].getName()} with "as", for example:\n` +
-          `    // @derive ${tag.classes.join(', ')} over ${indices.map(i => typeParams[i].getName()).join(', ')} as ${name}Over${typeParams[holeIndex].getName()}`,
+        `${name} already has instances over ${names(first!)}; name the ones over ${names(holes.join())} with "as", for example:\n` +
+          `    // @derive ${tag.classes.join(', ')} over ${names(indices.join())} as ${name}Over${names(holes.join()).replaceAll(', ', '')}`,
         decl
       )
     }
     if (tag.as != null && tag.as !== stem) {
       throw new DeriveError(
-        `${name}'s instances over ${typeParams[holeIndex].getName()} are already named ${stem}; they cannot also be named ${tag.as}`,
+        `${name}'s instances over ${names(holes.join())} are already named ${stem}; they cannot also be named ${tag.as}`,
         decl
       )
     }
-    stems.set(holeIndex, stem)
-    return { tag, holeIndex, pair, stem }
+    stems.set(holes.join(), stem)
+    return { tag, holes, pair, stem }
   })
 }
 
@@ -187,13 +201,14 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       inputFile: sourceFile,
       instanceTags: decls.flatMap(decl => readDirectives(decl, 'instance').map(text => parseInstanceTag(text, decl))),
       importExtension: options.importExtension ?? importExtensionOf(sourceFile),
-      exported: (decl, holeIndex, cls) => {
+      exported: (decl, indices, cls) => {
         if (!files.has(decl.getSourceFile())) return undefined
         const theirs = resolveTags(decl).find(
-          resolved => resolved.holeIndex === holeIndex && resolved.tag.classes.includes(cls)
+          ({ tag, holes, pair }) =>
+            tag.classes.includes(cls) && (pairClasses.includes(cls) ? pair : holes)?.join() === indices.join()
         )
-        if (theirs == null) return undefined
-        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), object: `${theirs.stem}Instances` }
+        if (theirs?.stem == null) return undefined
+        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), stem: theirs.stem }
       }
     })
 
@@ -202,8 +217,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     for (const decl of roots) {
       attempt(decl, () => {
         const tags = resolveTags(decl)
-        for (const { holeIndex, stem } of tags)
-          if (holeIndex != null && stem != null) analyzer.name(decl, holeIndex, stem)
+        for (const { holes, stem } of tags) if (holes != null && stem != null) analyzer.name(decl, holes, stem)
         resolved.set(decl, tags)
       })
     }
@@ -211,12 +225,17 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     try {
       for (const decl of roots) {
         attempt(decl, () => {
-          for (const { tag, holeIndex, pair, stem } of resolved.get(decl) ?? []) {
-            if (holeIndex != null && stem != null && tag.classes.some(cls => holeClasses.includes(cls))) {
-              const d = analyzer.derivation(decl, holeIndex)
-              emitter.typeLambda(d, stem)
-              for (const cls of tag.classes) {
-                if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
+          for (const { tag, holes, pair, stem } of resolved.get(decl) ?? []) {
+            const single = tag.classes.filter(cls => holeClasses.includes(cls))
+            if (holes != null && stem != null && single.length > 0) {
+              const d = analyzer.derivation(decl, holes)
+              if (d.holes.length > 1 || d.keys != null) {
+                for (const cls of single) emitter.functionOf(cls, d)
+              } else {
+                emitter.typeLambda(d, stem)
+                for (const cls of single) {
+                  if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
+                }
               }
             }
             if (pair != null && stem != null) {

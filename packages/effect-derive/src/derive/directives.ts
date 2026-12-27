@@ -2,8 +2,12 @@ import { type SourceFile, SyntaxKind } from 'ts-morph'
 import { commentsAbove, DeriveError, type Place } from './analyze.ts'
 import type { Decl } from './Shape.ts'
 
-/** The classes over one type parameter, over two, and those of a recursive type. */
+/**
+ * The classes over one type parameter, those of them that can also be derived over several holes at once, the
+ * classes over two type parameters, and those of a recursive type.
+ */
 export const holeClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
+export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
 export const pairClasses = ['Bicovariant', 'Profunctor']
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
 
@@ -22,7 +26,7 @@ const literals = new Set<SyntaxKind | undefined>([
 
 export interface DeriveTag {
   classes: Array<string>
-  /** One type parameter, or two for the classes that are over two. */
+  /** One type parameter, two for the classes that are over two, or several to derive over at once. */
   over: Array<string> | undefined
   as: string | undefined
 }
@@ -37,10 +41,10 @@ export interface InstanceTag {
 
 /** `text` is what follows `@derive`. */
 export function parseDeriveTag(text: string, at: Place): DeriveTag {
-  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)?))?(?:\s+as\s+([\w$]+))?$/.exec(text)
+  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)*))?(?:\s+as\s+([\w$]+))?$/.exec(text)
   if (match == null) {
     throw new DeriveError(
-      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>[, <Param>]] [as <Name>]`,
+      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>, ...] [as <Name>]`,
       at
     )
   }

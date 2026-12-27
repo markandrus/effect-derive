@@ -172,6 +172,48 @@ type with two parameters, one taken in and one given out, Profunctor derives
 [Contravariant and Invariant](docs/classes.md#contravariant-and-invariant)
 and [Bicovariant and Profunctor](docs/classes.md#bicovariant-and-profunctor).
 
+### Syntax trees with many holes
+
+A syntax tree that goes through phases has several things that change from
+one to the next: what a column name is, what a table name is, what is known
+about each expression. Give the family one type parameter, constrained to an
+object type that has a property for each, and derive over it. This is the
+pattern of [Trees that Grow][trees_that_grow].
+
+```ts
+export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
+export interface Parsed extends Phase { Column: string[]; Table: string[]; Expr: undefined }
+export interface Resolved extends Phase { Column: ColumnRef; Table: TableRef; Expr: { type: string } }
+
+// @derive Functor, Foldable, Traversable
+export type Expr<P extends Phase> =
+  | { typ: 'Ident'; ann: P['Expr']; name: P['Column'] }
+  | { typ: 'Call'; ann: P['Expr']; name: string; args: Expr<P>[] }
+  | { typ: 'Sub'; ann: P['Expr']; query: Select<P> }
+
+// @derive Functor, Foldable, Traversable
+export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
+```
+
+The derived functions take an object with a function for each property, and
+walk the whole family once:
+
+```ts
+const resolved: Expr<Resolved> = mapExpr(parsed, {
+  Column: name => scope.column(name),
+  Table: name => scope.table(name),
+  Expr: () => ({ type: 'unknown' })
+})
+
+const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
+```
+
+`map` and `traverse` need a function for every property, and `reduce` takes
+any of them. Separate type parameters can be derived over together in the
+same way, with `// @derive Functor over Col, Fn as ExprSlots`. See
+[A record of holes](docs/types.md#a-record-of-holes) and
+[Several holes at once](docs/classes.md#several-holes-at-once).
+
 ### Recursive types
 
 A fold over a recursive type usually repeats the recursion in every function
@@ -290,7 +332,7 @@ exported.
 
 | Directive | What it does |
 |:--------- |:------------ |
-| `// @derive <Class>, ... [over <Param>[, <Param>]] [as <Name>]` | Derives the classes. `over` names the hole, when it is not the last type parameter. `as` names a second derivation for the same type. [More](docs/classes.md#derive) |
+| `// @derive <Class>, ... [over <Param>, ...] [as <Name>]` | Derives the classes. `over` names the hole, when it is not the last type parameter, or several to derive over at once. `as` names a second derivation for the same type. [More](docs/classes.md#derive) |
 | `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"` | Points at an instance you have written, for a type the tool cannot see inside, such as a class or a type from a package. [More](docs/classes.md#instance) |
 | `// @discriminator <property>` | Chooses the property that a union is switched on, when several would do. [More](docs/types.md#unions) |
 | `// @allow-unlawful` | Accepts the hole where it cannot be told from the rest of a union at runtime, such as `A \| null`. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
@@ -303,7 +345,7 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 ```
 
 This exports `mapThese` and TheseInstances, over `B`; `mapTheseLeft` and
-TheseLeftInstances, over `A`; and `bimapThese`.
+TheseLeftInstances, over `A`; and `bimapThese`, which maps both in one pass.
 
 A directive anywhere else is an error, not a comment that is silently
 ignored: inside a `/** */` block, above a blank line, above a class or a
@@ -441,8 +483,12 @@ Others are limits of the tool
 - Mapped types, conditional types and the utility types built from them
   (`Partial`, `Pick`) are not understood where they mention the hole.
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected.
-- Effect's TypeLambda encoding leaves room for three type parameters, for
-  four on a Profunctor, and for two on a type with a base functor.
+- Effect's TypeLambda encoding has slots for three type parameters, and for
+  four on a Profunctor. A type with more keeps the first ones as type
+  parameters of its TypeLambda, and its instances are then functions:
+  `QueryInstances.Covariant<Tbl, Col>()`. See
+  [TypeLambda slots](docs/classes.md#typelambda-slots).
+- A derivation over several holes at once has functions and no instances.
 - There is no Applicative or Monad to derive; see
   [docs/ideas.md](docs/ideas.md#deriving-applicative-and-monad) for why.
 
@@ -491,3 +537,4 @@ folds over them follow Edward Kmett's [recursion-schemes][recursion_schemes].
 [recursion_schemes]: https://hackage.haskell.org/package/recursion-schemes
 [ghc]: https://gitlab.haskell.org/ghc/ghc/-/wikis/commentary/compiler/derive-functor
 [hkt]: https://dev.to/effect/encoding-of-hkts-in-typescript-5c3
+[trees_that_grow]: https://www.microsoft.com/en-us/research/publication/trees-that-grow/

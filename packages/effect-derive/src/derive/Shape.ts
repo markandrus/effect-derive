@@ -9,8 +9,9 @@ import type {
 } from 'ts-morph'
 
 /**
- * The shape of a type with respect to one type parameter, the "hole". This is the only thing the code generators
- * look at: `map`, `reduce` and `traverse` are folds over a Shape.
+ * The shape of a type with respect to its holes: one type parameter, or several, or the properties of one that is a
+ * record of them (see {@link Derivation}). This is the only thing the code generators look at: `map`, `reduce` and
+ * `traverse` are folds over a Shape.
  *
  * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A Shape does not
  * say whether the hole is produced or consumed: that follows from how many function parameters it is inside, which
@@ -18,18 +19,20 @@ import type {
  */
 export type Shape = Const | Hole | Struct | Tuple | Union | Choice | App | Fn
 
-/** The hole does not occur. */
+/** No hole occurs. */
 export interface Const {
   kind: 'Const'
 }
 
-/** The hole itself. */
+/** A hole itself. */
 export interface Hole {
   kind: 'Hole'
   node: Node
+  /** Which one, counted as {@link Derivation.holes} lists them. */
+  index: number
 }
 
-/** An object type, or an intersection of object types; only fields that mention the hole are listed. */
+/** An object type, or an intersection of object types; only fields that mention a hole are listed. */
 export interface Struct {
   kind: 'Struct'
   node: Node
@@ -90,15 +93,28 @@ export interface Choice {
   rest: Shape
 }
 
-/** Another type constructor applied to something that mentions the hole, for example `ReadonlyArray<Foo<A>>`. */
+/** Another type constructor applied to something that mentions a hole, for example `ReadonlyArray<Foo<A>>`. */
 export interface App {
   kind: 'App'
   node: TypeNode
-  target: Target
-  arg: Shape
+  /** The type arguments that mention a hole. A derivation over one type parameter has one. */
+  args: Array<Arg>
+  /**
+   * The type's own derivation over the parameters of all `args` at once, when they are several and the type is one
+   * of the user's: `Both<A, B>`. In a derivation over a record of holes it is also there for a type that is given
+   * the record itself, `Stmt<P>`, which has no `args`; its derivation is over the same record.
+   */
+  together: (() => Derivation) | null
 }
 
-/** A function with the hole in its parameters, its result, or both. */
+export interface Arg {
+  node: TypeNode
+  /** The type constructor, and the parameter that this is the argument for. */
+  target: Target
+  shape: Shape
+}
+
+/** A function with a hole in its parameters, its result, or both. */
 export interface Fn {
   kind: 'Fn'
   node: TypeNode
@@ -119,7 +135,7 @@ export interface Param {
   shape: Shape
 }
 
-/** The type constructor an {@link App} goes through, and which of its parameters carries the hole. */
+/** The type constructor an {@link App} goes through, and one of its parameters whose argument mentions a hole. */
 export interface Target {
   /** The name as declared, for example `Option` for a reference written `O.Option<A>`. */
   typeName: string
@@ -138,12 +154,21 @@ export interface Target {
 
 export type Decl = TypeAliasDeclaration | InterfaceDeclaration
 
-/** A declaration analysed with respect to one of its type parameters. */
+/**
+ * A declaration analysed with respect to some of its type parameters. With one, that is the hole. With several, each
+ * is a hole. With one that is constrained to an object type, `P extends Phase`, the holes are the properties of it,
+ * written `P['Column']`: the type is indexed by a record of holes.
+ */
 export interface Derivation {
   decl: Decl
-  holeIndex: number
-  hole: TypeParameterDeclaration
-  /** Unique suffix for generated identifiers, for example `List` or `EitherOverL`. */
+  /** The type parameters it is over, and where each is among those of the type. */
+  over: Array<TypeParameterDeclaration>
+  indices: Array<number>
+  /** The names of the properties that are the holes, for a record of them. */
+  keys: Array<string> | null
+  /** A name for each hole: `keys`, or the names of the type parameters. */
+  holes: Array<string>
+  /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
   name: string
   typeName: string
   /** The type parameters as analysed; those of a scratch declaration when `decl` is an interface that was flattened. */

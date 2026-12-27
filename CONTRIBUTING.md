@@ -80,7 +80,7 @@ A source file goes through these steps, each a file in
 `packages/effect-derive/src/derive`.
 
 1. `derive.ts` reads the directives of a file, decides which type
-   parameter each `@derive` is about and what its exports are called
+   parameters each `@derive` is about and what its exports are called
    (`resolveTags`), and drives the rest. `deriveFiles` does this for every
    file of a run and hands each one the list of the others. Errors are
    collected, one for each declaration that fails, and thrown together as a
@@ -88,8 +88,9 @@ A source file goes through these steps, each a file in
 2. `directives.ts` parses the directives, and reports those that
    would otherwise be ignored: misspelt, malformed, in a block comment, or
    not directly above a type.
-3. `analyze.ts`, the front end, turns a declaration and one of its
-   type parameters (the hole) into a Shape. It works on syntax, through
+3. `analyze.ts`, the front end, turns a declaration and the type
+   parameters that a derivation is over (the holes) into a Shape. It works
+   on syntax, through
    ts-morph, and uses the type checker only to resolve names.
 4. `emit.ts`, the back end, names the functions, resolves the types a shape
    refers to, and declares TypeLambdas, the exported instance objects, base
@@ -107,17 +108,18 @@ A source file goes through these steps, each a file in
 ## Shape
 
 `Shape.ts` is the intermediate representation, and the place to
-start reading. A Shape says how the hole occurs in a type:
+start reading. A Shape says how the holes of a derivation occur in a type.
+Most derivations have one hole, and "the hole" below is any of them:
 
 | Variant | Meaning                                                              |
 |:------- |:-------------------------------------------------------------------- |
 | Const   | the hole does not occur                                              |
-| Hole    | the hole itself                                                      |
+| Hole    | a hole itself, and which one                                         |
 | Struct  | an object type or an intersection of them; only fields with the hole |
 | Tuple   | a tuple; every element, at most one of them a rest element           |
 | Union   | object types told apart by a property: a literal, `null`, `undefined`, a member of an enum, or one that is `null` in all but one |
 | Choice  | a union told apart by `typeof`, `Array.isArray`, `null`, `undefined` |
-| App     | another type constructor applied to something with the hole          |
+| App     | another type constructor applied to something with the hole, in one type argument or several |
 | Fn      | a function with the hole in its parameters, its result, or both      |
 
 Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
@@ -171,9 +173,55 @@ class that `variance` says the type does have. No polarity is rejected earlier,
 so the error is always about the class asked for. `reduce`, `reduceRightLazy`
 and `traverse` have no direction: they reject every Fn that takes parameters.
 
-Bicovariant and Profunctor are not a walk of their own. `bimap` and `dimap`
-call the two functions over one parameter each (`Emitter.instanceOfTwo`), as
-Haskell's default methods do, so a Shape never has more than one hole.
+## Several holes
+
+A derivation is over a list of type parameters (`Derivation.over`), and its
+Shape is the result of one walk that classifies every field against all of
+them: a Hole says which it is, by its index in `Derivation.holes`. There are
+three ways to get more than one:
+
+- `bimap` and `dimap` are over two (`Emitter.instanceOfTwo`). The printer
+  gives each hole its function and direction (`Printer.fns`): `f` and `g`
+  both `to` for `bimap`, `f` `from` and `g` `to` for `dimap`.
+- `// @derive ... over A, B` with Covariant, Foldable or Traversable. The
+  functions take one record `f`, and the function for a hole is `f.A`
+  (`Printer.keyed`, `Printer.f`).
+- One type parameter that is constrained to an object type of the user's
+  (`recordKeys`). The holes are then its properties, `Derivation.keys`; a
+  hole is written `P['Key']` (`Analyzer.holeAt`), and the functions are the
+  keyed ones.
+
+Variance is computed for each hole (`Emitter.varianceOf` gives an array), and
+the keyed functions require every hole to be covariant.
+
+An App has an Arg for every type argument with a hole in it. With one, it is
+as it always was: the target's function over that parameter. With several,
+and a target of the user's, `App.together` is the target's own derivation
+over those parameters, and the printer calls its one function
+(`Printer.together`): `bimap` or `dimap` from a function of two, when the
+target varies that way, and the keyed function from a keyed one, with a
+record of functions built from the arguments (`Printer.functions`), which is
+`f` itself where the names agree. A type that is handed the record of holes
+whole (`Select<P>`) is an App without Args, and takes `f` as it is. Where
+there is no such function, a type of the standard library or one with
+`@instance` directives, `convert` goes through the instances one argument
+after the other, and `reduce` and `traverse` are an error (`Printer.whole`),
+because the instances would not visit the holes in the order of the fields.
+
+A derivation over one hole still rejects that hole in two type arguments.
+A keyed function has no class, so it gets no TypeLambda and no instance
+(`Emitter.functionOf`), and another file of the run imports the function
+itself.
+
+## TypeLambda slots
+
+`Emitter.slots` puts the hole in `Target` and the last of the other type
+parameters in `Out1` and `Out2` (and `In`, for a Profunctor). The ones that
+are left over stay under their own names, and `Emitter.lambda` declares them
+as type parameters of the TypeLambda, with their constraints. A Lambda
+therefore has a `ref`, such as `QueryTypeLambda<Tbl, Col>`, and `params`, and
+`Emitter.instance` writes an instance of such a type as a function of them.
+A type that fits has no `params`, and is written as it always was.
 
 ## References are kept, not expanded
 
@@ -186,7 +234,9 @@ emitter resolves the Target when it generates code, for the class that
 
 1. an `@instance` directive of the file;
 2. the instances exported by another file of the run, when the target is
-   declared there with a `@derive` for this class and type parameter;
+   declared there with a `@derive` for this class and type parameter, or
+   its function, when the target has more type parameters than a TypeLambda
+   has slots, whose instances would need type arguments;
 3. a built-in instance, from the table `builtins` in `emit.ts`: Array,
    ReadonlyArray, Record, Map, ReadonlyMap, Set, ReadonlySet, Promise and
    Effect's Option. An entry says which module of the runtime has the
@@ -240,7 +290,10 @@ field for a base functor (`origins`), at the interface for a flattened one
 Generated functions are named after the exports of their type: `mapList`
 goes with ListInstances, and `mapTheseLeft` with a derivation named
 `as TheseLeft`. `deriveOne` therefore gives every derivation that has a
-directive its name (`Analyzer.name`) before anything is generated. A
+directive its name (`Analyzer.name`) before anything is generated; one
+without a directive is named by `Analyzer.nameOf`, after its type and, when
+it is not over the last type parameter alone, the parameters it is over
+(`mapArmOverCF`). A
 function is exported when a directive asks for its class, and is a private
 helper otherwise; `Emitter.ensureFunction` turns a helper into an export
 when the directive comes later in the file. Constants inside a function,
@@ -299,7 +352,10 @@ from the syntax:
   files; `shapes.test.ts` the generated text for unions, functions,
   intersections, unlawful positions and families of types;
   `variance.test.ts` function parameters, Contravariant, Invariant, the
-  classes over two parameters and `reduceRightLazy`; `types.test.ts`
+  classes over two parameters and `reduceRightLazy`; `holes.test.ts` types
+  with more parameters than a TypeLambda has slots, `bimap` and `dimap` in
+  one pass, and derivations over several type parameters and over a record
+  of holes; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
   `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
   input with its message and location; `layout.test.ts` line breaking.
@@ -329,6 +385,9 @@ from the syntax:
   functors.
 - `test/example/variance.test.ts`: the laws of the classes above on the
   examples that hold functions, which are compared by calling them.
+- `test/example/holes.test.ts`: the functions over several holes on the
+  examples Phase, Slots and Query: that they agree with the functions over
+  one hole, the laws for each hole, and the order of visits.
 - `test/typeclass`: the runtime on its own: the schemes on hand-written
   instances, Free and Cofree, the Monad laws, the instances for Map, Set,
   Promise, Task and Effect, and in `Foldable.test.ts` the lazy fold: where

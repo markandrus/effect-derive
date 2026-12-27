@@ -184,28 +184,27 @@ describe('the hole in another type', () => {
 describe('classes over two type parameters', () => {
   const fn = 'export type Fn<A, B> = { run: (a: A) => B }'
 
-  test('Profunctor: dimap is contramap over the first and map over the second, with its own TypeLambda', () => {
+  test('Profunctor: dimap converts the first with one function and the second with the other, in one pass', () => {
     const out = derive(`// @derive Profunctor\n${fn}`)!
-    assert.match(out, /function contramapFnOverA<A, B, B1>\(self: Fn<A, B>, f: \(b: B1\) => A\): Fn<B1, B> \{/)
-    assert.match(out, /function mapFn<A, B, B1>\(self: Fn<A, B>, f: \(a: B\) => B1\): Fn<A, B1> \{/)
     assert.match(
       out,
-      /export function dimapFn<A, B, C, D>\(self: Fn<A, B>, f: \(c: C\) => A, g: \(b: B\) => D\): Fn<C, D> \{\n {2}return mapFn\(contramapFnOverA\(self, f\), g\)\n\}/
+      /export function dimapFn<A, B, C, D>\(self: Fn<A, B>, f: \(c: C\) => A, g: \(b: B\) => D\): Fn<C, D> \{\n {2}return \{ \.\.\.self, run: \(a: C\) => g\(self\.run\(f\(a\)\)\) \}\n\}/
     )
     assert.match(
       out,
       /interface FnProfunctorTypeLambda extends TypeLambda \{\n {2}readonly type: Fn<this\["In"\], this\["Target"\]>/
     )
     assert.match(out, /Profunctor: \/\*#__PURE__\*\/ makeProfunctor<FnProfunctorTypeLambda>\(dimapFn\)/)
-    assert.doesNotMatch(out, /export function (map|contramap)/)
+    assert.doesNotMatch(out, /function (map|contramap)/)
   })
 
-  test('Bicovariant: bimap is the two maps, and shares the TypeLambda of the second where the slots agree', () => {
+  test('Bicovariant: bimap maps both in one pass, and shares the TypeLambda of the second where the slots agree', () => {
     const out = derive('// @derive Covariant\n// @derive Bifunctor\nexport type P<A, B> = { a: A; b: B }')!
     assert.match(
       out,
-      /export function bimapP<A, B, C, D>\(self: P<A, B>, f: \(a: A\) => C, g: \(b: B\) => D\): P<C, D> \{\n {2}return mapP\(mapPOverA\(self, f\), g\)\n\}/
+      /export function bimapP<A, B, C, D>\(self: P<A, B>, f: \(a: A\) => C, g: \(b: B\) => D\): P<C, D> \{\n {2}return \{ \.\.\.self, a: f\(self\.a\), b: g\(self\.b\) \}\n\}/
     )
+    assert.doesNotMatch(out, /mapPOverA/)
     assert.match(out, /Bicovariant: \/\*#__PURE__\*\/ makeBicovariant<PTypeLambda>\(bimapP\)/)
     assert.strictEqual(out.match(/interface \w+TypeLambda/g)?.length, 1)
 
@@ -226,7 +225,11 @@ describe('classes over two type parameters', () => {
     const cases: Array<[source: string, message: RegExp]> = [
       [
         '// @derive Profunctor\nexport type Fn<A, B> = { run: (b: B) => A }',
-        /Field "run": A occurs in a covariant position, so Fn has no Contravariant instance over it\. Profunctor is Contravariant over A and Covariant over B\n {4}at \/Foo\.ts:2:41/
+        /Field "run": B occurs in a contravariant position \(a function parameter, or a type that consumes it\), so Fn has no Covariant instance over it\. Profunctor is Contravariant over A and Covariant over B\n {4}at \/Foo\.ts:2:35/
+      ],
+      [
+        '// @derive Profunctor\nexport type Fn<A, B> = { a: A; run: () => B }',
+        /Field "a": A occurs in a covariant position, so Fn has no Contravariant instance over it\. Profunctor is Contravariant over A and Covariant over B\n {4}at \/Foo\.ts:2:29/
       ],
       [
         `// @derive Bicovariant\n${fn}`,
@@ -234,7 +237,7 @@ describe('classes over two type parameters', () => {
       ],
       [
         '// @derive Covariant, Bicovariant over A, B\nexport type P<A, B> = { a: A; b: B }',
-        /"over A, B" names two type parameters, and Covariant is over one; only Bicovariant and Profunctor are over two\. Write a directive for each/
+        /"over A, B" means two things here: Covariant over all of them at once, with a function for each, and Bicovariant, whose instance is kept with those over B alone\. Write a directive for each/
       ],
       [
         '// @derive Bicovariant over A\nexport type P<A, B> = { a: A; b: B }',
@@ -254,8 +257,8 @@ describe('classes over two type parameters', () => {
         /P already has instances over B; name the ones over A with "as", for example:\n {4}\/\/ @derive Profunctor over B, A as POverA/
       ],
       [
-        '// @derive Covariant\n// @derive Bicovariant\nexport type P<A, B, C, D> = { c: C; d: D }',
-        /P has 4 type parameters; Effect's TypeLambda encoding leaves room for 3/
+        '// @derive Bicovariant over A, B, C\nexport type P<A, B, C> = { c: C }',
+        /Bicovariant is over two type parameters; write "over <Param>, <Param>", or leave it out for the last two/
       ]
     ]
     for (const [source, message] of cases) assert.throws(() => derive(source), message, source)

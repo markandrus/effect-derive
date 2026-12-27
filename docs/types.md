@@ -42,7 +42,8 @@ These compose freely. The declaration itself may be:
 - generic in other type parameters, which may have constraints and defaults
   (`Tagged<T extends string, A = unknown>`). Constraints are copied into the
   generated signatures. The hole itself cannot have one: a functor maps to
-  any type.
+  any type. The exception is a type parameter that stands for
+  [a record of holes](#a-record-of-holes).
 
 Anything else is an error that names the offending type and its location;
 the tool never skips a field it does not understand.
@@ -150,6 +151,96 @@ run. Files may refer to each other in a cycle.
 
 For a type the tool cannot see inside, such as a class or a type from a
 package, see [`@instance`](classes.md#instance).
+
+### A record of holes
+
+A syntax tree that goes through phases has many holes: what a column name
+is, what a table name is, what is known about an expression. Instead of a
+type parameter for each, give the family one, constrained to an object type
+whose properties are the holes. This is the pattern of
+[Trees that Grow][trees_that_grow].
+
+```ts
+export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
+export interface Parsed extends Phase { Column: string[]; Table: string[]; Expr: undefined }
+export interface Resolved extends Phase { Column: ColumnRef; Table: TableRef; Expr: { type: string } }
+
+// @derive Functor, Foldable, Traversable
+export type Expr<P extends Phase> =
+  | { typ: 'Ident'; ann: P['Expr']; name: P['Column'] }
+  | { typ: 'Call'; ann: P['Expr']; name: string; args: Expr<P>[] }
+  | { typ: 'Sub'; ann: P['Expr']; query: Select<P> }
+
+// @derive Functor, Foldable, Traversable
+export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
+```
+
+A derivation over `P` is over every property of Phase at once. `P['Column']`
+is the hole Column, and `P` alone, handed to another type of the family as
+in `Select<P>`, takes the same functions there. The functions are those of
+[several holes at once](classes.md#several-holes-at-once), with the
+properties as the names:
+
+```ts
+export function mapExpr<P extends Phase, P1 extends Phase>(
+  self: Expr<P>,
+  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }
+): Expr<P1>
+
+export function reduceExpr<P extends Phase, B>(
+  self: Expr<P>,
+  b: B,
+  f: { [K in keyof Phase]?: (b: B, a: P[K]) => B }
+): B
+
+export function traverseExpr<F extends TypeLambda>(F: Applicative<F>): <P extends Phase, P1 extends Phase, R, O, E>(
+  self: Expr<P>,
+  f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => Kind<F, R, O, E, P1[K]> }
+) => Kind<F, R, O, E, Expr<P1>>
+```
+
+```ts
+const resolved: Expr<Resolved> = mapExpr(parsed, {
+  Column: name => scope.column(name),
+  Table: name => scope.table(name),
+  Expr: () => ({ type: 'unknown' })
+})
+
+const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
+```
+
+The whole family is walked once. No type arguments are needed: `P` comes
+from the value and `P1` from what the functions return, which is why the
+type of `f` is written over `keyof P1`. The result is `Expr` at an object
+type of those return types, which is assignable to `Expr<Resolved>` when
+they fit. This is tested on TypeScript 5.6 and 7. Two things to know:
+
+- The start value of `reduce` decides `B`, as it does for one hole, so an
+  empty array needs its type: `[] as string[][]`.
+- A value that TypeScript has narrowed to an anonymous member of a union,
+  as it does for `const e: Expr<Parsed> = { typ: 'Ident', ... }`, no longer
+  says what `P` is. Give the type arguments, `mapExpr<Parsed, Resolved>(e, ...)`,
+  or pass a value that has not been narrowed, such as a parameter.
+
+The rules:
+
+- The constraint is an interface or an object type of your own, exported, or
+  an object type written in place. Every one of its properties is a hole,
+  including those it inherits.
+- `P` may be used as `P['Name']`, with the name written out, and as the type
+  argument of another of your types whose parameter is constrained to an
+  object type with the same properties. Anything else is an error:
+  `P` as a type of its own, `keyof P`, `Array<P>`, `Expr<{ Column: ... }>`.
+- The type may have other type parameters, before or after.
+- An optional hole, `over?: P['Window']`, is an
+  [unlawful position](#allow-unlawful) like any other, and is accepted with
+  the same directive.
+- The members of the family may be in several files of one run. Each file's
+  output calls the functions that the others export.
+- There are no instances, as for several holes of any kind. BaseFunctor can
+  be derived for such a type, and treats `P` as an ordinary type parameter.
+
+[example/Phase.ts](../example/Phase.ts) is a small tree of this kind.
 
 @allow-unlawful
 ---------------
@@ -286,9 +377,11 @@ An error about a base functor is in terms of the type as you wrote it
 These are limits of the tool:
 
 - A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
-  is by GHC.
-- Effect's TypeLambda encoding leaves room for three type parameters, for
-  four on a Profunctor, and for two on a type with a base functor.
+  is by GHC. A derivation over [several holes](classes.md#several-holes-at-once)
+  accepts two of them in two type arguments, and can fold or traverse such a
+  field only when the type is one of your own.
+- A record of holes can be handed on whole only to a type of your own, and
+  not in the parameter of a function.
 - Mapped types, conditional types, the utility types built from them
   (`Partial`, `Pick`), optional tuple elements, template literal
   discriminators and unions inside intersections are not understood where
@@ -338,3 +431,5 @@ write by hand as well.
 - **Functions without parameters are not memoised**: `reduce` and `traverse`
   call one each time they run, and `map` wraps it without remembering its
   result.
+
+[trees_that_grow]: https://www.microsoft.com/en-us/research/publication/trees-that-grow/

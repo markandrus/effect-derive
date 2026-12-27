@@ -20,6 +20,7 @@ import {
   isExternal,
   isReferenceTo,
   leftmost,
+  mentions,
   origins,
   readDirectives,
   resolveDeclaration,
@@ -39,6 +40,7 @@ import {
   Printer,
   produced,
   type Resolved,
+  through,
   type Variance
 } from './print.ts'
 import type { Decl, Derivation, Shape, Target } from './Shape.ts'
@@ -52,10 +54,11 @@ export interface EmitOptions {
   /** Extension used when importing the user's own source files. */
   importExtension: string
   /**
-   * Instances that another file of the same run derives itself: the path of that file's output and the name of the
-   * object it exports, when it holds `cls` for the type parameter of `decl` at `holeIndex`.
+   * What another file of the same run derives itself: the path of that file's output and the name its exports are
+   * made from, `List` of `ListInstances` and `mapList`, when a directive there derives the class `cls` for `decl`
+   * over the type parameters at `indices`.
    */
-  exported?: (decl: Decl, holeIndex: number, cls: Class) => { path: string; object: string } | undefined
+  exported?: (decl: Decl, indices: ReadonlyArray<number>, cls: string) => { path: string; stem: string } | undefined
 }
 
 /** The package that generated code imports the type classes and the built-in instances from. */
@@ -99,6 +102,16 @@ const builtins: Record<string, Builtin> = {
     }
   },
   Option: { module: 'instances/Option' }
+}
+
+/** A TypeLambda that has been declared. */
+interface Lambda {
+  /** Its name, applied to its own type parameters when it has any: `ExprTypeLambda<P, Q>`. */
+  ref: string
+  /** Those type parameters as declared, with their constraints. */
+  params: Array<string>
+  /** What follows an instance of it in an expression: nothing, or `<P, Q>()` where the instance is a function. */
+  apply: string
 }
 
 function fresh(base: string, taken: Array<string>): string {
@@ -172,14 +185,17 @@ function rewrite(node: Node, replace: (node: Node) => string | undefined): strin
 export class Emitter {
   readonly out = new Out()
   private readonly done = new Set<string>()
-  /** Where the chunk of each generated function is, by its name. */
-  private readonly functions = new Map<string, number>()
+  /** Where the chunk of each generated function is, by its name, and the derivation it is of. */
+  private readonly functions = new Map<string, { at: number; d: Derivation }>()
   private virtual = new Set<SourceFile>()
   private readonly flat = new Map<InterfaceDeclaration, TypeAliasDeclaration>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
   private objects = new Map<string, { owner: Decl; members: Array<string> }>()
-  /** What is known so far of where the hole occurs in each type that has been asked about. */
-  private readonly variances = new Map<Derivation, Variance>()
+  /** What is known so far of where each hole occurs in each type that has been asked about. */
+  private readonly variances = new Map<Derivation, Array<Variance>>()
+  private readonly lambdas = new Map<string, Lambda>()
+  /** The derivation over two holes that each `bimap` and `dimap` of the file is of, by the function's name. */
+  private readonly pairs = new Map<string, Derivation>()
   private readonly analyzer: Analyzer
   private readonly options: EmitOptions
 
@@ -198,6 +214,11 @@ export class Emitter {
 
   private runtime(module: string): string {
     return `${runtime}/${module}`
+  }
+
+  /** The module specifier of another file's output. */
+  private outputOf(file: string): string {
+    return relativeModule(this.options.outDir, file.replace(/\.tsx?$/, this.options.importExtension))
   }
 
   private importSource(sourceFile: SourceFile): string {
@@ -334,14 +355,15 @@ export class Emitter {
       return { kind: 'instance', builtin: undefined, expr }
     }
 
-    // A type of another source file that derives this instance itself: use what that file's output exports.
+    // A type of another source file that derives this instance itself: use what that file's output exports. With
+    // more type parameters than the TypeLambda has slots the instance is a function, and `ensureFunction` imports
+    // the plain function instead.
     if (target.decl != null && target.decl.getSourceFile() !== this.options.inputFile) {
-      const found = this.options.exported?.(target.decl, target.paramIndex, cls)
-      if (found != null) {
-        const module = relativeModule(this.options.outDir, found.path.replace(/\.tsx?$/, this.options.importExtension))
+      const found = this.options.exported?.(target.decl, [target.paramIndex], cls)
+      if (found != null && target.decl.getTypeParameters().length <= 3) {
         const expr = (): string => {
-          this.out.addNamed(module, found.object)
-          return `${found.object}.${cls}`
+          this.out.addNamed(this.outputOf(found.path), `${found.stem}Instances`)
+          return `${found.stem}Instances.${cls}`
         }
         return { kind: 'instance', builtin: undefined, expr }
       }
@@ -389,30 +411,33 @@ export class Emitter {
   // Variance ----------------------------------------------------------------------------------------------------------
 
   /**
-   * How a referenced type varies in the parameter that carries the hole: as the instance that an `@instance`
-   * directive supplies says, and otherwise as its own shape does. 0 for a type that nothing is known of.
+   * How a referenced type varies in one of its parameters: as the instance that an `@instance` directive supplies
+   * says, and otherwise as its own shape does. 0 for a type that nothing is known of.
    */
   private through(target: Target): Variance {
     if (this.tagged('Covariant', target) != null) return produced
     if (this.tagged('Contravariant', target) != null) return consumed
     if (this.tagged('Invariant', target) != null) return produced | consumed
     if (this.builtin(target) != null) return produced
-    return target.local == null ? 0 : this.varianceOf(target.local())
+    return target.local == null ? 0 : this.varianceOf(target.local())[0]
   }
 
   /**
-   * Where the hole occurs in a declaration. A type may refer to itself, or to one that refers back, inside a
+   * Where each hole occurs in a declaration. A type may refer to itself, or to one that refers back, inside a
    * function parameter, so this is a least fixed point: start from "nowhere" and look again until nothing changes.
    */
-  private varianceOf(d: Derivation): Variance {
+  private varianceOf(d: Derivation): ReadonlyArray<Variance> {
     if (!this.variances.has(d)) {
-      this.variances.set(d, 0)
+      this.variances.set(
+        d,
+        d.holes.map(() => 0)
+      )
       for (let changed = true; changed; ) {
         changed = false
         for (const [other, known] of this.variances) {
-          const v = this.variance(other.shape)
-          if (v === known) continue
-          this.variances.set(other, v)
+          const vs = other.holes.map((_, hole) => this.variance(other.shape, hole))
+          if (vs.join() === known.join()) continue
+          this.variances.set(other, vs)
           changed = true
         }
       }
@@ -420,13 +445,13 @@ export class Emitter {
     return this.variances.get(d)!
   }
 
-  private variance(shape: Shape): Variance {
-    const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner), 0)
+  private variance(shape: Shape, hole: number): Variance {
+    const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner, hole), 0)
     switch (shape.kind) {
       case 'Const':
         return 0
       case 'Hole':
-        return produced
+        return shape.index === hole ? produced : 0
       case 'Struct':
         return any(shape.fields.map(field => field.shape))
       case 'Tuple':
@@ -436,11 +461,15 @@ export class Emitter {
       case 'Choice':
         return any([shape.rest, ...shape.cases.map(c => c.shape)])
       case 'Fn':
-        return this.variance(shape.ret) | flip(any((shape.params ?? []).map(param => param.shape)))
+        return this.variance(shape.ret, hole) | flip(any((shape.params ?? []).map(param => param.shape)))
       case 'App': {
-        const inner = this.variance(shape.arg)
-        const outer = this.through(shape.target)
-        return (outer & produced ? inner : 0) | (outer & consumed ? flip(inner) : 0)
+        // A type that is given the record of holes whole has the same holes, in the same order.
+        const whole = shape.together == null ? undefined : this.varianceOf(shape.together())
+        if (whole != null && shape.args.length === 0) return whole[hole]
+        return shape.args.reduce(
+          (v, arg, i) => v | through(whole?.[i] ?? this.through(arg.target), this.variance(arg.shape, hole)),
+          0
+        )
       }
     }
   }
@@ -462,13 +491,35 @@ export class Emitter {
   }
 
   /**
+   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two holes
+   * alone, since that is where their instance is kept; when another pair of the type has that name, after the two.
+   */
+  private functionName(method: Method, d: Derivation): string {
+    if (method !== 'bimap' && method !== 'dimap') return `${method}${d.name}`
+    const name = `${method}${this.analyzer.nameOf(d.decl, [d.indices[1]])}`
+    const owner = this.pairs.get(name) ?? d
+    this.pairs.set(name, owner)
+    return owner === d ? name : `${method}${d.name}`
+  }
+
+  /**
    * Generate one function of `d`, unless it exists already, and return its name. It is exported when it is one that
-   * a directive asks for, and otherwise a helper of the file.
+   * a directive asks for, and otherwise a helper of the file. For a type of another file of the run that derives it
+   * as well, it is imported from that file's output.
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
-    const name = `${method}${d.name}`
-    if (!this.done.has(`${method}:${d.name}`)) {
-      this.done.add(`${method}:${d.name}`)
+    const cls = method === 'bimap' ? 'Bicovariant' : method === 'dimap' ? 'Profunctor' : classOf[method]
+    const theirs =
+      d.decl.getSourceFile() === this.options.inputFile ? undefined : this.options.exported?.(d.decl, d.indices, cls)
+    if (theirs != null) {
+      this.out.addNamed(this.outputOf(theirs.path), `${method}${theirs.stem}`)
+      return `${method}${theirs.stem}`
+    }
+
+    const name = this.functionName(method, d)
+    if (!this.functions.has(name)) {
+      // Its place is settled when it is written, after the functions that it calls.
+      this.functions.set(name, { at: -1, d })
       this.out.declare(name, 'value', false)
       this.importDecl(d.decl)
       const constraints = d.typeParams.flatMap(typeParam => typeParam.getConstraint() ?? [])
@@ -489,12 +540,14 @@ export class Emitter {
         local: base => `${base}${++locals}`,
         reserve: (base, inUse) => this.out.reserve(base, inUse),
         inText: node => this.inText(node),
-        outText: (node, replacement) => {
+        outText: (node, replacements) => {
           this.importNamesIn(node)
-          return rewrite(node, n => (isReferenceTo(n, d.hole) ? replacement : undefined))
+          return rewrite(node, n => replacements[d.over.findIndex(hole => isReferenceTo(n, hole))])
         },
         resolve: (cls, target, node) => this.resolve(cls, target, node),
-        variance: shape => this.variance(shape),
+        tagged: target => this.options.instanceTags.some(tag => tag.typeName === target.typeName),
+        variance: (shape, hole) => this.variance(shape, hole),
+        varianceOf: other => this.varianceOf(other),
         through: target => this.through(target),
         ensure: (method, other) => this.ensureFunction(method, other),
         import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
@@ -503,12 +556,12 @@ export class Emitter {
       })
       // Writing it generates the functions it calls, which go before it.
       const text = printer.emit(method)
-      this.functions.set(name, this.out.chunks.length)
+      this.functions.set(name, { at: this.out.chunks.length, d })
       this.out.chunks.push(text)
     }
 
-    const at = this.functions.get(name)
-    if (exported && at != null && !this.out.chunks[at].startsWith('export ')) {
+    const { at } = this.functions.get(name)!
+    if (exported && at >= 0 && !this.out.chunks[at].startsWith('export ')) {
       this.out.export(name)
       this.out.chunks[at] = `export ${this.out.chunks[at]}`
     }
@@ -528,37 +581,37 @@ export class Emitter {
   // Declarations ------------------------------------------------------------------------------------------------------
 
   /**
-   * The slot of Effect's TypeLambda that stands for each type parameter: the ones given for `holes`, and for the
-   * others the slots that are left, `Out1` last.
+   * What stands for each type parameter in a TypeLambda: the slots given for `holes`, and for the others the slots
+   * that are left, `Out1` last. Effect's TypeLambda has no more, so the parameters before those stay as they are, as
+   * type parameters of the TypeLambda itself (see "TypeLambda slots" in docs/classes.md).
    */
   private slots(d: Derivation, holes: ReadonlyMap<number, string>): Array<string> {
     const free = ['Out2', 'Out1'].filter(slot => ![...holes.values()].includes(slot))
-    const others = d.params.length - holes.size
-    if (others > free.length) {
-      throw new DeriveError(
-        `${d.typeName} has ${d.params.length} type parameters; Effect's TypeLambda encoding leaves room for ${free.length + holes.size}`,
-        d.decl
-      )
-    }
-    const rest = free.slice(free.length - others)
-    return d.params.map((_, i) => `this["${holes.get(i) ?? rest.shift()}"]`)
+    const others = d.params.flatMap((_, i) => (holes.has(i) ? [] : [i]))
+    const slotted = others.slice(-free.length)
+    const rest = free.slice(free.length - slotted.length)
+    return d.params.map((param, i) => {
+      const slot = holes.get(i) ?? rest[slotted.indexOf(i)]
+      return slot == null ? param : `this["${slot}"]`
+    })
   }
 
   /** Declare the TypeLambda of a derivation. `stem` is the exported name without its `TypeLambda` suffix. */
-  typeLambda(d: Derivation, stem: string): string {
-    return this.lambda(`${stem}TypeLambda`, d, this.slots(d, new Map([[d.holeIndex, 'Target']])))
+  typeLambda(d: Derivation, stem: string): Lambda {
+    return this.lambda(`${stem}TypeLambda`, d, this.slots(d, new Map([[d.indices[0], 'Target']])))
   }
 
-  private lambda(name: string, d: Derivation, slots: Array<string>): string {
-    if (this.done.has(`${name}:${d.name}`)) return name
-    this.done.add(`${name}:${d.name}`)
+  private lambda(name: string, d: Derivation, slots: Array<string>): Lambda {
+    const declared = this.lambdas.get(`${name}:${d.name}`)
+    if (declared != null) return declared
     this.out.declare(name, 'type')
+    const own = d.typeParams.filter((_, i) => slots[i] === d.params[i])
 
     // A slot can hold any type, so one that stands for a constrained parameter is intersected with the constraint.
     const arg = (i: number, within: ReadonlyArray<number> = []): string => {
       const typeParam = d.typeParams[i]
       const constraint = typeParam.getConstraint()
-      if (constraint == null || within.includes(i)) return slots[i]
+      if (constraint == null || within.includes(i) || own.includes(typeParam)) return slots[i]
       this.importNamesIn(constraint)
       const text = rewrite(constraint, n => {
         const index = d.typeParams.findIndex(other => isReferenceTo(n, other))
@@ -580,33 +633,75 @@ export class Emitter {
     }
     const args = d.typeParams.map((_, i) => arg(i))
 
+    for (const typeParam of own) {
+      const later = d.typeParams.find(other => !own.includes(other) && mentions(typeParam, other))
+      if (later != null) {
+        throw new DeriveError(
+          `The constraint of ${typeParam.getName()} refers to ${later.getName()}, which is in a slot of the TypeLambda, while ${typeParam.getName()} is a type parameter of the TypeLambda itself (${d.typeName} has more type parameters than Effect's TypeLambda has slots). Put ${typeParam.getName()} after the type parameters its constraint does not need`,
+          typeParam
+        )
+      }
+    }
+    const params = this.declared(own)
+    const names = own.map(typeParam => typeParam.getName())
+    const lambda: Lambda = {
+      ref: names.length === 0 ? name : `${name}<${names.join(', ')}>`,
+      params,
+      apply: names.length === 0 ? '' : `<${names.join(', ')}>()`
+    }
+    this.lambdas.set(`${name}:${d.name}`, lambda)
+
     this.importDecl(d.decl)
     this.out.addNamed('effect/HKT', 'TypeLambda', 'TypeLambda', true)
     this.out.chunks.push(
-      `export interface ${name} extends TypeLambda {\n  readonly type: ${d.typeName}<${args.join(', ')}>\n}`
+      `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends TypeLambda {\n  readonly type: ${d.typeName}<${args.join(', ')}>\n}`
     )
-    return name
+    return lambda
+  }
+
+  /**
+   * An instance as a member of the exported object: the instance itself, or a function that returns it, for a
+   * TypeLambda that has type parameters of its own.
+   */
+  private instance(cls: string, lambda: Lambda, fns: string): string {
+    const made = `make${cls}<${lambda.ref}>(${fns})`
+    // The mark lets a bundler drop an instance that nothing uses.
+    return lambda.params.length === 0
+      ? `${cls}: /*#__PURE__*/ ${made}`
+      : `${cls}: <${lambda.params.join(', ')}>() => ${made}`
   }
 
   /** Add an instance to the exported object `<stem>Instances`, export its functions, and return an expression for it. */
   instanceOf(cls: Class, d: Derivation, stem: string): string {
-    const name = `${stem}Instances.${cls}`
+    const lambda = this.typeLambda(d, stem)
+    const name = `${stem}Instances.${cls}${lambda.apply}`
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
 
-    const lambda = this.typeLambda(d, stem)
     const fns = methods.filter(method => classOf[method] === cls).map(method => this.ensureFunction(method, d, true))
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    // The mark lets a bundler drop an instance that nothing uses.
-    this.member(`${stem}Instances`, d.decl, `${cls}: /*#__PURE__*/ make${cls}<${lambda}>(${fns.join(', ')})`)
+    this.member(`${stem}Instances`, d.decl, this.instance(cls, lambda, fns.join(', ')))
     return name
   }
 
   /**
-   * Bicovariant or Profunctor, over the type parameters at `first` and `second`. Their `bimap` and `dimap` are the
-   * two functions over one parameter each, one after the other, which is how Haskell defines them by default
-   * (`bimap f g = first f . second g`). So nothing new is analysed, and whatever can be derived for each parameter
-   * alone can be derived for the two.
+   * Export the function of a class for a derivation over several holes. There is no instance to keep it in: no
+   * type class of the encoding is over more than two type parameters.
+   */
+  functionOf(cls: string, d: Derivation): void {
+    const method = ({ Covariant: 'map', Foldable: 'reduce', Traversable: 'traverse' } as const)[cls]
+    if (method == null) {
+      throw new DeriveError(
+        `${cls} cannot be derived for ${d.typeName} over ${d.holes.length} holes at once (${d.holes.join(', ')}); Covariant, Foldable and Traversable can`,
+        d.decl
+      )
+    }
+    this.ensureFunction(method, d, true)
+  }
+
+  /**
+   * Bicovariant or Profunctor, over the type parameters at `first` and `second`: `bimap` or `dimap`, a function of
+   * the type over both, and the instance, which is kept with the instances over `second` alone.
    */
   instanceOfTwo(cls: 'Bicovariant' | 'Profunctor', decl: Decl, [first, second]: [number, number], stem: string): void {
     if (this.done.has(`${cls}Instance:${stem}`)) {
@@ -614,58 +709,34 @@ export class Emitter {
     }
     this.done.add(`${cls}Instance:${stem}`)
 
-    const inner = this.analyzer.derivation(decl, first)
-    const outer = this.analyzer.derivation(decl, second)
-    const { params, typeName } = outer
-    const [A, B] = [params[first], params[second]]
+    const d = this.analyzer.derivation(decl, [first, second])
     const profunctor = cls === 'Profunctor'
-    const one = (method: Method, d: Derivation): string => {
-      try {
-        return this.ensureFunction(method, d)
-      } catch (error) {
-        if (!(error instanceof Mismatch)) throw error
-        throw new DeriveError(
-          `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${profunctor ? 'Contravariant' : 'Covariant'} over ${A} and Covariant over ${B}`,
-          error.at
-        )
-      }
+    let fn: string
+    try {
+      fn = this.ensureFunction(profunctor ? 'dimap' : 'bimap', d, true)
+    } catch (error) {
+      if (!(error instanceof Mismatch)) throw error
+      throw new DeriveError(
+        `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${profunctor ? 'Contravariant' : 'Covariant'} over ${d.holes[0]} and Covariant over ${d.holes[1]}`,
+        error.at
+      )
     }
-    const fns = [one(profunctor ? 'contramap' : 'map', inner), one('map', outer)]
 
-    const single = this.slots(outer, new Map([[second, 'Target']]))
+    const single = this.slots(d, new Map([[second, 'Target']]))
     const slots = this.slots(
-      outer,
+      d,
       new Map([
         [first, profunctor ? 'In' : 'Out1'],
         [second, 'Target']
       ])
     )
     // The TypeLambda that the instances over one parameter have, where it happens to put both in the right slots.
-    const lambda = this.lambda(`${stem}${slots.join() === single.join() ? '' : cls}TypeLambda`, outer, slots)
-
-    const taken = [
-      ...params,
-      ...outer.typeParams.flatMap(
-        p =>
-          p
-            .getConstraint()
-            ?.getText()
-            .match(/[\w$]+/g) ?? []
-      )
-    ]
-    const C = fresh('C', taken)
-    const D = fresh('D', [...taken, C])
-    const type = (a: string, b: string): string =>
-      `${typeName}<${params.map((p, i) => (i === first ? a : i === second ? b : p)).join(', ')}>`
-    const method = profunctor ? 'dimap' : 'bimap'
-    const f = profunctor ? `(c: ${C}) => ${A}` : `(a: ${A}) => ${C}`
-    this.out.declare(`${method}${stem}`, 'value')
-    this.out.chunks.push(
-      `export function ${method}${stem}<${[...this.declared(outer.typeParams), C, D].join(', ')}>(self: ${type(A, B)}, f: ${f}, g: (b: ${B}) => ${D}): ${type(C, D)} {\n` +
-        `  return ${fns[1]}(${fns[0]}(self, f), g)\n}`
-    )
+    const lambda =
+      slots.join() === single.join()
+        ? this.typeLambda(this.analyzer.derivation(decl, [second]), stem)
+        : this.lambda(`${stem}${cls}TypeLambda`, d, slots)
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
-    this.member(`${stem}Instances`, decl, `${cls}: /*#__PURE__*/ make${cls}<${lambda}>(${method}${stem})`)
+    this.member(`${stem}Instances`, decl, this.instance(cls, lambda, fn))
   }
 
   /**
@@ -766,12 +837,6 @@ export class Emitter {
     this.done.add(`BaseFunctor:${name}`)
 
     const params = decl.getTypeParameters().map(p => p.getName())
-    if (params.length > 2) {
-      throw new DeriveError(
-        `${typeName} has ${params.length} type parameters; its base functor would need more than the 3 that Effect's TypeLambda encoding leaves room for`,
-        decl
-      )
-    }
     const body = (member: Decl): Decl => this.analyzer.body(member)
     const used = [decl, body(decl)].flatMap(d => d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
     const X = fresh('X', [...params, ...used])
@@ -853,7 +918,7 @@ export class Emitter {
         return cur
       }
     })
-    const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), params.length)
+    const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), [params.length])
 
     this.out.merge(imports)
     for (const alias of aliases) {
@@ -866,14 +931,20 @@ export class Emitter {
       const trial = new Emitter(this.analyzer, this.options)
       trial.virtual = this.virtual
       for (const id of this.done) trial.done.add(id)
+      for (const [id, lambda] of this.lambdas) trial.lambdas.set(id, lambda)
+      for (const [fn, { d: of }] of this.functions) trial.functions.set(fn, { at: -1, d: of })
       try {
         trial.instanceOf(cls, d, name)
       } catch (error) {
         if (error instanceof Unsupported) continue
         throw error
       }
+      const offset = this.out.chunks.length
       this.out.merge(trial.out)
       for (const id of trial.done) this.done.add(id)
+      for (const [fn, { at, d: of }] of trial.functions) {
+        if (!this.functions.has(fn)) this.functions.set(fn, { at: at + offset, d: of })
+      }
       for (const [object, { owner, members }] of trial.objects) {
         for (const m of members) this.member(object, owner, m)
       }
@@ -883,13 +954,15 @@ export class Emitter {
 
     this.importDecl(decl)
     const declared = this.declared(decl.getTypeParameters())
-    const fill = params.length === 0 ? '' : `, ${['never', 'never', 'never', ...params].slice(-3).join(', ')}`
+    const lambda = this.typeLambda(d, name)
+    // The parameters that the TypeLambda of the base functor has in its slots `Out2` and `Out1`, after none in `In`.
+    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
     const layer = (result: string): string => `${name}<${[...params, result].join(', ')}>`
     const mapF = this.ensureFunction('map', d, true)
 
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
       this.out.addNamed(this.runtime(`typeclass/${cls}`), cls, cls, true)
-      const type = `${cls}<${self}, ${name}TypeLambda${fill}>`
+      const type = `${cls}<${self}, ${lambda.ref}${fill}>`
       const value = `{ F: ${covariant}, ${method}: t => t }`
       if (params.length === 0) {
         this.member(`${typeName}Instances`, decl, `${cls}: ${value} satisfies ${type} as ${type}`)

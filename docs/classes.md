@@ -45,7 +45,7 @@ fields a derivation is not about without listing them.
 // @derive BaseFunctor, Recursive, Corecursive
 ```
 
-The syntax is `// @derive <Class>, ... [over <Param>[, <Param>]] [as <Name>]`.
+The syntax is `// @derive <Class>, ... [over <Param>, ...] [as <Name>]`.
 The classes are Covariant, which may be written Functor, Contravariant,
 Invariant, Foldable, Traversable and TypeLambda (the TypeLambda alone; the
 others declare it too); Bicovariant, which may be written Bifunctor, and
@@ -68,6 +68,9 @@ This exports `mapThese` and TheseInstances, over `B`, and `mapTheseLeft` and
 TheseLeftInstances, over `A`. A class over two parameters is kept with the
 instances over the second: `// @derive Bifunctor` adds `bimapThese` and
 `TheseInstances.Bicovariant`.
+
+`over` with several parameters and Covariant, Foldable or Traversable
+derives over all of them at once; see [Several holes at once](#several-holes-at-once).
 
 Where a directive may be written, and what happens to one that is misplaced
 or misspelt, is in the [README](../README.md#directives).
@@ -279,14 +282,89 @@ export function dimapHandler<Input, Output, C, D>(
   f: (c: C) => Input,
   g: (b: Output) => D
 ): Handler<C, D> {
-  return mapHandler(contramapHandlerOverInput(self, f), g)
+  return { ...self, run: (input: C) => g(self.run(f(input))) }
 }
 ```
 
-`dimap` and `bimap` are the functions over one parameter each, one after the
-other, which the same file has as helpers. The laws are identity and
-composition in each parameter: the first function of `dimap` composes as in
-`contramap`, the second as in `map`.
+`dimap` and `bimap` go through the value once, and apply each function where
+its parameter is. A field of another of your types with both parameters goes
+through that type's own `bimap` or `dimap`, which the file has as a helper,
+and one with a single parameter through its `map` or `contramap`. The laws
+are identity and composition in each parameter: the first function of `dimap`
+composes as in `contramap`, the second as in `map`.
+
+Several holes at once
+---------------------
+
+`map`, `reduce` and `traverse` can be over several type parameters in one
+pass. Name them with `over`, and the functions take an object with a
+function for each, under the parameter's name:
+
+```ts
+// @derive Functor, Foldable, Traversable over Col, Fn as ScalarSlots
+export type Scalar<Col, Fn> =
+  | { type: 'Col'; ref: Col }
+  | { type: 'Call'; fn: Fn; args: ReadonlyArray<Scalar<Col, Fn>> }
+```
+
+```ts
+export function mapScalarSlots<Col, Fn, Col1, Fn1>(
+  self: Scalar<Col, Fn>,
+  f: { Col: (a: Col) => Col1; Fn: (a: Fn) => Fn1 }
+): Scalar<Col1, Fn1> {
+  switch (self.type) {
+    case "Col":
+      return { ...self, ref: f.Col(self.ref) }
+    case "Call":
+      return { ...self, fn: f.Fn(self.fn), args: self.args.map(x1 => mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)) }
+  }
+}
+
+export function reduceScalarSlots<Col, Fn, B>(
+  self: Scalar<Col, Fn>,
+  b: B,
+  f: { Col?: (b: B, a: Col) => B; Fn?: (b: B, a: Fn) => B }
+): B { /* ... */ }
+
+export function traverseScalarSlots<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<Col, Fn, Col1, Fn1, R, O, E>(
+    self: Scalar<Col, Fn>,
+    f: { Col: (a: Col) => Kind<F, R, O, E, Col1>; Fn: (a: Fn) => Kind<F, R, O, E, Fn1> }
+  ): Kind<F, R, O, E, Scalar<Col1, Fn1>> { /* ... */ }
+}
+```
+
+The functions are the ones for a single hole with `f` made an object:
+
+- `map` and `traverse` need a function for every hole, because the type of
+  the result follows from what they return. Write `x => x`, or `F.of` in a
+  traversal, for a hole to leave alone.
+- `reduce` takes a function for any of them, and passes over the holes it
+  has none for. Its accumulator comes first, as always.
+- The holes are visited in the order of the fields, whichever parameter each
+  belongs to, so `reduce` and `traverse` agree with each other and with the
+  functions over a single hole.
+- There is no `reduceRightLazy`, and no instance or TypeLambda: no class in
+  the encoding is over more than two parameters. `bimap` is the instance for
+  two. Derive over one hole as well, under another name, for the instances.
+- Every hole has to be in a covariant position.
+- A call from one generated function to another names its type arguments,
+  as in `mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)` above. TypeScript would
+  infer them, but slowly in a large family: it checks a family of 150 types
+  in a fifth of a second with them, and in most of a minute without.
+
+A field of another of your types with several of the holes goes through that
+type's own function over them, which the file has as a helper, or imports
+from the output of the file that derives it. A type that is not yours, such
+as `Map<Col, Fn>`, is mapped through its instances one argument after the
+other, and cannot be folded or traversed here, because that would visit all
+of one argument's holes before the other's.
+
+The same functions are derived for one type parameter that stands for a
+whole record of holes, the usual choice when a syntax tree has many; see
+[A record of holes](types.md#a-record-of-holes).
+[example/Slots.ts](../example/Slots.ts) and
+[example/Phase.ts](../example/Phase.ts) have one of each.
 
 TypeLambda
 ----------
@@ -315,9 +393,45 @@ HandlerProfunctorTypeLambda, because its first parameter has to be in the
 slot `In`, where the one for Covariant has it in `Out1`. Bicovariant uses the
 one that Covariant has, when the two put the parameters in the same slots.
 
-The encoding leaves room for three type parameters, for four on a
-Profunctor, and for two on a type with a base functor, which needs a slot
-for the parameter that stands for the children.
+### TypeLambda slots
+
+The encoding has four slots, of which the derived classes use three, and a
+Profunctor all four. A type with more type parameters than that keeps the
+first ones as type parameters of the TypeLambda itself, as Effect does for
+the key of a record (`ReadonlyRecordTypeLambda<K>`), and its instances are
+then functions of them:
+
+```ts
+// @derive Functor, Foldable, Traversable
+export type Query<Tbl extends string, Col, Fn, Lit, Ann> = /* ... */
+```
+
+```ts
+export interface QueryTypeLambda<Tbl extends string, Col> extends TypeLambda {
+  readonly type: Query<Tbl, Col, this["Out2"], this["Out1"], this["Target"]>
+}
+
+export const QueryInstances = {
+  Covariant: <Tbl extends string, Col>() => makeCovariant<QueryTypeLambda<Tbl, Col>>(mapQuery),
+  // ...
+}
+```
+
+```ts
+QueryInstances.Covariant<'users', string>().map(query, f)
+mapQuery(query, f) // the plain functions are as they are for any type
+```
+
+A type that fits in the slots is declared as before, with instances that are
+values. The hole is in its slot wherever it stands among the parameters, the
+last of the others are in the slots that remain, and the first of them are
+the ones that the TypeLambda takes. A base functor has one parameter more than its type,
+for the children, so its TypeLambda takes parameters of its own from three
+on: `QueryFTypeLambda<Tbl, Col, Fn>`, and `QueryInstances.Recursive` is a
+function of all five. A constraint is carried over, and cannot refer from a
+parameter of the TypeLambda to one that is in a slot. Another file's output
+calls the plain functions of such a type, not its instances.
+[example/Query.ts](../example/Query.ts) has five parameters.
 
 @instance
 ---------

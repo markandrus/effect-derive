@@ -192,8 +192,19 @@ export function traverseTheseLeft<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+function bimapBoth<A, B, C, D>(self: Both<A, B>, f: (a: A) => C, g: (b: B) => D): Both<C, D> {
+  return { ...self, a: f(self.a), b: g(self.b) }
+}
+
 export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b: B) => D): These<C, D> {
-  return mapThese(mapTheseLeft(self, f), g)
+  switch (self.type) {
+    case "This":
+      return mapThis(self, f)
+    case "That":
+      return mapThat(self, g)
+    case "Both":
+      return bimapBoth(self, f, g)
+  }
 }
 
 export const TheseInstances = {

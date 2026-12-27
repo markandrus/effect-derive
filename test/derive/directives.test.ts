@@ -71,7 +71,7 @@ describe('deriveSourceFile', () => {
     const malformed: Array<[directive: string, message: RegExp]> = [
       [
         '// @derive',
-        /Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>\[, <Param>\]\] \[as <Name>\]\n {4}at \/Foo\.ts:1:1/
+        /Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>, \.\.\.\] \[as <Name>\]\n {4}at \/Foo\.ts:1:1/
       ],
       ['// @derive: Covariant', /Cannot parse "\/\/ @derive : Covariant"/],
       ['// @derive Covariant // why', /Cannot parse "\/\/ @derive Covariant \/\/ why"/],

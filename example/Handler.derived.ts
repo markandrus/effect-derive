@@ -4,27 +4,16 @@ import type { Handler } from "./Handler.ts"
 import { make as makeProfunctor } from "@markandrus/effect-derive-runtime/typeclass/Profunctor"
 import type { TypeLambda } from "effect/HKT"
 
-function contramapHandlerOverInput<Input, Output, B>(
-  self: Handler<Input, Output>,
-  f: (b: B) => Input
-): Handler<B, Output> {
-  return { ...self, run: (input: B) => self.run(f(input)) }
-}
-
-function mapHandler<Input, Output, B>(self: Handler<Input, Output>, f: (a: Output) => B): Handler<Input, B> {
-  return { ...self, run: (input: Input) => f(self.run(input)) }
-}
-
-export interface HandlerProfunctorTypeLambda extends TypeLambda {
-  readonly type: Handler<this["In"], this["Target"]>
-}
-
 export function dimapHandler<Input, Output, C, D>(
   self: Handler<Input, Output>,
   f: (c: C) => Input,
   g: (b: Output) => D
 ): Handler<C, D> {
-  return mapHandler(contramapHandlerOverInput(self, f), g)
+  return { ...self, run: (input: C) => g(self.run(f(input))) }
+}
+
+export interface HandlerProfunctorTypeLambda extends TypeLambda {
+  readonly type: Handler<this["In"], this["Target"]>
 }
 
 export const HandlerInstances = {

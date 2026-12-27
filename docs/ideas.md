@@ -85,15 +85,6 @@ through the monad's `flatMap`, so it needs something from the monad, such as
 the `chainRec` of fp-ts or the `tailRecM` of Cats, and a variant of the
 scheme that takes it.
 
-## One pass for Bicovariant and Profunctor
-
-`bimap` and `dimap` are derived as two functions over one parameter each,
-called one after the other, so the structure is rebuilt twice. One pass
-would need a Shape with two holes: Hole would say which, an App could carry
-both (`Both<A, B>`), and a referenced type would need an instance over two
-of its parameters, for which there is a class only when it produces both
-(Bicovariant) or consumes the first and produces the second (Profunctor).
-
 ## Iterators
 
 `toIterable` in `typeclass/Foldable` is built on `reduceRightLazy`, which
@@ -152,6 +143,28 @@ Each member needs its own base functor with one type parameter per member of
 the family, which goes beyond the single hole a Covariant has, so this would
 be its own generated code and not an instance of Recursive. Haskell's
 multirec is the prior art.
+
+What it needs is now mostly there. A derivation can be over
+[a record of holes](types.md#a-record-of-holes), so the layer of each member
+can take one type parameter for the whole family, a record with a property
+for each sort, and have `R['Expr']` wherever the member refers to Expr:
+
+    interface Sorts { Expr: unknown; Table: unknown; Select: unknown }
+
+    type ExprF<P extends Phase, R extends Sorts> =
+      | { typ: 'Ident'; name: P['Column'] }
+      | { typ: 'Call'; args: R['Expr'][] }
+      | { typ: 'Sub'; query: R['Select'] }
+
+    mapExprF(layer, { Expr: ..., Table: ..., Select: ... })
+
+The next step is to generate these layer types, with their `map`, `reduce`
+and `traverse` over the record of sorts, which the printer can already
+write, and a `cata` for the family that takes a record of algebras. Still to
+decide: how the sorts are declared, since some members of a family are sorts
+and others only structure that passes the holes through; and that `Expr<P>`
+is assignable to its own layer at the record of the family's types, with no
+wrapper, as it is for a base functor today.
 
 ## A Traversal for effect/Optic
 

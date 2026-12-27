@@ -1,8 +1,8 @@
-import { type EnumDeclaration, type Node, SyntaxKind } from 'ts-morph'
+import { type EnumDeclaration, Node, SyntaxKind } from 'ts-morph'
 import { DeriveError, holeName, origins, Unsupported } from './analyze.ts'
-import type { Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
+import type { App, Arg, Derivation, Hole, RuntimeKind, Shape, Target } from './Shape.ts'
 
-/** The functions that are generated for a type and one of its type parameters, and the class each is a method of. */
+/** The functions that are generated for a type and one hole, and the class each is a method of. */
 export const classOf = {
   map: 'Covariant',
   contramap: 'Contravariant',
@@ -12,13 +12,19 @@ export const classOf = {
   traverse: 'Traversable'
 } as const
 
-export type Method = keyof typeof classOf
-export type Class = (typeof classOf)[Method]
+export type Class = (typeof classOf)[keyof typeof classOf]
 
-export const methods = Object.keys(classOf) as Array<Method>
+export const methods = Object.keys(classOf) as Array<keyof typeof classOf>
 
 /**
- * Where the hole occurs in a type, as two bits: in positions that produce it, and in positions that consume it. A
+ * Every function that is generated. `bimap` and `dimap` are over two holes and take a function for each. Over
+ * several holes, or a record of them, `map`, `reduce` and `traverse` take one object `f` that has a function for
+ * each hole under its name, and the others do not exist.
+ */
+export type Method = keyof typeof classOf | 'bimap' | 'dimap'
+
+/**
+ * Where one hole occurs in a type, as two bits: in positions that produce it, and in positions that consume it. A
  * function parameter turns one into the other.
  */
 export type Variance = number
@@ -27,6 +33,11 @@ export const consumed: Variance = 2
 
 export function flip(v: Variance): Variance {
   return ((v & produced) << 1) | ((v & consumed) >> 1)
+}
+
+/** How a type varies in a hole that is inside an argument of another type, which varies in that argument as `outer`. */
+export function through(outer: Variance, inner: Variance): Variance {
+  return (outer & produced ? inner : 0) | (outer & consumed ? flip(inner) : 0)
 }
 
 /**
@@ -75,12 +86,16 @@ export interface Context {
   importEnum(decl: EnumDeclaration): void
   /** The type at `node` as written. Whatever it names is imported. */
   inText(node: Node): string
-  /** The type at `node` with the type parameter the function is over replaced by `replacement`. */
-  outText(node: Node, replacement: string): string
+  /** The type at `node` with each type parameter the function is over replaced by the one of `replacements` for it. */
+  outText(node: Node, replacements: ReadonlyArray<string>): string
   resolve(cls: Class, target: Target, node: Node): Resolved
-  /** Where the hole occurs in a shape. */
-  variance(shape: Shape): Variance
-  /** How a referenced type varies in the parameter that carries the hole, or 0 when it does not say. */
+  /** Whether an `@instance` directive of the file is about the type. Its instances are then what the type has. */
+  tagged(target: Target): boolean
+  /** Where one hole occurs in a shape. */
+  variance(shape: Shape, hole: number): Variance
+  /** Where each hole of a derivation occurs in its type. */
+  varianceOf(d: Derivation): ReadonlyArray<Variance>
+  /** How a referenced type varies in one of its parameters, or 0 when it does not say. */
   through(target: Target): Variance
   /** Generate the function of another type, unless it exists already, and return its name. */
   ensure(method: Method, d: Derivation): string
@@ -122,7 +137,7 @@ function once(shape: Shape): boolean {
 }
 
 /** Names that a generated function uses itself, which a parameter of a function field may therefore not have. */
-const reserved = new Set(['self', 'f', 'to', 'from', 'b', 'F', 'go', 'args'])
+const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
 
 function indent(lines: Array<string>, by = '  '): Array<string> {
   return lines.map(line => by + line)
@@ -148,28 +163,38 @@ function returning(lines: Array<string>, b: string): Array<string> {
   return [...lines.slice(0, last), `return ${lines[last].slice(b.length + 3)}`, ...lines.slice(last + 1)]
 }
 
+/** The lines of a call, with the bracket that ends it. */
+function closed(lines: Array<string>): Array<string> {
+  return lines.map((line, i) => (i === lines.length - 1 ? `${line})` : line))
+}
+
 const arrays = ['Array', 'ReadonlyArray']
 
 /**
- * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `reduceRightLazy` and
- * `traverse` as one expression, `reduce` as statements that update an accumulator.
+ * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `bimap`, `dimap`,
+ * `reduceRightLazy` and `traverse` as one expression, `reduce` as statements that update an accumulator.
  */
 export class Printer {
   private readonly ctx: Context
-  /** The output type parameter, and the applicative's parameters in `traverse`. */
+  /** The output type parameter of a function over one hole, which is the accumulator's in `reduce`. */
   private readonly B: string
+  /** The applicative's parameters in `traverse`. */
   private readonly R: string
   private readonly O: string
   private readonly E: string
   private readonly F: string
+  /** The type parameter that the output type has in place of each one the function is over. */
+  private outs: Array<string> = []
+  /** The function takes a record `f`, with a function for each hole under the hole's name. */
+  private keyed = false
   /**
    * The `traverse` of each built-in instance that the function uses, by the expression for the instance: a constant
    * declared once, outside the function `go` that calls it at every node.
    */
   private readonly hoisted = new Map<string, string>()
-  /** The functions that convert the hole, by direction: `map` has one, `contramap` the other and `imap` both. */
-  private fns: { to?: string; from?: string } = {}
-  private readonly used = new Set<Dir>()
+  /** The functions that convert each hole, by direction: `map` has one, `contramap` the other and `imap` both. */
+  private fns: Array<{ to?: string; from?: string }> = []
+  private readonly used = new Set<string>()
   /** Property paths that a test around the code being written has narrowed, which a closure does not see. */
   private readonly tested: Array<string> = []
   /** Parameters of the function fields being written, innermost last. */
@@ -186,38 +211,69 @@ export class Printer {
     this.F = ctx.typeParam('F')
   }
 
-  /** The type at `node` after mapping: the hole replaced by the output type parameter. */
+  /** The type at `node` after mapping: each type parameter the function is over replaced by its output one. */
   private outText(node: Node): string {
-    return this.ctx.outText(node, this.B)
-  }
-
-  /** The input type, the output type and the type parameter the function is over. */
-  private types(): { params: string; A: string; input: string; output: string } {
-    const { d } = this.ctx
-    return {
-      params: this.ctx.declared,
-      A: d.params[d.holeIndex],
-      input: `${d.typeName}<${d.params.join(', ')}>`,
-      output: `${d.typeName}<${d.params.map((p, i) => (i === d.holeIndex ? this.B : p)).join(', ')}>`
-    }
+    return this.ctx.outText(node, this.outs)
   }
 
   private kind(target: string): string {
     return `Kind<${this.F}, ${this.R}, ${this.O}, ${this.E}, ${target}>`
   }
 
+  /** The function for a hole in `reduce` and `traverse`. */
+  private f(hole: Hole): string {
+    return this.keyed ? access('f', this.ctx.d.holes[hole.index]) : 'f'
+  }
+
+  /**
+   * The type of the record `f`: under the name of each hole, the function type that `fn` gives for the hole and for
+   * what the output type has in its place.
+   */
+  private record(fn: (a: string, out: string) => string, optional = false): string {
+    const { d } = this.ctx
+    const [out] = this.outs
+    if (d.keys == null) {
+      return `{ ${d.holes.map((hole, i) => `${key(hole)}${optional ? '?' : ''}: ${fn(hole, this.outs[i])}`).join('; ')} }`
+    }
+    const record = d.over[0].getName()
+    const constraint = d.over[0].getConstraintOrThrow()
+    const text = this.ctx.inText(constraint)
+    const keys = `keyof ${Node.isTypeReference(constraint) || Node.isTypeLiteral(constraint) ? text : `(${text})`}`
+    const K = this.ctx.typeParam('K')
+    if (optional) return `{ [${K} in ${keys}]?: ${fn(`${record}[${K}]`, '')} }`
+    // Mapped over the keys of the new record, TypeScript infers that record from what the functions return.
+    return `{ [${K} in keyof ${out} & ${keys}]: ${fn(`${record}[${K}]`, `${out}[${K}]`)} }`
+  }
+
   emit(method: Method): string {
     const { ctx, B } = this
-    const { params, A, input, output } = this.types()
-    const convert = (...fns: Array<[Dir, string, string]>): string => {
-      this.fns = Object.fromEntries(fns)
-      const lines = this.root(ctx.d.shape, shape => [`return ${this.convert(shape, 'self', 'to') ?? 'self'}`])
+    const { d } = ctx
+    const input = `${d.typeName}<${d.params.join(', ')}>`
+    const [A, A2] = d.indices.map(i => d.params[i])
+    const pair = method === 'bimap' || method === 'dimap'
+    this.keyed = !pair && (d.holes.length > 1 || d.keys != null)
+    if (pair) this.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
+    else if (!this.keyed) this.outs = [B]
+    else if (method !== 'reduce') this.outs = d.over.map(hole => ctx.typeParam(hole.getName()))
+    const [C, D] = this.outs
+    const output = `${d.typeName}<${d.params.map((param, i) => this.outs[d.indices.indexOf(i)] ?? param).join(', ')}>`
+    // The type parameters of the type, and those of the output type: a record of holes has the same constraint.
+    const params = [
+      ctx.declared,
+      ...(d.keys == null
+        ? this.outs
+        : this.outs.map(out => `${out} extends ${this.outText(d.over[0].getConstraintOrThrow())}`))
+    ].join(', ')
+
+    const convert = (args: Array<[name: string, type: string]>, fns: Printer['fns']): string => {
+      this.fns = fns
+      const lines = this.root(d.shape, shape => [`return ${this.convert(shape, 'self', 'to') ?? 'self'}`])
       // A parameter that is not used gets an underscore, for projects that compile with noUnusedParameters.
-      const args = fns.map(
-        ([dir, name, type]) => `${fns.length === 1 || this.used.has(dir) ? '' : '_'}${name}: ${type}`
+      const declared = args.map(
+        ([name, type]) => `${args.length === 1 || this.used.has(name) ? '' : '_'}${name}: ${type}`
       )
       return [
-        `function ${ctx.name}<${params}, ${B}>(self: ${input}, ${args.join(', ')}): ${output} {`,
+        `function ${ctx.name}<${params}>(self: ${input}, ${declared.join(', ')}): ${output} {`,
         ...indent(lines),
         '}'
       ].join('\n')
@@ -225,23 +281,50 @@ export class Printer {
 
     switch (method) {
       case 'map':
-        return convert(['to', 'f', `(a: ${A}) => ${B}`])
+        if (!this.keyed) return convert([['f', `(a: ${A}) => ${B}`]], [{ to: 'f' }])
+        return convert(
+          [['f', this.record((a, out) => `(a: ${a}) => ${out}`)]],
+          d.holes.map(hole => ({ to: access('f', hole) }))
+        )
       case 'contramap':
-        return convert(['from', 'f', `(b: ${B}) => ${A}`])
+        return convert([['f', `(b: ${B}) => ${A}`]], [{ from: 'f' }])
       case 'imap':
-        return convert(['to', 'to', `(a: ${A}) => ${B}`], ['from', 'from', `(b: ${B}) => ${A}`])
+        return convert(
+          [
+            ['to', `(a: ${A}) => ${B}`],
+            ['from', `(b: ${B}) => ${A}`]
+          ],
+          [{ to: 'to', from: 'from' }]
+        )
+      case 'bimap':
+        return convert(
+          [
+            ['f', `(a: ${A}) => ${C}`],
+            ['g', `(b: ${A2}) => ${D}`]
+          ],
+          [{ to: 'f' }, { to: 'g' }]
+        )
+      case 'dimap':
+        return convert(
+          [
+            ['f', `(c: ${C}) => ${A}`],
+            ['g', `(b: ${A2}) => ${D}`]
+          ],
+          [{ from: 'f' }, { to: 'g' }]
+        )
       case 'reduce': {
-        const lines = this.root(ctx.d.shape, shape => returning(this.reduce(shape, 'self', 'b'), 'b'))
+        const lines = this.root(d.shape, shape => returning(this.reduce(shape, 'self', 'b'), 'b'))
+        const f = this.keyed ? this.record(a => `(b: ${B}, a: ${a}) => ${B}`, true) : `(b: ${B}, a: ${A}) => ${B}`
         return [
-          `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: ${B}, f: (b: ${B}, a: ${A}) => ${B}): ${B} {`,
+          `function ${ctx.name}<${ctx.declared}, ${B}>(self: ${input}, b: ${B}, f: ${f}): ${B} {`,
           ...indent(lines),
           '}'
         ].join('\n')
       }
       case 'reduceRightLazy': {
-        const lines = this.root(ctx.d.shape, shape => this.steps(shape))
+        const lines = this.root(d.shape, shape => this.steps(shape))
         return [
-          `function ${ctx.name}<${params}, ${B}>(self: ${input}, b: () => ${B}, f: (b: () => ${B}, a: ${A}) => ${B}): ${B} {`,
+          `function ${ctx.name}<${params}>(self: ${input}, b: () => ${B}, f: (b: () => ${B}, a: ${A}) => ${B}): ${B} {`,
           ...indent(lines),
           '}'
         ].join('\n')
@@ -250,13 +333,16 @@ export class Printer {
         ctx.import(ctx.runtime('typeclass/Applicative'), 'Applicative', true)
         ctx.import('effect/HKT', 'Kind', true)
         ctx.import('effect/HKT', 'TypeLambda', true)
-        const lines = this.root(ctx.d.shape, shape => [
+        const lines = this.root(d.shape, shape => [
           `return ${this.traverse(shape, 'self', output) ?? this.of(output, 'self')}`
         ])
+        const f = this.keyed
+          ? this.record((a, out) => `(a: ${a}) => ${this.kind(out)}`)
+          : `(a: ${A}) => ${this.kind(B)}`
         return [
           `function ${ctx.name}<${this.F} extends TypeLambda>(F: Applicative<${this.F}>) {`,
           ...[...this.hoisted].map(([instance, name]) => `  const ${name} = ${instance}.traverse(F)`),
-          `  return function go<${params}, ${B}, ${this.R}, ${this.O}, ${this.E}>(self: ${input}, f: (a: ${A}) => ${this.kind(B)}): ${this.kind(output)} {`,
+          `  return function go<${params}, ${this.R}, ${this.O}, ${this.E}>(self: ${input}, f: ${f}): ${this.kind(output)} {`,
           ...indent(lines, '    '),
           '  }',
           '}'
@@ -272,7 +358,7 @@ export class Printer {
   }
 
   /** An expression for the function of `target` that does what `method` does. */
-  private callee(method: Method, target: Target, node: Node): string {
+  private callee(method: keyof typeof classOf, target: Target, node: Node): string {
     const resolved = this.ctx.resolve(classOf[method], target, node)
     switch (resolved.kind) {
       case 'instance': {
@@ -412,11 +498,14 @@ export class Printer {
     return (dir === 'to') === end ? this.outText(node) : this.ctx.inText(node)
   }
 
-  /** The function that converts the hole in direction `dir`. The class at hand may not have it. */
-  private fn(dir: Dir, hole: Node): string {
-    const name = this.fns[dir]
+  /**
+   * The function that converts a hole in direction `dir`. The class at hand may not have it. `at` is the hole, or
+   * for a type that is given the record of holes, that type and the index of one of them.
+   */
+  private fn(dir: Dir, at: Pick<Hole, 'node' | 'index'>): string {
+    const name = this.fns[at.index][dir]
     if (name != null) {
-      this.used.add(dir)
+      this.used.add(name)
       return name
     }
     const { d } = this.ctx
@@ -424,21 +513,23 @@ export class Printer {
       dir === 'to'
         ? ['a covariant position', 'Contravariant', 'Covariant']
         : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
-    const where = `${holeName(d.hole)} occurs in ${position}`
-    if (origins.has(hole.getSourceFile())) throw new Mismatch(`${where}; such a type has no base functor`, hole)
-    const field = hole.getFirstAncestorByKind(SyntaxKind.PropertySignature)
-    const instead = this.ctx.variance(d.shape) === (produced | consumed) ? 'Invariant' : other
-    throw new Mismatch(
-      `${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${d.typeName} has no ${missing} instance over it; derive ${instead} instead`,
-      hole
-    )
+    const where = `${holeName(at.node)} occurs in ${position}`
+    if (origins.has(at.node.getSourceFile())) throw new Mismatch(`${where}; such a type has no base functor`, at.node)
+    const field = at.node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
+    const instead = this.ctx.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
+    const reason = this.keyed
+      ? `a derivation over several holes at once is Covariant in each, and ${d.typeName} is not`
+      : `${d.typeName} has no ${missing} instance over it; derive ${instead} instead`
+    throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${reason}`, at.node)
   }
 
   /** Whether the functions at hand convert every hole of `shape` in direction `dir`. */
   private can(shape: Shape, dir: Dir): boolean {
-    const v = this.ctx.variance(shape)
-    const needs = dir === 'to' ? v : flip(v)
-    return ((needs & produced) === 0 || this.fns.to != null) && ((needs & consumed) === 0 || this.fns.from != null)
+    return this.fns.every((fns, hole) => {
+      const v = this.ctx.variance(shape, hole)
+      const needs = dir === 'to' ? v : flip(v)
+      return ((needs & produced) === 0 || fns.to != null) && ((needs & consumed) === 0 || fns.from != null)
+    })
   }
 
   /** While `x` is narrowed by a test, write what the test guards. Closures written meanwhile do not rely on it. */
@@ -480,7 +571,7 @@ export class Printer {
         return null
 
       case 'Hole':
-        return `${this.fn(dir, shape.node)}(${x})`
+        return `${this.fn(dir, shape)}(${x})`
 
       case 'Struct': {
         const parts: Array<string> = []
@@ -532,19 +623,9 @@ export class Printer {
         )
       }
 
-      case 'App': {
-        const { target, node, arg } = shape
-        switch (this.through(shape, dir)) {
-          case produced:
-            // Never `f` itself: `Array.prototype.map` would hand it the index too.
-            if (this.isArray('Covariant', target, node)) return `${x}.map(${this.mapper(arg, dir, true)})`
-            return `${this.callee('map', target, node)}(${x}, ${this.mapper(arg, dir)})`
-          case consumed:
-            return `${this.callee('contramap', target, node)}(${x}, ${this.mapper(arg, opposite(dir))})`
-          default:
-            return `${this.callee('imap', target, node)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
-        }
-      }
+      case 'App':
+        // Without a function of the type over all of its arguments, one argument after the other.
+        return this.together(shape, x, dir) ?? shape.args.reduce((e, arg) => this.apply(shape.node, arg, e, dir), x)
 
       case 'Fn':
         return this.closure(x, y => {
@@ -578,15 +659,83 @@ export class Printer {
   }
 
   /**
-   * How to go through a referenced type: with its `map` when it produces what it is applied to, its `contramap` when
-   * it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing, it is whichever
-   * the functions at hand allow.
+   * `x` with one argument of its type converted: with the type's `map` when it produces what it is applied to, its
+   * `contramap` when it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing,
+   * it is whichever the functions at hand allow.
    */
-  private through(shape: Extract<Shape, { kind: 'App' }>, dir: Dir): Variance {
-    const v = this.ctx.through(shape.target)
-    if (v !== 0) return v
-    if (this.can(shape.arg, dir)) return produced
-    return this.can(shape.arg, opposite(dir)) ? consumed : produced | consumed
+  private apply(node: Node, { target, shape: arg }: Arg, x: string, dir: Dir): string {
+    let v = this.ctx.through(target)
+    if (v === 0) v = this.can(arg, dir) ? produced : this.can(arg, opposite(dir)) ? consumed : produced | consumed
+    switch (v) {
+      case produced:
+        // Never `f` itself: `Array.prototype.map` would hand it the index too.
+        if (this.isArray('Covariant', target, node)) return `${x}.map(${this.mapper(arg, dir, true)})`
+        return `${this.callee('map', target, node)}(${x}, ${this.mapper(arg, dir)})`
+      case consumed:
+        return `${this.callee('contramap', target, node)}(${x}, ${this.mapper(arg, opposite(dir))})`
+      default:
+        return `${this.callee('imap', target, node)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
+    }
+  }
+
+  /**
+   * `x` converted by the one function that its type has over all of the arguments with holes, or `null` when it has
+   * none that fits: `bimap` or `dimap` from a function that has two functions of its own, and otherwise `map` with
+   * a record of them, which is `f` as it is for a type that is given the record of holes whole.
+   */
+  private together(shape: App, x: string, dir: Dir): string | null {
+    if (shape.together == null || shape.args.some(arg => this.ctx.tagged(arg.target))) return null
+    const d = shape.together()
+    const vs = this.ctx.varianceOf(d)
+    const covariant = vs.every(v => (v & consumed) === 0)
+    if (shape.args.length === 0) {
+      // Nothing else converts a record of holes, so this is where a type that is not Covariant in them is found out.
+      const index = dir === 'to' ? vs.findIndex(v => (v & consumed) !== 0) : 0
+      if (index >= 0) this.fn('from', { node: shape.node, index })
+      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape, d)}(${x}, f)`
+    }
+    if (this.keyed) {
+      if (!covariant) return null
+      const fns = this.functions(shape, d, arg => [this.mapper(arg.shape, dir)])[0]
+      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape, d)}(${x}, ${fns})`
+    }
+    if (vs.length !== 2 || (vs[1] & consumed) !== 0 || vs[0] === (produced | consumed)) return null
+    const [first, second] = shape.args.map(arg => arg.shape)
+    return covariant
+      ? `${this.ctx.ensure('bimap', d)}(${x}, ${this.mapper(first, dir)}, ${this.mapper(second, dir)})`
+      : `${this.ctx.ensure('dimap', d)}(${x}, ${this.mapper(first, opposite(dir))}, ${this.mapper(second, dir)})`
+  }
+
+  /**
+   * The type arguments for a call of what `d` has for `method`, at the type of `shape`. TypeScript would infer them,
+   * but at a cost that grows with the family: in one of 150 types that refer to one another it takes most of a
+   * minute to check the calls without them, and a fifth of a second with.
+   */
+  private typeArgs(method: 'map' | 'reduce' | 'traverse', shape: App, d: Derivation): string {
+    const args = Node.isTypeReference(shape.node) ? shape.node.getTypeArguments() : []
+    // A type argument that is left to its default is not there to be written after mapping.
+    if (args.length !== d.decl.getTypeParameters().length) return ''
+    const before = args.map(arg => this.ctx.inText(arg))
+    const after = d.indices.map(index => this.outText(args[index]))
+    const rest = { map: after, reduce: [this.B], traverse: [...after, this.R, this.O, this.E] }[method]
+    return `<${[...before, ...rest].join(', ')}>`
+  }
+
+  /**
+   * The record of functions for a function of another type over several holes, one for each of its `args`: `f`
+   * itself where the holes are the same ones under the same names.
+   */
+  private functions(shape: App, d: Derivation, write: (arg: Arg) => Array<string>): Array<string> {
+    const ours = this.ctx.d
+    const same = shape.args.every((arg, i) => arg.shape.kind === 'Hole' && ours.holes[arg.shape.index] === d.holes[i])
+    if (shape.args.length === 0 || (same && ours.keys == null)) return ['f']
+    const entries = shape.args.map((arg, i) => {
+      const [first, ...rest] = write(arg)
+      return [`${key(d.holes[i])}: ${first}`, ...rest]
+    })
+    if (entries.every(lines => lines.length === 1)) return [`{ ${entries.flat().join(', ')} }`]
+    const last = entries.pop()!
+    return ['{', ...indent([...entries.flatMap(lines => [...lines.slice(0, -1), `${lines.at(-1)},`]), ...last]), '}']
   }
 
   /**
@@ -595,7 +744,7 @@ export class Printer {
    */
   private mapper(arg: Shape, dir: Dir, wrapped = false): string {
     if (arg.kind === 'Hole') {
-      const fn = this.fn(dir, arg.node)
+      const fn = this.fn(dir, arg)
       return wrapped ? `a => ${fn}(a)` : fn
     }
     const v = this.ctx.local('x')
@@ -610,8 +759,11 @@ export class Printer {
       case 'Const':
         return []
 
-      case 'Hole':
-        return [`${b} = f(${b}, ${x})`]
+      case 'Hole': {
+        const f = this.f(shape)
+        // A hole that the record has no function for is passed over.
+        return [`${this.keyed ? `if (${f} !== undefined) ` : ''}${b} = ${f}(${b}, ${x})`]
+      }
 
       case 'Struct':
         return shape.fields.flatMap(field => {
@@ -649,17 +801,23 @@ export class Printer {
       }
 
       case 'App': {
-        if (this.isArray('Foldable', shape.target, shape.node)) {
-          const v = shape.arg.kind === 'Hole' ? 'a' : this.ctx.local('x')
-          const lines = this.reduce(shape.arg, v, b)
+        const all = this.whole('Foldable', shape)
+        if (all != null) {
+          const [first, ...rest] = this.functions(shape, all, arg => this.reducer(arg.shape))
+          return closed([
+            `${b} = ${this.ctx.ensure('reduce', all)}${this.typeArgs('reduce', shape, all)}(${x}, ${b}, ${first}`,
+            ...rest
+          ])
+        }
+        const [{ target, shape: arg }] = shape.args
+        if (this.isArray('Foldable', target, shape.node)) {
+          const v = arg.kind === 'Hole' ? 'a' : this.ctx.local('x')
+          const lines = this.reduce(arg, v, b)
           if (lines.length === 1) return [`for (const ${v} of ${x}) ${lines[0]}`]
           return lines.length === 0 ? [] : [`for (const ${v} of ${x}) {`, ...indent(lines), '}']
         }
-        const fn = this.callee('reduce', shape.target, shape.node)
-        const [first, ...rest] = this.reducer(shape.arg)
-        return [`${b} = ${fn}(${x}, ${b}, ${first}`, ...rest].map((line, i, all) =>
-          i === all.length - 1 ? `${line})` : line
-        )
+        const [first, ...rest] = this.reducer(arg)
+        return closed([`${b} = ${this.callee('reduce', target, shape.node)}(${x}, ${b}, ${first}`, ...rest])
       }
 
       case 'Fn': {
@@ -673,16 +831,18 @@ export class Printer {
 
   /** The function to hand to another type's `reduce`, as lines: `f` itself, or one that folds what it is applied to. */
   private reducer(arg: Shape): Array<string> {
-    if (arg.kind === 'Hole') return ['f']
+    if (arg.kind === 'Hole' && !this.keyed) return ['f']
     const b1 = this.ctx.local('b')
     const x1 = this.ctx.local('x')
+    if (arg.kind === 'Hole')
+      return [`(${b1}, ${x1}) => (${this.f(arg)} === undefined ? ${b1} : ${this.f(arg)}(${b1}, ${x1}))`]
     const lines = returning(this.reduce(arg, x1, b1), b1)
     if (lines.length === 1) return [`(${b1}, ${x1}) => ${lines[0].slice('return '.length)}`]
     return [`(${b1}, ${x1}) => {`, ...indent(lines), '}']
   }
 
   private needsArguments(cls: Class, shape: Extract<Shape, { kind: 'Fn' }>): Unsupported {
-    const hole = holeName(this.ctx.d.hole)
+    const hole = holeName(...this.ctx.d.over)
     const where = shape.params?.some(param => param.shape.kind !== 'Const')
       ? 'a function parameter (a contravariant position)'
       : 'the result of a function that takes parameters'
@@ -800,11 +960,13 @@ export class Printer {
         })
 
       case 'App': {
-        const fn = this.callee('reduceRightLazy', shape.target, shape.node)
-        if (shape.arg.kind === 'Hole') return `${fn}(${x}, ${rest}, f)`
+        // A function over one hole only meets types that have it in one argument.
+        const [{ target, shape: arg }] = shape.args
+        const fn = this.callee('reduceRightLazy', target, shape.node)
+        if (arg.kind === 'Hole') return `${fn}(${x}, ${rest}, f)`
         const k = this.ctx.local('rest')
         const v = this.ctx.local('x')
-        return `${fn}(${x}, ${rest}, (${k}, ${v}) => ${this.right(shape.arg, v, k) ?? force(k)})`
+        return `${fn}(${x}, ${rest}, (${k}, ${v}) => ${this.right(arg, v, k) ?? force(k)})`
       }
 
       case 'Fn': {
@@ -848,7 +1010,7 @@ export class Printer {
         return null
 
       case 'Hole':
-        return type == null ? `f(${x})` : `(f(${x}) as ${this.kind(type)})`
+        return type == null ? `${this.f(shape)}(${x})` : `(${this.f(shape)}(${x}) as ${this.kind(type)})`
 
       case 'Struct': {
         const effects: Array<string> = []
@@ -933,8 +1095,12 @@ export class Printer {
       }
 
       case 'App': {
-        const fn = this.callee('traverse', shape.target, shape.node)
-        const e = `${fn}(${x}, ${this.traverser(shape)})`
+        const all = this.whole('Traversable', shape)
+        const name = all == null ? '' : this.ctx.ensure('traverse', all)
+        const e =
+          all == null
+            ? `${this.callee('traverse', shape.args[0].target, shape.node)}(${x}, ${this.traverser(shape.args[0])})`
+            : `${all === this.ctx.d ? 'go' : `${name}(F)`}${this.typeArgs('traverse', shape, all)}(${x}, ${this.functions(shape, all, arg => [this.traverser(arg)])[0]})`
         return type == null ? e : `(${e} as ${this.kind(type)})`
       }
 
@@ -950,10 +1116,24 @@ export class Printer {
     }
   }
 
-  /** The function to hand to another type's `traverse`: `f` itself, or one that traverses what it is applied to. */
-  private traverser(shape: Extract<Shape, { kind: 'App' }>): string {
-    if (shape.arg.kind === 'Hole') return 'f'
+  /** The function to hand to another type's `traverse`: the one for a hole itself, or one that traverses what it is applied to. */
+  private traverser(arg: Arg): string {
+    if (arg.shape.kind === 'Hole') return this.f(arg.shape)
     const v = this.ctx.local('x')
-    return `${v} => ${this.traverse(shape.arg, v, null) ?? this.of(this.outText(shape.node), v)}`
+    return `${v} => ${this.traverse(arg.shape, v, null) ?? this.of(this.outText(arg.node), v)}`
+  }
+
+  /**
+   * The derivation of a type over all of its arguments with holes, whose `reduce` or `traverse` is the only way to
+   * fold or traverse several of them in the order of the fields; `null` for a type with one such argument.
+   */
+  private whole(cls: Class, shape: App): Derivation | null {
+    const tagged = shape.args.some(arg => this.ctx.tagged(arg.target))
+    if (shape.together != null && !tagged) return shape.together()
+    if (shape.args.length === 1) return null
+    throw new DeriveError(
+      `"${shape.node.getText()}" has holes in ${shape.args.length} of its type arguments. ${cls} can be derived through such a type only when it is one of your own${tagged ? ' and no @instance directive is about it' : ''}: the instances over one type parameter each would visit the holes of one argument before those of the next, whatever the order of the fields`,
+      shape.node
+    )
   }
 }
