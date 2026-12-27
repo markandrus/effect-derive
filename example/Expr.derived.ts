@@ -21,11 +21,11 @@ export function mapExpr<Ann, B>(self: Expr<Ann>, f: (a: Ann) => B): Expr<B> {
     case "Var":
       return { ...self, ann: f(self.ann) }
     case "Neg":
-      return { ...self, ann: f(self.ann), arg: mapExpr(self.arg, f) }
+      return { ...self, ann: f(self.ann), arg: mapExpr<Ann, B>(self.arg, f) }
     case "Add":
-      return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr(x1, f)) }
+      return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr<Ann, B>(x1, f)) }
     case "Let":
-      return { ...self, ann: f(self.ann), value: mapExpr(self.value, f), body: mapExpr(self.body, f) }
+      return { ...self, ann: f(self.ann), value: mapExpr<Ann, B>(self.value, f), body: mapExpr<Ann, B>(self.body, f) }
   }
 }
 
@@ -37,15 +37,15 @@ export function reduceExpr<Ann, B>(self: Expr<Ann>, b: B, f: (b: B, a: Ann) => B
       return f(b, self.ann)
     case "Neg":
       b = f(b, self.ann)
-      return reduceExpr(self.arg, b, f)
+      return reduceExpr<Ann, B>(self.arg, b, f)
     case "Add":
       b = f(b, self.ann)
-      for (const x1 of self.args) b = reduceExpr(x1, b, f)
+      for (const x1 of self.args) b = reduceExpr<Ann, B>(x1, b, f)
       return b
     case "Let":
       b = f(b, self.ann)
-      b = reduceExpr(self.value, b, f)
-      return reduceExpr(self.body, b, f)
+      b = reduceExpr<Ann, B>(self.value, b, f)
+      return reduceExpr<Ann, B>(self.body, b, f)
   }
 }
 
@@ -56,14 +56,21 @@ export function reduceRightLazyExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (b: 
     case "Var":
       return f(b, self.ann)
     case "Neg":
-      return f(() => reduceRightLazyExpr(self.arg, b, f), self.ann)
+      return f(() => reduceRightLazyExpr<Ann, B>(self.arg, b, f), self.ann)
     case "Add":
       return f(
-        () => ReadonlyArrayFoldable.reduceRightLazy(self.args, b, (rest1, x2) => reduceRightLazyExpr(x2, rest1, f)),
+        () => ReadonlyArrayFoldable.reduceRightLazy(
+          self.args,
+          b,
+          (rest1, x2) => reduceRightLazyExpr<Ann, B>(x2, rest1, f)
+        ),
         self.ann
       )
     case "Let":
-      return f(() => reduceRightLazyExpr(self.value, () => reduceRightLazyExpr(self.body, b, f), f), self.ann)
+      return f(
+        () => reduceRightLazyExpr<Ann, B>(self.value, () => reduceRightLazyExpr<Ann, B>(self.body, b, f), f),
+        self.ann
+      )
   }
 }
 
@@ -76,15 +83,18 @@ export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
       case "Var":
         return F.map(f(self.ann), (v2): Expr<B> => ({ ...self, ann: v2 }))
       case "Neg":
-        return F.map(F.product(f(self.ann), go(self.arg, f)), ([v3, v4]): Expr<B> => ({ ...self, ann: v3, arg: v4 }))
+        return F.map(
+          F.product(f(self.ann), go<Ann, B, R, O, E>(self.arg, f)),
+          ([v3, v4]): Expr<B> => ({ ...self, ann: v3, arg: v4 })
+        )
       case "Add":
         return F.map(
-          F.product(f(self.ann), traverseReadonlyArray(self.args, x6 => go(x6, f))),
+          F.product(f(self.ann), traverseReadonlyArray(self.args, x6 => go<Ann, B, R, O, E>(x6, f))),
           ([v5, v7]): Expr<B> => ({ ...self, ann: v5, args: v7 })
         )
       case "Let":
         return F.map(
-          F.product(F.product(f(self.ann), go(self.value, f)), go(self.body, f)),
+          F.product(F.product(f(self.ann), go<Ann, B, R, O, E>(self.value, f)), go<Ann, B, R, O, E>(self.body, f)),
           ([[v8, v9], v10]): Expr<B> => ({ ...self, ann: v8, value: v9, body: v10 })
         )
     }
@@ -174,11 +184,11 @@ export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF(self, (child: Expr<Ann>) => cataExpr(child, alg)))
+  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
 
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return mapExprF(coalg(seed), next => anaExpr(next, coalg))
+  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
 }
 
 export const ExprFInstances = {

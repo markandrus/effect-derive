@@ -77,7 +77,7 @@ interface Node_ { kind: 'node' }
 export interface Branch<A> extends Node_ { value: A; children: Tree<A>[] }
 // @derive Covariant, BaseFunctor
 export type Tree<A> = Branch<A> | { kind: 'leaf' }`)!
-    assert.match(out, /switch \(self\.kind\) \{\n {4}case "node":\n {6}return mapBranch\(self, f\)/)
+    assert.match(out, /switch \(self\.kind\) \{\n {4}case "node":\n {6}return mapBranch<A, B>\(self, f\)/)
     assert.match(out, /export type TreeF_Branch<A, X> = \{ kind: 'node'; value: A; children: X\[\] \}/)
   })
 
@@ -225,17 +225,373 @@ export type Foo<A> = { error: string; data: null } | { error: undefined; data: A
     assert.match(nested, /r: \(self\.r\.error === null \? \{ \.\.\.self\.r, data: f\(self\.r\.data\) \} : self\.r\)/)
   })
 
-  test('a property that may be null in two members, or is optional, does not', () => {
-    for (const members of [
-      '{ error: null; data: A } | { error: string | null; data: null }',
-      '{ error: null; data: A } | { error?: string; data: null }',
-      '{ error: number; data: A } | { error: string; data: null }'
-    ]) {
+  test('a property that may be null in two members, or is optional, does not, and another one may', () => {
+    for (const error of ['error: string | null', 'error?: string']) {
       assert.throws(
-        () => derive(`// @derive Covariant\nexport type Foo<A> = ${members}`),
+        () => derive(`// @derive Covariant\nexport type Foo<A> = { error: null; data: A[] } | { ${error}; data: A[] }`),
         /they share no literal-typed property with distinct values/
       )
+      const out = derive(
+        `// @derive Covariant\nexport type Foo<A> = { error: null; data: A[] } | { ${error}; data: null }`
+      )!
+      assert.match(out, /switch \(self\.data\) \{\n {4}case null:\n {6}return self\n {4}default:/)
     }
+  })
+})
+
+describe('unions told apart by which property has a value', () => {
+  const lines = (...text: Array<string>): string => text.join('\n')
+
+  test('never and undefined, in an optional property or a required one, are a value that is not there', () => {
+    for (const [error, data] of [
+      ['error?: never', 'data?: never'],
+      ['error?: undefined', 'data?: undefined'],
+      ['error: undefined', 'data: undefined'],
+      ['error?: never', 'data: null']
+    ]) {
+      const out = derive(
+        `// @derive Covariant, Foldable, Traversable\nexport type Foo<A> = { data: A; ${error} } | { error: string; ${data} }`
+      )!
+      assert.ok(
+        out.includes(
+          lines(
+            'export function mapFoo<A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> {',
+            '  switch (self.error) {',
+            '    case undefined:',
+            '      return { ...self, data: f(self.data) }',
+            '    default:',
+            '      return self',
+            '  }',
+            '}'
+          )
+        ),
+        error
+      )
+      assert.match(
+        out,
+        /switch \(self\.error\) \{\n {4}case undefined:\n {6}return f\(b, self\.data\)\n {4}default:\n {6}return b\n/
+      )
+      assert.match(
+        out,
+        /case undefined:\n {8}return F\.map\(f\(self\.data\), \(v1\): Foo<B> => \(\{ \.\.\.self, data: v1 \}\)\)/
+      )
+      assert.doesNotMatch(out, / in self|self as /)
+    }
+  })
+
+  test('one property that finds every member is switched on, whichever member has the value', () => {
+    const out = derive(
+      '// @derive Covariant\nexport type Foo<A> = { value: A[]; missing?: never } | { missing: true; value?: never }'
+    )!
+    assert.match(
+      out,
+      /switch \(self\.value\) \{\n {4}case undefined:\n {6}return self\n {4}default:\n {6}return \{ \.\.\.self, value: self\.value\.map\(a => f\(a\)\) \}\n {2}\}/
+    )
+    const both = derive('// @derive Covariant\nexport type Foo<A> = { a: A[]; b?: null } | { b: string; a: null }')!
+    assert.match(both, /switch \(self\.a\) \{\n {4}case null:\n {6}return self\n {4}default:/)
+  })
+
+  test('more members are found one at a time, in the order written, each by a test that returns', () => {
+    const out = derive(`\
+// @derive Covariant, Foldable, Traversable
+export type Foo<A> =
+  | { a: A[]; b?: never; c?: never }
+  | { b: { value: A }; a?: never; c?: never }
+  | { c: readonly [A, A]; a?: never; b?: never }`)!
+    assert.ok(
+      out.includes(
+        lines(
+          'export function mapFoo<A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> {',
+          '  if (self.a !== undefined) {',
+          '    return { ...self, a: self.a.map(a => f(a)) }',
+          '  }',
+          '  if (self.b !== undefined) {',
+          '    return { ...self, b: { ...self.b, value: f(self.b.value) } }',
+          '  }',
+          '  return { ...self, c: ([f(self.c[0]), f(self.c[1])] satisfies readonly [B, B]) }',
+          '}'
+        )
+      )
+    )
+    assert.ok(
+      out.includes(
+        lines(
+          'export function reduceFoo<A, B>(self: Foo<A>, b: B, f: (b: B, a: A) => B): B {',
+          '  if (self.a !== undefined) {',
+          '    for (const a of self.a) b = f(b, a)',
+          '    return b',
+          '  }',
+          '  if (self.b !== undefined) {',
+          '    return f(b, self.b.value)',
+          '  }',
+          '  b = f(b, self.c[0])',
+          '  return f(b, self.c[1])',
+          '}'
+        )
+      )
+    )
+    assert.match(
+      out,
+      /if \(self\.b !== undefined\) \{\n {4}return f\(b, self\.b\.value\)\n {2}\}\n {2}return f\(\(\) => f\(b, self\.c\[1\]\), self\.c\[0\]\)/
+    )
+    assert.match(
+      out,
+      /if \(self\.a !== undefined\) \{\n {6}return F\.map\(traverseArray\(self\.a, f\), \(v1\): Foo<B> => \(\{ \.\.\.self, a: v1 \}\)\)\n {4}\}/
+    )
+    assert.doesNotMatch(out, / in self|self as /)
+  })
+
+  test('a property that is null in some of the others and undefined in the rest is compared with both', () => {
+    const out = derive(`\
+// @derive Covariant
+export type Foo<A> = { v: A[]; w: null; x?: never } | { w: number; v: null; x?: null } | { x: A[]; v?: undefined; w: undefined }`)!
+    assert.match(
+      out,
+      /if \(self\.v !== null && self\.v !== undefined\) \{\n {4}return \{ \.\.\.self, v: self\.v\.map\(a => f\(a\)\) \}\n {2}\}\n {2}if \(self\.w !== undefined\) \{\n {4}return self\n {2}\}\n {2}return \{ \.\.\.self, x: self\.x\.map\(a => f\(a\)\) \}/
+    )
+  })
+
+  test('a test that comes to the same either way is left out', () => {
+    const out = derive(`\
+// @derive Covariant, Foldable
+export type Foo<A> = { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: number; a?: never; b?: never }`)!
+    assert.match(
+      out,
+      /if \(self\.a !== undefined\) \{\n {4}return \{ \.\.\.self, a: self\.a\.map\(a => f\(a\)\) \}\n {2}\}\n {2}return self\n\}/
+    )
+    assert.doesNotMatch(out, /self\.b/)
+  })
+
+  test('inside a field they are a conditional expression, and in reduce a chain of statements', () => {
+    const out = derive(`\
+// @derive Covariant, Foldable
+export type Foo<A> = { r: { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: A[]; a?: never; b?: never } }`)!
+    assert.match(
+      flat(out),
+      /r: \(self\.r\.a !== undefined \? \{ \.\.\.self\.r, a: self\.r\.a\.map\(a => f\(a\)\) \} : self\.r\.b !== undefined \? self\.r : \{ \.\.\.self\.r, c: self\.r\.c\.map\(a => f\(a\)\) \}\)/
+    )
+    assert.ok(
+      out.includes(
+        lines(
+          '  if (self.r.a !== undefined) {',
+          '    for (const a of self.r.a) b = f(b, a)',
+          '  } else if (self.r.b === undefined) {',
+          '    for (const a of self.r.c) b = f(b, a)',
+          '  }',
+          '  return b'
+        )
+      )
+    )
+  })
+
+  test('a literal tag wins, and a property with a value that is not the hole over one that is', () => {
+    const tagged = derive(
+      "// @derive Covariant\nexport type Foo<A> = { kind: 'a'; a: A; b?: never } | { kind: 'b'; b: A; a?: never }"
+    )!
+    assert.match(
+      tagged,
+      /switch \(self\.kind\) \{\n {4}case "a":\n {6}return \{ \.\.\.self, a: f\(self\.a\) \}\n {4}case "b":/
+    )
+    const other = derive('// @derive Covariant\nexport type Foo<A> = { a: A; b?: never } | { b: A[]; a?: never }')!
+    assert.match(
+      other,
+      /switch \(self\.b\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, a: f\(self\.a\) \}\n {4}default:/
+    )
+    assert.throws(
+      () =>
+        derive(
+          '// @discriminator a\n// @derive Covariant\nexport type Foo<A> = { a: A[]; b?: never } | { b: string; a?: never }'
+        ),
+      /"a" does not discriminate the members of this union/
+    )
+  })
+
+  test('functions, enums and template literals are values; a type that may be null or undefined is not', () => {
+    const out = derive(`\
+export enum Level { Low, High }
+// @derive Contravariant
+export type Foo<A> = { on: (a: A) => void; level?: never } | { level: Level; on?: never }`)!
+    assert.match(
+      out,
+      /switch \(self\.on\) \{\n {4}case undefined:\n {6}return self\n {4}default:\n {6}return \{ \.\.\.self, on: \(a: B\) => self\.on\(f\(a\)\) \}/
+    )
+    for (const members of [
+      '{ a: A[] | undefined; b?: never } | { b: string | undefined; a?: never }',
+      '{ a?: A[]; b?: never } | { b?: string; a?: never }',
+      '{ a: A[] } | { b: string }',
+      '{ a: A[]; b?: string } | { b: string }',
+      'export type T = unknown\n{ a: T; x: A; b?: never } | { b: T; a?: never }'
+    ]) {
+      const [type, ...before] = members.split('\n').reverse()
+      assert.throws(
+        () => derive(`${before.join('\n')}\n// @derive Covariant\nexport type Foo<A> = ${type}`),
+        /In Foo: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others/,
+        members
+      )
+    }
+  })
+
+  test('a property that is the hole in its member is an unlawful position, named with its type and field', () => {
+    const message = (source: string): string => {
+      try {
+        derive(source)
+      } catch (error) {
+        return String(error)
+      }
+      return ''
+    }
+    assert.strictEqual(
+      message('// @derive Covariant\nexport type Foo<A> = { a: A; b?: never } | { b: A; a?: never }'),
+      'DeriveErrors: In Foo, field "a": "a: A" is all that tells this member of the union from the others, in which the property is undefined. That is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)\n    at /Foo.ts:2:24'
+    )
+    // The third member is found lawfully; what is left is the first two.
+    assert.match(
+      message(
+        '// @derive Covariant\nexport type Foo<A> = { x: { a: A; b: null; c?: never } | { b: A | string; a: null; c?: never } | { c: A[]; a?: never; b?: never } }'
+      ),
+      /^DeriveErrors: In Foo, field "x\.a": "a: A" is all that tells this member of the union from the others, in which the property is null\. .*\n {4}at \/Foo\.ts:2:29$/
+    )
+    assert.match(
+      message('// @derive BaseFunctor\nexport type Foo = { tail: Foo; end?: never } | { end: Foo; tail?: never }'),
+      /^DeriveErrors: In the base functor of Foo, field "tail": "tail: Foo" is all that tells [^\n]* when what stands in for Foo is itself undefined, or f returns undefined/
+    )
+  })
+
+  test('with @allow-unlawful it is accepted, and the members are cast, since TypeScript does not narrow by a type parameter', () => {
+    const out = derive(`\
+// @derive Covariant, Foldable, Traversable
+// @allow-unlawful
+export type Foo<A> = { a: A; b?: never; c?: never } | { b: A; a?: never; c?: never } | { c: A[]; a?: never; b?: never }`)!
+    assert.ok(
+      out.includes(
+        lines(
+          'export function mapFoo<A, B>(self: Foo<A>, f: (a: A) => B): Foo<B> {',
+          '  if (self.c !== undefined) {',
+          '    return { ...self, c: self.c.map(a => f(a)) }',
+          '  }',
+          '  if (self.a !== undefined) {',
+          '    const self1 = self as { a: A; b?: never; c?: never }',
+          '    return { ...self1, a: f(self1.a) }',
+          '  }',
+          '  const self2 = self as { b: A; a?: never; c?: never }',
+          '  return { ...self2, b: f(self2.b) }',
+          '}'
+        )
+      )
+    )
+    assert.match(out, /const self1 = self as \{ a: A; b\?: never; c\?: never \}\n {4}return f\(b, self1\.a\)/)
+    assert.match(
+      out,
+      /const self4 = self as \{ b: A; a\?: never; c\?: never \}\n {4}return F\.map\(f\(self4\.b\), \(v5\): Foo<B> => \(\{ \.\.\.self4, b: v5 \}\)\)/
+    )
+
+    const two = derive('// @derive Covariant\nexport type Foo<A> = { a: A; b?: never } | { b: A; a?: never }', {
+      allowUnlawful: true
+    })!
+    assert.match(
+      two,
+      /switch \(self\.a\) \{\n {4}case undefined: \{\n {6}const self1 = self as \{ b: A; a\?: never \}\n {6}return \{ \.\.\.self1, b: f\(self1\.b\) \}\n {4}\}\n {4}default: \{\n {6}const self2 = self as \{ a: A; b\?: never \}\n {6}return \{ \.\.\.self2, a: f\(self2\.a\) \}\n {4}\}/
+    )
+
+    const nested = derive(
+      '// @derive Covariant, Foldable\nexport type Foo<A> = { q: { a: A; b?: never } | { b: A; a?: never } }',
+      { allowUnlawful: true }
+    )!
+    assert.match(
+      flat(nested),
+      /q: \(self\.q\.a === undefined \? \(x1 => \(\{ \.\.\.x1, b: f\(x1\.b\) \}\)\)\(self\.q as \{ b: A; a\?: never \}\) : \(x2 => \(\{ \.\.\.x2, a: f\(x2\.a\) \}\)\)\(self\.q as \{ a: A; b\?: never \}\)\)/
+    )
+    assert.match(nested, /case undefined:\n {6}b = f\(b, \(self\.q as \{ b: A; a\?: never \}\)\.b\)\n {6}break/)
+  })
+
+  test('members that are references, base functors and several holes at once', () => {
+    const refs = derive(`\
+export interface Ok<T> { value: T; error?: never }
+export interface Err { error: Error; value?: never }
+// @derive Covariant
+export type Foo<A> = Ok<A[]> | Err`)!
+    assert.match(
+      refs,
+      /switch \(self\.error\) \{\n {4}case undefined:\n {6}return mapOk<A\[\], B\[\]>\(self, x1 => x1\.map\(a => f\(a\)\)\)\n {4}default:\n {6}return self/
+    )
+
+    // The properties may be inherited, or those of a member of an intersection.
+    const inherited = derive(`\
+interface Base { id: string; error?: never }
+export interface Ok<T> extends Base { value: T }
+export type Err = { id: string } & { error: Error; value?: never }
+// @derive Covariant
+export type Foo<A> = Ok<A[]> | Err`)!
+    assert.match(inherited, /switch \(self\.error\) \{\n {4}case undefined:\n {6}return mapOk<A\[\], B\[\]>\(self, /)
+
+    const base = derive(
+      '// @derive BaseFunctor\nexport type Foo<A> = { head: A; tail: Foo<A>; end?: never } | { end: true; head?: never; tail?: never }'
+    )!
+    assert.match(
+      base,
+      /export type FooF<A, X> = \{ head: A; tail: X; end\?: never \} \| \{ end: true; head\?: never; tail\?: never \}/
+    )
+    assert.match(
+      base,
+      /switch \(self\.end\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, tail: f\(self\.tail\) \}\n {4}default:\n {6}return self/
+    )
+
+    const keyed = derive(`\
+// @derive Covariant, Foldable, Traversable over A, B
+export type Foo<A, B> = { left: A[]; right?: never; both?: never } | { right: B[]; left?: never; both?: never } | { both: [A, B][]; left?: never; right?: never }`)!
+    assert.match(
+      keyed,
+      /if \(self\.left !== undefined\) \{\n {4}return \{ \.\.\.self, left: self\.left\.map\(a => f\.A\(a\)\) \}\n {2}\}\n {2}if \(self\.right !== undefined\) \{\n {4}return \{ \.\.\.self, right: self\.right\.map\(a => f\.B\(a\)\) \}\n {2}\}\n {2}return \{/
+    )
+    assert.match(
+      keyed,
+      /if \(self\.left !== undefined\) \{\n {4}for \(const a of self\.left\) if \(f\.A !== undefined\) b = f\.A\(b, a\)\n {4}return b\n {2}\}/
+    )
+    assert.match(
+      keyed,
+      /if \(self\.right !== undefined\) \{\n {6}return F\.map\(traverseArray\(self\.right, f\.B\), \(v2\): Foo<A1, B2> => \(\{ \.\.\.self, right: v2 \}\)\)/
+    )
+    const pair = derive(
+      '// @derive Bicovariant\nexport type Foo<A, B> = { left: A[]; right?: never } | { right: B[]; left?: never }'
+    )!
+    assert.match(
+      pair,
+      /switch \(self\.left\) \{\n {4}case undefined:\n {6}return \{ \.\.\.self, right: self\.right\.map\(a => g\(a\)\) \}\n {4}default:/
+    )
+  })
+})
+
+describe('a call from one generated function to another', () => {
+  const out = derive(`\
+export type Box<A, T = string> = { a: A; t: T }
+export type Pair<L, R> = { l: L; r: R }
+// @derive Covariant, Foldable, Traversable
+export type Foo<A> = { box: Box<A>; full: Box<A[], number>; pair: Pair<string, Foo<A>>; next: Foo<[A, A]> | null }`)!
+
+  test('names its type arguments: those of the type, then what takes the place of the hole', () => {
+    assert.match(out, /full: mapBoxOverA<A\[\], number, B\[\]>\(self\.full, x1 => x1\.map\(a => f\(a\)\)\)/)
+    assert.match(out, /pair: mapPair<string, Foo<A>, Foo<B>>\(self\.pair, x2 => mapFoo<A, B>\(x2, f\)\)/)
+    assert.match(out, /mapFoo<\[A, A\], \[B, B\]>\(self\.next, x3 => /)
+  })
+
+  test('in reduce and reduceRightLazy the last one is the type of the accumulator', () => {
+    assert.match(out, /b = reducePair<string, Foo<A>, B>\(self\.pair, b, \(b3, x4\) => reduceFoo<A, B>\(x4, b3, f\)\)/)
+    assert.match(out, /b = reduceFoo<\[A, A\], B>\(self\.next, b, /)
+    assert.match(out, /reduceRightLazyPair<string, Foo<A>, B>\(/)
+    assert.match(out, /\(rest6, x7\) => reduceRightLazyFoo<A, B>\(x7, rest6, f\)/)
+  })
+
+  test('in traverse they end with those of the applicative, also where the function calls itself', () => {
+    assert.match(
+      out,
+      /traversePair\(F\)<string, Foo<A>, Foo<B>, R, O, E>\(self\.pair, x4 => go<A, B, R, O, E>\(x4, f\)\)/
+    )
+    assert.match(flat(out), /go<\[A, A\], \[B, B\], R, O, E>\(x\d, /)
+  })
+
+  test('has none where the type is written with a type argument left to its default', () => {
+    assert.match(out, /box: mapBoxOverA\(self\.box, f\)/)
+    assert.match(out, /b = reduceBoxOverA\(self\.box, b, f\)/)
   })
 })
 
@@ -339,11 +695,11 @@ describe('a fold and an unfold as plain functions', () => {
     const out = derive(source('Recursive, Corecursive'))!
     assert.match(
       out,
-      /export function cataNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF\(self, \(child: Nat\) => cataNat\(child, alg\)\)\)\n\}/
+      /export function cataNat<B>\(self: Nat, alg: \(layer: NatF<B>\) => B\): B \{\n {2}return alg\(mapNatF<Nat, B>\(self, child => cataNat<B>\(child, alg\)\)\)\n\}/
     )
     assert.match(
       out,
-      /export function anaNat<S>\(seed: S, coalg: \(seed: S\) => NatF<S>\): Nat \{\n {2}return mapNatF\(coalg\(seed\), next => anaNat\(next, coalg\)\)\n\}/
+      /export function anaNat<S>\(seed: S, coalg: \(seed: S\) => NatF<S>\): Nat \{\n {2}return mapNatF<S, Nat>\(coalg\(seed\), next => anaNat<S>\(next, coalg\)\)\n\}/
     )
   })
 
@@ -358,14 +714,18 @@ describe('a fold and an unfold as plain functions', () => {
       )!
       const [stem, self, params] = name === 'Gen<T>' ? ['Gen', 'Gen<T>', 'T, '] : [name, name, '']
       assert.ok(out.includes(`export type ${stem}F<${params}X> = ${type}\n`))
-      // The parameter of the callback has its type: it cannot be inferred from a base functor that has no child.
+      // The type arguments say what the child is: it cannot be inferred from a base functor that has no child.
       assert.ok(
         out.includes(
           `export function cata${stem}<${params}B>(self: ${self}, alg: (layer: ${stem}F<${params}B>) => B): B {\n` +
-            `  return alg(map${stem}F(self, (child: ${self}) => cata${stem}(child, alg)))\n}`
+            `  return alg(map${stem}F<${params}${self}, B>(self, child => cata${stem}<${params}B>(child, alg)))\n}`
         )
       )
-      assert.ok(out.includes(`  return map${stem}F(coalg(seed), next => ana${stem}(next, coalg))\n`))
+      assert.ok(
+        out.includes(
+          `  return map${stem}F<${params}S, ${self}>(coalg(seed), next => ana${stem}<${params}S>(next, coalg))\n`
+        )
+      )
       assert.match(out, new RegExp(`export function map${stem}F<${params}X, B>\\(.*\\{\\n {2}return self\\n\\}`))
     }
   })

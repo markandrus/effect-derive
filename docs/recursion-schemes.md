@@ -39,11 +39,11 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF(self, (child: Expr<Ann>) => cataExpr(child, alg)))
+  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
 
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return mapExprF(coalg(seed), next => anaExpr(next, coalg))
+  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
 }
 ```
 

@@ -31,7 +31,7 @@ resolves to `lib`.
 pnpm install
 pnpm generate         # regenerate example/*.derived.ts
 pnpm generate:check   # the same with --check: fails when a checked-in output is missing or stale
-pnpm typecheck        # both packages, example and test
+pnpm typecheck        # both packages, example and test; then example again with exactOptionalPropertyTypes
 pnpm test             # test/**/*.test.ts, about 25 seconds
 pnpm test:all         # those, then all of them again on Effect 3, then test/**/*.slow.ts
 pnpm check            # lint and format; pnpm fix applies what it can
@@ -54,7 +54,9 @@ runs in `pnpm test:slow` and `pnpm test:all`: `test/pack.slow.ts` packs both
 packages and installs the tarballs with pnpm into projects in the temporary
 directory, one for each configuration that the README says is supported: ES
 modules and CommonJS, each module resolution, Effect 3 and 4, and TypeScript
-5.6. In each it runs the tool, compiles its output and runs that. It needs
+5.6. In each it runs the tool, which goes by the project's `tsconfig.json`
+for the extension of the imports it writes, compiles its output with
+`exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, and runs that. It needs
 the packages it installs to be in pnpm's store or reachable on the network. The other files
 in `test` are helpers.
 
@@ -97,7 +99,9 @@ A source file goes through these steps, each a file in
    functors and the `fold` and `unfold` of a type.
 5. `print.ts` writes the body of each function from a Shape, as plain
    recursive code: `map`, `contramap` and `imap` (one fold, `convert`),
-   `reduce`, `reduceRightLazy` and `traverse`.
+   `reduce`, `reduceRightLazy` and `traverse`. A call of another generated
+   function is given its type arguments (`Printer.typeArgs`), which
+   TypeScript is slow to infer in a large family of types.
 6. `Out.ts` collects the imports and declarations of one output file,
    checks that no two names clash, and renders the file; `layout.ts` then
    breaks the lines that are longer than 120
@@ -117,7 +121,7 @@ Most derivations have one hole, and "the hole" below is any of them:
 | Hole    | a hole itself, and which one                                         |
 | Struct  | an object type or an intersection of them; only fields with the hole |
 | Tuple   | a tuple; every element, at most one of them a rest element           |
-| Union   | object types told apart by a property: a literal, `null`, `undefined`, a member of an enum, or one that is `null` in all but one |
+| Union   | object types told apart by a tag (a literal, `null`, `undefined`, a member of an enum), or without one by which property has a value |
 | Choice  | a union told apart by `typeof`, `Array.isArray`, `null`, `undefined` |
 | App     | another type constructor applied to something with the hole, in one type argument or several |
 | Fn      | a function with the hole in its parameters, its result, or both      |
@@ -125,6 +129,17 @@ Most derivations have one hole, and "the hole" below is any of them:
 Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
 Each of its cases is recognised by a runtime test; `rest` is the one member
 that is whatever fails them all, which is where the objects go.
+
+A Union has a `tag` that is switched on, or `null` for one, and then a test
+for each case but the last (`Case.when`), tried in order: a property that
+has a value in that member and is `null`, `undefined` or `never` in those
+not found yet, or the other way around (`Analyzer.untagged`, which also says
+in what order they are looked for). When one property finds every member, it
+is the `tag` after all, with the member that has the value as the case
+without values, `default`. A test of a property that is the hole in its
+member needs `allowUnlawful`, and from it on each case has the member to
+cast the value to (`Case.cast`), because TypeScript does not narrow a union
+by a property whose type is a type parameter.
 
 For a type with an `@allow-unlawful` directive, and for every type with the
 `allowUnlawful` option, `rest` may be the hole itself: `A | null`, `a?: A`

@@ -13,14 +13,18 @@ export interface SparseTypeLambda extends TypeLambda {
 }
 
 export function mapSparse<A, B>(self: Sparse<A>, f: (a: A) => B): Sparse<B> {
-  return { ...self, value: f(self.value), children: self.children.map(x1 => (x1 === null ? null : mapSparse(x1, f))) }
+  return {
+    ...self,
+    value: f(self.value),
+    children: self.children.map(x1 => (x1 === null ? null : mapSparse<A, B>(x1, f)))
+  }
 }
 
 export function reduceSparse<A, B>(self: Sparse<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
   for (const x1 of self.children) {
     if (x1 !== null) {
-      b = reduceSparse(x1, b, f)
+      b = reduceSparse<A, B>(x1, b, f)
     }
   }
   return b
@@ -31,7 +35,7 @@ export function reduceRightLazySparse<A, B>(self: Sparse<A>, b: () => B, f: (b: 
     () => ReadonlyArrayFoldable.reduceRightLazy(
       self.children,
       b,
-      (rest1, x2) => (x2 === null ? rest1() : reduceRightLazySparse(x2, rest1, f))
+      (rest1, x2) => (x2 === null ? rest1() : reduceRightLazySparse<A, B>(x2, rest1, f))
     ),
     self.value
   )
@@ -47,7 +51,7 @@ export function traverseSparse<F extends TypeLambda>(F: Applicative<F>) {
           self.children,
           x2 => (x2 === null
             ? F.of<Sparse<B> | null, R, O, E>(null)
-            : (go(x2, f) as Kind<F, R, O, E, Sparse<B> | null>))
+            : (go<A, B, R, O, E>(x2, f) as Kind<F, R, O, E, Sparse<B> | null>))
         )
       ),
       ([v1, v3]): Sparse<B> => ({ ...self, value: v1, children: v3 })

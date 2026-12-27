@@ -181,7 +181,7 @@ describe('a union whose members cannot be told apart', () => {
     return ''
   }
   const apart = 'Cannot tell the members of this union apart at runtime: '
-  const untagged = `${apart}they share no literal-typed property with distinct values`
+  const untagged = `${apart}they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others`
 
   test('is reported with the type it is in', () => {
     assert.strictEqual(
@@ -296,7 +296,7 @@ describe('inputs that used to be accepted wrongly', () => {
       allowUnlawful: true
     })!
     assert.match(out, /\.\.\.\(self\.a === undefined \? \{\} : \{ a: f\(self\.a\) \}\)/)
-    assert.match(flat(out), /\.\.\.\(self\.a === undefined \? \{\} : \{ a: v\d \}\)/)
+    assert.match(flat(out), /\.\.\.\(self\.a === undefined \? \{\} : \{ a: v\d as B \}\)/)
     assert.doesNotMatch(out, /v\d === undefined/)
   })
 

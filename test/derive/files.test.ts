@@ -56,7 +56,7 @@ describe('deriveSourceFile', () => {
       assert.doesNotMatch(out, /function \w+Maybe|import type \{ Maybe \}/)
       assert.match(
         out,
-        /again: \(self\.again === null \? null : mapFoo\(self\.again, f\)\)/,
+        /again: \(self\.again === null \? null : mapFoo<A, B>\(self\.again, f\)\)/,
         'same-file references stay local'
       )
     })
@@ -73,14 +73,14 @@ describe('deriveSourceFile', () => {
       const out = deriveWith('// @derive Covariant', foo)
       assert.match(out, /maybe: MaybeInstances\.Covariant\.map\(self\.maybe, f\)/)
       assert.match(out, /function reduceMaybe</)
-      assert.match(out, /b = reduceMaybe\(self\.maybe, b, f\)/)
+      assert.match(out, /b = reduceMaybe<string, A, B>\(self\.maybe, b, f\)/)
       assert.match(out, /import type \{ Maybe \} from "\.\/lib\/Maybe\.ts"/)
     })
 
     test('derives a helper when that file derives over another type parameter', () => {
       const out = deriveWith('// @derive Covariant, Foldable over E', foo)
       assert.doesNotMatch(out, /MaybeInstances/)
-      assert.match(out, /maybe: mapMaybe\(self\.maybe, f\)/)
+      assert.match(out, /maybe: mapMaybe<string, A, B>\(self\.maybe, f\)/)
       const base = deriveWith('// @derive BaseFunctor', foo)
       assert.doesNotMatch(base, /Maybe\w*Instances/)
     })

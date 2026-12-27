@@ -65,11 +65,11 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataJson<B>(self: Json, alg: (layer: JsonF<B>) => B): B {
-  return alg(mapJsonF(self, (child: Json) => cataJson(child, alg)))
+  return alg(mapJsonF<Json, B>(self, child => cataJson<B>(child, alg)))
 }
 
 export function anaJson<S>(seed: S, coalg: (seed: S) => JsonF<S>): Json {
-  return mapJsonF(coalg(seed), next => anaJson(next, coalg))
+  return mapJsonF<S, Json>(coalg(seed), next => anaJson<S>(next, coalg))
 }
 
 export interface NestedTypeLambda extends TypeLambda {
@@ -77,13 +77,15 @@ export interface NestedTypeLambda extends TypeLambda {
 }
 
 export function mapNested<A, B>(self: Nested<A>, f: (a: A) => B): Nested<B> {
-  return (self === null ? null : (isArray(self) ? self.map(x1 => mapNested(x1, f)) : { ...self, leaf: f(self.leaf) }))
+  return (self === null
+    ? null
+    : (isArray(self) ? self.map(x1 => mapNested<A, B>(x1, f)) : { ...self, leaf: f(self.leaf) }))
 }
 
 export function reduceNested<A, B>(self: Nested<A>, b: B, f: (b: B, a: A) => B): B {
   if (self !== null) {
     if (isArray(self)) {
-      for (const x1 of self) b = reduceNested(x1, b, f)
+      for (const x1 of self) b = reduceNested<A, B>(x1, b, f)
     } else {
       b = f(b, self.leaf)
     }
@@ -95,7 +97,7 @@ export function reduceRightLazyNested<A, B>(self: Nested<A>, b: () => B, f: (b: 
   return (self === null
     ? b()
     : (isArray(self)
-        ? ArrayFoldable.reduceRightLazy(self, b, (rest1, x2) => reduceRightLazyNested(x2, rest1, f))
+        ? ArrayFoldable.reduceRightLazy(self, b, (rest1, x2) => reduceRightLazyNested<A, B>(x2, rest1, f))
         : f(b, self.leaf)))
 }
 
@@ -105,7 +107,7 @@ export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
     return (self === null
       ? F.of<Nested<B>, R, O, E>(null)
       : (isArray(self)
-          ? (traverseArray(self, x2 => go(x2, f)) as Kind<F, R, O, E, Nested<B>>)
+          ? (traverseArray(self, x2 => go<A, B, R, O, E>(x2, f)) as Kind<F, R, O, E, Nested<B>>)
           : F.map(f(self.leaf), (v1): Nested<B> => ({ ...self, leaf: v1 }))))
   }
 }

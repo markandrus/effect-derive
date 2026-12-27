@@ -64,7 +64,7 @@ export function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
       : { ...self.structural, boxed: f(self.structural.boxed) }),
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Labelled<A>>),
-      ...mapLabelled(self.intersection, f),
+      ...mapLabelled<A, B>(self.intersection, f),
       extra: f(self.intersection.extra)
     },
     "quoted-name": f(self["quoted-name"])
@@ -118,7 +118,7 @@ export function reduceComplex<A, B>(self: Complex<A>, b: B, f: (b: B, a: A) => B
       b = f(b, self.structural.boxed)
     }
   }
-  b = reduceLabelled(self.intersection, b, f)
+  b = reduceLabelled<A, B>(self.intersection, b, f)
   b = f(b, self.intersection.extra)
   return f(b, self["quoted-name"])
 }
@@ -129,7 +129,7 @@ export function reduceRightLazyLabelled<A, B>(self: Labelled<A>, b: () => B, f: 
 
 export function reduceRightLazyComplex<A, B>(self: Complex<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   const rest1 = () => f(b, self["quoted-name"])
-  const rest2 = () => reduceRightLazyLabelled(self.intersection, () => f(rest1, self.intersection.extra), f)
+  const rest2 = () => reduceRightLazyLabelled<A, B>(self.intersection, () => f(rest1, self.intersection.extra), f)
   const rest6 = () => (typeof self.structural === "string"
     ? rest2()
     : isArray(self.structural)
@@ -287,7 +287,7 @@ export function traverseComplex<F extends TypeLambda>(F: Applicative<F>) {
                       } | { kind: 'none' } => ({
                         ...(x27 as Omit<typeof x27, "fallback">),
                         value: v28,
-                        ...(x27.fallback === undefined ? {} : { fallback: v30 })
+                        ...(x27.fallback === undefined ? {} : { fallback: v30 as B[] })
                       })
                     ))(self.inline)
                   : self.inline.kind === "many"
@@ -323,7 +323,7 @@ export function traverseComplex<F extends TypeLambda>(F: Applicative<F>) {
                 ))(self.structural))
           ),
           F.map(
-            F.product(traverseLabelled(F)(self.intersection, f), f(self.intersection.extra)),
+            F.product(traverseLabelled(F)<A, B, R, O, E>(self.intersection, f), f(self.intersection.extra)),
             ([v42, v43]): Meta & Labelled<B> & { extra: B } => ({
               ...(self.intersection as Omit<typeof self.intersection, keyof Labelled<A>>),
               ...v42,
@@ -350,7 +350,7 @@ export function traverseComplex<F extends TypeLambda>(F: Applicative<F>) {
         nonEmpty: v9,
         variadic: v12,
         nullable: v14,
-        ...(self.optional === undefined ? {} : { optional: v16 }),
+        ...(self.optional === undefined ? {} : { optional: v16 as B[] }),
         nested: v19,
         list: v20,
         matrix: v22,

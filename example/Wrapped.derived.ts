@@ -29,9 +29,9 @@ export function mapChain<A, B>(self: Chain<A>, f: (a: A) => B): Chain<B> {
   return {
     ...self,
     value: f(self.value),
-    next: mapSlot(self.next, x1 => mapChain(x1, f)),
-    named: RecordCovariant<string>().map(self.named, x2 => mapChain(x2, f)),
-    other: OptionCovariant.map(self.other, x3 => mapChain(x3, f))
+    next: mapSlot<Chain<A>, Chain<B>>(self.next, x1 => mapChain<A, B>(x1, f)),
+    named: RecordCovariant<string>().map(self.named, x2 => mapChain<A, B>(x2, f)),
+    other: OptionCovariant.map(self.other, x3 => mapChain<A, B>(x3, f))
   }
 }
 
@@ -46,9 +46,9 @@ function reduceSlot<X, B>(self: Slot<X>, b: B, f: (b: B, a: X) => B): B {
 
 export function reduceChain<A, B>(self: Chain<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
-  b = reduceSlot(self.next, b, (b1, x2) => reduceChain(x2, b1, f))
-  b = RecordFoldable<string>().reduce(self.named, b, (b3, x4) => reduceChain(x4, b3, f))
-  return OptionFoldable.reduce(self.other, b, (b5, x6) => reduceChain(x6, b5, f))
+  b = reduceSlot<Chain<A>, B>(self.next, b, (b1, x2) => reduceChain<A, B>(x2, b1, f))
+  b = RecordFoldable<string>().reduce(self.named, b, (b3, x4) => reduceChain<A, B>(x4, b3, f))
+  return OptionFoldable.reduce(self.other, b, (b5, x6) => reduceChain<A, B>(x6, b5, f))
 }
 
 function reduceRightLazySlot<X, B>(self: Slot<X>, b: () => B, f: (b: () => B, a: X) => B): B {
@@ -61,13 +61,21 @@ function reduceRightLazySlot<X, B>(self: Slot<X>, b: () => B, f: (b: () => B, a:
 }
 
 export function reduceRightLazyChain<A, B>(self: Chain<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  const rest3 = () => OptionFoldable.reduceRightLazy(self.other, b, (rest1, x2) => reduceRightLazyChain(x2, rest1, f))
+  const rest3 = () => OptionFoldable.reduceRightLazy(
+    self.other,
+    b,
+    (rest1, x2) => reduceRightLazyChain<A, B>(x2, rest1, f)
+  )
   const rest6 = () => RecordFoldable<string>().reduceRightLazy(
     self.named,
     rest3,
-    (rest4, x5) => reduceRightLazyChain(x5, rest4, f)
+    (rest4, x5) => reduceRightLazyChain<A, B>(x5, rest4, f)
   )
-  const rest9 = () => reduceRightLazySlot(self.next, rest6, (rest7, x8) => reduceRightLazyChain(x8, rest7, f))
+  const rest9 = () => reduceRightLazySlot<Chain<A>, B>(
+    self.next,
+    rest6,
+    (rest7, x8) => reduceRightLazyChain<A, B>(x8, rest7, f)
+  )
   return f(rest9, self.value)
 }
 
@@ -89,10 +97,13 @@ export function traverseChain<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(
         F.product(
-          F.product(f(self.value), traverseSlot(F)(self.next, x2 => go(x2, f))),
-          traverseRecord(self.named, x4 => go(x4, f))
+          F.product(
+            f(self.value),
+            traverseSlot(F)<Chain<A>, Chain<B>, R, O, E>(self.next, x2 => go<A, B, R, O, E>(x2, f))
+          ),
+          traverseRecord(self.named, x4 => go<A, B, R, O, E>(x4, f))
         ),
-        traverseOption(self.other, x6 => go(x6, f))
+        traverseOption(self.other, x6 => go<A, B, R, O, E>(x6, f))
       ),
       ([[[v1, v3], v5], v7]): Chain<B> => ({ ...self, value: v1, next: v3, named: v5, other: v7 })
     )
@@ -108,20 +119,20 @@ export interface ChainFTypeLambda extends TypeLambda {
 export function mapChainF<A, X, B>(self: ChainF<A, X>, f: (a: X) => B): ChainF<A, B> {
   return {
     ...self,
-    next: mapSlot(self.next, f),
+    next: mapSlot<X, B>(self.next, f),
     named: RecordCovariant<string>().map(self.named, f),
     other: OptionCovariant.map(self.other, f)
   }
 }
 
 export function reduceChainF<A, X, B>(self: ChainF<A, X>, b: B, f: (b: B, a: X) => B): B {
-  b = reduceSlot(self.next, b, f)
+  b = reduceSlot<X, B>(self.next, b, f)
   b = RecordFoldable<string>().reduce(self.named, b, f)
   return OptionFoldable.reduce(self.other, b, f)
 }
 
 export function reduceRightLazyChainF<A, X, B>(self: ChainF<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazySlot(
+  return reduceRightLazySlot<X, B>(
     self.next,
     () => RecordFoldable<string>().reduceRightLazy(
       self.named,
@@ -140,18 +151,21 @@ export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
     f: (a: X) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, ChainF<A, B>> {
     return F.map(
-      F.product(F.product(traverseSlot(F)(self.next, f), traverseRecord(self.named, f)), traverseOption(self.other, f)),
+      F.product(
+        F.product(traverseSlot(F)<X, B, R, O, E>(self.next, f), traverseRecord(self.named, f)),
+        traverseOption(self.other, f)
+      ),
       ([[v1, v2], v3]): ChainF<A, B> => ({ ...self, next: v1, named: v2, other: v3 })
     )
   }
 }
 
 export function cataChain<A, B>(self: Chain<A>, alg: (layer: ChainF<A, B>) => B): B {
-  return alg(mapChainF(self, (child: Chain<A>) => cataChain(child, alg)))
+  return alg(mapChainF<A, Chain<A>, B>(self, child => cataChain<A, B>(child, alg)))
 }
 
 export function anaChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Chain<A> {
-  return mapChainF(coalg(seed), next => anaChain(next, coalg))
+  return mapChainF<A, S, Chain<A>>(coalg(seed), next => anaChain<A, S>(next, coalg))
 }
 
 export const ChainFInstances = {

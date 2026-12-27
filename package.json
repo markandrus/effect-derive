@@ -12,7 +12,7 @@
     "test:slow": "node -C effect-derive-source --test 'test/**/*.slow.ts'",
     "test:effect3": "node -C effect-derive-source --import ./test/effect3.ts --test 'test/**/*.test.ts'",
     "test:all": "pnpm test && pnpm test:effect3 && pnpm test:slow",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.exact.json",
     "typecheck:effect3": "tsc -p tsconfig.effect3.json"
   },
   "author": "Mark Roberts <markandrusroberts@gmail.com>",

@@ -14,7 +14,7 @@ export interface EvenTypeLambda extends TypeLambda {
 }
 
 export function mapOdd<A, B>(self: Odd<A>, f: (a: A) => B): Odd<B> {
-  return { ...self, head: f(self.head), tail: mapEven(self.tail, f) }
+  return { ...self, head: f(self.head), tail: mapEven<A, B>(self.tail, f) }
 }
 
 export function mapEven<A, B>(self: Even<A>, f: (a: A) => B): Even<B> {
@@ -22,13 +22,13 @@ export function mapEven<A, B>(self: Even<A>, f: (a: A) => B): Even<B> {
     case "Zero":
       return self
     case "SuccEven":
-      return { ...self, head: f(self.head), tail: mapOdd(self.tail, f) }
+      return { ...self, head: f(self.head), tail: mapOdd<A, B>(self.tail, f) }
   }
 }
 
 export function reduceOdd<A, B>(self: Odd<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.head)
-  return reduceEven(self.tail, b, f)
+  return reduceEven<A, B>(self.tail, b, f)
 }
 
 export function reduceEven<A, B>(self: Even<A>, b: B, f: (b: B, a: A) => B): B {
@@ -37,12 +37,12 @@ export function reduceEven<A, B>(self: Even<A>, b: B, f: (b: B, a: A) => B): B {
       return b
     case "SuccEven":
       b = f(b, self.head)
-      return reduceOdd(self.tail, b, f)
+      return reduceOdd<A, B>(self.tail, b, f)
   }
 }
 
 export function reduceRightLazyOdd<A, B>(self: Odd<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => reduceRightLazyEven(self.tail, b, f), self.head)
+  return f(() => reduceRightLazyEven<A, B>(self.tail, b, f), self.head)
 }
 
 export function reduceRightLazyEven<A, B>(self: Even<A>, b: () => B, f: (b: () => B, a: A) => B): B {
@@ -50,14 +50,14 @@ export function reduceRightLazyEven<A, B>(self: Even<A>, b: () => B, f: (b: () =
     case "Zero":
       return b()
     case "SuccEven":
-      return f(() => reduceRightLazyOdd(self.tail, b, f), self.head)
+      return f(() => reduceRightLazyOdd<A, B>(self.tail, b, f), self.head)
   }
 }
 
 export function traverseOdd<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Odd<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Odd<B>> {
     return F.map(
-      F.product(f(self.head), traverseEven(F)(self.tail, f)),
+      F.product(f(self.head), traverseEven(F)<A, B, R, O, E>(self.tail, f)),
       ([v1, v2]): Odd<B> => ({ ...self, head: v1, tail: v2 })
     )
   }
@@ -70,7 +70,7 @@ export function traverseEven<F extends TypeLambda>(F: Applicative<F>) {
         return F.of<Even<B>, R, O, E>(self)
       case "SuccEven":
         return F.map(
-          F.product(f(self.head), traverseOdd(F)(self.tail, f)),
+          F.product(f(self.head), traverseOdd(F)<A, B, R, O, E>(self.tail, f)),
           ([v1, v2]): Even<B> => ({ ...self, head: v1, tail: v2 })
         )
     }
@@ -94,7 +94,7 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
     case "Zero":
       return self
     case "SuccEven":
-      return { ...self, tail: mapEvenF_Odd(self.tail, f) }
+      return { ...self, tail: mapEvenF_Odd<A, X, B>(self.tail, f) }
   }
 }
 
@@ -107,7 +107,7 @@ export function reduceEvenF<A, X, B>(self: EvenF<A, X>, b: B, f: (b: B, a: X) =>
     case "Zero":
       return b
     case "SuccEven":
-      return reduceEvenF_Odd(self.tail, b, f)
+      return reduceEvenF_Odd<A, X, B>(self.tail, b, f)
   }
 }
 
@@ -120,7 +120,7 @@ export function reduceRightLazyEvenF<A, X, B>(self: EvenF<A, X>, b: () => B, f: 
     case "Zero":
       return b()
     case "SuccEven":
-      return reduceRightLazyEvenF_Odd(self.tail, b, f)
+      return reduceRightLazyEvenF_Odd<A, X, B>(self.tail, b, f)
   }
 }
 
@@ -142,17 +142,17 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
       case "Zero":
         return F.of<EvenF<A, B>, R, O, E>(self)
       case "SuccEven":
-        return F.map(traverseEvenF_Odd(F)(self.tail, f), (v1): EvenF<A, B> => ({ ...self, tail: v1 }))
+        return F.map(traverseEvenF_Odd(F)<A, X, B, R, O, E>(self.tail, f), (v1): EvenF<A, B> => ({ ...self, tail: v1 }))
     }
   }
 }
 
 export function cataEven<A, B>(self: Even<A>, alg: (layer: EvenF<A, B>) => B): B {
-  return alg(mapEvenF(self, (child: Even<A>) => cataEven(child, alg)))
+  return alg(mapEvenF<A, Even<A>, B>(self, child => cataEven<A, B>(child, alg)))
 }
 
 export function anaEven<A, S>(seed: S, coalg: (seed: S) => EvenF<A, S>): Even<A> {
-  return mapEvenF(coalg(seed), next => anaEven(next, coalg))
+  return mapEvenF<A, S, Even<A>>(coalg(seed), next => anaEven<A, S>(next, coalg))
 }
 
 export interface OddTypeLambda extends TypeLambda {

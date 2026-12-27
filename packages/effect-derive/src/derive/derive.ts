@@ -19,7 +19,10 @@ import type { Decl } from './Shape.ts'
 export interface Options {
   /**
    * Extension used when the generated file imports your sources: `.ts`, `.js` or the empty string. By default, the
-   * extension of the source file's first relative import, or `.ts` when it has none.
+   * extension of the source file's first relative import. When it has none, what the compiler options of the
+   * project's tsconfig.json ask for: `.ts` with `allowImportingTsExtensions` or `rewriteRelativeImportExtensions`,
+   * `.js` when modules are resolved as Node.js does (`node16` to `nodenext`), and otherwise none; `.ts` for a
+   * project without a tsconfig.json.
    */
   importExtension?: string
   /**
@@ -157,11 +160,26 @@ function isOutput(filePath: string, pattern = defaultOut): boolean {
   return re.test(path.resolve(filePath))
 }
 
-/** The extension the source file uses in its own relative imports. */
+/**
+ * The extension the source file uses in its own relative imports. A file that has none is given what the compiler
+ * options of its tsconfig.json ask of an import, and `.ts` when the project was not made from one.
+ */
 function importExtensionOf(sourceFile: SourceFile): string {
   const specifiers = sourceFile.getImportDeclarations().map(decl => decl.getModuleSpecifierValue())
   const first = specifiers.find(specifier => specifier.startsWith('.'))
-  return first == null ? '.ts' : (/\.[jt]s$/.exec(first)?.[0] ?? '')
+  if (first != null) return /\.[jt]s$/.exec(first)?.[0] ?? ''
+
+  const options = sourceFile.getProject().getCompilerOptions()
+  if (options.configFilePath == null) return '.ts'
+  if (options.allowImportingTsExtensions || options.rewriteRelativeImportExtensions) return '.ts'
+  // Node.js resolves an import as it is written, so it names the file that the compiler emits.
+  const { Node16, NodeNext } = ts.ModuleResolutionKind
+  const { module, moduleResolution } = options
+  const node =
+    moduleResolution == null
+      ? module != null && module >= ts.ModuleKind.Node16 && module <= ts.ModuleKind.NodeNext
+      : moduleResolution === Node16 || moduleResolution === NodeNext
+  return node ? '.js' : ''
 }
 
 /**

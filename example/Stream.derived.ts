@@ -14,20 +14,20 @@ export interface StreamTypeLambda extends TypeLambda {
 }
 
 export function mapStream<A, B>(self: Stream<A>, f: (a: A) => B): Stream<B> {
-  return { ...self, head: f(self.head), tail: () => mapStream(self.tail(), f) }
+  return { ...self, head: f(self.head), tail: () => mapStream<A, B>(self.tail(), f) }
 }
 
 export function reduceStream<A, B>(self: Stream<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.head)
   {
     const r1 = self.tail()
-    b = reduceStream(r1, b, f)
+    b = reduceStream<A, B>(r1, b, f)
   }
   return b
 }
 
 export function reduceRightLazyStream<A, B>(self: Stream<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => reduceRightLazyStream(self.tail(), b, f), self.head)
+  return f(() => reduceRightLazyStream<A, B>(self.tail(), b, f), self.head)
 }
 
 export type StreamF<A, X> = { head: A; tail: () => X }
@@ -65,11 +65,11 @@ export function traverseStreamF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataStream<A, B>(self: Stream<A>, alg: (layer: StreamF<A, B>) => B): B {
-  return alg(mapStreamF(self, (child: Stream<A>) => cataStream(child, alg)))
+  return alg(mapStreamF<A, Stream<A>, B>(self, child => cataStream<A, B>(child, alg)))
 }
 
 export function anaStream<A, S>(seed: S, coalg: (seed: S) => StreamF<A, S>): Stream<A> {
-  return mapStreamF(coalg(seed), next => anaStream(next, coalg))
+  return mapStreamF<A, S, Stream<A>>(coalg(seed), next => anaStream<A, S>(next, coalg))
 }
 
 export interface LazyListTypeLambda extends TypeLambda {
@@ -81,7 +81,7 @@ export function mapLazyList<A, B>(self: LazyList<A>, f: (a: A) => B): LazyList<B
     case "Nil":
       return self
     case "Cons":
-      return { ...self, head: f(self.head), tail: () => mapLazyList(self.tail(), f) }
+      return { ...self, head: f(self.head), tail: () => mapLazyList<A, B>(self.tail(), f) }
   }
 }
 
@@ -93,7 +93,7 @@ export function reduceLazyList<A, B>(self: LazyList<A>, b: B, f: (b: B, a: A) =>
       b = f(b, self.head)
       {
         const r1 = self.tail()
-        b = reduceLazyList(r1, b, f)
+        b = reduceLazyList<A, B>(r1, b, f)
       }
       return b
   }
@@ -104,7 +104,7 @@ export function reduceRightLazyLazyList<A, B>(self: LazyList<A>, b: () => B, f: 
     case "Nil":
       return b()
     case "Cons":
-      return f(() => reduceRightLazyLazyList(self.tail(), b, f), self.head)
+      return f(() => reduceRightLazyLazyList<A, B>(self.tail(), b, f), self.head)
   }
 }
 
@@ -118,7 +118,10 @@ export function traverseLazyList<F extends TypeLambda>(F: Applicative<F>) {
         return F.of<LazyList<B>, R, O, E>(self)
       case "Cons":
         return F.map(
-          F.product(f(self.head), (r2 => F.map(go(r2, f), (v3): (() => LazyList<B>) => () => v3))(self.tail())),
+          F.product(
+            f(self.head),
+            (r2 => F.map(go<A, B, R, O, E>(r2, f), (v3): (() => LazyList<B>) => () => v3))(self.tail())
+          ),
           ([v1, v4]): LazyList<B> => ({ ...self, head: v1, tail: v4 })
         )
     }

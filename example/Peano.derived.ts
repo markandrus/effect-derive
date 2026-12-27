@@ -54,11 +54,11 @@ export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
-  return alg(mapPeanoF(self, (child: Peano) => cataPeano(child, alg)))
+  return alg(mapPeanoF<Peano, B>(self, child => cataPeano<B>(child, alg)))
 }
 
 export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
-  return mapPeanoF(coalg(seed), next => anaPeano(next, coalg))
+  return mapPeanoF<S, Peano>(coalg(seed), next => anaPeano<S>(next, coalg))
 }
 
 export const PeanoFInstances = {

@@ -25,9 +25,9 @@ export function mapThese<A, B, B1>(self: These<A, B>, f: (a: B) => B1): These<A,
     case "This":
       return self
     case "That":
-      return mapThat(self, f)
+      return mapThat<B, B1>(self, f)
     case "Both":
-      return mapBoth(self, f)
+      return mapBoth<A, B, B1>(self, f)
   }
 }
 
@@ -44,9 +44,9 @@ export function reduceThese<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a: B)
     case "This":
       return b
     case "That":
-      return reduceThat(self, b, f)
+      return reduceThat<B, B1>(self, b, f)
     case "Both":
-      return reduceBoth(self, b, f)
+      return reduceBoth<A, B, B1>(self, b, f)
   }
 }
 
@@ -63,9 +63,9 @@ export function reduceRightLazyThese<A, B, B1>(self: These<A, B>, b: () => B1, f
     case "This":
       return b()
     case "That":
-      return reduceRightLazyThat(self, b, f)
+      return reduceRightLazyThat<B, B1>(self, b, f)
     case "Both":
-      return reduceRightLazyBoth(self, b, f)
+      return reduceRightLazyBoth<A, B, B1>(self, b, f)
   }
 }
 
@@ -93,9 +93,9 @@ export function traverseThese<F extends TypeLambda>(F: Applicative<F>) {
       case "This":
         return F.of<These<A, B1>, R, O, E>(self)
       case "That":
-        return (traverseThat(F)(self, f) as Kind<F, R, O, E, These<A, B1>>)
+        return (traverseThat(F)<B, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<A, B1>>)
       case "Both":
-        return (traverseBoth(F)(self, f) as Kind<F, R, O, E, These<A, B1>>)
+        return (traverseBoth(F)<A, B, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<A, B1>>)
     }
   }
 }
@@ -115,11 +115,11 @@ function mapBothOverA<A, B, B1>(self: Both<A, B>, f: (a: A) => B1): Both<B1, B> 
 export function mapTheseLeft<A, B, B1>(self: These<A, B>, f: (a: A) => B1): These<B1, B> {
   switch (self.type) {
     case "This":
-      return mapThis(self, f)
+      return mapThis<A, B1>(self, f)
     case "That":
       return self
     case "Both":
-      return mapBothOverA(self, f)
+      return mapBothOverA<A, B, B1>(self, f)
   }
 }
 
@@ -134,11 +134,11 @@ function reduceBothOverA<A, B, B1>(self: Both<A, B>, b: B1, f: (b: B1, a: A) => 
 export function reduceTheseLeft<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a: A) => B1): B1 {
   switch (self.type) {
     case "This":
-      return reduceThis(self, b, f)
+      return reduceThis<A, B1>(self, b, f)
     case "That":
       return b
     case "Both":
-      return reduceBothOverA(self, b, f)
+      return reduceBothOverA<A, B, B1>(self, b, f)
   }
 }
 
@@ -153,11 +153,11 @@ function reduceRightLazyBothOverA<A, B, B1>(self: Both<A, B>, b: () => B1, f: (b
 export function reduceRightLazyTheseLeft<A, B, B1>(self: These<A, B>, b: () => B1, f: (b: () => B1, a: A) => B1): B1 {
   switch (self.type) {
     case "This":
-      return reduceRightLazyThis(self, b, f)
+      return reduceRightLazyThis<A, B1>(self, b, f)
     case "That":
       return b()
     case "Both":
-      return reduceRightLazyBothOverA(self, b, f)
+      return reduceRightLazyBothOverA<A, B, B1>(self, b, f)
   }
 }
 
@@ -183,11 +183,11 @@ export function traverseTheseLeft<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R, O, E, These<B1, B>> {
     switch (self.type) {
       case "This":
-        return (traverseThis(F)(self, f) as Kind<F, R, O, E, These<B1, B>>)
+        return (traverseThis(F)<A, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<B1, B>>)
       case "That":
         return F.of<These<B1, B>, R, O, E>(self)
       case "Both":
-        return (traverseBothOverA(F)(self, f) as Kind<F, R, O, E, These<B1, B>>)
+        return (traverseBothOverA(F)<A, B, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<B1, B>>)
     }
   }
 }
@@ -199,11 +199,11 @@ function bimapBoth<A, B, C, D>(self: Both<A, B>, f: (a: A) => C, g: (b: B) => D)
 export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b: B) => D): These<C, D> {
   switch (self.type) {
     case "This":
-      return mapThis(self, f)
+      return mapThis<A, C>(self, f)
     case "That":
-      return mapThat(self, g)
+      return mapThat<B, D>(self, g)
     case "Both":
-      return bimapBoth(self, f, g)
+      return bimapBoth<A, B, C, D>(self, f, g)
   }
 }
 

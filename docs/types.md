@@ -18,6 +18,7 @@ hole, each field may be:
 | a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`          |
 | nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
 | a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
+| a union told apart by which property has a value | `{ data: A; error?: never } \| { error: string; data?: never }` |
 | a union without a tag                   | `string \| A[] \| { value: A }`           |
 | an intersection of object types         | `Meta & { value: A }`                     |
 | an array                                | `A[]`, `ReadonlyArray<A>`                 |
@@ -74,23 +75,102 @@ switch on, when several would do.
 export type Request<A> = { state: null } | { state: 'loading' } | { state: 'done'; value: A }
 ```
 
-Without a tag, a property that is `null` or `undefined` in every member but
-one will do, whatever it is in that one:
+Without a tag, the members are told apart by which of their properties has
+a value. That covers the exclusive-or idiom, where each member declares the
+properties of the others as `?: never`, and a property that is `null` in
+every member but one:
 
 ```ts
+// @derive Functor
+export type Fetched<A> = { data: A; error?: never } | { error: string; data?: never }
+
 // @derive Functor
 export type Result<A> = { error: null; data: A } | { error: string; data: null }
 ```
 
+```ts
+export function mapFetched<A, B>(self: Fetched<A>, f: (a: A) => B): Fetched<B> {
+  switch (self.error) {
+    case undefined:
+      return { ...self, data: f(self.data) }
+    default:
+      return self
+  }
+}
+```
+
+In a member, a property
+
+- has no value when it is `?: never`, `?: undefined`, `: undefined` or
+  `: null`, or a union of the last two;
+- has a value when it is required and its type cannot be `null` or
+  `undefined`: a primitive, a literal, an array, a tuple, an object type, a
+  function or an enum;
+- is neither otherwise, as `string | null`, an optional `string` and a type
+  the tool cannot see into are, and is then of no use here. Nor is a
+  property that some member does not declare.
+
+The properties of a member may be inherited through `extends`, or belong to
+the members of an intersection.
+
+One member is found at a time, among those not found yet. The members are
+tried in the order written, and the properties of each in the order written,
+for the first property that
+
+- has a value in that member and none in the others, tested as
+  `self.rows !== undefined`, or
+- is `null` or `undefined` in that member and cannot be that in the others,
+  tested as `self.error === null`.
+
+The member that is left over needs no test. The values are compared with
+`undefined` and `null`, never with `in`, so a property that is there and
+`undefined` counts as absent, as it does for TypeScript without
+`exactOptionalPropertyTypes`. When one property finds every member, as it
+does for two, the code is a `switch` on that property, as above. Otherwise
+each test returns:
+
+```ts
+// @derive Functor
+export type Remote<A> =
+  | { rows: ReadonlyArray<A>; total: number; error?: never; pending?: never }
+  | { error: string; stale: ReadonlyArray<A>; rows?: never; pending?: never }
+  | { pending: true; rows?: never; error?: never }
+```
+
+```ts
+export function mapRemote<A, B>(self: Remote<A>, f: (a: A) => B): Remote<B> {
+  if (self.rows !== undefined) {
+    return { ...self, rows: self.rows.map(a => f(a)) }
+  }
+  if (self.error !== undefined) {
+    return { ...self, stale: self.stale.map(a => f(a)) }
+  }
+  return self
+}
+```
+
+A property whose type is the hole in its member, as both are in
+`{ a: A; b?: never } | { b: A; a?: never }`, is used only when no other
+property finds a member, and is then an
+[unlawful position](#allow-unlawful): an `A` can be `undefined` too.
+[example/Xor.ts](../example/Xor.ts) has these.
+
 Any other union is told apart by what its members are at runtime: `null`,
 `undefined`, the primitives by `typeof`, arrays and tuples by
-`Array.isArray`. What is left must be one object type, or several that have
-a tag.
+`Array.isArray`. What is left must be one object type, or several that are
+told apart as above.
 
 ```ts
 // @derive Functor
 export type Nested<A> = { leaf: A } | Nested<A>[] | null
 ```
+
+So the order is: `null` and `undefined` as members of the union; then, for
+members that are all object types, a tag (the one that `@discriminator`
+names, or the first of the preferred names that is one, or the first
+property that is one), and without a tag the properties that have a value;
+and for other members what they are at runtime, with the object types among
+them last, by a tag or by their properties in the same way.
 
 ### Functions
 
@@ -142,9 +222,12 @@ function mapPair<A, B>(self: Pair<A>, f: (a: A) => B): Pair<B> {
 }
 
 export function mapEntry<A, B>(self: Entry<A>, f: (a: A) => B): Entry<B> {
-  return { ...self, values: mapPair(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
+  return { ...self, values: mapPair<A, B>(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
 }
 ```
+
+A call from one generated function to another names its type arguments; see
+[Covariant](classes.md#covariant) for why.
 
 The import happens only when `src/Maybe.ts` is among the files of the same
 run. Files may refer to each other in a cycle.
@@ -287,8 +370,13 @@ arrays stand next to it. Otherwise wrap the hole in an object:
 `value: Option<A>`.
 
 The directive covers the hole next to `null` and `undefined`, as an optional
-property, and next to primitives and arrays. It does not cover the hole next
-to an object type (`A | { x: number }`), which has no test of its own.
+property, and next to primitives and arrays. It also covers the hole as the
+one property that [tells a member of a union](#unions) from the others,
+`{ a: A; b?: never } | { b: A; a?: never }`: a value whose `a` is `undefined`
+is taken for the second member. The generated code then casts `self` to each
+member, because TypeScript does not narrow a union by a property whose type
+is a type parameter. The directive does not cover the hole next to an object
+type (`A | { x: number }`), which has no test of its own.
 Positions where something else is nullable, such as `Tree<A> | null` and
 `values?: A[]`, are lawful and need no directive.
 
@@ -350,7 +438,7 @@ export type Shape<A> = { radius: A } | { width: A; height: A }
 ```
 
 ```
-effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
+effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others
     at src/Shape.ts:2:24
 ```
 

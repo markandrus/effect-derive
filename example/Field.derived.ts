@@ -58,7 +58,7 @@ export function traverseField<F extends TypeLambda>(F: Applicative<F>) {
       ([[v2, v4], v6]): Field<B> => ({
         ...(self as Omit<typeof self, "initial">),
         value: v2,
-        ...(self.initial === undefined ? {} : { initial: v4 }),
+        ...(self.initial === undefined ? {} : { initial: v4 as B }),
         draft: v6
       })
     )

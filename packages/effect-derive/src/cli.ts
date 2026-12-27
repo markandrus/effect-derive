@@ -20,7 +20,9 @@ Options:
   --header <line>            A line to put under the first line of every output, as given; may be repeated.
                              For comments that switch your linter or formatter off for the file
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
-                             file's own first relative import uses, or .ts)
+                             file's own first relative import uses; without one, what the tsconfig.json asks
+                             for: .ts with allowImportingTsExtensions or rewriteRelativeImportExtensions, .js
+                             with node16 to nodenext module resolution, otherwise none)
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
   --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one

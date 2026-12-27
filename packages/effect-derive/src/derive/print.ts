@@ -1,6 +1,6 @@
 import { type EnumDeclaration, Node, SyntaxKind } from 'ts-morph'
 import { DeriveError, holeName, origins, Unsupported } from './analyze.ts'
-import type { App, Arg, Derivation, Hole, RuntimeKind, Shape, Target } from './Shape.ts'
+import type { App, Arg, Case, Derivation, Hole, RuntimeKind, Shape, Target } from './Shape.ts'
 
 /** The functions that are generated for a type and one hole, and the class each is a method of. */
 export const classOf = {
@@ -267,7 +267,7 @@ export class Printer {
 
     const convert = (args: Array<[name: string, type: string]>, fns: Printer['fns']): string => {
       this.fns = fns
-      const lines = this.root(d.shape, shape => [`return ${this.convert(shape, 'self', 'to') ?? 'self'}`])
+      const lines = this.root(d.shape, (shape, x) => [`return ${this.convert(shape, x, 'to') ?? x}`])
       // A parameter that is not used gets an underscore, for projects that compile with noUnusedParameters.
       const declared = args.map(
         ([name, type]) => `${args.length === 1 || this.used.has(name) ? '' : '_'}${name}: ${type}`
@@ -313,7 +313,7 @@ export class Printer {
           [{ from: 'f' }, { to: 'g' }]
         )
       case 'reduce': {
-        const lines = this.root(d.shape, shape => returning(this.reduce(shape, 'self', 'b'), 'b'))
+        const lines = this.root(d.shape, (shape, x) => returning(this.reduce(shape, x, 'b'), 'b'))
         const f = this.keyed ? this.record(a => `(b: ${B}, a: ${a}) => ${B}`, true) : `(b: ${B}, a: ${A}) => ${B}`
         return [
           `function ${ctx.name}<${ctx.declared}, ${B}>(self: ${input}, b: ${B}, f: ${f}): ${B} {`,
@@ -322,7 +322,7 @@ export class Printer {
         ].join('\n')
       }
       case 'reduceRightLazy': {
-        const lines = this.root(d.shape, shape => this.steps(shape))
+        const lines = this.root(d.shape, (shape, x) => this.steps(shape, x))
         return [
           `function ${ctx.name}<${params}>(self: ${input}, b: () => ${B}, f: (b: () => ${B}, a: ${A}) => ${B}): ${B} {`,
           ...indent(lines),
@@ -333,8 +333,8 @@ export class Printer {
         ctx.import(ctx.runtime('typeclass/Applicative'), 'Applicative', true)
         ctx.import('effect/HKT', 'Kind', true)
         ctx.import('effect/HKT', 'TypeLambda', true)
-        const lines = this.root(d.shape, shape => [
-          `return ${this.traverse(shape, 'self', output) ?? this.of(output, 'self')}`
+        const lines = this.root(d.shape, (shape, x) => [
+          `return ${this.traverse(shape, x, output) ?? this.of(output, x)}`
         ])
         const f = this.keyed
           ? this.record((a, out) => `(a: ${a}) => ${this.kind(out)}`)
@@ -357,8 +357,18 @@ export class Printer {
     return resolved.kind === 'instance' && resolved.builtin != null && arrays.includes(resolved.builtin)
   }
 
-  /** An expression for the function of `target` that does what `method` does. */
-  private callee(method: keyof typeof classOf, target: Target, node: Node): string {
+  /**
+   * An expression for the function of `target` that does what `method` does to a value of the type at `node`. One
+   * that is generated is given its type arguments ({@link typeArgs}): `dir` is the direction of a conversion, and
+   * `done` the type arguments that earlier calls have converted already.
+   */
+  private callee(
+    method: keyof typeof classOf,
+    target: Target,
+    node: Node,
+    dir: Dir = 'to',
+    done: ReadonlyArray<number> = []
+  ): string {
     const resolved = this.ctx.resolve(classOf[method], target, node)
     switch (resolved.kind) {
       case 'instance': {
@@ -374,23 +384,45 @@ export class Printer {
       }
       case 'local': {
         const name = this.ctx.ensure(method, resolved.d)
+        const typeArgs = this.typeArgs(method, node, resolved.d, dir, done)
         // Inside the function `go` that `traverse` returns, that is how it calls itself.
-        if (method === 'traverse') return resolved.d === this.ctx.d ? 'go' : `${name}(F)`
-        return name
+        if (method === 'traverse') return `${resolved.d === this.ctx.d ? 'go' : `${name}(F)`}${typeArgs}`
+        return `${name}${typeArgs}`
       }
       case 'unknown':
         throw resolved.error
     }
   }
 
-  /** A function body: a `switch` when the type is a union at the top, and otherwise the statements for the type. */
-  private root(shape: Shape, statements: (shape: Shape) => Array<string>): Array<string> {
-    if (shape.kind !== 'Union') return statements(shape)
+  /**
+   * A function body: for a type that is a union at the top, a `switch` on its tag, or without one a test for each
+   * member but the last, which returns; and otherwise the statements for the type. They are given the name of the
+   * value, which is `self` except in a member that it has to be cast to.
+   */
+  private root(shape: Shape, statements: (shape: Shape, x: string) => Array<string>): Array<string> {
+    if (shape.kind !== 'Union') return statements(shape, 'self')
+    const member = (c: Case): Array<string> => {
+      // A name for it, since the statements mention it more than once.
+      if (c.cast == null) return statements(c.shape, 'self')
+      const x = this.ctx.local('self')
+      return [`const ${x} = self as ${this.ctx.inText(c.cast)}`, ...statements(c.shape, x)]
+    }
+    if (shape.tag == null) {
+      const members = shape.cases.map(member)
+      const last = members.at(-1)!
+      // A test that comes to the same either way is left out, with those before it that are only there for it.
+      const tested = members.slice(0, -1)
+      while (tested.at(-1)?.join('\n') === last.join('\n')) tested.pop()
+      return [
+        ...tested.flatMap((lines, i) => [`if (${this.test('self', shape, shape.cases[i])}) {`, ...indent(lines), '}']),
+        ...last
+      ]
+    }
     return [
       `switch (${access('self', shape.tag)}) {`,
       ...shape.cases.flatMap(c => {
         const labels = this.labels(shape, c.values)
-        const lines = indent(statements(c.shape), '    ')
+        const lines = indent(member(c), '    ')
         // Constants of one member are kept out of the scope that the members share.
         if (!lines.some(line => line.startsWith('    const '))) return [...labels, ...lines]
         return [...labels.slice(0, -1), `${labels[labels.length - 1]} {`, ...lines, '  }']
@@ -405,18 +437,40 @@ export class Printer {
     return values.length === 0 ? ['  default:'] : values.map(v => `  case ${v}:`)
   }
 
-  private condition(x: string, tag: string, values: Array<string>): string {
-    const tests = values.map(v => `${access(x, tag)} === ${v}`)
+  /** The test for `x` being the member `c` of a union; with `negate`, and without a tag, for its being a later one. */
+  private test(x: string, shape: Extract<Shape, { kind: 'Union' }>, c: Case, negate = false): string {
+    if (c.when != null) return this.is(access(x, c.when.prop), c.when.kinds, c.when.present !== negate)
+    const tests = c.values.map(v => `${access(x, shape.tag!)} === ${v}`)
     return tests.length === 1 ? tests[0] : `(${tests.join(' || ')})`
   }
 
   private chain(x: string, shape: Extract<Shape, { kind: 'Union' }>, branches: Array<string>): string {
     for (const decl of shape.enums) this.ctx.importEnum(decl)
-    const last = branches.length - 1
-    const head = branches
-      .slice(0, last)
-      .map((e, i) => `${this.condition(x, shape.tag, shape.cases[i].values)} ? ${e} : `)
-    return `(${head.join('')}${branches[last]})`
+    const last = branches.at(-1)!
+    const tested = branches.slice(0, -1)
+    // Without a tag, a test that comes to the same either way is left out.
+    while (shape.tag == null && tested.at(-1) === last) tested.pop()
+    if (tested.length === 0) return last
+    const head = tested.map((e, i) => `${this.test(x, shape, shape.cases[i])} ? ${e} : `)
+    return `(${head.join('')}${last})`
+  }
+
+  /**
+   * What `k` writes for a member of a union that TypeScript does not narrow `x` to, given the value: `x` cast to the
+   * member, and handed to a function parameter when it is mentioned more than once.
+   */
+  private cast<T extends string | null>(
+    c: Case,
+    x: string,
+    k: (x: string) => T,
+    type = (node: Node) => this.ctx.inText(node)
+  ): string | T {
+    const as = `${x} as ${type(c.cast!)}`
+    const v = this.ctx.local('x')
+    const e = k(v)
+    if (e == null) return e
+    const uses = new RegExp(`\\b${v}\\b`, 'g')
+    return e.includes('=>') || e.match(uses)!.length > 1 ? `(${v} => ${body(e)})(${as})` : e.replace(uses, `(${as})`)
   }
 
   /**
@@ -440,11 +494,11 @@ export class Printer {
    * Narrowing a property path such as `self.a.b` does not carry into closures, so hand the narrowed value to a
    * function parameter when the continuation needs it.
    */
-  private narrowed(x: string, k: (x: string) => string | null): string | null {
+  private narrowed<T extends string | null>(x: string, k: (x: string) => T): string | T {
     if (identifier.test(x)) return k(x)
     const v = this.ctx.local('x')
     const e = k(v)
-    if (e == null) return null
+    if (e == null) return e
     return e.includes('=>') ? `(${v} => ${body(e)})(${x})` : e.replace(new RegExp(`\\b${v}\\b`, 'g'), x)
   }
 
@@ -614,7 +668,13 @@ export class Printer {
       }
 
       case 'Union': {
-        const branches = this.testing(x, () => shape.cases.map(c => this.convert(c.shape, x, dir)))
+        const from = (node: Node): string => this.side(node, dir, false)
+        const branches = this.testing(x, () =>
+          shape.cases.map(c => {
+            if (c.cast == null) return this.convert(c.shape, x, dir)
+            return this.cast(c, x, y => this.convert(c.shape, y, dir), from)
+          })
+        )
         if (branches.every(e => e == null)) return null
         return this.chain(
           x,
@@ -625,7 +685,20 @@ export class Printer {
 
       case 'App':
         // Without a function of the type over all of its arguments, one argument after the other.
-        return this.together(shape, x, dir) ?? shape.args.reduce((e, arg) => this.apply(shape.node, arg, e, dir), x)
+        return (
+          this.together(shape, x, dir) ??
+          shape.args.reduce(
+            (e, arg, i) =>
+              this.apply(
+                shape.node,
+                arg,
+                e,
+                dir,
+                shape.args.slice(0, i).map(earlier => earlier.target.paramIndex)
+              ),
+            x
+          )
+        )
 
       case 'Fn':
         return this.closure(x, y => {
@@ -663,18 +736,24 @@ export class Printer {
    * `contramap` when it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing,
    * it is whichever the functions at hand allow.
    */
-  private apply(node: Node, { target, shape: arg }: Arg, x: string, dir: Dir): string {
+  private apply(
+    node: Node,
+    { target, shape: arg }: Arg,
+    x: string,
+    dir: Dir,
+    done: ReadonlyArray<number> = []
+  ): string {
     let v = this.ctx.through(target)
     if (v === 0) v = this.can(arg, dir) ? produced : this.can(arg, opposite(dir)) ? consumed : produced | consumed
     switch (v) {
       case produced:
         // Never `f` itself: `Array.prototype.map` would hand it the index too.
         if (this.isArray('Covariant', target, node)) return `${x}.map(${this.mapper(arg, dir, true)})`
-        return `${this.callee('map', target, node)}(${x}, ${this.mapper(arg, dir)})`
+        return `${this.callee('map', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)})`
       case consumed:
-        return `${this.callee('contramap', target, node)}(${x}, ${this.mapper(arg, opposite(dir))})`
+        return `${this.callee('contramap', target, node, dir, done)}(${x}, ${this.mapper(arg, opposite(dir))})`
       default:
-        return `${this.callee('imap', target, node)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
+        return `${this.callee('imap', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
     }
   }
 
@@ -692,32 +771,48 @@ export class Printer {
       // Nothing else converts a record of holes, so this is where a type that is not Covariant in them is found out.
       const index = dir === 'to' ? vs.findIndex(v => (v & consumed) !== 0) : 0
       if (index >= 0) this.fn('from', { node: shape.node, index })
-      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape, d)}(${x}, f)`
+      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape.node, d, dir)}(${x}, f)`
     }
     if (this.keyed) {
       if (!covariant) return null
       const fns = this.functions(shape, d, arg => [this.mapper(arg.shape, dir)])[0]
-      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape, d)}(${x}, ${fns})`
+      return `${this.ctx.ensure('map', d)}${this.typeArgs('map', shape.node, d, dir)}(${x}, ${fns})`
     }
     if (vs.length !== 2 || (vs[1] & consumed) !== 0 || vs[0] === (produced | consumed)) return null
     const [first, second] = shape.args.map(arg => arg.shape)
+    const typeArgs = this.typeArgs('map', shape.node, d, dir)
     return covariant
-      ? `${this.ctx.ensure('bimap', d)}(${x}, ${this.mapper(first, dir)}, ${this.mapper(second, dir)})`
-      : `${this.ctx.ensure('dimap', d)}(${x}, ${this.mapper(first, opposite(dir))}, ${this.mapper(second, dir)})`
+      ? `${this.ctx.ensure('bimap', d)}${typeArgs}(${x}, ${this.mapper(first, dir)}, ${this.mapper(second, dir)})`
+      : `${this.ctx.ensure('dimap', d)}${typeArgs}(${x}, ${this.mapper(first, opposite(dir))}, ${this.mapper(second, dir)})`
   }
 
   /**
-   * The type arguments for a call of what `d` has for `method`, at the type of `shape`. TypeScript would infer them,
-   * but at a cost that grows with the family: in one of 150 types that refer to one another it takes most of a
-   * minute to check the calls without them, and a fifth of a second with.
+   * The type arguments for a call of what `d` has for `method`, on a value of the type at `node`: those of the type,
+   * then what the call puts in place of the ones `d` is over, or the accumulator's type, and for `traverse` the
+   * applicative's. A conversion in direction `dir` starts from the type as written, or ends at it, and the type
+   * arguments at `done` have been converted by earlier calls.
+   *
+   * TypeScript would infer them, but at a cost that grows with the family: in one of 150 types that refer to one
+   * another it takes most of a minute to check the calls without them, and a fifth of a second with.
    */
-  private typeArgs(method: 'map' | 'reduce' | 'traverse', shape: App, d: Derivation): string {
-    const args = Node.isTypeReference(shape.node) ? shape.node.getTypeArguments() : []
+  private typeArgs(
+    method: Method,
+    node: Node,
+    d: Derivation,
+    dir: Dir = 'to',
+    done: ReadonlyArray<number> = []
+  ): string {
+    const args = Node.isTypeReference(node) ? node.getTypeArguments() : []
     // A type argument that is left to its default is not there to be written after mapping.
     if (args.length !== d.decl.getTypeParameters().length) return ''
-    const before = args.map(arg => this.ctx.inText(arg))
-    const after = d.indices.map(index => this.outText(args[index]))
-    const rest = { map: after, reduce: [this.B], traverse: [...after, this.R, this.O, this.E] }[method]
+    const before = args.map((arg, i) => this.side(arg, dir, done.includes(i)))
+    const after = d.indices.map(index => this.side(args[index], dir, true))
+    const rest =
+      method === 'reduce' || method === 'reduceRightLazy'
+        ? [this.B]
+        : method === 'traverse'
+          ? [...after, this.R, this.O, this.E]
+          : after
     return `<${[...before, ...rest].join(', ')}>`
   }
 
@@ -792,12 +887,36 @@ export class Printer {
       }
 
       case 'Union': {
+        const member = (c: Case): Array<string> =>
+          this.reduce(c.shape, c.cast == null ? x : `(${x} as ${this.ctx.inText(c.cast)})`, b)
+        if (shape.tag == null) {
+          // From the last member back: each test has those of the members after it as what it does otherwise.
+          let lines: Array<string> = []
+          for (const c of shape.cases.toReversed()) {
+            const inner = member(c)
+            if (c.when == null) lines = inner
+            else if (inner.length === 0) {
+              if (lines.length > 0) lines = [`if (${this.test(x, shape, c, true)}) {`, ...indent(lines), '}']
+            } else {
+              const chained = lines.length > 0 && c !== shape.cases.at(-2)
+              const otherwise =
+                lines.length === 0
+                  ? ['}']
+                  : chained
+                    ? [`} else ${lines[0]}`, ...lines.slice(1)]
+                    : ['} else {', ...indent(lines), '}']
+              lines = [`if (${this.test(x, shape, c)}) {`, ...indent(inner), ...otherwise]
+            }
+          }
+          return lines
+        }
+        const tag = shape.tag
         const cases = shape.cases.flatMap(c => {
-          const lines = this.reduce(c.shape, x, b)
+          const lines = member(c)
           if (lines.length === 0) return []
           return [...this.labels(shape, c.values), ...indent(lines, '    '), '    break']
         })
-        return cases.length === 0 ? [] : [`switch (${access(x, shape.tag)}) {`, ...cases, '}']
+        return cases.length === 0 ? [] : [`switch (${access(x, tag)}) {`, ...cases, '}']
       }
 
       case 'App': {
@@ -805,7 +924,7 @@ export class Printer {
         if (all != null) {
           const [first, ...rest] = this.functions(shape, all, arg => this.reducer(arg.shape))
           return closed([
-            `${b} = ${this.ctx.ensure('reduce', all)}${this.typeArgs('reduce', shape, all)}(${x}, ${b}, ${first}`,
+            `${b} = ${this.ctx.ensure('reduce', all)}${this.typeArgs('reduce', shape.node, all)}(${x}, ${b}, ${first}`,
             ...rest
           ])
         }
@@ -898,8 +1017,8 @@ export class Printer {
    * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent and so needs what
    * follows it twice, the folds get names instead, last field first.
    */
-  private steps(shape: Shape): Array<string> {
-    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [`return ${this.right(shape, 'self', 'b') ?? 'b()'}`]
+  private steps(shape: Shape, x: string): Array<string> {
+    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [`return ${this.right(shape, x, 'b') ?? 'b()'}`]
     const inner = shape.kind === 'Struct' ? shape.fields : shape.elems.filter(elem => elem.shape.kind !== 'Const')
     // The last one is followed by `b`, which has a name already.
     const twice = inner
@@ -907,12 +1026,12 @@ export class Printer {
       .some(
         part => ('optional' in part && part.optional) || part.shape.kind === 'Choice' || part.shape.kind === 'Union'
       )
-    if (inner.length <= 3 && !twice) return [`return ${this.sequence(this.parts(shape, 'self'), 'b') ?? 'b()'}`]
+    if (inner.length <= 3 && !twice) return [`return ${this.sequence(this.parts(shape, x), 'b') ?? 'b()'}`]
 
     const lines: Array<string> = []
     let rest = 'b'
     let e: string | null = null
-    for (const part of this.parts(shape, 'self').toReversed()) {
+    for (const part of this.parts(shape, x).toReversed()) {
       if (e != null) {
         rest = this.ctx.local('rest')
         lines.push(`const ${rest} = () => ${body(e)}`)
@@ -950,7 +1069,10 @@ export class Printer {
 
       case 'Union':
         return this.shared(rest, k => {
-          const branches = shape.cases.map(c => this.narrowed(x, y => this.right(c.shape, y, k)))
+          const branches = shape.cases.map(c => {
+            const write = (y: string): string | null => this.right(c.shape, y, k)
+            return c.cast == null ? this.narrowed(x, write) : this.cast(c, x, write)
+          })
           if (branches.every(e => e == null)) return null
           return this.chain(
             x,
@@ -1034,14 +1156,16 @@ export class Printer {
             parts.push(`${key(field.name)}: ${v}`)
             continue
           }
-          const optional = orUndefined(this.outText(field.node))
+          const present = this.outText(field.node)
+          const optional = orUndefined(present)
           const e = this.narrowed(fx, y => this.traverse(field.shape, y, optional))
           if (e == null) continue
           const v = this.ctx.local('v')
           effects.push(`(${fx} === undefined ? ${this.of(optional, 'undefined')} : ${e})`)
           vars.push(v)
-          // Whether the property is there is decided on the input, as in `map`, not on what `f` returned.
-          parts.push(`...(${fx} === undefined ? {} : { ${key(field.name)}: ${v} })`)
+          // Whether the property is there is decided on the input, as in `map`, not on what `f` returned; so the
+          // result is said to be what it is when the property is there, which exactOptionalPropertyTypes asks for.
+          parts.push(`...(${fx} === undefined ? {} : { ${key(field.name)}: ${v} as ${present} })`)
         }
         if (effects.length === 0) return null
         return this.combine(
@@ -1085,7 +1209,10 @@ export class Printer {
 
       case 'Union': {
         const wide = type ?? this.outText(shape.node)
-        const branches = shape.cases.map(c => this.narrowed(x, y => this.traverse(c.shape, y, wide)))
+        const branches = shape.cases.map(c => {
+          const write = (y: string): string | null => this.traverse(c.shape, y, wide)
+          return c.cast == null ? this.narrowed(x, write) : this.cast(c, x, write)
+        })
         if (branches.every(e => e == null)) return null
         return this.chain(
           x,
@@ -1100,7 +1227,7 @@ export class Printer {
         const e =
           all == null
             ? `${this.callee('traverse', shape.args[0].target, shape.node)}(${x}, ${this.traverser(shape.args[0])})`
-            : `${all === this.ctx.d ? 'go' : `${name}(F)`}${this.typeArgs('traverse', shape, all)}(${x}, ${this.functions(shape, all, arg => [this.traverser(arg)])[0]})`
+            : `${all === this.ctx.d ? 'go' : `${name}(F)`}${this.typeArgs('traverse', shape.node, all)}(${x}, ${this.functions(shape, all, arg => [this.traverser(arg)])[0]})`
         return type == null ? e : `(${e} as ${this.kind(type)})`
       }
 

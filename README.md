@@ -32,7 +32,7 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
     case "Nil":
       return self
     case "Cons":
-      return { ...self, head: f(self.head), tail: mapList(self.tail, f) }
+      return { ...self, head: f(self.head), tail: mapList<A, B>(self.tail, f) }
   }
 }
 
@@ -275,6 +275,8 @@ these, in any combination:
 - the hole, or anything without it;
 - nested objects, tuples, arrays, records, and nullable or optional fields;
 - unions, with a tag (`_tag`, `type`, `kind` and others) or without one;
+- unions told apart by which property has a value, as in
+  `{ data: A; error?: never } | { error: string; data?: never }`;
 - intersections of object types, and interfaces with `extends`;
 - Map, Set, Promise, and Effect's Option;
 - another of your generic types, in the same file or another one;
@@ -314,7 +316,7 @@ export type Shape<A> = { radius: A } | { width: A; height: A }
 ```
 
 ```
-effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
+effect-derive: In Shape: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others
     at src/Shape.ts:2:24
 ```
 
@@ -373,7 +375,9 @@ Options:
   --header <line>            A line to put under the first line of every output, as given; may be repeated.
                              For comments that switch your linter or formatter off for the file
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
-                             file's own first relative import uses, or .ts)
+                             file's own first relative import uses; without one, what the tsconfig.json asks
+                             for: .ts with allowImportingTsExtensions or rewriteRelativeImportExtensions, .js
+                             with node16 to nodenext module resolution, otherwise none)
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
   --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one
@@ -448,9 +452,13 @@ compiler turns into whichever your project is. These settings are tested:
 | CommonJS   | `module: node16` or `nodenext`                     | 5.6 or later                       |
 | CommonJS   | `module: commonjs` with `moduleResolution: node`   | 5.6 up to 6; 7 removed the setting |
 
-In a project whose imports end in `.js`, or in nothing, run the tool with
-`--import-extension .js` or `--import-extension none`: a source file with no
-relative import of its own gives it nothing to go by, and it writes `.ts`.
+A generated file imports your sources with the extension that the source
+file's own first relative import has. For a source file without one, the
+tool goes by the `tsconfig.json`: `.ts` with `allowImportingTsExtensions` or
+`rewriteRelativeImportExtensions`, `.js` when modules are resolved as
+Node.js does (`node16`, `node18`, `node20`, `nodenext`), and no extension
+with `bundler` or the old `node` resolution. Without a `tsconfig.json` it
+writes `.ts`. `--import-extension` overrides all of this.
 Before TypeScript 5.9, write out the type of the layer that a function given
 to `cataExpr` takes, as in `(layer: ExprF<unknown, number>): number => ...`.
 

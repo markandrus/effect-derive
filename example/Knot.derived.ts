@@ -19,49 +19,49 @@ export interface KnotTypeLambda extends TypeLambda {
 }
 
 function mapTied<A, B>(self: Tied<A>, f: (a: A) => B): Tied<B> {
-  return { ...self, tie: f(self.tie), back: (self.back === null ? null : mapKnot(self.back, f)) }
+  return { ...self, tie: f(self.tie), back: (self.back === null ? null : mapKnot<A, B>(self.back, f)) }
 }
 
 export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
   return {
     ...(self as Omit<typeof self, "optional">),
     value: f(self.value),
-    nullable: (self.nullable === null ? null : mapKnot(self.nullable, f)),
-    ...(self.optional === undefined ? {} : { optional: mapKnot(self.optional, f) }),
+    nullable: (self.nullable === null ? null : mapKnot<A, B>(self.nullable, f)),
+    ...(self.optional === undefined ? {} : { optional: mapKnot<A, B>(self.optional, f) }),
     tuple: ([
-      (self.tuple[0] === null ? null : mapKnot(self.tuple[0], f)),
+      (self.tuple[0] === null ? null : mapKnot<A, B>(self.tuple[0], f)),
       f(self.tuple[1]),
-      ...(self.tuple.slice(2) as Knot<A>[]).map(x1 => mapKnot(x1, f))
+      ...(self.tuple.slice(2) as Knot<A>[]).map(x1 => mapKnot<A, B>(x1, f))
     ] satisfies [Knot<B> | null, B, ...Knot<B>[]]),
     nested: {
       ...self.nested,
       deep: {
         ...self.nested.deep,
-        deeper: (self.nested.deep.deeper === null ? null : mapKnot(self.nested.deep.deeper, f))
+        deeper: (self.nested.deep.deeper === null ? null : mapKnot<A, B>(self.nested.deep.deeper, f))
       }
     },
     inline: (self.inline.kind === "leaf"
       ? { ...self.inline, value: f(self.inline.value) }
       : {
           ...self.inline,
-          left: mapKnot(self.inline.left, f),
+          left: mapKnot<A, B>(self.inline.left, f),
           value: f(self.inline.value),
-          right: mapKnot(self.inline.right, f)
+          right: mapKnot<A, B>(self.inline.right, f)
         }),
     structural: (typeof self.structural === "string"
       ? self.structural
       : isArray(self.structural)
-      ? self.structural.map(x2 => mapKnot(x2, f))
+      ? self.structural.map(x2 => mapKnot<A, B>(x2, f))
       : {
           ...self.structural,
           boxed: f(self.structural.boxed),
-          inner: (self.structural.inner === null ? null : mapKnot(self.structural.inner, f))
+          inner: (self.structural.inner === null ? null : mapKnot<A, B>(self.structural.inner, f))
         }),
-    matrix: self.matrix.map(x3 => x3.map(x4 => mapKnot(x4, f))),
-    lazy: () => { const r5 = self.lazy(); return (r5 === null ? null : mapKnot(r5, f)) },
+    matrix: self.matrix.map(x3 => x3.map(x4 => mapKnot<A, B>(x4, f))),
+    lazy: () => { const r5 = self.lazy(); return (r5 === null ? null : mapKnot<A, B>(r5, f)) },
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),
-      ...mapTied(self.intersection, f),
+      ...mapTied<A, B>(self.intersection, f),
       extra: f(self.intersection.extra)
     },
     last: f(self.last)
@@ -71,7 +71,7 @@ export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
 function reduceTied<A, B>(self: Tied<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.tie)
   if (self.back !== null) {
-    b = reduceKnot(self.back, b, f)
+    b = reduceKnot<A, B>(self.back, b, f)
   }
   return b
 }
@@ -79,63 +79,67 @@ function reduceTied<A, B>(self: Tied<A>, b: B, f: (b: B, a: A) => B): B {
 export function reduceKnot<A, B>(self: Knot<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
   if (self.nullable !== null) {
-    b = reduceKnot(self.nullable, b, f)
+    b = reduceKnot<A, B>(self.nullable, b, f)
   }
   if (self.optional !== undefined) {
-    b = reduceKnot(self.optional, b, f)
+    b = reduceKnot<A, B>(self.optional, b, f)
   }
   if (self.tuple[0] !== null) {
-    b = reduceKnot(self.tuple[0], b, f)
+    b = reduceKnot<A, B>(self.tuple[0], b, f)
   }
   b = f(b, self.tuple[1])
-  for (const x1 of (self.tuple.slice(2) as Knot<A>[])) b = reduceKnot(x1, b, f)
+  for (const x1 of (self.tuple.slice(2) as Knot<A>[])) b = reduceKnot<A, B>(x1, b, f)
   if (self.nested.deep.deeper !== null) {
-    b = reduceKnot(self.nested.deep.deeper, b, f)
+    b = reduceKnot<A, B>(self.nested.deep.deeper, b, f)
   }
   switch (self.inline.kind) {
     case "leaf":
       b = f(b, self.inline.value)
       break
     case "node":
-      b = reduceKnot(self.inline.left, b, f)
+      b = reduceKnot<A, B>(self.inline.left, b, f)
       b = f(b, self.inline.value)
-      b = reduceKnot(self.inline.right, b, f)
+      b = reduceKnot<A, B>(self.inline.right, b, f)
       break
   }
   if (typeof self.structural !== "string") {
     if (isArray(self.structural)) {
-      for (const x2 of self.structural) b = reduceKnot(x2, b, f)
+      for (const x2 of self.structural) b = reduceKnot<A, B>(x2, b, f)
     } else {
       b = f(b, self.structural.boxed)
       if (self.structural.inner !== null) {
-        b = reduceKnot(self.structural.inner, b, f)
+        b = reduceKnot<A, B>(self.structural.inner, b, f)
       }
     }
   }
-  for (const x3 of self.matrix) for (const x4 of x3) b = reduceKnot(x4, b, f)
+  for (const x3 of self.matrix) for (const x4 of x3) b = reduceKnot<A, B>(x4, b, f)
   {
     const r5 = self.lazy()
     if (r5 !== null) {
-      b = reduceKnot(r5, b, f)
+      b = reduceKnot<A, B>(r5, b, f)
     }
   }
-  b = reduceTied(self.intersection, b, f)
+  b = reduceTied<A, B>(self.intersection, b, f)
   b = f(b, self.intersection.extra)
   return f(b, self.last)
 }
 
 function reduceRightLazyTied<A, B>(self: Tied<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => (self.back === null ? b() : reduceRightLazyKnot(self.back, b, f)), self.tie)
+  return f(() => (self.back === null ? b() : reduceRightLazyKnot<A, B>(self.back, b, f)), self.tie)
 }
 
 export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   const rest1 = () => f(b, self.last)
-  const rest2 = () => reduceRightLazyTied(self.intersection, () => f(rest1, self.intersection.extra), f)
-  const rest4 = () => (r3 => (r3 === null ? rest2() : reduceRightLazyKnot(r3, rest2, f)))(self.lazy())
+  const rest2 = () => reduceRightLazyTied<A, B>(self.intersection, () => f(rest1, self.intersection.extra), f)
+  const rest4 = () => (r3 => (r3 === null ? rest2() : reduceRightLazyKnot<A, B>(r3, rest2, f)))(self.lazy())
   const rest9 = () => ReadonlyArrayFoldable.reduceRightLazy(
     self.matrix,
     rest4,
-    (rest5, x6) => ReadonlyArrayFoldable.reduceRightLazy(x6, rest5, (rest7, x8) => reduceRightLazyKnot(x8, rest7, f))
+    (rest5, x6) => ReadonlyArrayFoldable.reduceRightLazy(
+      x6,
+      rest5,
+      (rest7, x8) => reduceRightLazyKnot<A, B>(x8, rest7, f)
+    )
   )
   const rest17 = () => (typeof self.structural === "string"
     ? rest9()
@@ -143,34 +147,34 @@ export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () =
     ? (x14 => ArrayFoldable.reduceRightLazy(
         x14,
         rest9,
-        (rest15, x16) => reduceRightLazyKnot(x16, rest15, f)
+        (rest15, x16) => reduceRightLazyKnot<A, B>(x16, rest15, f)
       ))(self.structural)
     : (x10 => f(
-        () => (x10.inner === null ? rest9() : reduceRightLazyKnot(x10.inner, rest9, f)),
+        () => (x10.inner === null ? rest9() : reduceRightLazyKnot<A, B>(x10.inner, rest9, f)),
         x10.boxed
       ))(self.structural))
   const rest20 = () => (self.inline.kind === "leaf"
     ? f(rest17, self.inline.value)
-    : (x19 => reduceRightLazyKnot(
+    : (x19 => reduceRightLazyKnot<A, B>(
         x19.left,
-        () => f(() => reduceRightLazyKnot(x19.right, rest17, f), x19.value),
+        () => f(() => reduceRightLazyKnot<A, B>(x19.right, rest17, f), x19.value),
         f
       ))(self.inline))
   const rest23 = () => (self.nested.deep.deeper === null
     ? rest20()
-    : reduceRightLazyKnot(self.nested.deep.deeper, rest20, f))
+    : reduceRightLazyKnot<A, B>(self.nested.deep.deeper, rest20, f))
   const rest29 = () => (rest26 => (self.tuple[0] === null
     ? rest26()
-    : reduceRightLazyKnot(self.tuple[0], rest26, f)))(() => f(
+    : reduceRightLazyKnot<A, B>(self.tuple[0], rest26, f)))(() => f(
     () => ArrayFoldable.reduceRightLazy(
       (self.tuple.slice(2) as Knot<A>[]),
       rest23,
-      (rest24, x25) => reduceRightLazyKnot(x25, rest24, f)
+      (rest24, x25) => reduceRightLazyKnot<A, B>(x25, rest24, f)
     ),
     self.tuple[1]
   ))
-  const rest31 = () => (self.optional === undefined ? rest29() : reduceRightLazyKnot(self.optional, rest29, f))
-  const rest34 = () => (self.nullable === null ? rest31() : reduceRightLazyKnot(self.nullable, rest31, f))
+  const rest31 = () => (self.optional === undefined ? rest29() : reduceRightLazyKnot<A, B>(self.optional, rest29, f))
+  const rest34 = () => (self.nullable === null ? rest31() : reduceRightLazyKnot<A, B>(self.nullable, rest31, f))
   return f(rest34, self.value)
 }
 
@@ -181,7 +185,7 @@ function traverseTied<F extends TypeLambda>(F: Applicative<F>) {
         f(self.tie),
         (self.back === null
           ? F.of<Knot<B> | null, R, O, E>(null)
-          : (traverseKnot(F)(self.back, f) as Kind<F, R, O, E, Knot<B> | null>))
+          : (traverseKnot(F)<A, B, R, O, E>(self.back, f) as Kind<F, R, O, E, Knot<B> | null>))
       ),
       ([v1, v3]): Tied<B> => ({ ...self, tie: v1, back: v3 })
     )
@@ -206,21 +210,21 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
                           f(self.value),
                           (self.nullable === null
                             ? F.of<Knot<B> | null, R, O, E>(null)
-                            : (go(self.nullable, f) as Kind<F, R, O, E, Knot<B> | null>))
+                            : (go<A, B, R, O, E>(self.nullable, f) as Kind<F, R, O, E, Knot<B> | null>))
                         ),
                         (self.optional === undefined
                           ? F.of<Knot<B> | undefined, R, O, E>(undefined)
-                          : (go(self.optional, f) as Kind<F, R, O, E, Knot<B> | undefined>))
+                          : (go<A, B, R, O, E>(self.optional, f) as Kind<F, R, O, E, Knot<B> | undefined>))
                       ),
                       F.map(
                         F.product(
                           F.product(
                             (self.tuple[0] === null
                               ? F.of<Knot<B> | null, R, O, E>(null)
-                              : (go(self.tuple[0], f) as Kind<F, R, O, E, Knot<B> | null>)),
+                              : (go<A, B, R, O, E>(self.tuple[0], f) as Kind<F, R, O, E, Knot<B> | null>)),
                             f(self.tuple[1])
                           ),
-                          traverseArray((self.tuple.slice(2) as Knot<A>[]), x9 => go(x9, f))
+                          traverseArray((self.tuple.slice(2) as Knot<A>[]), x9 => go<A, B, R, O, E>(x9, f))
                         ),
                         ([[v7, v8], v10]): [Knot<B> | null, B, ...Knot<B>[]] => [v7, v8, ...v10]
                       )
@@ -229,7 +233,7 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
                       F.map(
                         (self.nested.deep.deeper === null
                           ? F.of<Knot<B> | null, R, O, E>(null)
-                          : (go(self.nested.deep.deeper, f) as Kind<F, R, O, E, Knot<B> | null>)),
+                          : (go<A, B, R, O, E>(self.nested.deep.deeper, f) as Kind<F, R, O, E, Knot<B> | null>)),
                         (v13): { deeper: Knot<B> | null } => ({ ...self.nested.deep, deeper: v13 })
                       ),
                       (v14): { deep: { deeper: Knot<B> | null } } => ({ ...self.nested, deep: v14 })
@@ -246,7 +250,10 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
                         } => ({ ...x16, value: v17 })
                       ))(self.inline)
                     : (x18 => F.map(
-                        F.product(F.product(go(x18.left, f), f(x18.value)), go(x18.right, f)),
+                        F.product(
+                          F.product(go<A, B, R, O, E>(x18.left, f), f(x18.value)),
+                          go<A, B, R, O, E>(x18.right, f)
+                        ),
                         ([[v19, v20], v21]): { kind: 'leaf'; value: B } | {
                           kind: 'node'
                           left: Knot<B>
@@ -260,14 +267,14 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
                   : isArray(self.structural)
                   ? (x27 => (traverseArray(
                       x27,
-                      x28 => go(x28, f)
+                      x28 => go<A, B, R, O, E>(x28, f)
                     ) as Kind<F, R, O, E, string | Knot<B>[] | { boxed: B; inner: Knot<B> | null }>))(self.structural)
                   : (x23 => F.map(
                       F.product(
                         f(x23.boxed),
                         (x23.inner === null
                           ? F.of<Knot<B> | null, R, O, E>(null)
-                          : (go(x23.inner, f) as Kind<F, R, O, E, Knot<B> | null>))
+                          : (go<A, B, R, O, E>(x23.inner, f) as Kind<F, R, O, E, Knot<B> | null>))
                       ),
                       ([v24, v26]): string | Knot<B>[] | {
                         boxed: B
@@ -275,15 +282,17 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
                       } => ({ ...x23, boxed: v24, inner: v26 })
                     ))(self.structural))
               ),
-              traverseReadonlyArray(self.matrix, x30 => traverseReadonlyArray(x30, x31 => go(x31, f)))
+              traverseReadonlyArray(self.matrix, x30 => traverseReadonlyArray(x30, x31 => go<A, B, R, O, E>(x31, f)))
             ),
             (r33 => F.map(
-              (r33 === null ? F.of<Knot<B> | null, R, O, E>(null) : (go(r33, f) as Kind<F, R, O, E, Knot<B> | null>)),
+              (r33 === null
+                ? F.of<Knot<B> | null, R, O, E>(null)
+                : (go<A, B, R, O, E>(r33, f) as Kind<F, R, O, E, Knot<B> | null>)),
               (v34): (() => Knot<B> | null) => () => v34
             ))(self.lazy())
           ),
           F.map(
-            F.product(traverseTied(F)(self.intersection, f), f(self.intersection.extra)),
+            F.product(traverseTied(F)<A, B, R, O, E>(self.intersection, f), f(self.intersection.extra)),
             ([v36, v37]): Tied<B> & { extra: B } => ({
               ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),
               ...v36,
@@ -297,7 +306,7 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
         ...(self as Omit<typeof self, "optional">),
         value: v1,
         nullable: v3,
-        ...(self.optional === undefined ? {} : { optional: v5 }),
+        ...(self.optional === undefined ? {} : { optional: v5 as Knot<B> }),
         tuple: v11,
         nested: v15,
         inline: v22,

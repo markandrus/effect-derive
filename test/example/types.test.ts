@@ -8,6 +8,7 @@ import type { Entity } from '../../example/Entity.ts'
 import type { List } from '../../example/List.ts'
 import type { Result } from '../../example/Result.ts'
 import type { Keyed, Tagged } from '../../example/Tagged.ts'
+import type { Fetched, Input, Pages, Remote } from '../../example/Xor.ts'
 import { checkLaws, checkRecursionLaws } from '../laws.ts'
 import * as derived from './derived.ts'
 
@@ -87,6 +88,86 @@ describe('a union told apart by a property that is null in one member', () => {
     assert.strictEqual(
       derived.mapResult<number, number>(failed, n => n + 1),
       failed
+    )
+  })
+})
+
+describe('unions told apart by which property has a value', () => {
+  test('Fetched, by the one property that is never there in one member', () => {
+    const ok: Fetched<number> = { data: 1 }
+    const failed: Fetched<number> = { error: 'no' }
+    checkLaws(derived.FetchedInstances, ok)
+    checkLaws(derived.FetchedInstances, failed)
+    assert.deepStrictEqual(
+      derived.mapFetched(ok, n => n + 1),
+      { data: 2 }
+    )
+    assert.strictEqual(
+      derived.mapFetched<number, number>(failed, n => n + 1),
+      failed
+    )
+    // A property that is there and undefined is as good as absent, which is why nothing is tested with `in`.
+    const explicit: Fetched<number> = { data: 1, error: undefined }
+    assert.deepStrictEqual(
+      derived.mapFetched(explicit, n => n + 1),
+      { data: 2, error: undefined }
+    )
+    // The hole may be undefined: it is not what the members are told apart by.
+    const nothing: Fetched<undefined> = { data: undefined }
+    assert.deepStrictEqual(
+      derived.mapFetched(nothing, () => 1),
+      { data: 1 }
+    )
+  })
+
+  test('Remote, by one property after another', () => {
+    const rows: Remote<number> = { rows: [1, 2], total: 2 }
+    const failed: Remote<number> = { error: 'no', stale: [3] }
+    const pending: Remote<number> = { pending: true }
+    for (const remote of [rows, failed, pending]) checkLaws(derived.RemoteInstances, remote)
+    assert.deepStrictEqual(derived.mapRemote(rows, String), { rows: ['1', '2'], total: 2 })
+    assert.deepStrictEqual(derived.mapRemote(failed, String), { error: 'no', stale: ['3'] })
+    assert.strictEqual(derived.mapRemote<number, string>(pending, String), pending)
+    assert.deepStrictEqual(toArray(derived.RemoteInstances.Foldable)(failed), [3])
+  })
+
+  test('Pages, and its base functor', () => {
+    const pages: Pages<number> = { rows: [1, 2], rest: { rows: [3], rest: { done: true } } }
+    checkLaws(derived.PagesInstances, pages)
+    checkLaws(derived.PagesFInstances, { rows: ['a'], rest: 1 })
+    checkLaws(derived.PagesFInstances, { done: true })
+    assert.deepStrictEqual(toArray(derived.PagesInstances.Foldable)(pages), [1, 2, 3])
+    assert.strictEqual(
+      derived.cataPages(pages, (layer: derived.PagesF<number, number>): number =>
+        layer.rows === undefined ? 0 : layer.rows.length + layer.rest
+      ),
+      3
+    )
+    checkRecursionLaws(
+      derived.PagesInstances.Recursive<number>(),
+      derived.PagesInstances.Corecursive<number>(),
+      pages,
+      3,
+      (n): derived.PagesF<number, number> => (n === 0 ? { done: true } : { rows: [n, n], rest: n - 1 }),
+      (layer): number => (layer.rows === undefined ? 0 : layer.rows.reduce((sum, row) => sum + row, layer.rest))
+    )
+  })
+
+  test('Input, whose members only the hole tells apart, as long as it is not undefined', () => {
+    const parsed: Input<number> = { parsed: 1 }
+    const raw: Input<number> = { raw: 2 }
+    checkLaws(derived.InputInstances, parsed)
+    checkLaws(derived.InputInstances, raw)
+    assert.deepStrictEqual(derived.mapInput(parsed, String), { parsed: '1' })
+    assert.deepStrictEqual(derived.mapInput(raw, String), { raw: '2' })
+    // What the directive accepts: a value that is undefined is taken for the other member.
+    const check = (n: number): number | undefined => (n < 2 ? n : undefined)
+    const orZero = (n: number | undefined): number => n ?? 0
+    const large: Input<number> = { parsed: 5 }
+    assert.deepStrictEqual(derived.mapInput(derived.mapInput(large, check), orZero), { parsed: undefined, raw: 0 })
+    assert.deepStrictEqual(
+      derived.mapInput(large, n => orZero(check(n))),
+      { parsed: 0 }
     )
   })
 })

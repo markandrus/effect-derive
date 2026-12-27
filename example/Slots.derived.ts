@@ -13,7 +13,7 @@ export interface ScalarTypeLambda extends TypeLambda {
 }
 
 function mapArm<C, F, B>(self: Arm<C, F>, f: (a: F) => B): Arm<C, B> {
-  return { ...self, when: mapScalar(self.when, f), result: mapScalar(self.result, f) }
+  return { ...self, when: mapScalar<C, F, B>(self.when, f), result: mapScalar<C, F, B>(self.result, f) }
 }
 
 export function mapScalar<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Fn) => B): Scalar<Col, B> {
@@ -21,19 +21,19 @@ export function mapScalar<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Fn) => B): S
     case "Col":
       return self
     case "Call":
-      return { ...self, fn: f(self.fn), args: self.args.map(x1 => mapScalar(x1, f)) }
+      return { ...self, fn: f(self.fn), args: self.args.map(x1 => mapScalar<Col, Fn, B>(x1, f)) }
     case "Case":
       return {
         ...self,
-        arms: self.arms.map(x2 => mapArm(x2, f)),
-        otherwise: (self.otherwise === null ? null : mapScalar(self.otherwise, f))
+        arms: self.arms.map(x2 => mapArm<Col, Fn, B>(x2, f)),
+        otherwise: (self.otherwise === null ? null : mapScalar<Col, Fn, B>(self.otherwise, f))
       }
   }
 }
 
 function reduceArm<C, F, B>(self: Arm<C, F>, b: B, f: (b: B, a: F) => B): B {
-  b = reduceScalar(self.when, b, f)
-  return reduceScalar(self.result, b, f)
+  b = reduceScalar<C, F, B>(self.when, b, f)
+  return reduceScalar<C, F, B>(self.result, b, f)
 }
 
 export function reduceScalar<Col, Fn, B>(self: Scalar<Col, Fn>, b: B, f: (b: B, a: Fn) => B): B {
@@ -42,19 +42,19 @@ export function reduceScalar<Col, Fn, B>(self: Scalar<Col, Fn>, b: B, f: (b: B, 
       return b
     case "Call":
       b = f(b, self.fn)
-      for (const x1 of self.args) b = reduceScalar(x1, b, f)
+      for (const x1 of self.args) b = reduceScalar<Col, Fn, B>(x1, b, f)
       return b
     case "Case":
-      for (const x2 of self.arms) b = reduceArm(x2, b, f)
+      for (const x2 of self.arms) b = reduceArm<Col, Fn, B>(x2, b, f)
       if (self.otherwise !== null) {
-        b = reduceScalar(self.otherwise, b, f)
+        b = reduceScalar<Col, Fn, B>(self.otherwise, b, f)
       }
       return b
   }
 }
 
 function reduceRightLazyArm<C, F, B>(self: Arm<C, F>, b: () => B, f: (b: () => B, a: F) => B): B {
-  return reduceRightLazyScalar(self.when, () => reduceRightLazyScalar(self.result, b, f), f)
+  return reduceRightLazyScalar<C, F, B>(self.when, () => reduceRightLazyScalar<C, F, B>(self.result, b, f), f)
 }
 
 export function reduceRightLazyScalar<Col, Fn, B>(self: Scalar<Col, Fn>, b: () => B, f: (b: () => B, a: Fn) => B): B {
@@ -63,14 +63,18 @@ export function reduceRightLazyScalar<Col, Fn, B>(self: Scalar<Col, Fn>, b: () =
       return b()
     case "Call":
       return f(
-        () => ReadonlyArrayFoldable.reduceRightLazy(self.args, b, (rest1, x2) => reduceRightLazyScalar(x2, rest1, f)),
+        () => ReadonlyArrayFoldable.reduceRightLazy(
+          self.args,
+          b,
+          (rest1, x2) => reduceRightLazyScalar<Col, Fn, B>(x2, rest1, f)
+        ),
         self.fn
       )
     case "Case":
       return ReadonlyArrayFoldable.reduceRightLazy(
         self.arms,
-        () => (self.otherwise === null ? b() : reduceRightLazyScalar(self.otherwise, b, f)),
-        (rest5, x6) => reduceRightLazyArm(x6, rest5, f)
+        () => (self.otherwise === null ? b() : reduceRightLazyScalar<Col, Fn, B>(self.otherwise, b, f)),
+        (rest5, x6) => reduceRightLazyArm<Col, Fn, B>(x6, rest5, f)
       )
   }
 }
@@ -81,7 +85,7 @@ function traverseArm<F1 extends TypeLambda>(F: Applicative<F1>) {
     f: (a: F) => Kind<F1, R, O, E, B>
   ): Kind<F1, R, O, E, Arm<C, B>> {
     return F.map(
-      F.product(traverseScalar(F)(self.when, f), traverseScalar(F)(self.result, f)),
+      F.product(traverseScalar(F)<C, F, B, R, O, E>(self.when, f), traverseScalar(F)<C, F, B, R, O, E>(self.result, f)),
       ([v1, v2]): Arm<C, B> => ({ ...self, when: v1, result: v2 })
     )
   }
@@ -98,16 +102,16 @@ export function traverseScalar<F extends TypeLambda>(F: Applicative<F>) {
         return F.of<Scalar<Col, B>, R, O, E>(self)
       case "Call":
         return F.map(
-          F.product(f(self.fn), traverseReadonlyArray(self.args, x2 => go(x2, f))),
+          F.product(f(self.fn), traverseReadonlyArray(self.args, x2 => go<Col, Fn, B, R, O, E>(x2, f))),
           ([v1, v3]): Scalar<Col, B> => ({ ...self, fn: v1, args: v3 })
         )
       case "Case":
         return F.map(
           F.product(
-            traverseReadonlyArray(self.arms, x4 => traverseArm(F)(x4, f)),
+            traverseReadonlyArray(self.arms, x4 => traverseArm(F)<Col, Fn, B, R, O, E>(x4, f)),
             (self.otherwise === null
               ? F.of<Scalar<Col, B> | null, R, O, E>(null)
-              : (go(self.otherwise, f) as Kind<F, R, O, E, Scalar<Col, B> | null>))
+              : (go<Col, Fn, B, R, O, E>(self.otherwise, f) as Kind<F, R, O, E, Scalar<Col, B> | null>))
           ),
           ([v5, v7]): Scalar<Col, B> => ({ ...self, arms: v5, otherwise: v7 })
         )
@@ -120,7 +124,7 @@ export interface ScalarColTypeLambda extends TypeLambda {
 }
 
 function mapArmOverC<C, F, B>(self: Arm<C, F>, f: (a: C) => B): Arm<B, F> {
-  return { ...self, when: mapScalarCol(self.when, f), result: mapScalarCol(self.result, f) }
+  return { ...self, when: mapScalarCol<C, F, B>(self.when, f), result: mapScalarCol<C, F, B>(self.result, f) }
 }
 
 export function mapScalarCol<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Col) => B): Scalar<B, Fn> {
@@ -128,19 +132,19 @@ export function mapScalarCol<Col, Fn, B>(self: Scalar<Col, Fn>, f: (a: Col) => B
     case "Col":
       return { ...self, ref: f(self.ref) }
     case "Call":
-      return { ...self, args: self.args.map(x1 => mapScalarCol(x1, f)) }
+      return { ...self, args: self.args.map(x1 => mapScalarCol<Col, Fn, B>(x1, f)) }
     case "Case":
       return {
         ...self,
-        arms: self.arms.map(x2 => mapArmOverC(x2, f)),
-        otherwise: (self.otherwise === null ? null : mapScalarCol(self.otherwise, f))
+        arms: self.arms.map(x2 => mapArmOverC<Col, Fn, B>(x2, f)),
+        otherwise: (self.otherwise === null ? null : mapScalarCol<Col, Fn, B>(self.otherwise, f))
       }
   }
 }
 
 function reduceArmOverC<C, F, B>(self: Arm<C, F>, b: B, f: (b: B, a: C) => B): B {
-  b = reduceScalarCol(self.when, b, f)
-  return reduceScalarCol(self.result, b, f)
+  b = reduceScalarCol<C, F, B>(self.when, b, f)
+  return reduceScalarCol<C, F, B>(self.result, b, f)
 }
 
 export function reduceScalarCol<Col, Fn, B>(self: Scalar<Col, Fn>, b: B, f: (b: B, a: Col) => B): B {
@@ -148,19 +152,19 @@ export function reduceScalarCol<Col, Fn, B>(self: Scalar<Col, Fn>, b: B, f: (b: 
     case "Col":
       return f(b, self.ref)
     case "Call":
-      for (const x1 of self.args) b = reduceScalarCol(x1, b, f)
+      for (const x1 of self.args) b = reduceScalarCol<Col, Fn, B>(x1, b, f)
       return b
     case "Case":
-      for (const x2 of self.arms) b = reduceArmOverC(x2, b, f)
+      for (const x2 of self.arms) b = reduceArmOverC<Col, Fn, B>(x2, b, f)
       if (self.otherwise !== null) {
-        b = reduceScalarCol(self.otherwise, b, f)
+        b = reduceScalarCol<Col, Fn, B>(self.otherwise, b, f)
       }
       return b
   }
 }
 
 function reduceRightLazyArmOverC<C, F, B>(self: Arm<C, F>, b: () => B, f: (b: () => B, a: C) => B): B {
-  return reduceRightLazyScalarCol(self.when, () => reduceRightLazyScalarCol(self.result, b, f), f)
+  return reduceRightLazyScalarCol<C, F, B>(self.when, () => reduceRightLazyScalarCol<C, F, B>(self.result, b, f), f)
 }
 
 export function reduceRightLazyScalarCol<Col, Fn, B>(
@@ -172,12 +176,16 @@ export function reduceRightLazyScalarCol<Col, Fn, B>(
     case "Col":
       return f(b, self.ref)
     case "Call":
-      return ReadonlyArrayFoldable.reduceRightLazy(self.args, b, (rest1, x2) => reduceRightLazyScalarCol(x2, rest1, f))
+      return ReadonlyArrayFoldable.reduceRightLazy(
+        self.args,
+        b,
+        (rest1, x2) => reduceRightLazyScalarCol<Col, Fn, B>(x2, rest1, f)
+      )
     case "Case":
       return ReadonlyArrayFoldable.reduceRightLazy(
         self.arms,
-        () => (self.otherwise === null ? b() : reduceRightLazyScalarCol(self.otherwise, b, f)),
-        (rest5, x6) => reduceRightLazyArmOverC(x6, rest5, f)
+        () => (self.otherwise === null ? b() : reduceRightLazyScalarCol<Col, Fn, B>(self.otherwise, b, f)),
+        (rest5, x6) => reduceRightLazyArmOverC<Col, Fn, B>(x6, rest5, f)
       )
   }
 }
@@ -188,7 +196,10 @@ function traverseArmOverC<F1 extends TypeLambda>(F: Applicative<F1>) {
     f: (a: C) => Kind<F1, R, O, E, B>
   ): Kind<F1, R, O, E, Arm<B, F>> {
     return F.map(
-      F.product(traverseScalarCol(F)(self.when, f), traverseScalarCol(F)(self.result, f)),
+      F.product(
+        traverseScalarCol(F)<C, F, B, R, O, E>(self.when, f),
+        traverseScalarCol(F)<C, F, B, R, O, E>(self.result, f)
+      ),
       ([v1, v2]): Arm<B, F> => ({ ...self, when: v1, result: v2 })
     )
   }
@@ -204,14 +215,17 @@ export function traverseScalarCol<F extends TypeLambda>(F: Applicative<F>) {
       case "Col":
         return F.map(f(self.ref), (v1): Scalar<B, Fn> => ({ ...self, ref: v1 }))
       case "Call":
-        return F.map(traverseReadonlyArray(self.args, x2 => go(x2, f)), (v3): Scalar<B, Fn> => ({ ...self, args: v3 }))
+        return F.map(
+          traverseReadonlyArray(self.args, x2 => go<Col, Fn, B, R, O, E>(x2, f)),
+          (v3): Scalar<B, Fn> => ({ ...self, args: v3 })
+        )
       case "Case":
         return F.map(
           F.product(
-            traverseReadonlyArray(self.arms, x4 => traverseArmOverC(F)(x4, f)),
+            traverseReadonlyArray(self.arms, x4 => traverseArmOverC(F)<Col, Fn, B, R, O, E>(x4, f)),
             (self.otherwise === null
               ? F.of<Scalar<B, Fn> | null, R, O, E>(null)
-              : (go(self.otherwise, f) as Kind<F, R, O, E, Scalar<B, Fn> | null>))
+              : (go<Col, Fn, B, R, O, E>(self.otherwise, f) as Kind<F, R, O, E, Scalar<B, Fn> | null>))
           ),
           ([v5, v7]): Scalar<B, Fn> => ({ ...self, arms: v5, otherwise: v7 })
         )

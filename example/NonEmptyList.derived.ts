@@ -13,17 +13,17 @@ export interface NonEmptyListTypeLambda extends TypeLambda {
 }
 
 export function mapNonEmptyList<A, B>(self: NonEmptyList<A>, f: (a: A) => B): NonEmptyList<B> {
-  return { ...self, head: f(self.head), tail: OptionCovariant.map(self.tail, x1 => mapNonEmptyList(x1, f)) }
+  return { ...self, head: f(self.head), tail: OptionCovariant.map(self.tail, x1 => mapNonEmptyList<A, B>(x1, f)) }
 }
 
 export function reduceNonEmptyList<A, B>(self: NonEmptyList<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.head)
-  return OptionFoldable.reduce(self.tail, b, (b1, x2) => reduceNonEmptyList(x2, b1, f))
+  return OptionFoldable.reduce(self.tail, b, (b1, x2) => reduceNonEmptyList<A, B>(x2, b1, f))
 }
 
 export function reduceRightLazyNonEmptyList<A, B>(self: NonEmptyList<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return f(
-    () => OptionFoldable.reduceRightLazy(self.tail, b, (rest1, x2) => reduceRightLazyNonEmptyList(x2, rest1, f)),
+    () => OptionFoldable.reduceRightLazy(self.tail, b, (rest1, x2) => reduceRightLazyNonEmptyList<A, B>(x2, rest1, f)),
     self.head
   )
 }
@@ -35,7 +35,7 @@ export function traverseNonEmptyList<F extends TypeLambda>(F: Applicative<F>) {
     f: (a: A) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, NonEmptyList<B>> {
     return F.map(
-      F.product(f(self.head), traverseOption(self.tail, x2 => go(x2, f))),
+      F.product(f(self.head), traverseOption(self.tail, x2 => go<A, B, R, O, E>(x2, f))),
       ([v1, v3]): NonEmptyList<B> => ({ ...self, head: v1, tail: v3 })
     )
   }

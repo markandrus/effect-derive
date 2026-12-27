@@ -206,4 +206,62 @@ describe('the command line', () => {
       assert.match(run.errors, /No Covariant instance is known for Maybe/)
     })
   })
+
+  describe('the extension of the imports of a source file that has no relative import', () => {
+    const written = (run: { dir: string }): string =>
+      /from "\.\/Good([^"]*)"/.exec(fs.readFileSync(path.join(run.dir, 'Good.derived.ts'), 'utf8'))![1]
+    const tsconfig = (compilerOptions: object): string => JSON.stringify({ compilerOptions })
+
+    test('is what the compiler options of the tsconfig.json ask for', () => {
+      const cases: Array<[compilerOptions: object, extension: string]> = [
+        [{ module: 'nodenext' }, '.js'],
+        [{ module: 'node16' }, '.js'],
+        [{ module: 'node18' }, '.js'],
+        [{ module: 'node20' }, '.js'],
+        [{ module: 'esnext', moduleResolution: 'nodenext' }, '.js'],
+        [{ module: 'preserve', moduleResolution: 'bundler' }, ''],
+        [{ module: 'preserve' }, ''],
+        [{ module: 'commonjs', moduleResolution: 'node10' }, ''],
+        [{ module: 'nodenext', allowImportingTsExtensions: true, noEmit: true }, '.ts'],
+        [{ module: 'nodenext', rewriteRelativeImportExtensions: true }, '.ts'],
+        [{ module: 'preserve', moduleResolution: 'bundler', allowImportingTsExtensions: true, noEmit: true }, '.ts']
+      ]
+      for (const [compilerOptions, extension] of cases) {
+        const run = inDirectory({ 'Good.ts': good, 'tsconfig.json': tsconfig(compilerOptions) }, 'Good.ts')
+        assert.strictEqual(run.errors, '', JSON.stringify(compilerOptions))
+        assert.strictEqual(written(run), extension, JSON.stringify(compilerOptions))
+      }
+    })
+
+    test('is read from the tsconfig.json that --tsconfig names, and from what it extends', () => {
+      const run = inDirectory(
+        {
+          'Good.ts': good,
+          'tsconfig.json': tsconfig({ module: 'preserve', moduleResolution: 'bundler' }),
+          'config/base.json': tsconfig({ module: 'nodenext' }),
+          'config/tsconfig.build.json': JSON.stringify({ extends: './base.json' })
+        },
+        '--tsconfig',
+        'config/tsconfig.build.json',
+        'Good.ts'
+      )
+      assert.strictEqual(written(run), '.js')
+    })
+
+    test('is .ts without a tsconfig.json', () => {
+      assert.strictEqual(written(inDirectory({ 'Good.ts': good }, 'Good.ts')), '.ts')
+    })
+
+    test("gives way to the file's own first relative import, and both to --import-extension", () => {
+      const files = {
+        'Good.ts': `import './other'\n${good}`,
+        'other.ts': 'export {}\n',
+        'tsconfig.json': tsconfig({ module: 'nodenext' })
+      }
+      assert.strictEqual(written(inDirectory(files, 'Good.ts')), '')
+      assert.strictEqual(written(inDirectory(files, '--import-extension', '.ts', 'Good.ts')), '.ts')
+      const plain = { 'Good.ts': good, 'tsconfig.json': tsconfig({ module: 'nodenext' }) }
+      assert.strictEqual(written(inDirectory(plain, '--import-extension', 'none', 'Good.ts')), '')
+    })
+  })
 })

@@ -22,15 +22,21 @@ type Consumer = {
   effect: string
   typescript: string
   compilerOptions: Record<string, unknown>
-  /** For `--import-extension`, and what the project's own imports use. */
-  extension: '.ts' | '.js' | 'none'
+  /** What the project's own imports end in, which the tool is to find out from the compiler options. */
+  extension: '.ts' | '.js' | ''
   /** The parameter of the function given to `cataTree`: its type is inferred from TypeScript 5.9 on. */
   layer: string
   /** What Node.js is given: the source, or what the compiler emitted. */
   main: 'src/main.ts' | 'dist/main.js'
 }
 
-const strict = { strict: true, target: 'es2022', skipLibCheck: false }
+const strict = {
+  strict: true,
+  exactOptionalPropertyTypes: true,
+  noUncheckedIndexedAccess: true,
+  target: 'es2022',
+  skipLibCheck: false
+}
 const source = { ...strict, noEmit: true, allowImportingTsExtensions: true }
 const emitted = { ...strict, rootDir: 'src', outDir: 'dist' }
 
@@ -80,7 +86,7 @@ const consumers: Array<Consumer> = [
     effect: installed('effect-3'),
     typescript: '~5.6.3',
     compilerOptions: { ...emitted, module: 'commonjs', moduleResolution: 'node' },
-    extension: 'none',
+    extension: '',
     layer: 'layer: TreeF<number, number>',
     main: 'dist/main.js'
   }
@@ -123,7 +129,7 @@ describe('the packed packages', () => {
 
   for (const consumer of consumers) {
     const dir = path.join(tmp, consumer.name)
-    const extension = consumer.extension === 'none' ? '' : consumer.extension
+    const { extension } = consumer
 
     test(`${consumer.name}: the tool runs, and its output type-checks and runs`, () => {
       const write = (file: string, contents: string): void => {
@@ -154,11 +160,25 @@ describe('the packed packages', () => {
 export type Tree<A> = { type: 'Leaf'; value: A } | { type: 'Node'; children: ReadonlyArray<Tree<A>> }
 `
       )
+      // Nothing in these imports anything, so the extension is not theirs to say.
+      write(
+        'src/Fetched.ts',
+        `// @derive Functor, Foldable, Traversable
+export type Fetched<A> = { data: A; error?: never } | { error: string; data?: never }
+
+// @derive Functor, Foldable, Traversable
+export type Remote<A> =
+  | { rows: A[]; more?: Remote<A>; error?: never; pending?: never }
+  | { error: string; stale: A[]; rows?: never; pending?: never }
+  | { pending: true; rows?: never; error?: never }
+`
+      )
       write(
         'src/main.ts',
         `import { OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
 import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import * as Option from 'effect/Option'
+import { mapFetched, reduceRemote } from './Fetched.derived${extension}'
 import { type TreeF, TreeInstances, cataTree, mapTree, reduceTree } from './Tree.derived${extension}'
 import type { Tree } from './Tree${extension}'
 
@@ -169,13 +189,15 @@ const some = Option.isSome(OptionCovariant.map(Option.some(leaf), layer => layer
 TreeInstances.Traversable.traverse(PromiseApplicative)(mapTree(tree, n => n * 2), async n => n + 1).then(doubled =>
   console.log(JSON.stringify([reduceTree(doubled, 0, (sum, n) => sum + n), depth, some]))
 )
+if (mapFetched({ data: 1 }, n => n + 1).data !== 2) throw new Error('mapFetched')
+if (reduceRemote({ rows: [1], more: { error: 'no', stale: [2] } }, 0, (sum, n) => sum + n) !== 3) throw new Error('reduceRemote')
 `
       )
 
       run(dir, 'pnpm', 'install', '--prefer-offline', '--ignore-workspace')
-      const flags = consumer.extension === '.ts' ? [] : ['--import-extension', consumer.extension]
-      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', ...flags, 'src/*.ts'), 'wrote src/Tree.derived.ts\n')
-      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', ...flags, '--check', 'src/*.ts'), '')
+      const wrote = 'wrote src/Fetched.derived.ts\nwrote src/Tree.derived.ts\n'
+      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', 'src/*.ts'), wrote)
+      assert.strictEqual(run(dir, 'pnpm', 'exec', 'effect-derive', '--check', 'src/*.ts'), '')
       assert.match(
         fs.readFileSync(path.join(dir, 'src/Tree.derived.ts'), 'utf8'),
         new RegExp(` from "./Tree${extension}"`)

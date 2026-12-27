@@ -16,7 +16,7 @@ export function mapPerfectTree<A, B>(self: PerfectTree<A>, f: (a: A) => B): Perf
     case "Leaf":
       return { ...self, value: f(self.value) }
     case "Succ":
-      return { ...self, next: mapPerfectTree(self.next, x1 => ([f(x1[0]), f(x1[1])] satisfies [B, B])) }
+      return { ...self, next: mapPerfectTree<[A, A], [B, B]>(self.next, x1 => ([f(x1[0]), f(x1[1])] satisfies [B, B])) }
   }
 }
 
@@ -25,7 +25,7 @@ export function reducePerfectTree<A, B>(self: PerfectTree<A>, b: B, f: (b: B, a:
     case "Leaf":
       return f(b, self.value)
     case "Succ":
-      return reducePerfectTree(self.next, b, (b1, x2) => {
+      return reducePerfectTree<[A, A], B>(self.next, b, (b1, x2) => {
         b1 = f(b1, x2[0])
         return f(b1, x2[1])
       })
@@ -37,7 +37,7 @@ export function reduceRightLazyPerfectTree<A, B>(self: PerfectTree<A>, b: () => 
     case "Leaf":
       return f(b, self.value)
     case "Succ":
-      return reduceRightLazyPerfectTree(self.next, b, (rest1, x2) => f(() => f(rest1, x2[1]), x2[0]))
+      return reduceRightLazyPerfectTree<[A, A], B>(self.next, b, (rest1, x2) => f(() => f(rest1, x2[1]), x2[0]))
   }
 }
 
@@ -51,7 +51,10 @@ export function traversePerfectTree<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(f(self.value), (v1): PerfectTree<B> => ({ ...self, value: v1 }))
       case "Succ":
         return F.map(
-          go(self.next, x2 => F.map(F.product(f(x2[0]), f(x2[1])), ([v3, v4]): [B, B] => [v3, v4])),
+          go<[A, A], [B, B], R, O, E>(
+            self.next,
+            x2 => F.map(F.product(f(x2[0]), f(x2[1])), ([v3, v4]): [B, B] => [v3, v4])
+          ),
           (v5): PerfectTree<B> => ({ ...self, next: v5 })
         )
     }

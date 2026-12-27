@@ -17,7 +17,11 @@ export interface RuleTypeLambda extends TypeLambda {
 }
 
 export function contramapRule<A, B>(self: Rule<A>, f: (b: B) => A): Rule<B> {
-  return { ...self, when: contramapPredicate(self.when, f), unless: self.unless.map(x1 => contramapPredicate(x1, f)) }
+  return {
+    ...self,
+    when: contramapPredicate<A, B>(self.when, f),
+    unless: self.unless.map(x1 => contramapPredicate<A, B>(x1, f))
+  }
 }
 
 export const PredicateInstances = {

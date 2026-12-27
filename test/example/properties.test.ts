@@ -43,6 +43,8 @@ import type { LazyList, Stream } from '../../example/Stream.ts'
 import type { These } from '../../example/These.ts'
 import type { ChainF } from '../../example/Wrapped.derived.ts'
 import type { Chain } from '../../example/Wrapped.ts'
+import type { PagesF } from '../../example/Xor.derived.ts'
+import type { Fetched, Pages, Remote } from '../../example/Xor.ts'
 import type { Zipper } from '../../example/Zipper.ts'
 import { checkLawsOn, checkRecursionLaws } from '../laws.ts'
 import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
@@ -57,6 +59,7 @@ const {
   EvenInstances,
   ExprFInstances,
   ExprInstances,
+  FetchedInstances,
   FieldInstances,
   JsonFInstances,
   LabelledInstances,
@@ -68,11 +71,14 @@ const {
   NonEmptyArrayInstances,
   NonEmptyListInstances,
   OddInstances,
+  PagesFInstances,
+  PagesInstances,
   PeanoFInstances,
   PerfectTreeInstances,
   PingInstances,
   PongInstances,
   ReaderInstances,
+  RemoteInstances,
   RoseTreeFInstances,
   RoseTreeInstances,
   StreamInstances,
@@ -401,6 +407,31 @@ describe('laws, on generated values', () => {
   test('Complex', () => checkLawsOn(ComplexInstances, complex))
   test('NonEmptyArray', () => checkLawsOn(NonEmptyArrayInstances, nonEmptyArray))
   test('Located', () => checkLawsOn(LocatedInstances, located))
+  test('Fetched, Remote and Pages, which have no tag', async () => {
+    const fetched: fc.Arbitrary<Fetched<number>> = fc.oneof(record({ data: int }), record({ error: word }))
+    await checkLawsOn(FetchedInstances, fetched)
+    // The hole may be undefined, since it is not what tells the members apart.
+    await checkLawsOn(FetchedInstances, fetched, undefined, fc.option(word, { nil: undefined }))
+    const remote: fc.Arbitrary<Remote<number>> = fc.oneof(
+      record({ rows: ints, total: int }),
+      record({ error: word, stale: ints }),
+      record({ pending: fc.constant(true as const) })
+    )
+    await checkLawsOn(RemoteInstances, remote)
+    const pages: fc.Arbitrary<Pages<number>> = unfolded(
+      anaM(
+        PagesInstances.Corecursive<number>(),
+        PagesFInstances.Traversable,
+        ArbitraryMonad
+      )((size: number) =>
+        size === 0
+          ? fc.constant<PagesF<number, number>>({ done: true })
+          : ints.map((rows): PagesF<number, number> => ({ rows, rest: size - 1 }))
+      ),
+      4
+    )
+    await checkLawsOn(PagesInstances, pages)
+  })
   test('Field, derived with --allow-unlawful, with functions that return neither undefined nor a string', () => {
     return checkLawsOn(FieldInstances, field, undefined, ints)
   })

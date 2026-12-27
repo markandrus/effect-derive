@@ -16,17 +16,25 @@ export interface TreeTypeLambda extends TypeLambda {
 }
 
 export function mapTree<A, B>(self: Tree<A>, f: (a: A) => B): Tree<B> {
-  return { ...self, label: f(self.label), children: ListInstances.Covariant.map(self.children, x1 => mapTree(x1, f)) }
+  return {
+    ...self,
+    label: f(self.label),
+    children: ListInstances.Covariant.map(self.children, x1 => mapTree<A, B>(x1, f))
+  }
 }
 
 export function reduceTree<A, B>(self: Tree<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.label)
-  return ListInstances.Foldable.reduce(self.children, b, (b1, x2) => reduceTree(x2, b1, f))
+  return ListInstances.Foldable.reduce(self.children, b, (b1, x2) => reduceTree<A, B>(x2, b1, f))
 }
 
 export function reduceRightLazyTree<A, B>(self: Tree<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return f(
-    () => ListInstances.Foldable.reduceRightLazy(self.children, b, (rest1, x2) => reduceRightLazyTree(x2, rest1, f)),
+    () => ListInstances.Foldable.reduceRightLazy(
+      self.children,
+      b,
+      (rest1, x2) => reduceRightLazyTree<A, B>(x2, rest1, f)
+    ),
     self.label
   )
 }
@@ -34,7 +42,7 @@ export function reduceRightLazyTree<A, B>(self: Tree<A>, b: () => B, f: (b: () =
 export function traverseTree<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Tree<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Tree<B>> {
     return F.map(
-      F.product(f(self.label), ListInstances.Traversable.traverse(F)(self.children, x2 => go(x2, f))),
+      F.product(f(self.label), ListInstances.Traversable.traverse(F)(self.children, x2 => go<A, B, R, O, E>(x2, f))),
       ([v1, v3]): Tree<B> => ({ ...self, label: v1, children: v3 })
     )
   }
@@ -71,11 +79,11 @@ export function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTree<A, B>(self: Tree<A>, alg: (layer: TreeF<A, B>) => B): B {
-  return alg(mapTreeF(self, (child: Tree<A>) => cataTree(child, alg)))
+  return alg(mapTreeF<A, Tree<A>, B>(self, child => cataTree<A, B>(child, alg)))
 }
 
 export function anaTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree<A> {
-  return mapTreeF(coalg(seed), next => anaTree(next, coalg))
+  return mapTreeF<A, S, Tree<A>>(coalg(seed), next => anaTree<A, S>(next, coalg))
 }
 
 export const TreeFInstances = {

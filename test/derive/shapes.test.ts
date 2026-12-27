@@ -41,7 +41,7 @@ export type Box<T> = { value: T }
 export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
       assert.match(
         flat(out),
-        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : mapBox\(self, f\)\)/
+        /\(\(typeof self === "string" \|\| typeof self === "number" \|\| self === null\) \? self : isArray\(self\) \? self\.map\(a => f\(a\)\) : mapBox<A, B>\(self, f\)\)/
       )
     })
 
@@ -101,11 +101,11 @@ export type Foo<A> = Meta & { value: A } & { more: A[] }`)!
 export type Named<T> = { name: T }
 // @derive Covariant, Foldable, Traversable
 export type Foo<A> = { value: A } & Named<A>`)!
-      assert.match(out, /b = reduceNamed\(self, b, f\)\n {2}return f\(b, self\.value\)/)
-      assert.match(out, /F\.product\(traverseNamed\(F\)\(self, f\), f\(self\.value\)\)/)
+      assert.match(out, /b = reduceNamed<A, B>\(self, b, f\)\n {2}return f\(b, self\.value\)/)
+      assert.match(out, /F\.product\(traverseNamed\(F\)<A, B, R, O, E>\(self, f\), f\(self\.value\)\)/)
       assert.match(
         out,
-        /return \{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.mapNamed\(self, f\), value: f\(self\.value\) \}/
+        /return \{ \.\.\.\(self as Omit<typeof self, keyof Named<A>>\), \.\.\.mapNamed<A, B>\(self, f\), value: f\(self\.value\) \}/
       )
       assert.match(
         out,
@@ -136,7 +136,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
       const out = derive(
         '// @derive Covariant\nexport type Foo<A> = { a?: A[]; b: Foo<A> | null; c: { d: A } | undefined }'
       )!
-      assert.match(out, /b: \(self\.b === null \? null : mapFoo\(self\.b, f\)\)/)
+      assert.match(out, /b: \(self\.b === null \? null : mapFoo<A, B>\(self\.b, f\)\)/)
     })
 
     test('accepts the hole next to primitives and arrays, as what is left when it is none of them', () => {
@@ -209,7 +209,7 @@ export type Leaf<A> = { a: A }`)!
     })
 
     test('derives private helpers for the copies, and exports instances only for the base functor', () => {
-      assert.match(out, /bars: self\.bars\.map\(x1 => mapFooF_Bar\(x1, f\)\)/)
+      assert.match(out, /bars: self\.bars\.map\(x1 => mapFooF_Bar<A, X, B>\(x1, f\)\)/)
       assert.match(out, /function mapFooF_Baz<A, X, B>\(self: FooF_Baz<A, X>, f: \(a: X\) => B\): FooF_Baz<A, B>/)
       assert.deepStrictEqual(out.match(/export const \w+/g), [
         'export const FooFInstances',
@@ -232,7 +232,7 @@ export type E =
       assert.match(out, /^export type EF<X> = EF_Neg<X> \| Lit \| EF_Add<X>$/m)
       assert.match(
         out,
-        /export function mapEF<X, B>\(self: EF<X>, f: \(a: X\) => B\): EF<B> \{\n {2}switch \(self\.type\) \{\n {4}case "Neg":\n {6}return mapEF_Neg\(self, f\)\n {4}case "Lit":\n {6}return self\n {4}case "Add":\n {6}return mapEF_Add\(self, f\)\n {2}\}\n\}/
+        /export function mapEF<X, B>\(self: EF<X>, f: \(a: X\) => B\): EF<B> \{\n {2}switch \(self\.type\) \{\n {4}case "Neg":\n {6}return mapEF_Neg<X, B>\(self, f\)\n {4}case "Lit":\n {6}return self\n {4}case "Add":\n {6}return mapEF_Add<X, B>\(self, f\)\n {2}\}\n\}/
       )
     })
 

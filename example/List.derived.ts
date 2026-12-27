@@ -18,7 +18,7 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
     case "Nil":
       return self
     case "Cons":
-      return { ...self, head: f(self.head), tail: mapList(self.tail, f) }
+      return { ...self, head: f(self.head), tail: mapList<A, B>(self.tail, f) }
   }
 }
 
@@ -28,7 +28,7 @@ export function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B {
       return b
     case "Cons":
       b = f(b, self.head)
-      return reduceList(self.tail, b, f)
+      return reduceList<A, B>(self.tail, b, f)
   }
 }
 
@@ -37,7 +37,7 @@ export function reduceRightLazyList<A, B>(self: List<A>, b: () => B, f: (b: () =
     case "Nil":
       return b()
     case "Cons":
-      return f(() => reduceRightLazyList(self.tail, b, f), self.head)
+      return f(() => reduceRightLazyList<A, B>(self.tail, b, f), self.head)
   }
 }
 
@@ -48,7 +48,7 @@ export function traverseList<F extends TypeLambda>(F: Applicative<F>) {
         return F.of<List<B>, R, O, E>(self)
       case "Cons":
         return F.map(
-          F.product(f(self.head), go(self.tail, f)),
+          F.product(f(self.head), go<A, B, R, O, E>(self.tail, f)),
           ([v1, v2]): List<B> => ({ ...self, head: v1, tail: v2 })
         )
     }
@@ -103,11 +103,11 @@ export function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataList<A, B>(self: List<A>, alg: (layer: ListF<A, B>) => B): B {
-  return alg(mapListF(self, (child: List<A>) => cataList(child, alg)))
+  return alg(mapListF<A, List<A>, B>(self, child => cataList<A, B>(child, alg)))
 }
 
 export function anaList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List<A> {
-  return mapListF(coalg(seed), next => anaList(next, coalg))
+  return mapListF<A, S, List<A>>(coalg(seed), next => anaList<A, S>(next, coalg))
 }
 
 export const ListFInstances = {

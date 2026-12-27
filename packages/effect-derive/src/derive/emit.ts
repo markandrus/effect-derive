@@ -978,11 +978,10 @@ export class Emitter {
     if (wants.recursive) {
       declare('Recursive', 'project')
       const B = fresh('B', [...params, ...used])
-      // The child is given its type: nothing else says what the base functor of a type that is not recursive holds.
       this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
         `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${layer(B)}) => ${B}): ${B} {\n` +
-          `  return alg(${mapF}(self, (child: ${self}) => cata${typeName}(child, alg)))\n}`
+          `  return alg(${mapF}<${[...params, self, B].join(', ')}>(self, child => cata${typeName}<${[...params, B].join(', ')}>(child, alg)))\n}`
       )
     }
     if (wants.corecursive) {
@@ -991,7 +990,7 @@ export class Emitter {
       this.out.declare(`ana${typeName}`, 'value')
       this.out.chunks.push(
         `export function ana${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${layer(S)}): ${self} {\n` +
-          `  return ${mapF}(coalg(seed), next => ana${typeName}(next, coalg))\n}`
+          `  return ${mapF}<${[...params, S, self].join(', ')}>(coalg(seed), next => ana${typeName}<${[...params, S].join(', ')}>(next, coalg))\n}`
       )
     }
   }

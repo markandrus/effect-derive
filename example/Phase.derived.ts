@@ -189,7 +189,7 @@ function traverseCall<F extends TypeLambda>(F: Applicative<F>) {
         ann: v1,
         name: v2,
         args: v4,
-        ...(self.over === undefined ? {} : { over: v6 })
+        ...(self.over === undefined ? {} : { over: v6 as P1['Window'] })
       })
     )
   }
@@ -251,8 +251,8 @@ export function traverseSelect<F extends TypeLambda>(F: Applicative<F>) {
       ([[[v4, v6], v8], v10]): Select<P1> => ({
         ...(self as Omit<typeof self, "from" | "where">),
         exprs: v4,
-        ...(self.from === undefined ? {} : { from: v6 }),
-        ...(self.where === undefined ? {} : { where: v8 }),
+        ...(self.from === undefined ? {} : { from: v6 as Table<P1> }),
+        ...(self.where === undefined ? {} : { where: v8 as ColumnExpr<P1> }),
         orderBy: v10
       })
     )

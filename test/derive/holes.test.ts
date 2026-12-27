@@ -90,7 +90,7 @@ describe('more type parameters than the TypeLambda has slots', () => {
         "import type { Big } from './Big.ts'\n// @derive Functor, Foldable\nexport type Use<A> = { big: Big<1, 2, 3, A> }"
     })['Use.ts']!
     assert.match(out, /import \{ mapBig, reduceBig, reduceRightLazyBig \} from "\.\/Big\.derived\.ts"/)
-    assert.match(out, /return \{ \.\.\.self, big: mapBig\(self\.big, f\) \}/)
+    assert.match(out, /return \{ \.\.\.self, big: mapBig<1, 2, 3, A, B>\(self\.big, f\) \}/)
     assert.doesNotMatch(out, /BigInstances|function mapBig/)
   })
 })
@@ -105,15 +105,15 @@ describe('bimap and dimap in one pass', () => {
       out,
       /\nfunction dimapFn<A, B, C, D>\(self: Fn<A, B>, f: \(c: C\) => A, g: \(b: B\) => D\): Fn<C, D> \{/
     )
-    assert.match(out, /inner: dimapFn\(self\.inner, f, g\)/)
-    assert.match(out, /again: \(self\.again === null \? null : dimapW\(self\.again, f, g\)\)/)
+    assert.match(out, /inner: dimapFn<A, B, C, D>\(self\.inner, f, g\)/)
+    assert.match(out, /again: \(self\.again === null \? null : dimapW<A, B, C, D>\(self\.again, f, g\)\)/)
     assert.match(
       out,
       /\nfunction bimapBoth<A, B, C, D>\(self: Both<A, B>, f: \(a: A\) => C, g: \(b: B\) => D\): Both<C, D> \{/
     )
     assert.match(
       flat(out),
-      /k: \(on: \(both: Both<D, D\[\]>\) => void\) => self\.k\(\(both: Both<B, B\[\]>\) => on\(bimapBoth\(both, g, x1 => x1\.map\(a => g\(a\)\)\)\)\)/
+      /k: \(on: \(both: Both<D, D\[\]>\) => void\) => self\.k\(\(both: Both<B, B\[\]>\) => on\(bimapBoth<B, B\[\], D, D\[\]>\(both, g, x1 => x1\.map\(a => g\(a\)\)\)\)\)/
     )
   })
 
@@ -123,7 +123,7 @@ describe('bimap and dimap in one pass', () => {
     )!
     assert.match(
       flat(out),
-      /return \{ \.\.\.self, a: mapBox\(self\.a, f\), b: self\.b\.map\(x1 => mapBox\(x1, x2 => \(\[f\(x2\[0\]\), g\(x2\[1\]\)\] satisfies \[C, D\]\)\)\) \}/
+      /return \{ \.\.\.self, a: mapBox<A, C>\(self\.a, f\), b: self\.b\.map\(x1 => mapBox<\[A, B\], \[C, D\]>\(x1, x2 => \(\[f\(x2\[0\]\), g\(x2\[1\]\)\] satisfies \[C, D\]\)\)\) \}/
     )
   })
 
@@ -144,14 +144,20 @@ describe('bimap and dimap in one pass', () => {
       out,
       /function bimapTOverBC<A, B, C, C1, D>\(self: T<A, B, C>, f: \(a: B\) => C1, g: \(b: C\) => D\): T<A, C1, D>/
     )
-    assert.match(out, /x: bimapT\(self\.x, f, g\), y: bimapTOverBC\(self\.y, f, g\)/)
+    assert.match(
+      out,
+      /x: bimapT<A, string, B, C, D>\(self\.x, f, g\), y: bimapTOverBC<string, A, B, C, D>\(self\.y, f, g\)/
+    )
   })
 
   test('a type that is neither Bicovariant nor a Profunctor is gone through one parameter after the other', () => {
     const out = derive(
       'export type Sink<A, B> = { a: (a: A) => void; b: (b: B) => void }\n// @derive Bifunctor\nexport type P<A, B> = { k: (s: Sink<A, B>) => void }'
     )!
-    assert.match(out, /k: \(s: Sink<C, D>\) => self\.k\(contramapSink\(contramapSinkOverA\(s, f\), g\)\)/)
+    assert.match(
+      out,
+      /k: \(s: Sink<C, D>\) => self\.k\(contramapSink<A, D, B>\(contramapSinkOverA<C, D, A>\(s, f\), g\)\)/
+    )
   })
 
   test('so is a type that has @instance directives, with the instances they name', () => {

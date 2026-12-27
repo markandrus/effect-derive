@@ -13,18 +13,22 @@ export interface LocatedTypeLambda extends TypeLambda {
 }
 
 export function mapLocated<A, B>(self: Located<A>, f: (a: A) => B): Located<B> {
-  return { ...self, value: f(self.value), children: self.children.map(x1 => mapLocated(x1, f)) }
+  return { ...self, value: f(self.value), children: self.children.map(x1 => mapLocated<A, B>(x1, f)) }
 }
 
 export function reduceLocated<A, B>(self: Located<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
-  for (const x1 of self.children) b = reduceLocated(x1, b, f)
+  for (const x1 of self.children) b = reduceLocated<A, B>(x1, b, f)
   return b
 }
 
 export function reduceRightLazyLocated<A, B>(self: Located<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return f(
-    () => ReadonlyArrayFoldable.reduceRightLazy(self.children, b, (rest1, x2) => reduceRightLazyLocated(x2, rest1, f)),
+    () => ReadonlyArrayFoldable.reduceRightLazy(
+      self.children,
+      b,
+      (rest1, x2) => reduceRightLazyLocated<A, B>(x2, rest1, f)
+    ),
     self.value
   )
 }
@@ -33,7 +37,7 @@ export function traverseLocated<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Located<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Located<B>> {
     return F.map(
-      F.product(f(self.value), traverseReadonlyArray(self.children, x2 => go(x2, f))),
+      F.product(f(self.value), traverseReadonlyArray(self.children, x2 => go<A, B, R, O, E>(x2, f))),
       ([v1, v3]): Located<B> => ({ ...self, value: v1, children: v3 })
     )
   }

@@ -29,7 +29,7 @@ function mapTermF_Stmt<X, B>(self: TermF_Stmt<X>, f: (a: X) => B): TermF_Stmt<B>
     case "Let":
       return { ...self, value: f(self.value) }
     case "If":
-      return { ...self, test: f(self.test), then: self.then.map(x1 => mapTermF_Stmt(x1, f)) }
+      return { ...self, test: f(self.test), then: self.then.map(x1 => mapTermF_Stmt<X, B>(x1, f)) }
   }
 }
 
@@ -42,7 +42,7 @@ export function mapTermF<X, B>(self: TermF<X>, f: (a: X) => B): TermF<B> {
     case "Add":
       return { ...self, left: f(self.left), right: f(self.right) }
     case "Do":
-      return { ...self, body: self.body.map(x1 => mapTermF_Stmt(x1, f)), result: f(self.result) }
+      return { ...self, body: self.body.map(x1 => mapTermF_Stmt<X, B>(x1, f)), result: f(self.result) }
   }
 }
 
@@ -52,7 +52,7 @@ function reduceTermF_Stmt<X, B>(self: TermF_Stmt<X>, b: B, f: (b: B, a: X) => B)
       return f(b, self.value)
     case "If":
       b = f(b, self.test)
-      for (const x1 of self.then) b = reduceTermF_Stmt(x1, b, f)
+      for (const x1 of self.then) b = reduceTermF_Stmt<X, B>(x1, b, f)
       return b
   }
 }
@@ -67,7 +67,7 @@ export function reduceTermF<X, B>(self: TermF<X>, b: B, f: (b: B, a: X) => B): B
       b = f(b, self.left)
       return f(b, self.right)
     case "Do":
-      for (const x1 of self.body) b = reduceTermF_Stmt(x1, b, f)
+      for (const x1 of self.body) b = reduceTermF_Stmt<X, B>(x1, b, f)
       return f(b, self.result)
   }
 }
@@ -81,7 +81,7 @@ function reduceRightLazyTermF_Stmt<X, B>(self: TermF_Stmt<X>, b: () => B, f: (b:
         () => ReadonlyArrayFoldable.reduceRightLazy(
           self.then,
           b,
-          (rest1, x2) => reduceRightLazyTermF_Stmt(x2, rest1, f)
+          (rest1, x2) => reduceRightLazyTermF_Stmt<X, B>(x2, rest1, f)
         ),
         self.test
       )
@@ -100,7 +100,7 @@ export function reduceRightLazyTermF<X, B>(self: TermF<X>, b: () => B, f: (b: ()
       return ReadonlyArrayFoldable.reduceRightLazy(
         self.body,
         () => f(b, self.result),
-        (rest1, x2) => reduceRightLazyTermF_Stmt(x2, rest1, f)
+        (rest1, x2) => reduceRightLazyTermF_Stmt<X, B>(x2, rest1, f)
       )
   }
 }
@@ -116,7 +116,7 @@ function traverseTermF_Stmt<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(f(self.value), (v1): TermF_Stmt<B> => ({ ...self, value: v1 }))
       case "If":
         return F.map(
-          F.product(f(self.test), traverseReadonlyArray(self.then, x3 => go(x3, f))),
+          F.product(f(self.test), traverseReadonlyArray(self.then, x3 => go<X, B, R, O, E>(x3, f))),
           ([v2, v4]): TermF_Stmt<B> => ({ ...self, test: v2, then: v4 })
         )
     }
@@ -135,7 +135,10 @@ export function traverseTermF<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(F.product(f(self.left), f(self.right)), ([v1, v2]): TermF<B> => ({ ...self, left: v1, right: v2 }))
       case "Do":
         return F.map(
-          F.product(traverseReadonlyArray(self.body, x3 => traverseTermF_Stmt(F)(x3, f)), f(self.result)),
+          F.product(
+            traverseReadonlyArray(self.body, x3 => traverseTermF_Stmt(F)<X, B, R, O, E>(x3, f)),
+            f(self.result)
+          ),
           ([v4, v5]): TermF<B> => ({ ...self, body: v4, result: v5 })
         )
     }
@@ -143,11 +146,11 @@ export function traverseTermF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTerm<B>(self: Term, alg: (layer: TermF<B>) => B): B {
-  return alg(mapTermF(self, (child: Term) => cataTerm(child, alg)))
+  return alg(mapTermF<Term, B>(self, child => cataTerm<B>(child, alg)))
 }
 
 export function anaTerm<S>(seed: S, coalg: (seed: S) => TermF<S>): Term {
-  return mapTermF(coalg(seed), next => anaTerm(next, coalg))
+  return mapTermF<S, Term>(coalg(seed), next => anaTerm<S>(next, coalg))
 }
 
 export const TermFInstances = {

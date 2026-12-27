@@ -88,10 +88,15 @@ export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
     case "Nil":
       return self
     case "Cons":
-      return { ...self, head: f(self.head), tail: mapList(self.tail, f) }
+      return { ...self, head: f(self.head), tail: mapList<A, B>(self.tail, f) }
   }
 }
 ```
+
+A call from one generated function to another names its type arguments, here
+`mapList<A, B>`. TypeScript would infer them, but slowly in a large family
+of types that refer to one another: it checks one of 150 types in a fifth of
+a second with them, and in most of a minute without.
 
 The laws: `map(x, a => a)` is equal to `x`, and `map(map(x, f), g)` is equal
 to `map(x, a => g(f(a)))`. A derived `map` obeys them, with two exceptions
@@ -119,7 +124,7 @@ export function reduceRightLazyList<A, B>(self: List<A>, b: () => B, f: (b: () =
     case "Nil":
       return b()
     case "Cons":
-      return f(() => reduceRightLazyList(self.tail, b, f), self.head)
+      return f(() => reduceRightLazyList<A, B>(self.tail, b, f), self.head)
   }
 }
 ```
@@ -349,9 +354,8 @@ The functions are the ones for a single hole with `f` made an object:
   two. Derive over one hole as well, under another name, for the instances.
 - Every hole has to be in a covariant position.
 - A call from one generated function to another names its type arguments,
-  as in `mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)` above. TypeScript would
-  infer them, but slowly in a large family: it checks a family of 150 types
-  in a fifth of a second with them, and in most of a minute without.
+  as in `mapScalarSlots<Col, Fn, Col1, Fn1>(x1, f)` above;
+  [Covariant](#covariant) says why.
 
 A field of another of your types with several of the holes goes through that
 type's own function over them, which the file has as a helper, or imports

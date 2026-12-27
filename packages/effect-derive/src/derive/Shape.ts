@@ -60,11 +60,14 @@ export interface Elem {
   shape: Shape
 }
 
-/** A union of object types told apart by a literal-typed property, `null` and `undefined` included; every member is listed. */
+/**
+ * A union of object types; every member is listed. They are told apart by one property, the `tag`, that is switched
+ * on, or, without one, by a test of each case but the last (`when`), tried in order.
+ */
 export interface Union {
   kind: 'Union'
   node: TypeNode
-  tag: string
+  tag: string | null
   /** The enums whose members are among the values of the tag; the generated code compares with them. */
   enums: Array<EnumDeclaration>
   cases: Array<Case>
@@ -76,7 +79,24 @@ export interface Case {
    * have none, when it is the member whose tag is whatever the others' are not.
    */
   values: Array<string>
+  /** In a union without a tag, the test that finds this member among those that the tests before it left. */
+  when?: Presence
+  /**
+   * The member, where TypeScript does not narrow to it: its test, or an earlier one, is of a property that is the
+   * hole in its member (only with `allowUnlawful`), and the compiler does not narrow by a type parameter.
+   */
+  cast?: TypeNode
   shape: Shape
+}
+
+/**
+ * A test of a property that has a value in one member and is `null` or `undefined` (`kinds`) in the others:
+ * `present` finds the member that has the value, and otherwise the test finds the one that has the one of `kinds`.
+ */
+export interface Presence {
+  prop: string
+  kinds: Array<'null' | 'undefined'>
+  present: boolean
 }
 
 /** What a value can be recognised as at runtime without looking inside it. */

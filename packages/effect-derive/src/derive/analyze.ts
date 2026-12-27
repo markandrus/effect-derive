@@ -5,6 +5,7 @@ import {
   type InterfaceDeclaration,
   type IntersectionTypeNode,
   Node,
+  type PropertySignature,
   type SourceFile,
   SyntaxKind,
   type TypeAliasDeclaration,
@@ -14,7 +15,19 @@ import {
   type TypeReferenceNode
 } from 'ts-morph'
 
-import type { Choice, Decl, Derivation, Elem, Field, Hole, RuntimeKind, Shape, Target } from './Shape.ts'
+import type {
+  Case,
+  Choice,
+  Decl,
+  Derivation,
+  Elem,
+  Field,
+  Hole,
+  Presence,
+  RuntimeKind,
+  Shape,
+  Target
+} from './Shape.ts'
 
 /**
  * A scratch source file that a base functor is analysed in, where the recursive references of the user's type are a
@@ -462,6 +475,59 @@ function unlawful(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError 
 }
 
 /**
+ * Types that {@link kindsOf} has no test for, and whose values are never `null` or `undefined`: a function, `object`,
+ * a template literal, an enum or a member of one.
+ */
+function isValue(node: TypeNode): boolean {
+  if (Node.isFunctionTypeNode(node) || Node.isConstructorTypeNode(node) || Node.isTemplateLiteralTypeNode(node)) {
+    return true
+  }
+  if (node.getKind() === SyntaxKind.ObjectKeyword) return true
+  if (!Node.isTypeReference(node) || node.getTypeArguments().length > 0) return false
+  const decl = resolveDeclaration(node.getTypeName())
+  return Node.isEnumDeclaration(decl) || Node.isEnumMember(decl)
+}
+
+/**
+ * The properties of an object type, looking through aliases and intersections, with those that an interface inherits
+ * after its own, so that the first of a name is the one that counts. `undefined` when some part of it is not such a
+ * type.
+ */
+function propertiesOf(node: TypeNode, seen: Set<Node>): Array<PropertySignature> | undefined {
+  node = unparenthesize(node)
+  if (Node.isTypeLiteral(node)) return node.getMembers().filter(Node.isPropertySignature)
+  if (Node.isIntersectionTypeNode(node)) {
+    const parts = node.getTypeNodes().map(member => propertiesOf(member, seen))
+    return parts.includes(undefined) ? undefined : parts.flatMap(part => part ?? [])
+  }
+  if (!Node.isTypeReference(node)) return undefined
+  const decl = resolveDeclaration(node.getTypeName())
+  if (decl == null || seen.has(decl)) return undefined
+  if (Node.isTypeAliasDeclaration(decl)) return propertiesOf(decl.getTypeNodeOrThrow(), new Set(seen).add(decl))
+  return Node.isInterfaceDeclaration(decl) ? propertiesOfInterface(decl, new Set(seen).add(decl)) : undefined
+}
+
+function propertiesOfInterface(decl: InterfaceDeclaration, seen: Set<Node>): Array<PropertySignature> | undefined {
+  const out = decl.getMembers().filter(Node.isPropertySignature)
+  for (const base of decl.getExtends()) {
+    const name = base.getExpression()
+    const inherited = Node.isIdentifier(name) || Node.isPropertyAccessExpression(name) ? declarationOf(name) : undefined
+    if (inherited == null || seen.has(inherited)) return undefined
+    const more = Node.isInterfaceDeclaration(inherited)
+      ? propertiesOfInterface(inherited, new Set(seen).add(inherited))
+      : Node.isTypeAliasDeclaration(inherited)
+        ? propertiesOf(inherited.getTypeNodeOrThrow(), new Set(seen).add(inherited))
+        : undefined
+    if (more == null) return undefined
+    out.push(...more)
+  }
+  return out
+}
+
+/** What a property is in one member of a union without a tag; see {@link Analyzer.held}. */
+type Held = { kind: 'value' } | { kind: 'hole'; hole: Hole } | { kind: 'absent'; kinds: Array<'null' | 'undefined'> }
+
+/**
  * The members of the union at `node`, or the one member that is, cannot be told apart. The message names the type and
  * the field the union is in, as one about a base functor does (which {@link DeriveError} sees to itself).
  */
@@ -472,6 +538,20 @@ function indistinct(reason: string, node: Node): DeriveError {
     flattened.get(sourceFile) ??
     node.getFirstAncestor(n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n))
   return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
+}
+
+/**
+ * The property at `node` is all that tells its member of a union from the others, which have `kinds` there, and it
+ * is a hole, which only the `allowUnlawful` option accepts.
+ */
+function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError {
+  const hole = holeName(at.node)
+  const value = origins.has(node.getSourceFile()) ? `what stands in for ${hole}` : hole
+  const what = kinds.map(kind => kindNames[kind]).join(' or ')
+  return indistinct(
+    `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)`,
+    node
+  )
 }
 
 /**
@@ -996,10 +1076,10 @@ export class Analyzer {
       tag = preferredTags.find(prop => candidates.includes(prop)) ?? candidates[0]
     }
     if (tag == null) {
-      const nullable = this.nullTagged(node, members, ctx)
-      if (nullable != null) return nullable
+      const untagged = this.untagged(node, members, ctx)
+      if (untagged != null) return untagged
       throw indistinct(
-        'Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values',
+        'Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others',
         node
       )
     }
@@ -1016,41 +1096,113 @@ export class Analyzer {
   }
 
   /**
-   * Members without a tag, told apart by a property that is `null` or `undefined` in all of them but one, where it
-   * is not a literal: `{ error: null; data: A } | { error: string; data: null }`. That one is the last case, with no
-   * values.
+   * What a property is in one member of a union without a tag: a value that is never `null` or `undefined`, a hole
+   * (which may be either, for all that is known), or nothing but some of those two. `undefined` for a property that
+   * is none of these, such as `string | null`, or that is not declared.
    */
-  private nullTagged(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape | undefined {
-    const props = members.map(member => membersOf(member)?.filter(Node.isPropertySignature))
-    for (const first of props[0] ?? []) {
-      const name = propertyName(first)
-      const values: Array<string | undefined> = []
-      for (const memberProps of props) {
-        const prop = memberProps?.find(candidate => propertyName(candidate) === name)
-        const typeNode = prop?.getTypeNode()
-        if (prop == null || typeNode == null || prop.hasQuestionToken()) break
-        const kinds = kindsOf(typeNode, new Set())
-        if (kinds == null) break
-        const unit = kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : undefined
-        if (unit == null && kinds.some(kind => kind === 'null' || kind === 'undefined')) break
-        values.push(unit)
-      }
-      const units = values.filter(value => value != null)
-      if (name == null || values.length < members.length || new Set(units).size < units.length) continue
-      if (units.length < members.length - 1) continue
-
-      const cases = members.map((member, i) => ({
-        values: values[i] == null ? [] : [values[i]],
-        shape: this.shape(member, ctx)
-      }))
-      return {
-        kind: 'Union',
-        node,
-        tag: name,
-        enums: [],
-        cases: cases.sort((a, b) => b.values.length - a.values.length)
-      }
+  private held(prop: PropertySignature | undefined, ctx: Context): Held | undefined {
+    const typeNode = prop?.getTypeNode()
+    if (prop == null || typeNode == null) return undefined
+    const optional = prop.hasQuestionToken()
+    if (unparenthesize(typeNode).getKind() === SyntaxKind.NeverKeyword) {
+      return optional ? { kind: 'absent', kinds: ['undefined'] } : undefined
     }
-    return undefined
+    const members = flattenUnion(typeNode)
+    const kinds = members.map(member => (isValue(member) ? ['object' as const] : kindsOf(member, new Set())))
+    if (kinds.includes(undefined)) {
+      if (optional) return undefined
+      const hole = members.map(member => this.asHole(member, ctx)).find(found => found != null)
+      return hole == null ? undefined : { kind: 'hole', hole }
+    }
+    const all = kinds.flatMap(known => known ?? [])
+    const absent = (['null', 'undefined'] as const).filter(kind => all.includes(kind) || (optional && kind !== 'null'))
+    if (absent.length === 0) return { kind: 'value' }
+    return all.every(kind => kind === 'null' || kind === 'undefined') ? { kind: 'absent', kinds: absent } : undefined
+  }
+
+  private asHole(node: TypeNode, ctx: Context): Hole | undefined {
+    const index = this.holeAt(node, ctx)
+    if (index != null) return { kind: 'Hole', node, index }
+    return Node.isTypeReference(unparenthesize(node)) && has(node, ctx) ? this.holeIn(this.shape(node, ctx)) : undefined
+  }
+
+  /**
+   * Members without a tag, told apart by the properties that have a value in one of them and are `null`,
+   * `undefined` or `never` in the others: `{ data: A; error?: never } | { error: string; data?: never }`. One member
+   * is found at a time, among those not found yet: the first, in the order written, that has a property, the first
+   * of its own in the order written, which either has a value in it and none in the others, or is `null` or
+   * `undefined` in it and cannot be that in the others. A property that is the hole in its member is the last
+   * resort, and needs `allowUnlawful`: the hole can be `undefined` too.
+   *
+   * When one property finds every member, it is the tag of a `switch`, as a literal one is, with the member that
+   * has the value as the last case, without values.
+   */
+  private untagged(node: TypeNode, members: Array<TypeNode>, ctx: Context): Shape | undefined {
+    const props = members.map(member => propertiesOf(member, new Set()) ?? [])
+    const known = new Map<PropertySignature, Held | undefined>()
+    const held = (member: number, name: string): Held | undefined => {
+      const prop = props[member].find(candidate => propertyName(candidate) === name)
+      if (prop != null && !known.has(prop)) known.set(prop, this.held(prop, ctx))
+      return prop == null ? undefined : known.get(prop)
+    }
+
+    interface Step {
+      member: number
+      prop: PropertySignature
+      when: Presence
+      hole: Hole | undefined
+    }
+    const steps: Array<Step> = []
+    if (members.length < 2) return undefined
+    let left = members.map((_, i) => i)
+    while (left.length > 1) {
+      const candidates = left.flatMap(member =>
+        props[member].flatMap((prop): Array<Step> => {
+          const name = propertyName(prop)
+          const mine = name == null ? undefined : held(member, name)
+          if (name == null || mine == null) return []
+          const others = left.filter(other => other !== member).map(other => held(other, name))
+          if (mine.kind !== 'absent') {
+            const absent = others.flatMap(other => (other?.kind === 'absent' ? [other.kinds] : []))
+            if (absent.length < others.length) return []
+            const kinds = (['null', 'undefined'] as const).filter(kind => absent.some(theirs => theirs.includes(kind)))
+            const hole = mine.kind === 'hole' ? mine.hole : undefined
+            return [{ member, prop, when: { prop: name, kinds, present: true }, hole }]
+          }
+          const [unit] = mine.kinds
+          const never = others.every(
+            other => other?.kind === 'value' || (other?.kind === 'absent' && !other.kinds.includes(unit))
+          )
+          if (mine.kinds.length > 1 || !never) return []
+          return [{ member, prop, when: { prop: name, kinds: [unit], present: false }, hole: undefined }]
+        })
+      )
+      const step = candidates.find(candidate => candidate.hole == null) ?? candidates[0]
+      if (step == null) return undefined
+      if (step.hole != null && !ctx.allowUnlawful) throw ambiguous(step.prop, step.when.kinds, step.hole)
+      steps.push(step)
+      left = left.filter(member => member !== step.member)
+    }
+
+    // TypeScript does not narrow by a property whose type is a type parameter, so from such a test on it is told.
+    const unsure = steps.findIndex(step => step.hole != null)
+    const found = [...steps.map(step => step.member), left[0]].map((member, at) => {
+      const c: Case = { values: [], shape: this.shape(members[member], ctx) }
+      if (at < steps.length) c.when = steps[at].when
+      if (unsure >= 0 && at >= unsure) c.cast = members[member]
+      return { member, c }
+    })
+
+    const tag = steps[0].when.prop
+    if (steps.some(step => step.when.prop !== tag)) {
+      return { kind: 'Union', node, tag: null, enums: [], cases: found.map(({ c }) => c) }
+    }
+    for (const { member, c } of found) {
+      const mine = held(member, tag)
+      c.values = mine?.kind === 'absent' ? [...mine.kinds] : []
+      delete c.when
+    }
+    found.sort((a, b) => Number(a.c.values.length === 0) - Number(b.c.values.length === 0) || a.member - b.member)
+    return { kind: 'Union', node, tag, enums: [], cases: found.map(({ c }) => c) }
   }
 }

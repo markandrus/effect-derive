@@ -122,7 +122,7 @@ describe('the hole in another type', () => {
       out,
       /function contramapPred<A, B>\(self: Pred<A>, f: \(b: B\) => A\): Pred<B> \{\n {2}return \(a: B\) => self\(f\(a\)\)/
     )
-    assert.match(out, /on: \(p: Pred<B>\) => self\.on\(contramapPred\(p, f\)\)/)
+    assert.match(out, /on: \(p: Pred<B>\) => self\.on\(contramapPred<B, A>\(p, f\)\)/)
     assert.throws(
       () => derive(`// @derive Covariant\nexport type Foo<A> = { p: Pred<A> }\n${pred}`),
       /Field "p": A occurs in a contravariant position[^\n]*; derive Contravariant instead\n {4}at \/Foo\.ts:2:32/
@@ -131,7 +131,7 @@ describe('the hole in another type', () => {
 
   test('goes through its imap where it does both, with the two functions swapped inside a parameter', () => {
     const out = derive('// @derive Invariant\nexport type T<A> = { f: (t: T<A>) => A }')!
-    assert.match(out, /f: \(t: T<B>\) => to\(self\.f\(imapT\(t, from, to\)\)\)/)
+    assert.match(out, /f: \(t: T<B>\) => to\(self\.f\(imapT<B, A>\(t, from, to\)\)\)/)
     assert.throws(
       () => derive('// @derive Covariant\nexport type T<A> = { f: (t: T<A>) => A }'),
       /derive Invariant instead/,
@@ -177,7 +177,7 @@ describe('the hole in another type', () => {
     const out = derive(
       '// @derive Contravariant\nexport type Foo<A> = { tag: Phantom<A>; set: (a: A) => void }\nexport type Phantom<A> = { n: number }'
     )!
-    assert.match(out, /tag: contramapPhantom\(self\.tag, f\), set: \(a: B\) => self\.set\(f\(a\)\)/)
+    assert.match(out, /tag: contramapPhantom<A, B>\(self\.tag, f\), set: \(a: B\) => self\.set\(f\(a\)\)/)
   })
 })
 
@@ -272,7 +272,7 @@ describe('reduceRightLazy', () => {
     )!
     assert.match(
       out,
-      /export function reduceRightLazyFoo<A, B>\(self: Foo<A>, b: \(\) => B, f: \(b: \(\) => B, a: A\) => B\): B \{\n {2}switch \(self\.type\) \{\n {4}case "Nil":\n {6}return b\(\)\n {4}case "Cons":\n {6}return f\(\(\) => reduceRightLazyFoo\(self\.tail, b, f\), self\.head\)/
+      /export function reduceRightLazyFoo<A, B>\(self: Foo<A>, b: \(\) => B, f: \(b: \(\) => B, a: A\) => B\): B \{\n {2}switch \(self\.type\) \{\n {4}case "Nil":\n {6}return b\(\)\n {4}case "Cons":\n {6}return f\(\(\) => reduceRightLazyFoo<A, B>\(self\.tail, b, f\), self\.head\)/
     )
     assert.match(out, /Foldable: \/\*#__PURE__\*\/ makeFoldable<FooTypeLambda>\(reduceFoo, reduceRightLazyFoo\)/)
   })
@@ -283,7 +283,7 @@ describe('reduceRightLazy', () => {
     )!
     assert.match(
       out,
-      /case "a": \{\n {6}const rest1 = \(\) => f\(b, self\.c\(\)\)\n {6}const rest3 = \(\) => \(self\.next === undefined \? rest1\(\) : reduceRightLazyFoo\(self\.next, rest1, f\)\)\n {6}return f\(rest3, self\.a\)\n {4}\}/
+      /case "a": \{\n {6}const rest1 = \(\) => f\(b, self\.c\(\)\)\n {6}const rest3 = \(\) => \(self\.next === undefined \? rest1\(\) : reduceRightLazyFoo<A, B>\(self\.next, rest1, f\)\)\n {6}return f\(rest3, self\.a\)\n {4}\}/
     )
     assert.match(
       out,
@@ -295,7 +295,7 @@ describe('reduceRightLazy', () => {
     const out = derive('// @derive Foldable\nexport type Foo<A> = { head: A; tail: () => Foo<A>[] | null }')!
     assert.match(
       flat(out),
-      /return f\(\(\) => \(r1 => \(r1 === null \? b\(\) : ArrayFoldable\.reduceRightLazy\(r1, b, \(rest2, x3\) => reduceRightLazyFoo\(x3, rest2, f\)\)\)\)\(self\.tail\(\)\), self\.head\)/
+      /return f\(\(\) => \(r1 => \(r1 === null \? b\(\) : ArrayFoldable\.reduceRightLazy\(r1, b, \(rest2, x3\) => reduceRightLazyFoo<A, B>\(x3, rest2, f\)\)\)\)\(self\.tail\(\)\), self\.head\)/
     )
   })
 })

@@ -16,12 +16,12 @@ export interface TaggedTypeLambda extends TypeLambda {
 }
 
 export function mapTagged<T extends string, A, B>(self: Tagged<T, A>, f: (a: A) => B): Tagged<T, B> {
-  return { ...self, value: f(self.value), children: self.children.map(x1 => mapTagged(x1, f)) }
+  return { ...self, value: f(self.value), children: self.children.map(x1 => mapTagged<T, A, B>(x1, f)) }
 }
 
 export function reduceTagged<T extends string, A, B>(self: Tagged<T, A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.value)
-  for (const x1 of self.children) b = reduceTagged(x1, b, f)
+  for (const x1 of self.children) b = reduceTagged<T, A, B>(x1, b, f)
   return b
 }
 
@@ -31,7 +31,11 @@ export function reduceRightLazyTagged<T extends string, A, B>(
   f: (b: () => B, a: A) => B
 ): B {
   return f(
-    () => ReadonlyArrayFoldable.reduceRightLazy(self.children, b, (rest1, x2) => reduceRightLazyTagged(x2, rest1, f)),
+    () => ReadonlyArrayFoldable.reduceRightLazy(
+      self.children,
+      b,
+      (rest1, x2) => reduceRightLazyTagged<T, A, B>(x2, rest1, f)
+    ),
     self.value
   )
 }
@@ -43,7 +47,7 @@ export function traverseTagged<F extends TypeLambda>(F: Applicative<F>) {
     f: (a: A) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, Tagged<T, B>> {
     return F.map(
-      F.product(f(self.value), traverseReadonlyArray(self.children, x2 => go(x2, f))),
+      F.product(f(self.value), traverseReadonlyArray(self.children, x2 => go<T, A, B, R, O, E>(x2, f))),
       ([v1, v3]): Tagged<T, B> => ({ ...self, value: v1, children: v3 })
     )
   }
@@ -83,11 +87,11 @@ export function traverseTaggedF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataTagged<T extends string, A, B>(self: Tagged<T, A>, alg: (layer: TaggedF<T, A, B>) => B): B {
-  return alg(mapTaggedF(self, (child: Tagged<T, A>) => cataTagged(child, alg)))
+  return alg(mapTaggedF<T, A, Tagged<T, A>, B>(self, child => cataTagged<T, A, B>(child, alg)))
 }
 
 export function anaTagged<T extends string, A, S>(seed: S, coalg: (seed: S) => TaggedF<T, A, S>): Tagged<T, A> {
-  return mapTaggedF(coalg(seed), next => anaTagged(next, coalg))
+  return mapTaggedF<T, A, S, Tagged<T, A>>(coalg(seed), next => anaTagged<T, A, S>(next, coalg))
 }
 
 export interface KeyedTypeLambda extends TypeLambda {

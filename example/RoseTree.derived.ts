@@ -15,12 +15,12 @@ export interface RoseTreeTypeLambda extends TypeLambda {
 }
 
 export function mapRoseTree<A, B>(self: RoseTree<A>, f: (a: A) => B): RoseTree<B> {
-  return { ...self, rootLabel: f(self.rootLabel), subForest: self.subForest.map(x1 => mapRoseTree(x1, f)) }
+  return { ...self, rootLabel: f(self.rootLabel), subForest: self.subForest.map(x1 => mapRoseTree<A, B>(x1, f)) }
 }
 
 export function reduceRoseTree<A, B>(self: RoseTree<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.rootLabel)
-  for (const x1 of self.subForest) b = reduceRoseTree(x1, b, f)
+  for (const x1 of self.subForest) b = reduceRoseTree<A, B>(x1, b, f)
   return b
 }
 
@@ -29,7 +29,7 @@ export function reduceRightLazyRoseTree<A, B>(self: RoseTree<A>, b: () => B, f: 
     () => ReadonlyArrayFoldable.reduceRightLazy(
       self.subForest,
       b,
-      (rest1, x2) => reduceRightLazyRoseTree(x2, rest1, f)
+      (rest1, x2) => reduceRightLazyRoseTree<A, B>(x2, rest1, f)
     ),
     self.rootLabel
   )
@@ -42,7 +42,7 @@ export function traverseRoseTree<F extends TypeLambda>(F: Applicative<F>) {
     f: (a: A) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, RoseTree<B>> {
     return F.map(
-      F.product(f(self.rootLabel), traverseReadonlyArray(self.subForest, x2 => go(x2, f))),
+      F.product(f(self.rootLabel), traverseReadonlyArray(self.subForest, x2 => go<A, B, R, O, E>(x2, f))),
       ([v1, v3]): RoseTree<B> => ({ ...self, rootLabel: v1, subForest: v3 })
     )
   }
@@ -78,11 +78,11 @@ export function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataRoseTree<A, B>(self: RoseTree<A>, alg: (layer: RoseTreeF<A, B>) => B): B {
-  return alg(mapRoseTreeF(self, (child: RoseTree<A>) => cataRoseTree(child, alg)))
+  return alg(mapRoseTreeF<A, RoseTree<A>, B>(self, child => cataRoseTree<A, B>(child, alg)))
 }
 
 export function anaRoseTree<A, S>(seed: S, coalg: (seed: S) => RoseTreeF<A, S>): RoseTree<A> {
-  return mapRoseTreeF(coalg(seed), next => anaRoseTree(next, coalg))
+  return mapRoseTreeF<A, S, RoseTree<A>>(coalg(seed), next => anaRoseTree<A, S>(next, coalg))
 }
 
 export const RoseTreeFInstances = {

@@ -22,9 +22,9 @@ export function mapQuery<Tbl extends string, Col, Fn, Lit, Ann, B>(
     case "From":
       return { ...self, ann: f(self.ann) }
     case "Select":
-      return { ...self, ann: f(self.ann), from: mapQuery(self.from, f) }
+      return { ...self, ann: f(self.ann), from: mapQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, f) }
     case "Where":
-      return { ...self, ann: f(self.ann), from: mapQuery(self.from, f) }
+      return { ...self, ann: f(self.ann), from: mapQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, f) }
   }
 }
 
@@ -38,10 +38,10 @@ export function reduceQuery<Tbl extends string, Col, Fn, Lit, Ann, B>(
       return f(b, self.ann)
     case "Select":
       b = f(b, self.ann)
-      return reduceQuery(self.from, b, f)
+      return reduceQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, b, f)
     case "Where":
       b = f(b, self.ann)
-      return reduceQuery(self.from, b, f)
+      return reduceQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, b, f)
   }
 }
 
@@ -54,9 +54,9 @@ export function reduceRightLazyQuery<Tbl extends string, Col, Fn, Lit, Ann, B>(
     case "From":
       return f(b, self.ann)
     case "Select":
-      return f(() => reduceRightLazyQuery(self.from, b, f), self.ann)
+      return f(() => reduceRightLazyQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, b, f), self.ann)
     case "Where":
-      return f(() => reduceRightLazyQuery(self.from, b, f), self.ann)
+      return f(() => reduceRightLazyQuery<Tbl, Col, Fn, Lit, Ann, B>(self.from, b, f), self.ann)
   }
 }
 
@@ -70,12 +70,12 @@ export function traverseQuery<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(f(self.ann), (v1): Query<Tbl, Col, Fn, Lit, B> => ({ ...self, ann: v1 }))
       case "Select":
         return F.map(
-          F.product(f(self.ann), go(self.from, f)),
+          F.product(f(self.ann), go<Tbl, Col, Fn, Lit, Ann, B, R, O, E>(self.from, f)),
           ([v2, v3]): Query<Tbl, Col, Fn, Lit, B> => ({ ...self, ann: v2, from: v3 })
         )
       case "Where":
         return F.map(
-          F.product(f(self.ann), go(self.from, f)),
+          F.product(f(self.ann), go<Tbl, Col, Fn, Lit, Ann, B, R, O, E>(self.from, f)),
           ([v4, v5]): Query<Tbl, Col, Fn, Lit, B> => ({ ...self, ann: v4, from: v5 })
         )
     }
@@ -91,9 +91,14 @@ export function bimapQuery<Tbl extends string, Col, Fn, Lit, Ann, C, D>(
     case "From":
       return { ...self, ann: g(self.ann) }
     case "Select":
-      return { ...self, ann: g(self.ann), from: bimapQuery(self.from, f, g) }
+      return { ...self, ann: g(self.ann), from: bimapQuery<Tbl, Col, Fn, Lit, Ann, C, D>(self.from, f, g) }
     case "Where":
-      return { ...self, ann: g(self.ann), args: self.args.map(a => f(a)), from: bimapQuery(self.from, f, g) }
+      return {
+        ...self,
+        ann: g(self.ann),
+        args: self.args.map(a => f(a)),
+        from: bimapQuery<Tbl, Col, Fn, Lit, Ann, C, D>(self.from, f, g)
+      }
   }
 }
 
@@ -170,14 +175,20 @@ export function cataQuery<Tbl extends string, Col, Fn, Lit, Ann, B>(
   self: Query<Tbl, Col, Fn, Lit, Ann>,
   alg: (layer: QueryF<Tbl, Col, Fn, Lit, Ann, B>) => B
 ): B {
-  return alg(mapQueryF(self, (child: Query<Tbl, Col, Fn, Lit, Ann>) => cataQuery(child, alg)))
+  return alg(mapQueryF<Tbl, Col, Fn, Lit, Ann, Query<Tbl, Col, Fn, Lit, Ann>, B>(
+    self,
+    child => cataQuery<Tbl, Col, Fn, Lit, Ann, B>(child, alg)
+  ))
 }
 
 export function anaQuery<Tbl extends string, Col, Fn, Lit, Ann, S>(
   seed: S,
   coalg: (seed: S) => QueryF<Tbl, Col, Fn, Lit, Ann, S>
 ): Query<Tbl, Col, Fn, Lit, Ann> {
-  return mapQueryF(coalg(seed), next => anaQuery(next, coalg))
+  return mapQueryF<Tbl, Col, Fn, Lit, Ann, S, Query<Tbl, Col, Fn, Lit, Ann>>(
+    coalg(seed),
+    next => anaQuery<Tbl, Col, Fn, Lit, Ann, S>(next, coalg)
+  )
 }
 
 export const QueryFInstances = {
