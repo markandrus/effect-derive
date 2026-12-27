@@ -256,6 +256,52 @@ describe('a family with type parameters', () => {
   })
 })
 
+describe('the bimap of the base functors of a family', () => {
+  const fam = (e: string, s: string): string =>
+    `${e}export type E<A> = { a: A; s: S<A>[] }\n${s}export type S<A> = { e: E<A> }\n` +
+    '// @family\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A>; S: S<A> }'
+
+  test('is over what the map of every sort is over, and takes a function for each sort', () => {
+    const out = derive(fam('// @derive Functor\n', '// @derive Functor\n'))!
+    for (const sort of ['E', 'S']) {
+      assert.ok(
+        flat(out).includes(
+          `export function bimapFam${sort}F<A, R extends FamSorts, B, R2 extends FamSorts>(self: Fam${sort}F<A, R>, f: (a: A) => B, g: { [K in keyof R2 & keyof FamSorts]: (a: R[K]) => R2[K] }): Fam${sort}F<B, R2> { ` +
+            `return mapFam${sort}F<B, R, R2>(mapFam${sort}FOverA<A, R, B>(self, f), g) }`
+        )
+      )
+    }
+  })
+
+  test('takes two records for a phase: a function for each extension field, and one for each sort', () => {
+    const out = derive(
+      'export interface Phase { Column: unknown }\n' +
+        "// @derive Functor\nexport type Expr<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }\n" +
+        '// @derive Functor\nexport type Query<P extends Phase> = { exprs: Expr<P>[] }\n' +
+        '// @family\n// @derive BaseFunctor, Recursive\nexport type Sql<P extends Phase> = { Expr: Expr<P>; Query: Query<P> }'
+    )!
+    assert.ok(
+      flat(out).includes(
+        'export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(self: SqlExprF<P, R>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }): SqlExprF<P1, R2> { ' +
+          'return mapSqlExprF<P1, R, R2>(mapSqlExprFOverP<P, R, P1>(self, f), g) }'
+      )
+    )
+    assert.match(out, /^export function bimapSqlQueryF</m)
+  })
+
+  test('is left out when a sort has no map under its own name, or the sorts map different type parameters', () => {
+    assert.doesNotMatch(derive(fam('// @derive Functor\n', ''))!, /bimap/)
+    assert.doesNotMatch(derive(fam('', ''))!, /bimap/)
+    assert.doesNotMatch(derive(fam('// @derive Functor\n', '// @derive Functor as Other\n'))!, /bimap/)
+    const two = (e: string, s: string): string =>
+      `// @derive Functor${e}\nexport type E<A, B> = { a: A; b: B; s: S<A, B>[] }\n` +
+      `// @derive Functor${s}\nexport type S<A, B> = { e: E<A, B> }\n` +
+      '// @family\n// @derive BaseFunctor\nexport type Fam<A, B> = { E: E<A, B>; S: S<A, B> }'
+    assert.doesNotMatch(derive(two(' over A', ''))!, /bimap/)
+    assert.match(derive(two(' over A', ' over A'))!, /^export function bimapFamEF<A, B, R extends FamSorts, /m)
+  })
+})
+
 describe('a family whose sorts are in other files', () => {
   test('the base functors are written where the record is, and import what they refer to', () => {
     const project = new Project({

@@ -171,6 +171,21 @@ export function traverseQueryF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapQueryF<Tbl extends string, Col, Fn, Lit, Ann, X, C, D>(
+  self: QueryF<Tbl, Col, Fn, Lit, Ann, X>,
+  f: (a: Ann) => C,
+  g: (b: X) => D
+): QueryF<Tbl, Col, Fn, Lit, C, D> {
+  switch (self.type) {
+    case "From":
+      return { ...self, ann: f(self.ann) }
+    case "Select":
+      return { ...self, ann: f(self.ann), from: g(self.from) }
+    case "Where":
+      return { ...self, ann: f(self.ann), from: g(self.from) }
+  }
+}
+
 export function cataQuery<Tbl extends string, Col, Fn, Lit, Ann, B>(
   self: Query<Tbl, Col, Fn, Lit, Ann>,
   alg: (layer: QueryF<Tbl, Col, Fn, Lit, Ann, B>) => B
@@ -197,7 +212,8 @@ export const QueryFInstances = {
     reduceQueryF,
     reduceRightLazyQueryF
   ),
-  Traversable: <Tbl extends string, Col, Fn>() => makeTraversable<QueryFTypeLambda<Tbl, Col, Fn>>(traverseQueryF)
+  Traversable: <Tbl extends string, Col, Fn>() => makeTraversable<QueryFTypeLambda<Tbl, Col, Fn>>(traverseQueryF),
+  Bicovariant: <Tbl extends string, Col, Fn>() => makeBicovariant<QueryFTypeLambda<Tbl, Col, Fn>>(bimapQueryF)
 }
 
 export const QueryInstances = {

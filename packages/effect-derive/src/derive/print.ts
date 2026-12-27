@@ -250,26 +250,48 @@ export class Printer {
     return `{ [${K} in keyof ${out} & ${keys}]: ${fn(`${record}[${K}]`, `${out}[${K}]`)} }`
   }
 
+  /**
+   * Settle what `method` puts in place of each type parameter that it is over, and whether it takes a record. Returns
+   * those type parameters as the function declares them: a phase has the constraint of the one it replaces.
+   */
+  private begin(method: Method): Array<string> {
+    const { ctx } = this
+    const { d } = ctx
+    const pair = method === 'bimap' || method === 'dimap'
+    this.keyed = !pair && (d.names.length > 1 || d.keys != null)
+    if (pair) this.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
+    else if (!this.keyed) this.outs = [this.B]
+    else if (method === 'map' || method === 'traverse')
+      this.outs = d.over.map(typeParam => ctx.typeParam(typeParam.getName()))
+    return d.keys == null
+      ? this.outs
+      : this.outs.map(out => `${out} extends ${this.outText(d.over[0].getConstraintOrThrow())}`)
+  }
+
+  /** The type of the argument of `map`: a function, or a record of them. */
+  private mapping(): string {
+    if (this.keyed) return this.record((a, out) => `(a: ${a}) => ${out}`)
+    return `(a: ${this.ctx.d.params[this.ctx.d.indices[0]]}) => ${this.B}`
+  }
+
+  /**
+   * What the `map` of the type has besides `self`, for a function that calls it: what it puts in place of each type
+   * parameter it is over, those as it declares them, and the type of its argument.
+   */
+  mapSignature(): { outs: ReadonlyArray<string>; declared: ReadonlyArray<string>; f: string } {
+    const declared = this.begin('map')
+    return { outs: this.outs, declared, f: this.mapping() }
+  }
+
   emit(method: Method): string {
     const { ctx, B } = this
     const { d } = ctx
     const input = `${d.typeName}<${d.params.join(', ')}>`
     const [A, A2] = d.indices.map(i => d.params[i])
-    const pair = method === 'bimap' || method === 'dimap'
-    this.keyed = !pair && (d.names.length > 1 || d.keys != null)
-    if (pair) this.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
-    else if (!this.keyed) this.outs = [B]
-    else if (method === 'map' || method === 'traverse')
-      this.outs = d.over.map(typeParam => ctx.typeParam(typeParam.getName()))
+    // The type parameters of the type, and those of the output type.
+    const params = [ctx.declared, ...this.begin(method)].join(', ')
     const [C, D] = this.outs
     const output = `${d.typeName}<${d.params.map((param, i) => this.outs[d.indices.indexOf(i)] ?? param).join(', ')}>`
-    // The type parameters of the type, and those of the output type: a phase has the same constraint.
-    const params = [
-      ctx.declared,
-      ...(d.keys == null
-        ? this.outs
-        : this.outs.map(out => `${out} extends ${this.outText(d.over[0].getConstraintOrThrow())}`))
-    ].join(', ')
 
     const convert = (args: Array<[name: string, type: string]>, fns: Printer['fns']): string => {
       this.fns = fns
@@ -287,10 +309,9 @@ export class Printer {
 
     switch (method) {
       case 'map':
-        if (!this.keyed) return convert([['f', `(a: ${A}) => ${B}`]], [{ to: 'f' }])
         return convert(
-          [['f', this.record((a, out) => `(a: ${a}) => ${out}`)]],
-          d.names.map(name => ({ to: access('f', name) }))
+          [['f', this.mapping()]],
+          this.keyed ? d.names.map(name => ({ to: access('f', name) })) : [{ to: 'f' }]
         )
       case 'contramap':
         return convert([['f', `(b: ${B}) => ${A}`]], [{ from: 'f' }])

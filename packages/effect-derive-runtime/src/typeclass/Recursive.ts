@@ -1,6 +1,7 @@
 import type { Kind, TypeLambda } from 'effect/HKT'
 
 import { type Cofree, extract } from '../data/Cofree.ts'
+import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 import type { Monad } from './Monad.ts'
 import type { Traversable } from './Traversable.ts'
@@ -40,6 +41,18 @@ export const histo =
     }
     return t => extract(go(t))
   }
+
+/**
+ * Rebuild a structure of one type as one of another, a layer at a time: `to` takes a layer of the base functor `F` to
+ * one of `G`, whatever the children are. `hoist(S, T)(to)` is `cata(S)` with `T.embed` after `to` as its algebra.
+ */
+export const hoist =
+  <S, F extends TypeLambda, R, O, E, T, G extends TypeLambda, R2, O2, E2>(
+    S: Recursive<S, F, R, O, E>,
+    T: Corecursive<T, G, R2, O2, E2>
+  ) =>
+  (to: <A>(layer: Kind<F, R, O, E, A>) => Kind<G, R2, O2, E2, A>): ((s: S) => T) =>
+    cata(S)<T>(layer => T.embed(to(layer)))
 
 /**
  * Fold a structure bottom-up, with effects in the monad `M`. Each layer's children are folded left to right with the

@@ -11,7 +11,7 @@ import type { Carriers, Layer } from '@markandrus/effect-derive-runtime/typeclas
 import { type Foldable, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import type { Profunctor } from '@markandrus/effect-derive-runtime/typeclass/Profunctor'
-import { cata, hylo, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata, hoist, hylo, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata as cataFamily,
   hylo as hyloFamily,
@@ -173,6 +173,53 @@ export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
     hylo(Recursive.F)(alg, coalg)(seed),
     'cata after ana is hylo'
   )
+}
+
+/**
+ * What ties the `bimap` of a base functor `F` to the `map` of its type `T` and to the schemes, for a type with one
+ * type parameter. On every layer of `sample`: the laws of Bicovariant; `bimap` is the base functor's `map` after
+ * `bimap` over the type's parameter alone, and with the identity there it is that `map`. On the whole: a fold after a `map` is one fold
+ * whose algebra maps the layer first; `hoist` with the identity is the identity; and `hoist` with `bimap` is `map`.
+ */
+export function checkBaseFunctorLaws<T extends TypeLambda, F extends TypeLambda, B, C>(
+  type: {
+    Covariant: Covariant<T>
+    Recursive: <A>() => Recursive<Kind<T, never, never, never, A>, F, never, never, A>
+    Corecursive: <A>() => Corecursive<Kind<T, never, never, never, A>, F, never, never, A>
+  },
+  base: { Covariant: Covariant<F>; Bicovariant: Bicovariant<F> },
+  sample: Kind<T, never, never, never, number>,
+  f: (n: number) => B,
+  alg: (layer: Kind<F, never, never, B, C>) => C,
+  g: (c: C) => string = c => JSON.stringify(c)
+): void {
+  const { bimap } = base.Bicovariant
+  const first = <A>(layer: Kind<F, never, never, number, A>): Kind<F, never, never, B, A> =>
+    bimap<never, never, number, A, B, A>(layer, f, a => a)
+  const mapped = type.Covariant.map(sample, f)
+  const fold = cata(type.Recursive<B>())(alg)
+
+  const fused = cata(type.Recursive<number>())<C>(layer => {
+    assert.deepStrictEqual(bimap(layer, f, g), base.Covariant.map(first(layer), g), 'bimap is map after first')
+    assert.deepStrictEqual(
+      bimap(layer, (n: number) => n, g),
+      base.Covariant.map(layer, g),
+      'bimap with the identity is map'
+    )
+    return alg(first(layer))
+  })
+  assert.deepStrictEqual(fused(sample), fold(mapped), 'a fold after a map is one fold')
+
+  // Identity and composition, on layers whose children are numbers.
+  cata(type.Recursive<number>())<number>(layer => {
+    checkBicovariantLaws(base.Bicovariant, layer)
+    return 1
+  })(sample)
+
+  const same = hoist(type.Recursive<number>(), type.Corecursive<number>())(layer => layer)
+  assert.deepStrictEqual(same(sample), sample, 'hoist with the identity is the identity')
+  const hoisted = hoist(type.Recursive<number>(), type.Corecursive<B>())(first)
+  assert.deepStrictEqual(hoisted(sample), mapped, 'hoist with bimap is map')
 }
 
 /**

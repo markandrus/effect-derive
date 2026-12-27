@@ -4,7 +4,7 @@ import { OptionApplicative, OptionCovariant, OptionMonad } from '@markandrus/eff
 import type { Task } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata, histo, para, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata, histo, hoist, para, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as Option from 'effect/Option'
 import type { EvenF } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
@@ -244,6 +244,27 @@ describe('Expr', () => {
       Option.some(['let x = 1 + 2 in -(x + y)', '1 + 2', '1', '2', '-(x + y)', 'x + y', 'x', 'y'])
     )
     assert.deepStrictEqual(traverse({ ...expr, ann: { from: 0, to: 99 } }, slice), Option.none())
+  })
+
+  // The examples of "Changing the type parameter in the same pass" in docs/recursion-schemes.md.
+  const width = (span: Span): number => span.to - span.from
+  const total = (layer: ExprF<number, number>): number =>
+    ExprFInstances.Foldable.reduce(layer, layer.ann, (sum, child) => sum + child)
+
+  test('bimap of the base functor: a fold that maps the annotations of each layer first is the fold after map', () => {
+    const inOnePass = derived.cataExpr(expr, (layer: ExprF<Span, number>): number =>
+      total(derived.bimapExprF(layer, width, child => child))
+    )
+    assert.strictEqual(inOnePass, derived.cataExpr(derived.mapExpr(expr, width), total))
+    assert.strictEqual(inOnePass, 47)
+  })
+
+  test('hoist rebuilds a tree a layer at a time: with bimap of the base functor it is map', () => {
+    const widths = hoist(
+      ExprInstances.Recursive<Span>(),
+      ExprInstances.Corecursive<number>()
+    )(layer => derived.bimapExprF(layer, width, child => child))
+    assert.deepStrictEqual(widths(expr), derived.mapExpr(expr, width))
   })
 
   test('unfolding with ana', () => {

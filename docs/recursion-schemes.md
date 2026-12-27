@@ -114,6 +114,7 @@ them.
 | `para`   | `typeclass/Recursive`   | A fold whose steps also see the original substructure.               |
 | `histo`  | `typeclass/Recursive`   | A fold whose steps also see every earlier result, as a Cofree.       |
 | `hylo`   | `typeclass/Recursive`   | An unfold followed by a fold, without the structure in between.      |
+| `hoist`  | `typeclass/Recursive`   | Rebuilds a structure as one of another type, a layer at a time.      |
 | `ana`    | `typeclass/Corecursive` | Unfolds from a seed.                                                 |
 | `apo`    | `typeclass/Corecursive` | An unfold that may stop early with a finished substructure.          |
 | `futu`   | `typeclass/Corecursive` | An unfold whose steps may produce several layers at once, as a Free. |
@@ -140,6 +141,49 @@ const factorial = hylo(ListFInstances.Covariant)(
 
 `data/Cofree` and `data/Free` are the types that `histo` and `futu` hand to
 their steps.
+
+Changing the type parameter in the same pass
+--------------------------------------------
+
+A type that derives Functor next to BaseFunctor also gets `bimapExprF`, the
+`bimap` of its base functor, as in Haskell: it maps the annotations and the
+children of one layer, with what `mapExpr` takes and then what `mapExprF`
+takes. A fold after a `map` is then one fold, with no tree in between:
+`cata(alg)` after `map(f)` is `cata` with `alg` after `bimap` with `f` and
+the identity (Haskell's `first f`).
+
+```ts
+const width = (span: Span): number => span.to - span.from
+const total = (layer: ExprF<number, number>): number =>
+  ExprFInstances.Foldable.reduce(layer, layer.ann, (sum, child) => sum + child)
+
+// cataExpr(mapExpr(expr, width), total)
+cataExpr(expr, (layer: ExprF<Span, number>): number => total(bimapExprF(layer, width, child => child)))
+
+// mapExpr(expr, width), with hoist of typeclass/Recursive: a fold that only rebuilds each layer
+hoist(ExprInstances.Recursive<Span>(), ExprInstances.Corecursive<number>())(layer =>
+  bimapExprF(layer, width, child => child)
+)(expr)
+```
+
+Where `map` takes a record, for several type parameters or for the
+extension fields of a [phase](types.md#phases-and-extension-fields), `bimap`
+takes that record first, and for a [family](#families-of-types) a function
+for each sort second. In [example/Sql.ts](../example/Sql.ts), with the
+record `resolve` that `mapSelect` takes, a fold sees every layer resolved:
+
+```ts
+const databases = cataSql<Parsed, Databases>({
+  Expr: layer => algs.Expr(bimapSqlExprF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s })),
+  // and the same for Table and Select, with bimapSqlTableF and bimapSqlSelectF
+})
+```
+
+`bimapExprF` is over what the `map` under the type's own name is over, not
+one named with `as`. Over one type parameter it is also
+`ExprFInstances.Bicovariant`; with a record it is the two maps one after the
+other, on one layer. A family has it when every sort derives Functor under
+its own name, over the same type parameters.
 
 Folds and unfolds with effects
 ------------------------------
@@ -346,7 +390,7 @@ to start from.
 ### The schemes of a family
 
 The runtime has every scheme for a family, in `typeclass/RecursiveFamily`
-(`cata`, `para`, `histo`, `hylo`, and `cataM`, `hyloM`) and
+(`cata`, `para`, `histo`, `hylo`, `hoist`, and `cataM`, `hyloM`) and
 `typeclass/CorecursiveFamily` (`ana`, `apo`, `futu`, and `anaM`). They take
 the instances that the directive generates, and the record of carriers or
 of seeds:

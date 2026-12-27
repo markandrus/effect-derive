@@ -149,9 +149,12 @@ functors, the schemes and the instances. Left out on purpose:
 - Working out the record of carriers from the algebras. TypeScript does
   not infer it from what the algebras return, so it is written once, as a
   type argument or on the parameters.
-- Changing the extension fields of a phase and the carriers in one `map` of
-  a base functor. The base functors of `Sql<P>` keep `P`; the functions over
-  `P` are derived on the types themselves.
+- One walk for the `bimap` of a base functor that takes a record: over the
+  extension fields of a phase or several type parameters, or of a family.
+  `bimapSqlExprF` is the map over `P` and then the map over the carriers,
+  so it copies a layer twice. One walk needs a derivation over groups of
+  type parameters, each with an argument of its own, which the analyzer and
+  the printer do not have: to them a phase is always derived over alone.
 - Sorts at different type arguments, or with different type parameters from
   the family, which have no base functors, as such a type has none.
 

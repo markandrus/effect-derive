@@ -595,6 +595,21 @@ export type Foo<A> = { box: Box<A>; full: Box<A[], number>; pair: Pair<string, F
   })
 })
 
+describe('a long chain of types that refer to one another', () => {
+  test('is derived without a call for each of them on the stack: 300 used to overflow it', () => {
+    const n = 1000
+    const types = Array.from(
+      { length: n },
+      (_, i) => `export type T${i}<A> = { a: A; next: T${(i + 1) % n}<A> | null }`
+    )
+    const out = derive(`// @derive Functor, Foldable, Traversable\n${types.join('\n')}`)!
+    // Each function still comes after the ones it calls.
+    assert.ok(out.indexOf('function mapT999<') < out.indexOf('function mapT1<'))
+    assert.ok(out.indexOf('function mapT1<') < out.indexOf('export function mapT0<'))
+    assert.match(out, /next: \(self\.next === null \? null : mapT1<A, B>\(self\.next, f\)\)/)
+  })
+})
+
 describe('the map of an array', () => {
   const out = derive(`\
 type Hidden = { n: number }
@@ -763,6 +778,74 @@ describe('a fold and an unfold as plain functions', () => {
     assert.doesNotMatch(derive(source('BaseFunctor'))!, /cataNat|anaNat/)
     assert.doesNotMatch(derive(source('Recursive'))!, /anaNat/)
     assert.doesNotMatch(derive(source('Corecursive'))!, /function cataNat/)
+  })
+})
+
+describe('the bimap of a base functor', () => {
+  const foo = (directives: string, type = 'Foo<A> = { a: A; next: Foo<A>[] }'): string =>
+    `${directives}\nexport type ${type}`
+
+  test('comes with BaseFunctor when the type has a map under its own name, and is over what that is over', () => {
+    for (const directives of ['// @derive Functor\n// @derive BaseFunctor', '// @derive BaseFunctor, Covariant']) {
+      const out = derive(foo(directives))!
+      assert.ok(
+        out.includes(
+          'export function bimapFooF<A, X, C, D>(self: FooF<A, X>, f: (a: A) => C, g: (b: X) => D): FooF<C, D> {\n' +
+            '  return { ...self, a: f(self.a), next: self.next.map<D>(a => g(a)) }\n}'
+        )
+      )
+      assert.match(out, /^ {2}Bicovariant: \/\*#__PURE__\*\/ makeBicovariant<FooFTypeLambda>\(bimapFooF\)$/m)
+    }
+    const first = derive(
+      foo('// @derive Functor over E\n// @derive BaseFunctor', 'Foo<E, A> = { e: E; next: Foo<E, A>[] }')
+    )!
+    assert.match(
+      first,
+      /bimapFooF<E, A, X, C, D>\(self: FooF<E, A, X>, f: \(a: E\) => C, g: \(b: X\) => D\): FooF<C, A, D>/
+    )
+    assert.match(first, /readonly type: FooF<this\["Out1"\], this\["Out2"\], this\["Target"\]>/)
+  })
+
+  test('not without such a map: no Covariant, one that is named with "as", or another class', () => {
+    for (const directives of [
+      '// @derive BaseFunctor, Recursive',
+      '// @derive Foldable\n// @derive BaseFunctor',
+      '// @derive Covariant as Bar\n// @derive BaseFunctor'
+    ]) {
+      assert.doesNotMatch(derive(foo(directives))!, /bimap|Bicovariant/)
+    }
+    const consumes = 'Foo<A> = { run: (a: A) => void; next: Foo<A>[] }'
+    assert.doesNotMatch(derive(foo('// @derive Contravariant\n// @derive BaseFunctor', consumes))!, /bimap/)
+    const both = 'Foo<A> = { run: (a: A) => A; next: Foo<A>[] }'
+    assert.doesNotMatch(derive(foo('// @derive Invariant\n// @derive BaseFunctor', both))!, /bimap/)
+  })
+
+  test('takes the record that a map over several type parameters takes, and is then the one map after the other', () => {
+    const out = derive(
+      foo('// @derive Covariant over A, B\n// @derive BaseFunctor', 'Foo<A, B> = { a: A; b: B; next: Foo<A, B>[] }')
+    )!
+    assert.ok(
+      flat(out).includes(
+        'export function bimapFooF<A, B, X, A1, B2, B1>(self: FooF<A, B, X>, f: { A: (a: A) => A1; B: (a: B) => B2 }, g: (a: X) => B1): FooF<A1, B2, B1> { ' +
+          'return mapFooF<A1, B2, X, B1>(mapFooFOverAB<A, B, X, A1, B2>(self, f), g) }'
+      )
+    )
+    assert.match(out, /^function mapFooFOverAB</m)
+    assert.doesNotMatch(out, /Bicovariant/)
+  })
+
+  test('takes a function for each extension field of a phase', () => {
+    const out = derive(
+      'export interface Phase { Col: unknown; Fn: unknown }\n' +
+        '// @derive Functor\n// @derive BaseFunctor\n' +
+        "export type Expr<P extends Phase> = { type: 'Col'; col: P['Col'] } | { type: 'Call'; fn: P['Fn']; args: Expr<P>[] }"
+    )!
+    assert.ok(
+      flat(out).includes(
+        'export function bimapExprF<P extends Phase, X, P1 extends Phase, B>(self: ExprF<P, X>, f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: (a: X) => B): ExprF<P1, B> { ' +
+          'return mapExprF<P1, X, B>(mapExprFOverP<P, X, P1>(self, f), g) }'
+      )
+    )
   })
 })
 

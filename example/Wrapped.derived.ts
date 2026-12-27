@@ -4,6 +4,7 @@ import type { Chain, Slot } from "./Wrapped.ts"
 import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -160,6 +161,16 @@ export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapChainF<A, X, C, D>(self: ChainF<A, X>, f: (a: A) => C, g: (b: X) => D): ChainF<C, D> {
+  return {
+    ...self,
+    value: f(self.value),
+    next: mapSlot<X, D>(self.next, g),
+    named: RecordCovariant<string>().map(self.named, g),
+    other: OptionCovariant.map(self.other, g)
+  }
+}
+
 export function cataChain<A, B>(self: Chain<A>, alg: (layer: ChainF<A, B>) => B): B {
   return alg(mapChainF<A, Chain<A>, B>(self, child => cataChain<A, B>(child, alg)))
 }
@@ -171,7 +182,8 @@ export function anaChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Chain
 export const ChainFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ChainFTypeLambda>(mapChainF),
   Foldable: /*#__PURE__*/ makeFoldable<ChainFTypeLambda>(reduceChainF, reduceRightLazyChainF),
-  Traversable: /*#__PURE__*/ makeTraversable<ChainFTypeLambda>(traverseChainF)
+  Traversable: /*#__PURE__*/ makeTraversable<ChainFTypeLambda>(traverseChainF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<ChainFTypeLambda>(bimapChainF)
 }
 
 export const ChainInstances = {

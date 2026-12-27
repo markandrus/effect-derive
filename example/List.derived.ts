@@ -2,6 +2,7 @@
 
 import type { List } from "./List.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -102,6 +103,15 @@ export function traverseListF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapListF<A, X, C, D>(self: ListF<A, X>, f: (a: A) => C, g: (b: X) => D): ListF<C, D> {
+  switch (self.type) {
+    case "Nil":
+      return self
+    case "Cons":
+      return { ...self, head: f(self.head), tail: g(self.tail) }
+  }
+}
+
 export function cataList<A, B>(self: List<A>, alg: (layer: ListF<A, B>) => B): B {
   return alg(mapListF<A, List<A>, B>(self, child => cataList<A, B>(child, alg)))
 }
@@ -113,7 +123,8 @@ export function anaList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List<A>
 export const ListFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ListFTypeLambda>(mapListF),
   Foldable: /*#__PURE__*/ makeFoldable<ListFTypeLambda>(reduceListF, reduceRightLazyListF),
-  Traversable: /*#__PURE__*/ makeTraversable<ListFTypeLambda>(traverseListF)
+  Traversable: /*#__PURE__*/ makeTraversable<ListFTypeLambda>(traverseListF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<ListFTypeLambda>(bimapListF)
 }
 
 export const ListInstances = {

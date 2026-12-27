@@ -1,6 +1,7 @@
 import type { Kind, TypeLambda } from 'effect/HKT'
 
 import type { CofreeFamily } from '../data/Cofree.ts'
+import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import { type Carriers, type CovariantFamily, forEachSort, type Layer } from './CovariantFamily.ts'
 import type { Monad } from './Monad.ts'
 import type { TraversableFamily } from './TraversableFamily.ts'
@@ -82,6 +83,32 @@ export const histo =
           go[sort](t)[0]
     )
   }
+
+/**
+ * Rebuild every sort of one family as the same sort of another, a layer at a time: for each sort, `to` takes a layer
+ * of the functor `F` to one of `G`, whatever the children are. `hoist(S, T)(to)` is `cata(S)` with `T.embed` after
+ * `to` as the algebra of each sort.
+ */
+export const hoist =
+  <S, F extends TypeLambda, R, O, E, T extends Carriers<keyof S>, G extends TypeLambda, R2, O2, E2>(
+    S: RecursiveFamily<S, F, R, O, E>,
+    T: CorecursiveFamily<T, G, R2, O2, E2>
+  ) =>
+  (
+    to: {
+      readonly [K in keyof S]: <A extends Carriers<keyof S | keyof T>>(
+        layer: Layer<F, R, O, E, keyof S, A, K>
+      ) => Layer<G, R2, O2, E2, keyof T, A, K>
+    }
+  ): Folds<S, T> =>
+    cata(S)<T>(
+      forEachSort(
+        S.project,
+        <K extends keyof S>(sort: K) =>
+          (layer: Layer<F, R, O, E, keyof S, T, K>): T[K] =>
+            T.embed[sort](to[sort](layer))
+      )
+    )
 
 /**
  * Fold every sort bottom-up, with effects in the monad `M`. Each layer's children are folded left to right with the

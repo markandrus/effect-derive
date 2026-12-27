@@ -4,6 +4,7 @@ import type { Tree } from "./Forest.ts"
 import { ListInstances } from "./List.derived.ts"
 import type { List } from "./List.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -78,6 +79,10 @@ export function traverseTreeF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapTreeF<A, X, C, D>(self: TreeF<A, X>, f: (a: A) => C, g: (b: X) => D): TreeF<C, D> {
+  return { ...self, label: f(self.label), children: ListInstances.Covariant.map(self.children, g) }
+}
+
 export function cataTree<A, B>(self: Tree<A>, alg: (layer: TreeF<A, B>) => B): B {
   return alg(mapTreeF<A, Tree<A>, B>(self, child => cataTree<A, B>(child, alg)))
 }
@@ -89,7 +94,8 @@ export function anaTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree<A>
 export const TreeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TreeFTypeLambda>(mapTreeF),
   Foldable: /*#__PURE__*/ makeFoldable<TreeFTypeLambda>(reduceTreeF, reduceRightLazyTreeF),
-  Traversable: /*#__PURE__*/ makeTraversable<TreeFTypeLambda>(traverseTreeF)
+  Traversable: /*#__PURE__*/ makeTraversable<TreeFTypeLambda>(traverseTreeF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<TreeFTypeLambda>(bimapTreeF)
 }
 
 export const TreeInstances = {

@@ -16,7 +16,7 @@ for BaseFunctor, Recursive and Corecursive, see
 | Profunctor                     | `dimap`               | [Profunctor][h_profunctor]               |
 | Foldable                       | `reduce`, `reduceRightLazy` | [Foldable][h_foldable]: `foldl'`, `foldr` |
 | Traversable                    | `traverse`            | [Traversable][h_traversable]             |
-| BaseFunctor                    | the type `ListF`      | [`makeBaseFunctor`][recursion_schemes]   |
+| BaseFunctor                    | the type `ListF`, `mapListF`; with Functor, `bimapListF` | [`makeBaseFunctor`][recursion_schemes]; `Bifunctor (ListF)` |
 | Recursive, Corecursive         | `cataList`, `anaList` | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 What a generated file exports

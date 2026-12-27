@@ -46,7 +46,7 @@ import type { Chain } from '../../example/Wrapped.ts'
 import type { PagesF } from '../../example/Xor.derived.ts'
 import type { Fetched, Pages, Remote } from '../../example/Xor.ts'
 import type { Zipper } from '../../example/Zipper.ts'
-import { checkLawsOn, checkRecursionLaws } from '../laws.ts'
+import { checkBaseFunctorLaws, checkLawsOn, checkRecursionLaws } from '../laws.ts'
 import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
 import * as derived from './derived.ts'
 
@@ -603,6 +603,26 @@ describe('recursion scheme laws, on generated values', () => {
                 return 1 + exprF.value + exprF.body
             }
           }
+        )
+      )
+    ))
+})
+
+describe('the bimap of a base functor, on generated values', () => {
+  test('List', () =>
+    fc.assert(
+      fc.property(list, fc.func(word), (sample, f) =>
+        checkBaseFunctorLaws(ListInstances, ListFInstances, sample, f, (layer: ListF<string, string>) =>
+          layer.type === 'Nil' ? '' : `${layer.head},${layer.tail}`
+        )
+      )
+    ))
+
+  test('Expr, whose every node has an annotation', () =>
+    fc.assert(
+      fc.property(expr, fc.func(ints), (sample, f) =>
+        checkBaseFunctorLaws(ExprInstances, ExprFInstances, sample, f, (layer: ExprF<Array<number>, number>): number =>
+          ExprFInstances.Foldable.reduce(layer, layer.ann.length, (total, child) => total + child)
         )
       )
     ))

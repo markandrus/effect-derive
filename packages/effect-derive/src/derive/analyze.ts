@@ -880,7 +880,14 @@ export class Analyzer {
     if (target.local == null) return undefined
     seen.add(shape)
     const inner = this.typeParamIn(arg, seen)
-    return inner != null && this.typeParamIn(target.local().shape, seen) != null ? inner : undefined
+    if (inner == null) return undefined
+    // Only an alias of a reference can be its type parameter. The shape of any other type is not asked for here:
+    // that would analyse a chain of types that refer to one another in unions one inside the other.
+    const { decl } = target
+    const body =
+      decl != null && Node.isTypeAliasDeclaration(decl) ? unparenthesize(decl.getTypeNodeOrThrow()) : undefined
+    if (decl != null && !Node.isTypeReference(body) && !Node.isIndexedAccessTypeNode(body)) return undefined
+    return this.typeParamIn(target.local().shape, seen) != null ? inner : undefined
   }
 
   private struct(node: Node, members: Array<TypeElementTypes>, ctx: Context): Shape {

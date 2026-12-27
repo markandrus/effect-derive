@@ -1,12 +1,12 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
-import { cata, cataM, para } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { cata, cataM, hoist, para } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import type { Even, Odd } from '../../example/EvenOdd.ts'
 import type { Parity } from '../../example/Parity.ts'
-import type { ColumnExpr, Parsed, Select, Table } from '../../example/Phase.ts'
+import type { ColumnExpr, Parsed, Resolved, Select, Table } from '../../example/Phase.ts'
 import type { Sql } from '../../example/Sql.ts'
 import type { Expr, Stmt, Syntax } from '../../example/Syntax.ts'
 import { checkFamilyLaws } from '../laws.ts'
@@ -31,10 +31,18 @@ const {
   SyntaxInstances,
   anaParity,
   anaSyntax,
+  bimapSqlExprF,
+  bimapSqlSelectF,
+  bimapSqlTableF,
   cataEven,
   cataParity,
   cataSql,
   cataSyntax,
+  mapColumnExpr,
+  mapSelect,
+  mapSqlExprF,
+  mapSqlSelectF,
+  mapSqlTableF,
   mapSyntaxStmtF,
   reduceRightLazySyntaxExprF,
   reduceSyntaxExprF,
@@ -375,6 +383,88 @@ describe('Sql: a family that is indexed by a phase', () => {
       [expr, exprBack, table, tableBack].map(f => typeof f),
       Array(4).fill('function')
     )
+  })
+
+  // The example of "Changing the type parameter in the same pass" in docs/recursion-schemes.md.
+  const resolve = {
+    Column: (name: Array<string>) => ({ table: name.slice(0, -1).join('.'), column: name.at(-1) ?? '' }),
+    Function: (name: string) => ({ name, arity: 1 }),
+    Table: (name: Array<string>) => ({ database: name[0], table: name.slice(1).join('.') }),
+    Window: (name: string) => ({ name }),
+    Expr: () => ({ type: 'unknown' })
+  }
+
+  /** The databases that a resolved query reads. */
+  type Databases = { Expr: ReadonlyArray<string>; Table: ReadonlyArray<string>; Select: ReadonlyArray<string> }
+  const databases = {
+    Expr: (layer: SqlExprF<Resolved, Databases>): ReadonlyArray<string> =>
+      layer.typ === 'Ident' ? [] : layer.typ === 'Call' ? layer.args.flat() : layer.query,
+    Table: (layer: SqlTableF<Resolved, Databases>): ReadonlyArray<string> =>
+      layer.typ === 'TIdent' ? [layer.name.database] : layer.query,
+    Select: (layer: SqlSelectF<Resolved, Databases>): ReadonlyArray<string> => [
+      ...layer.exprs.flat(),
+      ...(layer.from ?? []),
+      ...(layer.where ?? [])
+    ]
+  }
+
+  test('bimap of the base functors: a fold that resolves the names of each layer first is the fold after map', () => {
+    const inOnePass = cataSql<Parsed, Databases>({
+      Expr: layer => databases.Expr(bimapSqlExprF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s })),
+      Table: layer => databases.Table(bimapSqlTableF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s })),
+      Select: layer =>
+        databases.Select(bimapSqlSelectF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s }))
+    })
+    const after = cataSql<Resolved, Databases>(databases)
+    assert.deepStrictEqual(inOnePass.Select(query), after.Select(mapSelect(query, resolve)))
+    assert.deepStrictEqual(inOnePass.Select(query), ['db', 'db'])
+  })
+
+  test('bimap of a base functor is its map after the map over the phase alone, and keeps a layer with identities', () => {
+    const length = { Expr: (n: number) => `${n}`, Table: (n: number) => `${n}`, Select: (n: number) => `${n}` }
+    const same = { Column: <A>(a: A): A => a, Function: <A>(a: A): A => a, Table: <A>(a: A): A => a }
+    const identity = { ...same, Window: <A>(a: A): A => a, Expr: <A>(a: A): A => a }
+    type Depths = { Expr: number; Table: number; Select: number }
+    cataSql<Parsed, Depths>({
+      Expr: layer => {
+        assert.deepStrictEqual(
+          bimapSqlExprF(layer, resolve, length),
+          mapSqlExprF(bimapSqlExprF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s }), length)
+        )
+        assert.deepStrictEqual(bimapSqlExprF(layer, identity, length), mapSqlExprF(layer, length))
+        assert.deepStrictEqual(bimapSqlExprF(layer, identity, { Expr: e => e, Table: t => t, Select: s => s }), layer)
+        return 1
+      },
+      Table: layer => {
+        assert.deepStrictEqual(bimapSqlTableF(layer, identity, length), mapSqlTableF(layer, length))
+        assert.deepStrictEqual(bimapSqlTableF(layer, identity, { Expr: e => e, Table: t => t, Select: s => s }), layer)
+        return 1
+      },
+      Select: layer => {
+        assert.deepStrictEqual(bimapSqlSelectF(layer, identity, length), mapSqlSelectF(layer, length))
+        assert.deepStrictEqual(bimapSqlSelectF(layer, identity, { Expr: e => e, Table: t => t, Select: s => s }), layer)
+        return 1
+      }
+    }).Select(query)
+  })
+
+  test('hoist rebuilds every sort a layer at a time: with bimap of the base functors it is map', () => {
+    const resolved = hoist(
+      SqlInstances.Recursive<Parsed>(),
+      SqlInstances.Corecursive<Resolved>()
+    )({
+      Expr: layer => bimapSqlExprF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s }),
+      Table: layer => bimapSqlTableF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s }),
+      Select: layer => bimapSqlSelectF(layer, resolve, { Expr: e => e, Table: t => t, Select: s => s })
+    })
+    assert.deepStrictEqual(resolved.Select(query), mapSelect(query, resolve))
+    assert.deepStrictEqual(resolved.Expr(column), mapColumnExpr(column, resolve))
+
+    const same = hoist(
+      SqlInstances.Recursive<Parsed>(),
+      SqlInstances.Corecursive<Parsed>()
+    )({ Expr: layer => layer, Table: layer => layer, Select: layer => layer })
+    assert.deepStrictEqual(same.Select(query), query)
   })
 
   test('laws, at every sort', () => {

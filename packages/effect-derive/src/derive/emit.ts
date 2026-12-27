@@ -106,6 +106,14 @@ const builtins: Record<string, Builtin> = {
   Option: { module: 'instances/Option' }
 }
 
+/** What a directive asks of {@link Emitter.baseFunctor}. */
+export interface Wants {
+  recursive: boolean
+  corecursive: boolean
+  /** The type parameters that the `map` exported under a type's own name is over, when a directive of its asks for one. */
+  mapped: (decl: Decl) => ReadonlyArray<number> | undefined
+}
+
 /** A TypeLambda that has been declared. */
 interface Lambda {
   /** Its name, applied to its own type parameters when it has any: `ExprTypeLambda<P, Q>`. */
@@ -193,8 +201,14 @@ export class Emitter {
   private readonly flat = new Map<InterfaceDeclaration, TypeAliasDeclaration>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
   private objects = new Map<string, { owner: Decl; members: Array<string> }>()
+  /** Functions that have a name and are not written yet; see {@link ensureFunction}. */
+  private readonly pending: Array<{ name: string; method: Method; d: Derivation }> = []
+  /** While a function is being written, the functions it has asked for, in that order. */
+  private asked: Array<string> | undefined
   /** What is known so far of where each type parameter occurs in each type that has been asked about. */
   private readonly variances = new Map<Derivation, Array<Variance>>()
+  /** The fixed point of {@link varianceOf} is being worked out. */
+  private settling = false
   private readonly lambdas = new Map<string, Lambda>()
   /** The derivation over two parameters that each `bimap` and `dimap` of the file is of, by the function's name. */
   private readonly pairs = new Map<string, Derivation>()
@@ -436,14 +450,22 @@ export class Emitter {
         d,
         d.names.map(() => 0)
       )
-      for (let changed = true; changed; ) {
-        changed = false
-        for (const [other, known] of this.variances) {
-          const vs = other.names.map((_, index) => this.variance(other.shape, index))
-          if (vs.join() === known.join()) continue
-          this.variances.set(other, vs)
-          changed = true
+      // One that is first asked about while the loop runs is looked at by that loop, which is over all of them: a
+      // loop of its own, inside, would go as deep as the types refer to one another.
+      if (this.settling) return this.variances.get(d)!
+      this.settling = true
+      try {
+        for (let changed = true; changed; ) {
+          changed = false
+          for (const [other, known] of this.variances) {
+            const vs = other.names.map((_, index) => this.variance(other.shape, index))
+            if (vs.join() === known.join()) continue
+            this.variances.set(other, vs)
+            changed = true
+          }
         }
+      } finally {
+        this.settling = false
       }
     }
     return this.variances.get(d)!
@@ -510,6 +532,10 @@ export class Emitter {
    * Generate one function of `d`, unless it exists already, and return its name. It is exported when it is one that
    * a directive asks for, and otherwise a helper of the file. For a type of another file of the run that derives it
    * as well, it is imported from that file's output.
+   *
+   * A function that is asked for while another is being written only gets its name then, and is written when that
+   * one is done ({@link write}): written inside it, a chain of types that refer to one another would be as many
+   * calls deep as it is long, and a few hundred overflow the stack.
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
     const cls = method === 'bimap' ? 'Bicovariant' : method === 'dimap' ? 'Profunctor' : classOf[method]
@@ -521,56 +547,14 @@ export class Emitter {
     }
 
     const name = this.functionName(method, d)
+    this.asked?.push(name)
     if (!this.functions.has(name)) {
       // Its place is settled when it is written, after the functions that it calls.
       this.functions.set(name, { at: -1, d })
       this.out.declare(name, 'value', false)
       this.importDecl(d.decl)
-      const constraints = d.typeParams.flatMap(typeParam => typeParam.getConstraint() ?? [])
-      const taken = [
-        ...d.params,
-        ...constraints.flatMap(node => node.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
-      ]
-      let locals = 0
-      const printer = new Printer({
-        name,
-        d,
-        declared: this.declared(d.typeParams).join(', '),
-        typeParam: base => {
-          const picked = fresh(base, taken)
-          taken.push(picked)
-          return picked
-        },
-        local: base => `${base}${++locals}`,
-        reserve: (base, inUse) => this.out.reserve(base, inUse),
-        inText: node => this.inText(node),
-        outText: (node, replacements) => {
-          this.importNamesIn(node)
-          return rewrite(node, n => replacements[d.over.findIndex(typeParam => isReferenceTo(n, typeParam))])
-        },
-        nameable: node => {
-          try {
-            this.importNamesIn(node, new Out())
-            return true
-          } catch (error) {
-            if (error instanceof DeriveError) return false
-            throw error
-          }
-        },
-        resolve: (cls, target, node) => this.resolve(cls, target, node),
-        tagged: target => this.options.instanceTags.some(tag => tag.typeName === target.typeName),
-        variance: (shape, index) => this.variance(shape, index),
-        varianceOf: other => this.varianceOf(other),
-        through: target => this.through(target),
-        ensure: (method, other) => this.ensureFunction(method, other),
-        import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
-        importEnum: decl => this.importEnum(decl),
-        runtime: module => this.runtime(module)
-      })
-      // Writing it generates the functions it calls, which go before it.
-      const text = printer.emit(method)
-      this.functions.set(name, { at: this.out.chunks.length, d })
-      this.out.chunks.push(text)
+      this.pending.push({ name, method, d })
+      if (this.asked == null) this.write(name)
     }
 
     const { at } = this.functions.get(name)!
@@ -579,6 +563,85 @@ export class Emitter {
       this.out.chunks[at] = `export ${this.out.chunks[at]}`
     }
     return name
+  }
+
+  /**
+   * Write the function `root` and every function that it leads to, one at a time, and then put them in the file:
+   * each after the functions that it calls, in the order in which it calls them.
+   */
+  private write(root: string): void {
+    const written = new Map<string, { text: string; calls: ReadonlyArray<string> }>()
+    try {
+      for (let next = this.pending.pop(); next != null; next = this.pending.pop()) {
+        this.asked = []
+        written.set(next.name, { text: this.printer(next.name, next.d).emit(next.method), calls: this.asked })
+      }
+    } finally {
+      this.asked = undefined
+      this.pending.length = 0
+    }
+
+    const path = [{ name: root, next: 0 }]
+    const seen = new Set([root])
+    while (path.length > 0) {
+      const top = path[path.length - 1]
+      const { text, calls } = written.get(top.name)!
+      const callee = calls[top.next++]
+      if (callee == null) {
+        path.pop()
+        this.functions.set(top.name, { at: this.out.chunks.length, d: this.functions.get(top.name)!.d })
+        this.out.chunks.push(text)
+      } else if (written.has(callee) && !seen.has(callee)) {
+        seen.add(callee)
+        path.push({ name: callee, next: 0 })
+      }
+    }
+  }
+
+  /** A printer for the function `name` of `d`. Its type parameters are given names that are not `inUse`. */
+  private printer(name: string, d: Derivation, inUse: ReadonlyArray<string> = []): Printer {
+    const constraints = d.typeParams.flatMap(typeParam => typeParam.getConstraint() ?? [])
+    const taken = [
+      ...d.params,
+      ...inUse,
+      ...constraints.flatMap(node => node.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
+    ]
+    let locals = 0
+    return new Printer({
+      name,
+      d,
+      declared: this.declared(d.typeParams).join(', '),
+      typeParam: base => {
+        const picked = fresh(base, taken)
+        taken.push(picked)
+        return picked
+      },
+      local: base => `${base}${++locals}`,
+      reserve: (base, inUse) => this.out.reserve(base, inUse),
+      inText: node => this.inText(node),
+      outText: (node, replacements) => {
+        this.importNamesIn(node)
+        return rewrite(node, n => replacements[d.over.findIndex(typeParam => isReferenceTo(n, typeParam))])
+      },
+      nameable: node => {
+        try {
+          this.importNamesIn(node, new Out())
+          return true
+        } catch (error) {
+          if (error instanceof DeriveError) return false
+          throw error
+        }
+      },
+      resolve: (cls, target, node) => this.resolve(cls, target, node),
+      tagged: target => this.options.instanceTags.some(tag => tag.typeName === target.typeName),
+      variance: (shape, index) => this.variance(shape, index),
+      varianceOf: other => this.varianceOf(other),
+      through: target => this.through(target),
+      ensure: (method, other) => this.ensureFunction(method, other),
+      import: (module, imported, typeOnly = false) => this.out.addNamed(module, imported, imported, typeOnly),
+      importEnum: decl => this.importEnum(decl),
+      runtime: module => this.runtime(module)
+    })
   }
 
   private importEnum(decl: EnumDeclaration): void {
@@ -727,18 +790,23 @@ export class Emitter {
     this.done.add(`${cls}Instance:${stem}`)
 
     const d = this.analyzer.derivation(decl, [first, second])
-    const profunctor = cls === 'Profunctor'
-    let fn: string
     try {
-      fn = this.ensureFunction(profunctor ? 'dimap' : 'bimap', d, true)
+      this.pair(cls, d, stem)
     } catch (error) {
       if (!(error instanceof Mismatch)) throw error
       throw new DeriveError(
-        `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${profunctor ? 'Contravariant' : 'Covariant'} over ${d.names[0]} and Covariant over ${d.names[1]}`,
+        `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${cls === 'Profunctor' ? 'Contravariant' : 'Covariant'} over ${d.names[0]} and Covariant over ${d.names[1]}`,
         error.at
       )
     }
+  }
 
+  /** The function and the instance of {@link instanceOfTwo}, for a derivation over two type parameters. */
+  private pair(cls: 'Bicovariant' | 'Profunctor', d: Derivation, stem: string): void {
+    const { decl } = d
+    const [first, second] = d.indices
+    const profunctor = cls === 'Profunctor'
+    const fn = this.ensureFunction(profunctor ? 'dimap' : 'bimap', d, true)
     const single = this.slots(d, new Map([[second, 'Target']]))
     const slots = this.slots(
       d,
@@ -754,6 +822,44 @@ export class Emitter {
         : this.lambda(`${stem}${cls}TypeLambda`, d, slots)
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'make', `make${cls}`)
     this.member(`${stem}Instances`, decl, this.instance(cls, lambda, fn))
+  }
+
+  /**
+   * `bimap` for a base functor, as Haskell's has it: over what the `map` of the type itself is over, the type
+   * parameters at `over`, and over the children, at `children`, in one layer. It takes what each of those two
+   * functions takes. Two type parameters make it the `bimap` of Bicovariant, with the instance. A record for
+   * either, of several type parameters, of the extension fields of a phase or of the sorts of a family, is nothing
+   * that one walk over the shape is written for, so the function is then the one `map` after the other. Nothing is
+   * generated for a base functor that is not Covariant in what `over` names.
+   */
+  private bimapOf(alias: Decl, over: ReadonlyArray<number>, children: number, stem: string): void {
+    const first = this.analyzer.derivation(alias, over)
+    const second = this.analyzer.derivation(alias, [children])
+    const single = (d: Derivation): boolean => d.names.length === 1 && d.keys == null
+    this.whenSupported(
+      trial => {
+        if (single(first) && single(second)) {
+          trial.pair('Bicovariant', this.analyzer.derivation(alias, [over[0], children]), stem)
+          return
+        }
+        const name = `bimap${second.name}`
+        const mapFirst = trial.ensureFunction('map', first)
+        const mapSecond = trial.ensureFunction('map', second, true)
+        const f = trial.printer(name, first).mapSignature()
+        const g = trial.printer(name, second, f.outs).mapSignature()
+        const { typeName, params } = second
+        const replaced = (args: ReadonlyArray<string>, d: Derivation, outs: ReadonlyArray<string>): Array<string> =>
+          args.map((arg, i) => outs[d.indices.indexOf(i)] ?? arg)
+        const middle = replaced(params, first, f.outs)
+        const declared = [...trial.declared(second.typeParams), ...f.declared, ...g.declared]
+        trial.out.declare(name, 'value')
+        trial.out.chunks.push(
+          `export function ${name}<${declared.join(', ')}>(self: ${typeName}<${params.join(', ')}>, f: ${f.f}, g: ${g.f}): ${typeName}<${replaced(middle, second, g.outs).join(', ')}> {\n` +
+            `  return ${mapSecond}<${[...middle, ...g.outs].join(', ')}>(${mapFirst}<${[...params, ...f.outs].join(', ')}>(self, f), g)\n}`
+        )
+      },
+      error => error instanceof Mismatch
+    )
   }
 
   /**
@@ -953,23 +1059,27 @@ export class Emitter {
 
   /**
    * Generate what `run` asks of a scratch emitter, and keep it unless the shape does not allow it: a function-typed
-   * field rules Foldable and Traversable out, and that is not an error. Returns whether it was kept.
+   * field rules Foldable and Traversable out, and that is not an error, and neither is what `also` accepts. Returns
+   * whether it was kept.
    */
-  private whenSupported(run: (trial: Emitter) => void): boolean {
+  private whenSupported(run: (trial: Emitter) => void, also: (error: unknown) => boolean = () => false): boolean {
     const trial = new Emitter(this.analyzer, this.options)
     trial.virtual = this.virtual
     for (const id of this.done) trial.done.add(id)
     for (const [id, lambda] of this.lambdas) trial.lambdas.set(id, lambda)
+    for (const [fn, owner] of this.pairs) trial.pairs.set(fn, owner)
     for (const [fn, { d: of }] of this.functions) trial.functions.set(fn, { at: -1, d: of })
     try {
       run(trial)
     } catch (error) {
-      if (error instanceof Unsupported) return false
+      if (error instanceof Unsupported || also(error)) return false
       throw error
     }
     const offset = this.out.chunks.length
     this.out.merge(trial.out)
     for (const id of trial.done) this.done.add(id)
+    for (const [id, lambda] of trial.lambdas) this.lambdas.set(id, lambda)
+    for (const [fn, owner] of trial.pairs) this.pairs.set(fn, owner)
     for (const [fn, { at, d: of }] of trial.functions) {
       if (!this.functions.has(fn)) this.functions.set(fn, { at: at + offset, d: of })
     }
@@ -1000,7 +1110,7 @@ export class Emitter {
    * type parameter. Covariant is always derived for it; Foldable and Traversable whenever its shape allows. A record
    * with a `// @family` directive gets the base functors of its family instead ({@link family}).
    */
-  baseFunctor(decl: Decl, project: Project, wants: { recursive: boolean; corecursive: boolean }): void {
+  baseFunctor(decl: Decl, project: Project, wants: Wants): void {
     const sorts = this.sortsOf(decl)
     if (sorts != null) {
       this.family(decl, sorts, project, wants)
@@ -1038,6 +1148,8 @@ export class Emitter {
     }
     const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) this.whenSupported(trial => trial.instanceOf(cls, d, name))
+    const over = wants.mapped(decl)
+    if (over != null) this.bimapOf(d.decl, over, params.length, name)
 
     if (!wants.recursive && !wants.corecursive) return
 
@@ -1172,12 +1284,7 @@ export class Emitter {
    * for each sort. The record of base functors is the functor of the family, and has the instances that the schemes
    * for families in the runtime take.
    */
-  private family(
-    decl: Decl,
-    sorts: ReadonlyArray<{ key: string; decl: Decl }>,
-    project: Project,
-    wants: { recursive: boolean; corecursive: boolean }
-  ): void {
+  private family(decl: Decl, sorts: ReadonlyArray<{ key: string; decl: Decl }>, project: Project, wants: Wants): void {
     const typeName = decl.getName()
     const name = `${typeName}F`
     if (this.done.has(`BaseFunctor:${name}`)) return
@@ -1257,6 +1364,12 @@ export class Emitter {
     if (traversed.every(kept => kept)) {
       const traverses = functors.map(d => this.ensureFunction('traverse', d, true))
       this.member(`${name}Instances`, decl, this.familyInstance('Traversable', lambda, record, sorts, traverses))
+    }
+    // What the `map` of a sort is over is in its base functor under the same name. The sorts have to agree on it:
+    // the base functors of a family are mapped together.
+    const [over, ...others] = sorts.map(sort => wants.mapped(sort.decl))
+    if (over != null && others.every(other => other?.join() === over.join())) {
+      for (const d of functors) this.bimapOf(d.decl, over, params.length, name)
     }
 
     if (!wants.recursive && !wants.corecursive) return

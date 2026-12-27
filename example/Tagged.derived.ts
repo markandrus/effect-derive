@@ -4,6 +4,7 @@ import type { HasKey, Keyed, Tagged } from "./Tagged.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -86,6 +87,14 @@ export function traverseTaggedF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapTaggedF<T extends string, A, X, C, D>(
+  self: TaggedF<T, A, X>,
+  f: (a: A) => C,
+  g: (b: X) => D
+): TaggedF<T, C, D> {
+  return { ...self, value: f(self.value), children: self.children.map<D>(a => g(a)) }
+}
+
 export function cataTagged<T extends string, A, B>(self: Tagged<T, A>, alg: (layer: TaggedF<T, A, B>) => B): B {
   return alg(mapTaggedF<T, A, Tagged<T, A>, B>(self, child => cataTagged<T, A, B>(child, alg)))
 }
@@ -133,7 +142,8 @@ export function traverseKeyed<F extends TypeLambda>(F: Applicative<F>) {
 export const TaggedFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<TaggedFTypeLambda>(mapTaggedF),
   Foldable: /*#__PURE__*/ makeFoldable<TaggedFTypeLambda>(reduceTaggedF, reduceRightLazyTaggedF),
-  Traversable: /*#__PURE__*/ makeTraversable<TaggedFTypeLambda>(traverseTaggedF)
+  Traversable: /*#__PURE__*/ makeTraversable<TaggedFTypeLambda>(traverseTaggedF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<TaggedFTypeLambda>(bimapTaggedF)
 }
 
 export const KeyedInstances = {

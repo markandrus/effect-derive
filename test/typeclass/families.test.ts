@@ -12,6 +12,7 @@ import {
   cata,
   cataM,
   histo,
+  hoist,
   hylo,
   hyloM,
   para,
@@ -100,6 +101,24 @@ describe('cata of a family', () => {
         )
       )
     ))
+})
+
+describe('hoist of a family', () => {
+  const sample = tree(1, tree(2), tree(3, tree(4)))
+
+  test('with the identity at every sort, is the identity', () => {
+    const same = hoist(RoseRecursive, RoseCorecursive)({ Tree: layer => layer, Forest: layer => layer })
+    assert.deepStrictEqual(same.Tree(sample), sample)
+    assert.deepStrictEqual(same.Forest(sample.children), sample.children)
+  })
+
+  test('a transformation for each sort, whatever the children are', () => {
+    const doubled = hoist(
+      RoseRecursive,
+      RoseCorecursive
+    )({ Tree: layer => ({ ...layer, label: layer.label * 2 }), Forest: layer => layer })
+    assert.deepStrictEqual(doubled.Tree(sample), tree(2, tree(4), tree(6, tree(8))))
+  })
 })
 
 describe('ana and hylo of a family', () => {
@@ -433,6 +452,18 @@ describe('a family with one sort', () => {
         assert.deepStrictEqual(
           cataM(ListsRecursive, ListsFTraversable, OptionMonad)<N, never, never, never>({ List: small }).List(list),
           Recursive.cataM(ListRecursive<number>(), ListFTraversable, OptionMonad)(small)(list)
+        )
+      })
+    ))
+
+  test('hoist', () =>
+    fc.assert(
+      fc.property(lists, list => {
+        const twice = <A>(layer: ListF<number, A>): ListF<number, A> =>
+          layer.type === 'Nil' ? layer : { ...layer, head: layer.head * 2 }
+        assert.deepStrictEqual(
+          hoist(ListsRecursive, ListsCorecursive)({ List: twice }).List(list),
+          Recursive.hoist(ListRecursive<number>(), ListCorecursive<number>())(twice)(list)
         )
       })
     ))

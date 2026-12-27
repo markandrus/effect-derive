@@ -3,6 +3,7 @@
 import type { Fetched, Input, Pages, Remote } from "./Xor.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -197,6 +198,15 @@ export function traversePagesF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapPagesF<A, X, C, D>(self: PagesF<A, X>, f: (a: A) => C, g: (b: X) => D): PagesF<C, D> {
+  switch (self.rows) {
+    case undefined:
+      return self
+    default:
+      return { ...self, rows: self.rows.map<C>(a => f(a)), rest: g(self.rest) }
+  }
+}
+
 export function cataPages<A, B>(self: Pages<A>, alg: (layer: PagesF<A, B>) => B): B {
   return alg(mapPagesF<A, Pages<A>, B>(self, child => cataPages<A, B>(child, alg)))
 }
@@ -278,7 +288,8 @@ export const RemoteInstances = {
 export const PagesFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<PagesFTypeLambda>(mapPagesF),
   Foldable: /*#__PURE__*/ makeFoldable<PagesFTypeLambda>(reducePagesF, reduceRightLazyPagesF),
-  Traversable: /*#__PURE__*/ makeTraversable<PagesFTypeLambda>(traversePagesF)
+  Traversable: /*#__PURE__*/ makeTraversable<PagesFTypeLambda>(traversePagesF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<PagesFTypeLambda>(bimapPagesF)
 }
 
 export const InputInstances = {

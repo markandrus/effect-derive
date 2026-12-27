@@ -5,7 +5,7 @@ import * as Free from '@markandrus/effect-derive-runtime/data/Free'
 import { ReadonlyArrayFoldable } from '@markandrus/effect-derive-runtime/instances/Array'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { combineMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata, hoist, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as fc from 'fast-check'
 import { checkRecursionLaws } from '../laws.ts'
 import {
@@ -68,6 +68,38 @@ describe('hylo', () => {
         )
       })
     )
+  })
+})
+
+describe('hoist', () => {
+  const node = (left: Tree<number>, value: number, right: Tree<number>): Tree<number> => ({
+    type: 'Node',
+    left,
+    value,
+    right
+  })
+  const leaf: Tree<number> = { type: 'Leaf' }
+  const tree = node(node(leaf, 1, leaf), 2, node(node(leaf, 3, leaf), 4, leaf))
+
+  test('with the identity, is the identity', () => {
+    assert.deepStrictEqual(hoist(TreeRecursive<number>(), TreeCorecursive<number>())(layer => layer)(tree), tree)
+  })
+
+  test('mirror: each layer with its children the other way around', () => {
+    const mirror = hoist(
+      TreeRecursive<number>(),
+      TreeCorecursive<number>()
+    )(layer => (layer.type === 'Leaf' ? layer : { ...layer, left: layer.right, right: layer.left }))
+    assert.deepStrictEqual(mirror(tree), node(node(leaf, 4, node(leaf, 3, leaf)), 2, node(leaf, 1, leaf)))
+    assert.deepStrictEqual(mirror(mirror(tree)), tree)
+  })
+
+  test('to a type with another base functor: the right spine of a tree as a list', () => {
+    const spine = hoist(
+      TreeRecursive<number>(),
+      ListCorecursive<number>()
+    )(layer => (layer.type === 'Leaf' ? { type: 'Nil' } : { type: 'Cons', head: layer.value, tail: layer.right }))
+    assert.deepStrictEqual(spine(tree), fromArray([2, 4]))
   })
 })
 

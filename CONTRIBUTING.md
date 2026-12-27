@@ -307,6 +307,19 @@ when the shape does not allow them. Errors raised in the scratch file are
 reported at the field of the user's declaration that they are about, and in
 its terms (`origins` in `analyze.ts`).
 
+`Emitter.bimapOf` adds the `bimap` of a base functor, as Haskell's
+recursion-schemes has it, when the type has a `map` under its own name
+(`mapped` in `derive.ts`); for a family, when every sort has one over the
+same type parameters. It is over what that `map` is over and over the
+children. With one type parameter each, that is the derivation over two
+which Bicovariant has, and its instance. With a record for either (several
+type parameters, a phase, the sorts of a family) there is no derivation
+over both, so the function calls the `map` over the first, a private helper
+named `mapExprFOverP`, and then the `map` of the base functor
+(`Printer.mapSignature` gives the type parameters and the argument of
+each). It is tried in a scratch emitter, and left out when the base functor
+is not Covariant in the first.
+
 ## Families of types
 
 A record with a `// @family` directive is a family, and only the directive
@@ -377,7 +390,12 @@ it is not over the last type parameter alone, the parameters it is over
 (`mapArmOverCF`). A
 function is exported when a directive asks for its class, and is a private
 helper otherwise; `Emitter.ensureFunction` turns a helper into an export
-when the directive comes later in the file. Constants inside a function,
+when the directive comes later in the file. A function that another one
+calls is given its name while that one is written, and is written after it
+(`Emitter.write`), not inside it: a chain of a few hundred types that refer
+to one another would otherwise overflow the stack. The file still has each
+function after the ones it calls. `Emitter.varianceOf` and
+`Analyzer.typeParamIn` stay shallow for the same reason. Constants inside a function,
 such as `traverseReadonlyArray`, are reserved through `Out.reserve`, so that
 they do not shadow a function of the file.
 
@@ -485,8 +503,10 @@ from the syntax:
   agreement of `map`, `reduce`, `reduceRightLazy` and `traverse` on one sample;
   `checkLawsOn`, the same as a fast-check property over generated samples and
   functions; identity and composition for `contramap`, `imap`, `bimap` and
-  `dimap`; `checkRecursionLaws`, for `cata`, `ana` and `hylo`; and
-  `checkFamilyLaws`, the same at every sort of a family.
+  `dimap`; `checkRecursionLaws`, for `cata`, `ana` and `hylo`;
+  `checkBaseFunctorLaws`, for the `bimap` of a base functor, the fold after
+  a `map` as one fold, and `hoist`; and `checkFamilyLaws`, the laws of
+  `checkRecursionLaws` at every sort of a family.
 - `test/example/laws.test.ts` and `types.test.ts`: `checkLaws` on hand-picked
   values of every example type, and assertions about specific results.
 - `test/example/positions.test.ts`: the same for types that have themselves

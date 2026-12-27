@@ -143,6 +143,14 @@ function resolveTags(decl: Decl): Array<Resolved> {
   })
 }
 
+/**
+ * The type parameters that the `map` exported under a type's own name is over: `mapExpr` of Expr, and not that of a
+ * derivation named with "as". The `bimap` of its base functor is over the same.
+ */
+function mapped(decl: Decl): ReadonlyArray<number> | undefined {
+  return resolveTags(decl).find(({ tag, stem }) => stem === decl.getName() && tag.classes.includes('Covariant'))?.over
+}
+
 const classes: ReadonlyArray<Class> = Object.values(classOf)
 
 const defaultOut = '{dir}/{name}.derived.ts'
@@ -265,7 +273,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
             if (tag.classes.some(cls => baseClasses.includes(cls))) {
               emitter.baseFunctor(decl, project, {
                 recursive: tag.classes.includes('Recursive'),
-                corecursive: tag.classes.includes('Corecursive')
+                corecursive: tag.classes.includes('Corecursive'),
+                mapped
               })
             }
           }

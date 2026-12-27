@@ -40,7 +40,7 @@ describe('examples', () => {
 
   test('the instances are marked as pure, so that a bundler can drop the unused ones', () => {
     const list = fs.readFileSync(path.join(dir, 'List.derived.ts'), 'utf8')
-    assert.strictEqual(list.match(/: \/\*#__PURE__\*\/ make\w+</g)?.length, 6)
+    assert.strictEqual(list.match(/: \/\*#__PURE__\*\/ make\w+</g)?.length, 7)
   })
 
   test('example/Field.ts derives only because of its @allow-unlawful directive', () => {

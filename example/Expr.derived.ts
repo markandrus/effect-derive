@@ -3,6 +3,7 @@
 import type { Expr } from "./Expr.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -183,6 +184,21 @@ export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D> {
+  switch (self.type) {
+    case "Lit":
+      return { ...self, ann: f(self.ann) }
+    case "Var":
+      return { ...self, ann: f(self.ann) }
+    case "Neg":
+      return { ...self, ann: f(self.ann), arg: g(self.arg) }
+    case "Add":
+      return { ...self, ann: f(self.ann), args: self.args.map<D>(a => g(a)) }
+    case "Let":
+      return { ...self, ann: f(self.ann), value: g(self.value), body: g(self.body) }
+  }
+}
+
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
   return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
@@ -194,7 +210,8 @@ export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Exp
 export const ExprFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<ExprFTypeLambda>(mapExprF),
   Foldable: /*#__PURE__*/ makeFoldable<ExprFTypeLambda>(reduceExprF, reduceRightLazyExprF),
-  Traversable: /*#__PURE__*/ makeTraversable<ExprFTypeLambda>(traverseExprF)
+  Traversable: /*#__PURE__*/ makeTraversable<ExprFTypeLambda>(traverseExprF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<ExprFTypeLambda>(bimapExprF)
 }
 
 export const ExprInstances = {

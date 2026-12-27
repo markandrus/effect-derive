@@ -3,6 +3,7 @@
 import type { RoseTree } from "./RoseTree.ts"
 import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -81,6 +82,10 @@ export function traverseRoseTreeF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function bimapRoseTreeF<A, X, C, D>(self: RoseTreeF<A, X>, f: (a: A) => C, g: (b: X) => D): RoseTreeF<C, D> {
+  return { ...self, rootLabel: f(self.rootLabel), subForest: self.subForest.map<D>(a => g(a)) }
+}
+
 export function cataRoseTree<A, B>(self: RoseTree<A>, alg: (layer: RoseTreeF<A, B>) => B): B {
   return alg(mapRoseTreeF<A, RoseTree<A>, B>(self, child => cataRoseTree<A, B>(child, alg)))
 }
@@ -92,7 +97,8 @@ export function anaRoseTree<A, S>(seed: S, coalg: (seed: S) => RoseTreeF<A, S>):
 export const RoseTreeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<RoseTreeFTypeLambda>(mapRoseTreeF),
   Foldable: /*#__PURE__*/ makeFoldable<RoseTreeFTypeLambda>(reduceRoseTreeF, reduceRightLazyRoseTreeF),
-  Traversable: /*#__PURE__*/ makeTraversable<RoseTreeFTypeLambda>(traverseRoseTreeF)
+  Traversable: /*#__PURE__*/ makeTraversable<RoseTreeFTypeLambda>(traverseRoseTreeF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<RoseTreeFTypeLambda>(bimapRoseTreeF)
 }
 
 export const RoseTreeInstances = {

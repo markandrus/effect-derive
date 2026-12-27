@@ -2,6 +2,7 @@
 
 import type { Even, Odd } from "./EvenOdd.ts"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { make as makeBicovariant } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { make as makeCovariant } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { make as makeFoldable } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -147,6 +148,19 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+function bimapEvenF_Odd<A, X, C, D>(self: EvenF_Odd<A, X>, f: (a: A) => C, g: (b: X) => D): EvenF_Odd<C, D> {
+  return { ...self, head: f(self.head), tail: g(self.tail) }
+}
+
+export function bimapEvenF<A, X, C, D>(self: EvenF<A, X>, f: (a: A) => C, g: (b: X) => D): EvenF<C, D> {
+  switch (self.type) {
+    case "Zero":
+      return self
+    case "SuccEven":
+      return { ...self, head: f(self.head), tail: bimapEvenF_Odd<A, X, C, D>(self.tail, f, g) }
+  }
+}
+
 export function cataEven<A, B>(self: Even<A>, alg: (layer: EvenF<A, B>) => B): B {
   return alg(mapEvenF<A, Even<A>, B>(self, child => cataEven<A, B>(child, alg)))
 }
@@ -162,7 +176,8 @@ export interface OddTypeLambda extends TypeLambda {
 export const EvenFInstances = {
   Covariant: /*#__PURE__*/ makeCovariant<EvenFTypeLambda>(mapEvenF),
   Foldable: /*#__PURE__*/ makeFoldable<EvenFTypeLambda>(reduceEvenF, reduceRightLazyEvenF),
-  Traversable: /*#__PURE__*/ makeTraversable<EvenFTypeLambda>(traverseEvenF)
+  Traversable: /*#__PURE__*/ makeTraversable<EvenFTypeLambda>(traverseEvenF),
+  Bicovariant: /*#__PURE__*/ makeBicovariant<EvenFTypeLambda>(bimapEvenF)
 }
 
 export const OddInstances = {
