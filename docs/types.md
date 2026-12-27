@@ -1,0 +1,323 @@
+Types
+=====
+
+Which type declarations the tool can derive for, which it rejects and with
+what message, and how the derived code treats JavaScript values at runtime.
+For what each class generates, see [classes.md](classes.md).
+
+What it understands
+-------------------
+
+The type parameter that a derivation is about is called the hole. Given the
+hole, each field may be:
+
+| Field                                   | Example                                   |
+|:--------------------------------------- |:----------------------------------------- |
+| the hole, or anything without it        | `A`, `string`                             |
+| a nested object                         | `{ deep: { deeper: A } }`                 |
+| a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`          |
+| nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
+| a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
+| a union without a tag                   | `string \| A[] \| { value: A }`           |
+| an intersection of object types         | `Meta & { value: A }`                     |
+| an array                                | `A[]`, `ReadonlyArray<A>`                 |
+| a record                                | `Record<string, A>`, `{ [key: string]: A }` |
+| a Map, over its values                  | `Map<string, A>`, `ReadonlyMap<K, A>`     |
+| a Set (Foldable only)                   | `Set<A>`, `ReadonlySet<A>`                |
+| a Promise (Covariant only)              | `Promise<A>`                              |
+| Effect's Option                         | `Option<A>`                               |
+| another of your generic types           | `Tree<NonEmptyList<A>>`                   |
+| a function without parameters           | `() => Stream<A>`                         |
+| a function (not Foldable or Traversable) | `(r: R) => A`, `(a: A) => boolean`       |
+| the hole itself in a union, with [`@allow-unlawful`](#allow-unlawful) | `A \| null`, `value?: A` |
+
+These compose freely. The declaration itself may be:
+
+- a type alias or an interface, recursive, mutually recursive, or recursive
+  at a different type argument (`PerfectTree<[A, A]>`);
+- an interface with an `extends` clause. The inherited members are included,
+  at the type arguments it extends with (`interface Entity<A> extends
+  Versioned<number, A>`). What it extends has to be an interface, or an alias
+  of an object type, in your own sources;
+- generic in other type parameters, which may have constraints and defaults
+  (`Tagged<T extends string, A = unknown>`). Constraints are copied into the
+  generated signatures. The hole itself cannot have one: a functor maps to
+  any type.
+
+Anything else is an error that names the offending type and its location;
+the tool never skips a field it does not understand.
+[example/Complex.ts](../example/Complex.ts) has one of nearly everything, and
+the other files in [example](../example) are small types with their output
+next to them.
+
+### Unions
+
+A union of object types is switched on a property whose value tells its
+members apart: string, number and boolean literals, unions of them
+(`'nil' | 'none'`), and members of an enum. The tool prefers `_tag`, `type`,
+`kind`, `tag`, `case` and `__typename`. A line `// @discriminator id` above
+the union type chooses another property to switch on, when several would do.
+
+Without such a property, one that is `null` or `undefined` in every member
+but one will do:
+
+```ts
+// @derive Functor
+export type Result<A> = { error: null; data: A } | { error: string; data: null }
+```
+
+Any other union is told apart by what its members are at runtime: `null`,
+`undefined`, the primitives by `typeof`, arrays and tuples by
+`Array.isArray`. What is left must be one object type, or several that have
+a tag.
+
+```ts
+// @derive Functor
+export type Nested<A> = { leaf: A } | Nested<A>[] | null
+```
+
+### Functions
+
+A function without parameters is left uncalled by `map`, which returns a new
+function. `reduce` and `traverse` call it; `traverse` hands back a function
+that returns what it found.
+
+A function with parameters cannot be folded or traversed, and which of the
+other classes it allows depends on where the hole is: only in results, and
+the type is Covariant; only in parameters, Contravariant; in both, Invariant.
+[Contravariant and Invariant](classes.md#contravariant-and-invariant) has
+the table, the generated code, and how callbacks and fields of other types
+count.
+
+Where the hole is in a parameter, every parameter of that function needs a
+plain name and a type, and that one may not be optional.
+[example/Functions.ts](../example/Functions.ts) has one of each.
+
+### Intersections
+
+Every member of an intersection must be an object type, an interface or an
+alias of one. No property that mentions the hole may be in two members, and
+at most one member that mentions the hole may be a reference to another type
+(`Meta & Named<A> & { value: A }`); write the others out.
+
+### Map, Set and Promise
+
+A Map is mapped, folded and traversed over its values; keys and their order
+stay. A Set can only be folded. It merges equal elements, and a function
+that returns a new object each time gives equal elements unequal results, so
+mapping a Set with one function and then another can leave fewer elements
+than mapping it once with both; no `map` for it obeys the functor laws. Use
+an array where you need to map. A Promise can only be mapped, with `then`;
+its value is not there to fold.
+
+### A field of another of your types
+
+When a field refers to another of your generic types, the tool derives a
+private helper function for that type in the same output file. Nothing needs
+registering. When that type lives in another file of the same run and has
+its own `@derive` for the class and the type parameter needed, the tool
+imports what that file's output exports instead. For
+`type Entry<A> = { key: string; values: Pair<A>; fallback: Maybe<A> }`, with
+Pair a plain type next to it and Maybe derived in `src/Maybe.ts`:
+
+```ts
+function mapPair<A, B>(self: Pair<A>, f: (a: A) => B): Pair<B> {
+  return { ...self, first: f(self.first), second: f(self.second) }
+}
+
+export function mapEntry<A, B>(self: Entry<A>, f: (a: A) => B): Entry<B> {
+  return { ...self, values: mapPair(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
+}
+```
+
+The import happens only when `src/Maybe.ts` is among the files of the same
+run. Files may refer to each other in a cycle.
+
+For a type the tool cannot see inside, such as a class or a type from a
+package, see [`@instance`](classes.md#instance).
+
+@allow-unlawful
+---------------
+
+```ts
+// @derive Functor
+// @allow-unlawful
+export type Field<A> = { label: string; value: A | undefined; initial?: A; draft: A | string }
+```
+
+Without the directive, each of the last three fields is an error:
+
+```
+effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)
+    at src/Field.ts:4:10
+```
+
+At runtime nothing tells an `A` from the `undefined` or the string next to
+it. The `map` you get with the directive leaves `undefined` and strings as
+they are, and applies `f` to anything else:
+
+```ts
+value: (self.value === undefined ? undefined : f(self.value)),
+draft: (typeof self.draft === "string" ? (self.draft as B | string) : f(self.draft))
+```
+
+That breaks the composition law exactly when `f` returns one of the values
+that share the position:
+
+```ts
+const age: Field<number> = { label: 'age', value: 200, draft: 200 }
+const check = (n: number): number | undefined => (n < 150 ? n : undefined)
+const orZero = (n: number | undefined): number => n ?? 0
+
+mapField(mapField(age, check), orZero).value // undefined: the second map takes it for a value not filled in
+mapField(age, n => orZero(check(n))).value // 0
+```
+
+### When it is safe
+
+The directive is safe when the hole is never instantiated at, and your
+functions never return, `null`, `undefined`, or whichever primitives and
+arrays stand next to it. Otherwise wrap the hole in an object:
+`value: Option<A>`.
+
+The directive covers the hole next to `null` and `undefined`, as an optional
+property, and next to primitives and arrays. It does not cover the hole next
+to an object type (`A | { x: number }`), which has no test of its own.
+Positions where something else is nullable, such as `Tree<A> | null` and
+`values?: A[]`, are lawful and need no directive.
+
+`--allow-unlawful` on the command line does the same for every type of a
+run. [example/Field.ts](../example/Field.ts) is the type above, and
+[test/example/properties.test.ts](../test/example/properties.test.ts) has
+the failures as tests.
+
+### Recursive types with an optional child
+
+For a type such as
+
+```ts
+// @derive Functor, Foldable, Traversable
+// @derive BaseFunctor, Recursive
+export type Expr<A> =
+  | { type: 'Lit'; ann: A; value: number }
+  | { type: 'If'; ann: A; test: Expr<A>; then: Expr<A>; else?: Expr<A> }
+```
+
+the first line derives without complaint: an `Expr<A>` is never `undefined`,
+so `else?: Expr<A>` is a lawful position. The base functor of the second
+line needs the directive: in `ExprF<A, X>` the child is `else?: X`, and `X`
+can be anything. In a fold, `X` is the result type, so a `foldExpr` to
+`number` is fine, while one whose algebra can return `undefined` will see a
+missing `else` where a child returned it.
+
+When a type cannot be derived
+-----------------------------
+
+For each type, the tool stops at the first field it cannot handle and says
+why, with the file, line and column. It goes on to the other types and
+files, reports every error it found, writes nothing, and exits with status 1.
+The ones you are most likely to meet:
+
+**The hole where the class cannot have it.**
+
+```ts
+// @derive Functor
+export type Predicate<A> = { test: (a: A) => boolean }
+```
+
+```
+effect-derive: Field "test": A occurs in a contravariant position (a function parameter, or a type that consumes it), so Predicate has no Covariant instance over it; derive Contravariant instead
+    at src/Predicate.ts:2:40
+```
+
+A function `A => B` cannot turn a test on `A` into a test on `B`; that takes
+a function the other way, which is what `contramap` is given. The message
+names the class that the type does have. Foldable and Traversable have no
+such alternative: a type with the hole in a function that takes parameters
+is neither.
+
+**Union members that cannot be told apart.**
+
+```ts
+// @derive Functor
+export type Shape<A> = { radius: A } | { width: A; height: A }
+```
+
+```
+effect-derive: Cannot tell the members of this union apart at runtime: they share no literal-typed property with distinct values
+    at src/Shape.ts:2:24
+```
+
+Give each member a tag, such as `kind: 'circle'` and `kind: 'rectangle'`.
+
+**A type with no instance.** The error has the `@instance` line to add:
+
+```
+effect-derive: No Covariant instance is known for WeakSet. Supply one with:
+    // @instance Covariant WeakSet from "<module>#<export>"
+    at src/Weak.ts:2:30
+```
+
+**The hole in a union with nothing to tell it by.** See
+[`@allow-unlawful`](#allow-unlawful).
+
+An error about a base functor is in terms of the type as you wrote it
+(`In the base functor of Expr, field "else": ...`), and points at the field.
+
+### What is not understood
+
+These are limits of the tool:
+
+- A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
+  is by GHC.
+- Effect's TypeLambda encoding leaves room for three type parameters, for
+  four on a Profunctor, and for two on a type with a base functor.
+- Mapped types, conditional types, the utility types built from them
+  (`Partial`, `Pick`), optional tuple elements, template literal
+  discriminators and unions inside intersections are not understood where
+  they mention the hole.
+- An interface that is declared more than once, a type declared inside a
+  namespace, and an interface with an `extends` clause used as a member of
+  an intersection are rejected.
+- There is no Applicative or Monad to derive; see
+  [ideas.md](ideas.md#deriving-applicative-and-monad) for why, and for the
+  cases where one could be.
+
+At runtime
+----------
+
+These follow from what JavaScript values are, and hold for code you would
+write by hand as well.
+
+- **Call-stack depth.** The derived functions and the recursion schemes
+  recurse, so a structure that is deep enough overflows the stack with a
+  RangeError. On one machine (Node 23.6, default stack) that happened on a
+  List of somewhere between 4,500 and 8,800 elements, and on an Expr nested
+  between 2,800 and 6,600 levels deep. Width does not matter, only depth.
+  [ideas.md](ideas.md#stack-safety) records what was tried. The functions
+  built on `foldRight`, such as `find` and `toIterable`, do not grow the
+  stack; see [Foldable](classes.md#foldable).
+- **Spreads.** An object is rebuilt with a spread,
+  `{ ...self, head: f(self.head) }`, which keeps the fields a derivation is
+  not about without listing them.
+- **Prototypes and class instances.** Because of the spread, the result is
+  always a plain object. An instance of a class passed where an object type
+  is expected comes back with its own data mapped and its methods gone.
+  Classes are opaque to the tool; give one its own instances with
+  [`@instance`](classes.md#instance).
+- **Getters** are read once and their value copied, like any property.
+- **`this`.** A mapped function field calls the original as a method of the
+  object that was mapped, except in a union or an optional property, where
+  it is called on its own. Use functions that close over what they need.
+- **Arguments.** A mapped function passes on the parameters that its type
+  declares, and no others.
+- **Identity.** A variant that contains the hole is always a new object:
+  `map(x, a => a)` is equal to `x`, not identical to it. A value that occurs
+  twice in a structure is mapped twice, into two results.
+- **Cycles.** A value that contains itself is walked forever, or until the
+  stack overflows.
+- **Dense arrays.** On an array with holes, `map` keeps the hole without
+  calling `f`, while `reduce` and `traverse` see `undefined` there.
+- **Functions without parameters are not memoised**: `reduce` and `traverse`
+  call one each time they run, and `map` wraps it without remembering its
+  result.
