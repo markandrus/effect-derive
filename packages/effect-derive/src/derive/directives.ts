@@ -1,7 +1,6 @@
 import { type SourceFile, SyntaxKind } from 'ts-morph'
-
+import { commentsAbove, DeriveError, type Place } from './analyze.ts'
 import type { Decl } from './Shape.ts'
-import { DeriveError, type Place, commentsAbove } from './analyze.ts'
 
 /** The classes over one type parameter, over two, and those of a recursive type. */
 export const holeClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']

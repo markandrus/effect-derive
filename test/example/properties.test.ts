@@ -1,38 +1,10 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as Option from 'effect/Option'
-import * as fc from 'fast-check'
-
-import { Box, type Crate } from '../../example/Box.ts'
-import type { Complex, Labelled, Reader } from '../../example/Complex.ts'
-import type { EvenF } from '../../example/EvenOdd.derived.ts'
-import type { Even, Odd } from '../../example/EvenOdd.ts'
-import type { ExprF } from '../../example/Expr.derived.ts'
-import type { TreeF } from '../../example/Forest.derived.ts'
-import type { Tree } from '../../example/Forest.ts'
-import type { Expr } from '../../example/Expr.ts'
-import type { JsonF } from '../../example/Json.derived.ts'
-import type { Nested } from '../../example/Json.ts'
-import type { Located } from '../../example/Located.ts'
-import type { NonEmptyArray } from '../../example/NonEmptyArray.ts'
-import type { ListF } from '../../example/List.derived.ts'
-import type { List } from '../../example/List.ts'
-import type { NonEmptyList } from '../../example/NonEmptyList.ts'
-import type { Ping } from '../../example/Ping.ts'
-import type { Pong } from '../../example/Pong.ts'
-import type { PeanoF } from '../../example/Peano.derived.ts'
-import type { PerfectTree } from '../../example/PerfectTree.ts'
-import type { RoseTreeF } from '../../example/RoseTree.derived.ts'
-import type { RoseTree } from '../../example/RoseTree.ts'
-import type { TermF, TermF_Stmt } from '../../example/Stmt.derived.ts'
-import type { LazyList, Stream } from '../../example/Stream.ts'
-import type { These } from '../../example/These.ts'
-import type { ChainF } from '../../example/Wrapped.derived.ts'
-import type { Chain } from '../../example/Wrapped.ts'
-import type { Zipper } from '../../example/Zipper.ts'
-import type { Field } from '../../example/Field.ts'
-import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '@markandrus/effect-derive-runtime/instances/Array'
+import {
+  ReadonlyArrayCovariant,
+  ReadonlyArrayFoldable,
+  ReadonlyArrayTraversable
+} from '@markandrus/effect-derive-runtime/instances/Array'
 import {
   OptionApplicative,
   OptionCovariant,
@@ -42,6 +14,36 @@ import {
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
 import { anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
+import { Box, type Crate } from '../../example/Box.ts'
+import type { Complex, Labelled, Reader } from '../../example/Complex.ts'
+import type { EvenF } from '../../example/EvenOdd.derived.ts'
+import type { Even, Odd } from '../../example/EvenOdd.ts'
+import type { ExprF } from '../../example/Expr.derived.ts'
+import type { Expr } from '../../example/Expr.ts'
+import type { Field } from '../../example/Field.ts'
+import type { TreeF } from '../../example/Forest.derived.ts'
+import type { Tree } from '../../example/Forest.ts'
+import type { JsonF } from '../../example/Json.derived.ts'
+import type { Nested } from '../../example/Json.ts'
+import type { ListF } from '../../example/List.derived.ts'
+import type { List } from '../../example/List.ts'
+import type { Located } from '../../example/Located.ts'
+import type { NonEmptyArray } from '../../example/NonEmptyArray.ts'
+import type { NonEmptyList } from '../../example/NonEmptyList.ts'
+import type { PeanoF } from '../../example/Peano.derived.ts'
+import type { PerfectTree } from '../../example/PerfectTree.ts'
+import type { Ping } from '../../example/Ping.ts'
+import type { Pong } from '../../example/Pong.ts'
+import type { RoseTreeF } from '../../example/RoseTree.derived.ts'
+import type { RoseTree } from '../../example/RoseTree.ts'
+import type { TermF, TermF_Stmt } from '../../example/Stmt.derived.ts'
+import type { LazyList, Stream } from '../../example/Stream.ts'
+import type { These } from '../../example/These.ts'
+import type { ChainF } from '../../example/Wrapped.derived.ts'
+import type { Chain } from '../../example/Wrapped.ts'
+import type { Zipper } from '../../example/Zipper.ts'
 import { checkLawsOn, checkRecursionLaws } from '../laws.ts'
 import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
 import * as derived from './derived.ts'
@@ -215,16 +217,14 @@ const chain: fc.Arbitrary<Chain<number>> = unfolded(
   )((depth: number) => {
     const below = depth - 1
     const more = depth > 0
-    return fc
-      .tuple(int, word, fc.boolean(), fc.array(word, { maxLength: more ? 2 : 0 }), fc.boolean())
-      .map(
-        ([value, note, full, names, some]): ChainF<number, number> => ({
-          value,
-          next: more && full ? { type: 'Full', item: below, note } : { type: 'Empty' },
-          named: Object.fromEntries(names.map(name => [name, below])),
-          other: more && some ? Option.some(below) : Option.none()
-        })
-      )
+    return fc.tuple(int, word, fc.boolean(), fc.array(word, { maxLength: more ? 2 : 0 }), fc.boolean()).map(
+      ([value, note, full, names, some]): ChainF<number, number> => ({
+        value,
+        next: more && full ? { type: 'Full', item: below, note } : { type: 'Empty' },
+        named: Object.fromEntries(names.map(name => [name, below])),
+        other: more && some ? Option.some(below) : Option.none()
+      })
+    )
   }),
   3
 )
@@ -288,12 +288,7 @@ const perfectTree = <A>(value: fc.Arbitrary<A>, depth: number): fc.Arbitrary<Per
     : perfectTree(fc.tuple(value, value), depth - 1).map((next): PerfectTree<A> => ({ type: 'Succ', next }))
 
 const nested: fc.Arbitrary<Nested<number>> = fc.letrec<{ nested: Nested<number> }>(tie => ({
-  nested: fc.oneof(
-    { maxDepth: 3 },
-    fc.constant(null),
-    record({ leaf: int }),
-    fc.array(tie('nested'), { maxLength: 3 })
-  )
+  nested: fc.oneof({ maxDepth: 3 }, fc.constant(null), record({ leaf: int }), fc.array(tie('nested'), { maxLength: 3 }))
 })).nested
 
 const lazyList: fc.Arbitrary<LazyList<number>> = ints.map(function fromArray(as, i = 0): LazyList<number> {
@@ -481,6 +476,7 @@ describe('laws, on generated values', () => {
         stmt: fc.oneof(
           { maxDepth: 2 },
           record({ type: fc.constant('Let' as const), name: word, value: int }),
+          // biome-ignore lint/suspicious/noThenProperty: `then` is a field of the example's `If` statement
           record({ type: fc.constant('If' as const), test: int, then: fc.array(tie('stmt'), { maxLength: 2 }) })
         )
       })).stmt
@@ -631,10 +627,7 @@ describe('--allow-unlawful', () => {
     const traverse = FieldInstances.Traversable.traverse(OptionApplicative)
     const toUndefined = (): Option.Option<number | undefined> => Option.some(undefined)
     const present: Field<number> = { label: 'age', value: 1, initial: 2, draft: 3 }
-    assert.deepStrictEqual(
-      traverse(present, toUndefined),
-      Option.some(map(present, () => undefined))
-    )
+    assert.deepStrictEqual(traverse(present, toUndefined), Option.some(map(present, () => undefined)))
     assert.ok('initial' in Option.getOrThrow(traverse(present, toUndefined)))
     const absent: Field<number> = { label: 'age', value: undefined, draft: 'typing' }
     assert.ok(!('initial' in Option.getOrThrow(traverse(absent, toUndefined))))
@@ -660,7 +653,10 @@ describe('arrays with holes', () => {
     const numbers: ReadonlyArray<number> = [1, , 3] as never
     const mapped = ReadonlyArrayCovariant.map(numbers, n => n * 2)
     assert.ok(!(1 in mapped))
-    assert.deepStrictEqual(ReadonlyArrayFoldable.reduce(numbers, [] as Array<unknown>, (b, a) => [...b, a]), [1, undefined, 3])
+    assert.deepStrictEqual(
+      ReadonlyArrayFoldable.reduce(numbers, [] as Array<unknown>, (b, a) => [...b, a]),
+      [1, undefined, 3]
+    )
     assert.throws(() => RoseTreeInstances.Covariant.map(holey, n => n + 1).subForest[0].rootLabel, TypeError)
     assert.throws(() => RoseTreeInstances.Foldable.reduce(holey, 0, (b, a) => b + a), TypeError)
   })

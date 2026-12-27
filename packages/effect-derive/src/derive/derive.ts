@@ -1,13 +1,11 @@
 import * as path from 'node:path'
 
 import { Project, type SourceFile, ts } from 'ts-morph'
-
-import type { Decl } from './Shape.ts'
 import { Analyzer, DeriveError, DeriveErrors, readDirectives } from './analyze.ts'
 import {
-  type DeriveTag,
   baseClasses,
   checkDirectives,
+  type DeriveTag,
   holeClasses,
   pairClasses,
   parseDeriveTag,
@@ -15,6 +13,7 @@ import {
 } from './directives.ts'
 import { Emitter, relativeModule } from './emit.ts'
 import { type Class, classOf } from './print.ts'
+import type { Decl } from './Shape.ts'
 
 export interface Options {
   /**

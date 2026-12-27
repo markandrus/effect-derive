@@ -1,9 +1,7 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as fc from 'fast-check'
-
 import { fromContravariant, fromCovariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
+import * as fc from 'fast-check'
 import type { Codec } from '../../example/Codec.ts'
 import type { Functions } from '../../example/Functions.ts'
 import type { Handler } from '../../example/Handler.ts'
@@ -69,22 +67,19 @@ describe('Contravariant', () => {
   test('Rule: a type that holds Predicates is derived through their contramap', () => {
     const rule: Rule<number> = { name: 'small and odd', when: small, unless: [{ test: n => n % 2 === 0 }] }
     for (const n of [1, 2, 4]) checkContravariantLaws(RuleInstances.Contravariant, rule, judge, n)
-    assert.deepStrictEqual(judge(RuleInstances.Contravariant.contramap(rule, (s: string) => s.length), 'ab'), [
-      'small and odd',
-      true,
-      [true]
-    ])
+    assert.deepStrictEqual(
+      judge(
+        RuleInstances.Contravariant.contramap(rule, (s: string) => s.length),
+        'ab'
+      ),
+      ['small and odd', true, [true]]
+    )
   })
 
   test('Predicate, on generated functions', () =>
     fc.assert(
-      fc.property(
-        fc.func(fc.boolean()),
-        fc.integer(),
-        fc.func(fc.integer()),
-        fc.func(fc.string()),
-        (fn, n, f, g) =>
-          checkContravariantLaws(PredicateInstances.Contravariant, { test: (a: number) => fn(a) }, test1, n, f, g)
+      fc.property(fc.func(fc.boolean()), fc.integer(), fc.func(fc.integer()), fc.func(fc.string()), (fn, n, f, g) =>
+        checkContravariantLaws(PredicateInstances.Contravariant, { test: (a: number) => fn(a) }, test1, n, f, g)
       )
     ))
 })

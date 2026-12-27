@@ -18,16 +18,16 @@
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
   "license": "BSD-3-Clause",
   "devDependencies": {
-    "@biomejs/biome": "1.9.4",
+    "@biomejs/biome": "2.6.12",
     "@markandrus/effect-derive": "workspace:*",
     "@markandrus/effect-derive-runtime": "workspace:*",
-    "@tsconfig/node22": "^22.0.0",
-    "@types/node": "^22.20.8",
+    "@tsconfig/node22": "^22.0.8",
+    "@types/node": "^26.6.12",
     "effect": "^4.2.2",
     "effect-3": "npm:effect@^3.22.6",
     "fast-check": "^5.0.1",
-    "ts-morph": "^24.0.0",
-    "typescript": "^5.9.3"
+    "ts-morph": "^29.1.1",
+    "typescript": "^7.1.2"
   },
   "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"
 }

@@ -1,8 +1,5 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as Effect from 'effect/Effect'
-
 import { EffectApplicative, EffectMonad } from '@markandrus/effect-derive-runtime/instances/Effect'
 import {
   MapCovariant,
@@ -22,6 +19,7 @@ import {
 import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
 import { anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import * as Effect from 'effect/Effect'
 import type { RoseTree } from '../../example/RoseTree.ts'
 import * as derived from '../example/derived.ts'
 import { checkLaws } from '../laws.ts'

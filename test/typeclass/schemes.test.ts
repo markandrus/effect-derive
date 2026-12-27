@@ -1,16 +1,15 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as fc from 'fast-check'
-
 import * as Cofree from '@markandrus/effect-derive-runtime/data/Cofree'
 import * as Free from '@markandrus/effect-derive-runtime/data/Free'
 import { ReadonlyArrayFoldable } from '@markandrus/effect-derive-runtime/instances/Array'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { foldMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import * as fc from 'fast-check'
 import { checkRecursionLaws } from '../laws.ts'
 import {
+  fromArray,
   type List,
   ListCorecursive,
   type ListF,
@@ -21,8 +20,7 @@ import {
   TreeCorecursive,
   type TreeF,
   TreeFCovariant,
-  TreeRecursive,
-  fromArray
+  TreeRecursive
 } from './samples.ts'
 
 const toArray = cata(ListRecursive<number>())<Array<number>>(listF =>
@@ -85,7 +83,7 @@ describe('recursion scheme laws', () => {
     const tree = (depth: number): Tree<number> =>
       depth === 0
         ? { type: 'Leaf' }
-        : { type: 'Node', left: tree(depth - 1), value: depth, right: tree(depth - 2 < 0 ? 0 : depth - 2) }
+        : { type: 'Node', left: tree(depth - 1), value: depth, right: tree(Math.max(0, depth - 2)) }
     for (const depth of [0, 1, 4]) {
       checkRecursionLaws(
         TreeRecursive<number>(),

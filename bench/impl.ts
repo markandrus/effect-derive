@@ -70,7 +70,7 @@ export const OptionApplicative: Applicative<OptionTypeLambda> = {
 // (biome's useArrowFunction autofix does that to a function expression, which silently breaks the arity check).
 function dual2<A, B, R>(body: (a: A, b: B) => R) {
   function dualed(a: Any, b?: Any): Any {
-    // biome-ignore lint/style/noArguments: mirrors effect's dual
+    // biome-ignore lint/complexity/noArguments: mirrors effect's dual
     if (arguments.length >= 2) {
       return body(a, b)
     }
@@ -81,7 +81,7 @@ function dual2<A, B, R>(body: (a: A, b: B) => R) {
 
 function dual3<A, B, C, R>(body: (a: A, b: B, c: C) => R) {
   function dualed(a: Any, b?: Any, c?: Any): Any {
-    // biome-ignore lint/style/noArguments: mirrors effect's dual
+    // biome-ignore lint/complexity/noArguments: mirrors effect's dual
     if (arguments.length >= 3) {
       return body(a, b, c)
     }

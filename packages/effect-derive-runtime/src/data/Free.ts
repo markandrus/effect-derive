@@ -3,8 +3,7 @@ import type { Kind, TypeLambda } from 'effect/HKT'
 import type { Covariant } from '../typeclass/Covariant.ts'
 
 export type Free<F extends TypeLambda, R, O, E, A> =
-  | { type: 'Pure'; a: A }
-  | { type: 'Free'; fa: Kind<F, R, O, E, Free<F, R, O, E, A>> }
+  { type: 'Pure'; a: A } | { type: 'Free'; fa: Kind<F, R, O, E, Free<F, R, O, E, A>> }
 
 export const mapComposition = <F extends TypeLambda>(
   F: Covariant<F>

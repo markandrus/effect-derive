@@ -12,13 +12,9 @@ import {
   type TypeAliasDeclaration,
   type TypeParameterDeclaration
 } from 'ts-morph'
-
-import { Out } from './Out.ts'
-import type { Decl, Derivation, Shape, Target } from './Shape.ts'
 import {
   type Analyzer,
   DeriveError,
-  Unsupported,
   declarationOf,
   flattened,
   isExternal,
@@ -26,23 +22,26 @@ import {
   leftmost,
   origins,
   readDirectives,
-  resolveDeclaration
+  resolveDeclaration,
+  Unsupported
 } from './analyze.ts'
 import type { InstanceTag } from './directives.ts'
 import { width } from './layout.ts'
+import { Out } from './Out.ts'
 import {
   type Class,
-  type Method,
-  Mismatch,
-  Printer,
-  type Resolved,
-  type Variance,
   classOf,
   consumed,
   flip,
+  type Method,
+  Mismatch,
   methods,
-  produced
+  Printer,
+  produced,
+  type Resolved,
+  type Variance
 } from './print.ts'
+import type { Decl, Derivation, Shape, Target } from './Shape.ts'
 
 export interface EmitOptions {
   /** Directory the generated file is written to; import paths are relative to it. */

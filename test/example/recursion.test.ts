@@ -1,8 +1,10 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
+import { OptionApplicative, OptionCovariant, OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { cata, histo, para, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as Option from 'effect/Option'
-
 import type { EvenF } from '../../example/EvenOdd.derived.ts'
 import type { Even } from '../../example/EvenOdd.ts'
 import type { ExprF } from '../../example/Expr.derived.ts'
@@ -14,10 +16,6 @@ import type { List } from '../../example/List.ts'
 import type { Peano } from '../../example/Peano.ts'
 import type { TermF_Stmt } from '../../example/Stmt.derived.ts'
 import type { Term } from '../../example/Stmt.ts'
-import { OptionApplicative, OptionCovariant, OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
-import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { type Recursive, cata, histo, para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as derived from './derived.ts'
 
 const {
@@ -86,7 +84,9 @@ describe('Peano', () => {
   })
 
   test('from a number with ana', () => {
-    const fromNumber = ana(PeanoInstances.Corecursive)<number>(n => (n <= 0 ? { type: 'Z' } : { type: 'S', succ: n - 1 }))
+    const fromNumber = ana(PeanoInstances.Corecursive)<number>(n =>
+      n <= 0 ? { type: 'Z' } : { type: 'S', succ: n - 1 }
+    )
     assert.deepStrictEqual(fromNumber(3), three)
   })
 })
@@ -104,10 +104,7 @@ describe('natural numbers', () => {
       const [previous, rest] = option.value
       return Option.isNone(rest) ? 1 : previous + rest.value[0]
     })
-    assert.deepStrictEqual(
-      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(fib),
-      [1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
-    )
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(fib), [1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89])
   })
 })
 
@@ -268,11 +265,17 @@ describe('Even and Odd, whose recursion goes through each other', () => {
   const even: Even<number> = {
     type: 'SuccEven',
     head: 1,
-    tail: { type: 'SuccOdd', head: 2, tail: { type: 'SuccEven', head: 3, tail: { type: 'SuccOdd', head: 4, tail: { type: 'Zero' } } } }
+    tail: {
+      type: 'SuccOdd',
+      head: 2,
+      tail: { type: 'SuccEven', head: 3, tail: { type: 'SuccOdd', head: 4, tail: { type: 'Zero' } } }
+    }
   }
 
   test('length and sum with cata: one layer is an Even and the Odd inside it', () => {
-    const length = cata(EvenInstances.Recursive<number>())<number>(layer => (layer.type === 'Zero' ? 0 : 2 + layer.tail.tail))
+    const length = cata(EvenInstances.Recursive<number>())<number>(layer =>
+      layer.type === 'Zero' ? 0 : 2 + layer.tail.tail
+    )
     const sum = cata(EvenInstances.Recursive<number>())<number>(layer =>
       layer.type === 'Zero' ? 0 : layer.head + layer.tail.head + layer.tail.tail
     )
@@ -296,8 +299,17 @@ describe('Term and Stmt, whose recursion goes through each other', () => {
   const term: Term = {
     type: 'Do',
     body: [
-      { type: 'Let', name: 'x', value: { type: 'Add', left: { type: 'Num', value: 1 }, right: { type: 'Var', name: 'y' } } },
-      { type: 'If', test: { type: 'Var', name: 'x' }, then: [{ type: 'Let', name: 'z', value: { type: 'Var', name: 'w' } }] }
+      {
+        type: 'Let',
+        name: 'x',
+        value: { type: 'Add', left: { type: 'Num', value: 1 }, right: { type: 'Var', name: 'y' } }
+      },
+      {
+        type: 'If',
+        test: { type: 'Var', name: 'x' },
+        // biome-ignore lint/suspicious/noThenProperty: `then` is a field of the example's `If` statement
+        then: [{ type: 'Let', name: 'z', value: { type: 'Var', name: 'w' } }]
+      }
     ],
     result: { type: 'Add', left: { type: 'Var', name: 'x' }, right: { type: 'Var', name: 'z' } }
   }
@@ -322,7 +334,9 @@ describe('Term and Stmt, whose recursion goes through each other', () => {
   })
 
   test('counting terms with cata: the derived Foldable reaches the terms inside statements', () => {
-    const count = cata(TermInstances.Recursive)<number>(layer => TermFInstances.Foldable.reduce(layer, 1, (n, m) => n + m))
+    const count = cata(TermInstances.Recursive)<number>(layer =>
+      TermFInstances.Foldable.reduce(layer, 1, (n, m) => n + m)
+    )
     assert.strictEqual(count(term), 9)
   })
 })

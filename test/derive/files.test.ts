@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 
 import { Project } from 'ts-morph'
 
-import { type Options, deriveSourceFile } from '../../packages/effect-derive/src/derive/derive.ts'
+import { deriveSourceFile, type Options } from '../../packages/effect-derive/src/derive/derive.ts'
 import { derive } from './helpers.ts'
 
 describe('deriveSourceFile', () => {

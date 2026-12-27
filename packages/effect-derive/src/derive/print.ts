@@ -1,7 +1,6 @@
 import { type EnumDeclaration, type Node, SyntaxKind } from 'ts-morph'
-
+import { DeriveError, holeName, origins, Unsupported } from './analyze.ts'
 import type { Derivation, RuntimeKind, Shape, Target } from './Shape.ts'
-import { DeriveError, Unsupported, holeName, origins } from './analyze.ts'
 
 /** The functions that are generated for a type and one of its type parameters, and the class each is a method of. */
 export const classOf = {

@@ -1,12 +1,10 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import type { Kind, TypeLambda } from 'effect/HKT'
-import * as Option from 'effect/Option'
-
 import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Monad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
+import type { Kind, TypeLambda } from 'effect/HKT'
+import * as Option from 'effect/Option'
 
 function checkMonadLaws<F extends TypeLambda>(
   M: Monad<F>,

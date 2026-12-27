@@ -1,8 +1,5 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as Option from 'effect/Option'
-
 import { ArrayFoldable, type ArrayTypeLambda } from '@markandrus/effect-derive-runtime/instances/Array'
 import { MapFoldable } from '@markandrus/effect-derive-runtime/instances/Map'
 import { OptionFoldable } from '@markandrus/effect-derive-runtime/instances/Option'
@@ -17,6 +14,7 @@ import {
   toArray,
   toIterable
 } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import * as Option from 'effect/Option'
 import type { Expr } from '../../example/Expr.ts'
 import type { List } from '../../example/List.ts'
 import type { LazyList, Stream } from '../../example/Stream.ts'

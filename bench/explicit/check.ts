@@ -10,16 +10,13 @@
 // both overflowing on recursion through an @instance type (Parcel). Both went with that backend.
 
 import assert from 'node:assert/strict'
-
-import type { TypeLambda } from 'effect/HKT'
-import * as O from 'effect/Option'
-
 import type { IdentityTypeLambda } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { ana as anaRec } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { cataM as cataMRec, cata as cataRec } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import * as O from 'effect/Option'
 import { ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
 import { ListFInstances, ListInstances } from '../../example/List.derived.ts'
@@ -39,11 +36,11 @@ import {
   traverseListTramp
 } from '../impl.ts'
 import { mapChain, reduceChain } from './Chain.ts'
+import { buildChain, buildLazyList, buildPing, lazyListToArray } from './data.ts'
 import { mapExpr, reduceExpr, traverseExpr } from './Expr.ts'
 import { mapLazyList, reduceLazyList, traverseLazyList } from './LazyList.ts'
 import { mapList, reduceList, traverseList } from './List.ts'
 import { mapPing, mapPong, reducePing, reducePong, traversePing, traversePong } from './PingPong.ts'
-import { buildChain, buildLazyList, buildPing, lazyListToArray } from './data.ts'
 import { ana, cata, cataM } from './schemes.ts'
 
 type Log = Array<string>
@@ -120,7 +117,7 @@ function checkThree<T, U>(
 }
 
 /** The members of a generated instances object, data-first. */
-function generated<F extends TypeLambda, T, U>(instances: {
+function generated<T, U>(instances: {
   Covariant: { map: (self: T, f: (a: number) => number) => U }
   Foldable: { reduce: (self: T, b: number, f: (b: number, a: number) => number) => number }
   Traversable: { traverse: (F: Applicative<IdentityTypeLambda>) => (self: T, f: (a: number) => number) => U }
@@ -148,13 +145,13 @@ const exprs: Array<Expr<number>> = [{ type: 'Add', ann: 7, args: [] }]
 for (let n = 1; n <= 80; n++) exprs.push(buildBalancedExpr(n, n))
 for (let d = 0; d <= 12; d++) exprs.push(buildDeepExpr(d))
 exprs.push({ type: 'Let', ann: 1, name: 'x', value: { type: 'Add', ann: 2, args: [] }, body: buildDeepExpr(4) })
-exprs.forEach((expr, i) =>
+exprs.forEach((expr, i) => {
   checkThree(`Expr #${i}`, expr, generated(ExprInstances), {
     map: mapExpr,
     reduce: reduceExpr,
     traverse: traverseExpr
   })
-)
+})
 
 for (let n = 1; n <= 9; n++) {
   const ping = buildPing(n)
@@ -231,15 +228,16 @@ for (let n = 0; n <= 8; n++) {
   )
 }
 
-type ExprLayer<X> = ReturnType<ReturnType<typeof ExprInstances.Recursive<number>>['project']> extends infer L
-  ? L extends { type: 'Neg'; arg: unknown }
-    ? Omit<L, 'arg'> & { arg: X }
-    : L extends { type: 'Add' }
-      ? Omit<L, 'args'> & { args: ReadonlyArray<X> }
-      : L extends { type: 'Let' }
-        ? Omit<L, 'value' | 'body'> & { value: X; body: X }
-        : L
-  : never
+type ExprLayer<X> =
+  ReturnType<ReturnType<typeof ExprInstances.Recursive<number>>['project']> extends infer L
+    ? L extends { type: 'Neg'; arg: unknown }
+      ? Omit<L, 'arg'> & { arg: X }
+      : L extends { type: 'Add' }
+        ? Omit<L, 'args'> & { args: ReadonlyArray<X> }
+        : L extends { type: 'Let' }
+          ? Omit<L, 'value' | 'body'> & { value: X; body: X }
+          : L
+    : never
 
 const size =
   (log: Log) =>

@@ -2,9 +2,9 @@
 
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
+import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
+import { cata } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as Option from 'effect/Option'
-
 import type { Tree } from '../../example/Forest.ts'
 import type { Knot } from '../../example/Knot.ts'
 import type { List } from '../../example/List.ts'
@@ -12,8 +12,6 @@ import type { Ping } from '../../example/Ping.ts'
 import type { Pong } from '../../example/Pong.ts'
 import type { Sparse } from '../../example/Sparse.ts'
 import type { Chain } from '../../example/Wrapped.ts'
-import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
-import { cata } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import { checkLaws } from '../laws.ts'
 import {
   ChainInstances,

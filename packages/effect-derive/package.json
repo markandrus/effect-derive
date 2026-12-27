@@ -15,7 +15,11 @@
   "bin": {
     "effect-derive": "bin/effect-derive.js"
   },
-  "files": ["bin", "lib", "src"],
+  "files": [
+    "bin",
+    "lib",
+    "src"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -37,6 +41,6 @@
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
   "license": "BSD-3-Clause",
   "dependencies": {
-    "ts-morph": "^24.0.0"
+    "ts-morph": "^29.1.1"
   }
 }

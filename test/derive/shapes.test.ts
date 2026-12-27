@@ -1,7 +1,6 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 
-import { deriveSourceFile } from '../../packages/effect-derive/src/derive/derive.ts'
 import { derive, flat } from './helpers.ts'
 
 describe('deriveSourceFile', () => {

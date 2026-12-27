@@ -96,8 +96,7 @@ export function mapChain<A, B>(root: Chain<A>, f: (a: A) => B): Chain<B> {
 
 // `other` is the last field, so the call into it is a tail call.
 type ReduceChainFrame<A> =
-  | { at: 'next.item'; self: Chain<A> }
-  | { at: 'named.item'; self: Chain<A>; keys: Array<string>; i: number }
+  { at: 'next.item'; self: Chain<A> } | { at: 'named.item'; self: Chain<A>; keys: Array<string>; i: number }
 
 export function reduceChain<A, B>(root: Chain<A>, b: B, f: (b: B, a: A) => B): B {
   const stack: Array<ReduceChainFrame<A>> = []

@@ -1,21 +1,19 @@
 import * as assert from 'node:assert'
-
-import type { Kind, TypeLambda } from 'effect/HKT'
-import * as Option from 'effect/Option'
-import * as fc from 'fast-check'
-
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
 import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
-import { type Corecursive, ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana, type Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { type Foldable, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import type { Profunctor } from '@markandrus/effect-derive-runtime/typeclass/Profunctor'
-import { type Recursive, cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata, hylo, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import type { Kind, TypeLambda } from 'effect/HKT'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
 
 /** The constant applicative over the list monoid: it only collects. */
 interface CollectTypeLambda extends TypeLambda {

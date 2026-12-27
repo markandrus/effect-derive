@@ -65,7 +65,10 @@ describe('an interface that extends others', () => {
 
   test('Entity', () => {
     checkLaws(derived.EntityInstances, entity)
-    assert.deepStrictEqual(derived.reduceEntity(entity, [] as Array<number>, (all, n) => [...all, n]), [1, 2, 3])
+    assert.deepStrictEqual(
+      derived.reduceEntity(entity, [] as Array<number>, (all, n) => [...all, n]),
+      [1, 2, 3]
+    )
     assert.strictEqual(derived.mapEntity(entity, String).createdAt, entity.createdAt)
   })
 })
@@ -77,8 +80,14 @@ describe('a union told apart by a property that is null in one member', () => {
   test('Result', () => {
     checkLaws(derived.ResultInstances, ok)
     checkLaws(derived.ResultInstances, failed)
-    assert.deepStrictEqual(derived.mapResult(ok, n => n + 1), { error: null, data: 2 })
-    assert.strictEqual(derived.mapResult<number, number>(failed, n => n + 1), failed)
+    assert.deepStrictEqual(
+      derived.mapResult(ok, n => n + 1),
+      { error: null, data: 2 }
+    )
+    assert.strictEqual(
+      derived.mapResult<number, number>(failed, n => n + 1),
+      failed
+    )
   })
 })
 
@@ -106,7 +115,10 @@ describe('Map, Set and Promise', () => {
   test('Seen folds its Sets in the order of insertion', () => {
     const seen: Seen<number> = { all: new Set([3, 1, 2]), pinned: new Set([9]) }
     assert.deepStrictEqual(toArray(derived.SeenInstances.Foldable)(seen), [3, 1, 2, 9])
-    assert.deepStrictEqual(derived.reduceSeen({ all: new Set<number>(), pinned: null }, 0, (sum, n) => sum + n), 0)
+    assert.deepStrictEqual(
+      derived.reduceSeen({ all: new Set<number>(), pinned: null }, 0, (sum, n) => sum + n),
+      0
+    )
   })
 
   test('Pending maps what its Promise resolves to', async () => {
@@ -130,8 +142,10 @@ describe('Map, Set and Promise', () => {
 describe('the fold and the unfold of a type as plain functions', () => {
   const { foldList, unfoldList, foldExpr, ListInstances } = derived
   const countdown = (n: number): List<number> =>
-    unfoldList(n, (seed): derived.ListF<number, number> =>
-      seed === 0 ? { type: 'Nil' } : { type: 'Cons', head: seed, tail: seed - 1 }
+    unfoldList(
+      n,
+      (seed): derived.ListF<number, number> =>
+        seed === 0 ? { type: 'Nil' } : { type: 'Cons', head: seed, tail: seed - 1 }
     )
 
   test('unfold builds what ana builds, and fold gives what cata gives', () => {
@@ -141,7 +155,9 @@ describe('the fold and the unfold of a type as plain functions', () => {
     const sum = foldList(xs, (layer): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))
     assert.strictEqual(sum, 6)
     assert.strictEqual(
-      cata(ListInstances.Recursive<number>())<number>(layer => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))(xs),
+      cata(ListInstances.Recursive<number>())<number>(layer => (layer.type === 'Nil' ? 0 : layer.head + layer.tail))(
+        xs
+      ),
       sum
     )
   })

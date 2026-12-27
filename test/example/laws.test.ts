@@ -1,22 +1,24 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
+import {
+  ReadonlyArrayCovariant,
+  ReadonlyArrayFoldable,
+  ReadonlyArrayTraversable
+} from '@markandrus/effect-derive-runtime/instances/Array'
+import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
+import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
+import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import * as Option from 'effect/Option'
-
 import { Box, type Crate } from '../../example/Box.ts'
 import type { Complex } from '../../example/Complex.ts'
 import type { Even } from '../../example/EvenOdd.ts'
+import type { Field } from '../../example/Field.ts'
 import type { Nested } from '../../example/Json.ts'
 import type { Located } from '../../example/Located.ts'
 import type { NonEmptyList } from '../../example/NonEmptyList.ts'
 import type { PerfectTree } from '../../example/PerfectTree.ts'
 import type { LazyList, Stream } from '../../example/Stream.ts'
 import type { These } from '../../example/These.ts'
-import type { Field } from '../../example/Field.ts'
-import { ReadonlyArrayCovariant, ReadonlyArrayFoldable, ReadonlyArrayTraversable } from '@markandrus/effect-derive-runtime/instances/Array'
-import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
-import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
-import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { checkLaws } from '../laws.ts'
 import * as derived from './derived.ts'
 
@@ -73,13 +75,17 @@ const sparse: Complex<number> = {
   maybeNested: undefined,
   structural: { boxed: 29 }
 }
-// biome-ignore lint/performance/noDelete: the test is about a key that is absent, not one set to undefined
+// The test is about a key that is absent, not one set to undefined.
 delete sparse.optional
 
 describe('laws', () => {
   test('built-in Record, at a fixed key type', () => {
     type K = 'x' | 'y'
-    const instances = { Covariant: RecordCovariant<K>(), Foldable: RecordFoldable<K>(), Traversable: RecordTraversable<K>() }
+    const instances = {
+      Covariant: RecordCovariant<K>(),
+      Foldable: RecordFoldable<K>(),
+      Traversable: RecordTraversable<K>()
+    }
     checkLaws(instances, { x: 1, y: 2 })
     const doubled: Record<K, number> = RecordCovariant<K>().map((n: number) => n * 2)({ x: 1, y: 2 })
     assert.deepStrictEqual(doubled, { x: 2, y: 4 })
@@ -147,12 +153,15 @@ describe('laws', () => {
     }
     checkLaws(LocatedInstances, tree)
     assert.deepStrictEqual(toArray(LocatedInstances.Foldable)(tree), [1, 2, 3, 4])
-    assert.deepStrictEqual(LocatedInstances.Covariant.map(tree.children[0], n => `${n}`), {
-      from: 0,
-      to: 4,
-      value: '2',
-      children: []
-    })
+    assert.deepStrictEqual(
+      LocatedInstances.Covariant.map(tree.children[0], n => `${n}`),
+      {
+        from: 0,
+        to: 4,
+        value: '2',
+        children: []
+      }
+    )
   })
 
   test('Field, derived with --allow-unlawful, with functions that return neither undefined nor a string', () => {
@@ -215,13 +224,19 @@ describe('laws', () => {
 
     assert.deepStrictEqual(
       toArray(ComplexInstances.Foldable)(complex),
-      [1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 29, 30, 31, 32, 20]
+      [
+        1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 16, 17, 18, 19, 29, 30, 31,
+        32, 20
+      ]
     )
     assert.deepStrictEqual(
       toArray(ComplexInstances.Foldable)(sparse),
       [1, 2, 3, 4, 23, 28, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 15, 17, 18, 29, 31, 32, 20]
     )
-    assert.ok(!('optional' in ComplexInstances.Covariant.map(sparse, n => n + 1)), 'an absent optional field stays absent')
+    assert.ok(
+      !('optional' in ComplexInstances.Covariant.map(sparse, n => n + 1)),
+      'an absent optional field stays absent'
+    )
 
     const mapped = ComplexInstances.Covariant.map(complex, n => n * 2)
     assert.deepStrictEqual(mapped.variadic, ['first', 52, 54, 56])
@@ -240,7 +255,16 @@ describe('laws', () => {
 
   describe('functions without parameters', () => {
     const fromArray = <A>(as: ReadonlyArray<A>, calls = { n: 0 }, i = 0): LazyList<A> =>
-      i === as.length ? { type: 'Nil' } : { type: 'Cons', head: as[i], tail: () => (calls.n++, fromArray(as, calls, i + 1)) }
+      i === as.length
+        ? { type: 'Nil' }
+        : {
+            type: 'Cons',
+            head: as[i],
+            tail: () => {
+              calls.n++
+              return fromArray(as, calls, i + 1)
+            }
+          }
     const force = toArray(LazyListInstances.Foldable)
 
     test('LazyList: reduce and traverse call them, map does not', () => {

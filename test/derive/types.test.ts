@@ -179,7 +179,7 @@ describe('types of the standard library', () => {
     assert.match(out, /MapTraversable<K>\(\)\.traverse\(F\)\(self\.a, f\)/)
     assert.throws(
       () => derive('// @derive Covariant\nexport type Foo<A> = { a: Map<A, string> }'),
-      /No Covariant instance is known for Map\. Supply one with/
+      /No Covariant instance is known for Map over K, its type parameter number 1\. Supply one with/
     )
   })
 

@@ -13,11 +13,11 @@ export function dual<DataLast extends Fn, DataFirst extends Fn>(arity: 2 | 3, bo
 // Function declarations, not arrows: `arguments` has to be that of the call.
 export function dual(arity: 2 | 3, body: Fn): Fn {
   function dual2(a: unknown, b: unknown) {
-    // biome-ignore lint/style/noArguments: see above
+    // biome-ignore lint/complexity/noArguments: see above
     return arguments.length >= 2 ? body(a, b) : (self: unknown) => body(self, a)
   }
   function dual3(a: unknown, b: unknown, c: unknown) {
-    // biome-ignore lint/style/noArguments: see above
+    // biome-ignore lint/complexity/noArguments: see above
     return arguments.length >= 3 ? body(a, b, c) : (self: unknown) => body(self, a, b)
   }
   return arity === 2 ? dual2 : dual3

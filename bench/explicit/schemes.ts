@@ -13,13 +13,12 @@
 //     generator knows which ones they are.
 //   - `traverse` (for `cataM`) calls its function in that same order.
 
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import type { Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Monad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
 import type { Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import type { Kind, TypeLambda } from 'effect/HKT'
 
 function push<X>(xs: Array<X>, x: X): Array<X> {
   xs.push(x)
@@ -43,9 +42,9 @@ export const cata =
       for (;;) {
         for (;;) {
           const layer = T.project(t)
-          const children = F.reduce(layer, new Array<T>(), push)
+          const children = F.reduce(layer, [] as T[], push)
           if (children.length === 0) {
-            ret = alg(T.F.map(layer, dealer(new Array<A>())))
+            ret = alg(T.F.map(layer, dealer([] as A[])))
             break
           }
           stack.push({ layer, children, results: [] })
@@ -77,9 +76,9 @@ export const ana =
       for (;;) {
         for (;;) {
           const layer = coalg(a)
-          const seeds = F.reduce(layer, new Array<A>(), push)
+          const seeds = F.reduce(layer, [] as A[], push)
           if (seeds.length === 0) {
-            ret = T.embed(T.F.map(layer, dealer(new Array<T>())))
+            ret = T.embed(T.F.map(layer, dealer([] as T[])))
             break
           }
           stack.push({ layer, seeds, results: [] })
@@ -121,9 +120,9 @@ export const cataM =
       for (;;) {
         for (;;) {
           const layer = T.project(t)
-          const children = F.reduce(layer, new Array<T>(), push)
+          const children = F.reduce(layer, [] as T[], push)
           if (children.length === 0) {
-            ret = M.flatMap(traverse(layer, dealer(new Array<MA>())), alg)
+            ret = M.flatMap(traverse(layer, dealer([] as MA[])), alg)
             break
           }
           stack.push({ layer, children, results: [] })

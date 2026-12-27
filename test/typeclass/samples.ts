@@ -1,10 +1,9 @@
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import type { Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
-import { type Traversable, make as makeTraversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import { make as makeTraversable, type Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import type { Kind, TypeLambda } from 'effect/HKT'
 
 // Hand-written sample types and instances, independent of the code generator.
 
@@ -22,7 +21,7 @@ export const ListFCovariant: Covariant<ListFTypeLambda> = makeCovariant<ListFTyp
 
 export const ListFTraversable: Traversable<ListFTypeLambda> = makeTraversable<ListFTypeLambda>(
   <F extends TypeLambda>(F: Applicative<F>) =>
-    <TR, TO, TE, A, R, O, E, B>(self: ListF<TE, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ListF<TE, B>> =>
+    <TE, A, R, O, E, B>(self: ListF<TE, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ListF<TE, B>> =>
       self.type === 'Nil'
         ? F.of<ListF<TE, B>, R, O, E>(self)
         : F.map(f(self.tail), (tail): ListF<TE, B> => ({ type: 'Cons', head: self.head, tail }))
@@ -55,7 +54,7 @@ export const TreeFCovariant: Covariant<TreeFTypeLambda> = makeCovariant<TreeFTyp
 
 export const TreeFTraversable: Traversable<TreeFTypeLambda> = makeTraversable<TreeFTypeLambda>(
   <F extends TypeLambda>(F: Applicative<F>) =>
-    <TR, TO, TE, A, R, O, E, B>(self: TreeF<TE, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, TreeF<TE, B>> =>
+    <TE, A, R, O, E, B>(self: TreeF<TE, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, TreeF<TE, B>> =>
       self.type === 'Leaf'
         ? F.of<TreeF<TE, B>, R, O, E>(self)
         : F.map(

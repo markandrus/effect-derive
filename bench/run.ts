@@ -11,16 +11,15 @@
 
 import { spawnSync } from 'node:child_process'
 import os from 'node:os'
-import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 
 import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList, measureExpr } from './data.ts'
 import {
-  IdentityApplicative,
-  OptionApplicative,
   arrayMapInstance,
   arrayMapLoopPrealloc,
   arrayMapLoopPush,
   arrayMapNative,
+  IdentityApplicative,
   mapExprRec,
   mapExprRecInline,
   mapExprStack,
@@ -29,6 +28,7 @@ import {
   mapListRec,
   mapListStack,
   mapListTramp,
+  OptionApplicative,
   reduceExprRec,
   reduceExprRecInline,
   reduceExprStack,

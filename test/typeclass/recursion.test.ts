@@ -1,15 +1,14 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-
-import * as Option from 'effect/Option'
-import * as fc from 'fast-check'
-
 import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { cata, cataM } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
 import { ArbitraryMonad } from './arbitrary.ts'
 import {
+  fromArray,
   type List,
   ListCorecursive,
   type ListF,
@@ -19,8 +18,7 @@ import {
   TreeCorecursive,
   type TreeF,
   TreeFTraversable,
-  TreeRecursive,
-  fromArray
+  TreeRecursive
 } from './samples.ts'
 
 const countdownStep = (n: number): ListF<number, number> =>

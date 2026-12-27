@@ -4,7 +4,7 @@ import type { Kind, TypeLambda } from 'effect/HKT'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
-import { type Traversable, make as makeTraversable } from '../typeclass/Traversable.ts'
+import { make as makeTraversable, type Traversable } from '../typeclass/Traversable.ts'
 
 export interface ArrayTypeLambda extends TypeLambda {
   readonly type: Array<this['Target']>

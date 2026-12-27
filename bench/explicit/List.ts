@@ -7,9 +7,8 @@
 //
 // A recursive call with nothing left to do after it (a tail call) needs no frame, which is why `reduce` has none.
 
-import type { Kind, TypeLambda } from 'effect/HKT'
-
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import type { Kind, TypeLambda } from 'effect/HKT'
 import type { List } from '../../example/List.ts'
 
 type Cons<A> = Extract<List<A>, { type: 'Cons' }>
