@@ -3,10 +3,10 @@ import { commentsAbove, DeriveError, type Place } from './analyze.ts'
 import type { Decl } from './Shape.ts'
 
 /**
- * The classes over one type parameter, those of them that can also be derived over several holes at once, the
+ * The classes over one type parameter, those of them that can also be derived over several at once, the
  * classes over two type parameters, and those of a recursive type.
  */
-export const holeClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
+export const singleClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
 export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
 export const pairClasses = ['Bicovariant', 'Profunctor']
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
@@ -51,7 +51,7 @@ export function parseDeriveTag(text: string, at: Place): DeriveTag {
       at
     )
   }
-  const known = [...holeClasses, ...pairClasses, ...baseClasses]
+  const known = [...singleClasses, ...pairClasses, ...baseClasses]
   const classes = match[1].split(/\s*,\s*/).map(cls => aliases[cls] ?? cls)
   for (const cls of classes) {
     if (known.includes(cls)) continue

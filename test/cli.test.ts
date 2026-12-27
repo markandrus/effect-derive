@@ -12,7 +12,7 @@ describe('the command line', () => {
     spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' })
 
   test('an option that does not exist is an error', () => {
-    for (const option of ['--lax', '--runtime', '--default-hole', '--nonsense']) {
+    for (const option of ['--lax', '--runtime', '--default-over', '--nonsense']) {
       const run = cli(option, 'example/List.ts')
       assert.strictEqual(run.status, 1)
       assert.match(run.stderr, new RegExp(`^effect-derive: Unknown option '${option}'; --help lists the options$`, 'm'))

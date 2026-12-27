@@ -1,6 +1,7 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import { OptionApplicative, OptionCovariant, OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import type { Task } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, histo, para, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
@@ -64,6 +65,27 @@ describe('List', () => {
     )
     assert.deepStrictEqual(Option.map(countdown(3), toArray(ListInstances.Foldable)), Option.some([3, 2, 1]))
     assert.deepStrictEqual(countdown(-1), Option.none())
+  })
+
+  // The example of docs/recursion-schemes.md: a fold whose carrier is an effect, so that its algebra orders them.
+  test('finding with cata and a Task as the carrier, which runs the tail only when the head is refused', async () => {
+    const find = <A>(list: List<A>, accept: (a: A) => Promise<boolean>): Task<A | undefined> =>
+      derived.cataList(
+        list,
+        (layer): Task<A | undefined> =>
+          async () => {
+            if (layer.type === 'Nil') return undefined
+            return (await accept(layer.head)) ? layer.head : layer.tail()
+          }
+      )
+    const asked: Array<number> = []
+    const over = (limit: number) => async (n: number) => {
+      asked.push(n)
+      return n > limit
+    }
+    assert.strictEqual(await find(list, over(1))(), 2)
+    assert.deepStrictEqual(asked, [1, 2])
+    assert.strictEqual(await find(list, over(5))(), undefined)
   })
 
   test('suffixes with para', () => {

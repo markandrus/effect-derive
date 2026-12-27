@@ -45,24 +45,24 @@ function end(): Knot<number> {
   }
 }
 
-/** A Knot with a smaller one in every recursive position at once, and distinct numbers in its holes. */
+/** A Knot with a smaller one in every recursive position at once, and distinct numbers where its type parameter is. */
 function knot(levels: number, counter = { next: 0 }): Knot<number> {
-  const hole = (): number => counter.next++
+  const fresh = (): number => counter.next++
   const child = (): Knot<number> => knot(levels - 1, counter)
-  if (levels === 0) return { ...end(), value: hole(), last: hole() }
+  if (levels === 0) return { ...end(), value: fresh(), last: fresh() }
   const lazy = child()
   return {
-    value: hole(),
+    value: fresh(),
     nullable: child(),
     optional: child(),
-    tuple: [child(), hole(), child(), child()],
+    tuple: [child(), fresh(), child(), child()],
     nested: { deep: { deeper: child() } },
-    inline: { kind: 'node', left: child(), value: hole(), right: child() },
-    structural: levels % 2 === 0 ? [child(), child()] : { boxed: hole(), inner: child() },
+    inline: { kind: 'node', left: child(), value: fresh(), right: child() },
+    structural: levels % 2 === 0 ? [child(), child()] : { boxed: fresh(), inner: child() },
     matrix: [[child()], [], [child(), child()]],
     lazy: () => lazy,
-    intersection: { tie: hole(), back: child(), extra: hole() },
-    last: hole()
+    intersection: { tie: fresh(), back: child(), extra: fresh() },
+    last: fresh()
   }
 }
 

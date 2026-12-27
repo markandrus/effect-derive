@@ -3,7 +3,7 @@ import type { Kind, TypeLambda } from 'effect/HKT'
 import type { Applicative } from './Applicative.ts'
 import type { Carriers, Layer } from './CovariantFamily.ts'
 
-/** Traversable for the functor of a family with the sorts `S`: a `traverse` for the layer of each sort. */
+/** Traversable for the functor of a family with the sorts `S`: a `traverse` for the base functor of each sort. */
 export interface TraversableFamily<F extends TypeLambda, S extends PropertyKey> {
   readonly traverse: {
     readonly [K in S]: <M extends TypeLambda>(
@@ -15,7 +15,7 @@ export interface TraversableFamily<F extends TypeLambda, S extends PropertyKey> 
   }
 }
 
-/** Build a {@link TraversableFamily} from the `traverse` of each sort's layer. */
+/** Build a {@link TraversableFamily} from the `traverse` of each sort's base functor. */
 export const make = <F extends TypeLambda, S extends PropertyKey>(
   traverse: TraversableFamily<F, S>['traverse']
 ): TraversableFamily<F, S> => ({ traverse })

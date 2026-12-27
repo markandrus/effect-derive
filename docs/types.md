@@ -3,17 +3,18 @@ Types
 
 Which type declarations the tool can derive for, which it rejects and with
 what message, and how the derived code treats JavaScript values at runtime.
-For what each class generates, see [classes.md](classes.md).
+For what each class generates, see [classes.md](classes.md); for the terms,
+the [README](../README.md#terms).
 
 What it understands
 -------------------
 
-The type parameter that a derivation is about is called the hole. Given the
-hole, each field may be:
+Below, `A` is the type parameter that a class is derived over. Each field
+may be:
 
 | Field                                   | Example                                   |
 |:--------------------------------------- |:----------------------------------------- |
-| the hole, or anything without it        | `A`, `string`                             |
+| `A`, or anything without it             | `A`, `string`                             |
 | a nested object                         | `{ deep: { deeper: A } }`                 |
 | a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`          |
 | nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
@@ -30,7 +31,7 @@ hole, each field may be:
 | another of your generic types           | `Tree<NonEmptyList<A>>`                   |
 | a function without parameters           | `() => Stream<A>`                         |
 | a function (not Foldable or Traversable) | `(r: R) => A`, `(a: A) => boolean`       |
-| the hole itself in a union, with [`@allow-unlawful`](#allow-unlawful) | `A \| null`, `value?: A` |
+| `A` itself in a union, with [`@allow-unlawful`](#allow-unlawful) | `A \| null`, `value?: A` |
 
 These compose freely. The declaration itself may be:
 
@@ -42,9 +43,9 @@ These compose freely. The declaration itself may be:
   of an object type, in your own sources;
 - generic in other type parameters, which may have constraints and defaults
   (`Tagged<T extends string, A = unknown>`). Constraints are copied into the
-  generated signatures. The hole itself cannot have one: a functor maps to
-  any type. The exception is a type parameter that stands for
-  [a record of holes](#a-record-of-holes).
+  generated signatures. `A` itself cannot have one: a functor maps to any
+  type. The exception is a type parameter that is
+  [a phase](#phases-and-extension-fields).
 
 Anything else is an error that names the offending type and its location;
 the tool never skips a field it does not understand.
@@ -149,7 +150,7 @@ export function mapRemote<A, B>(self: Remote<A>, f: (a: A) => B): Remote<B> {
 }
 ```
 
-A property whose type is the hole in its member, as both are in
+A property whose type is `A` in its member, as both are in
 `{ a: A; b?: never } | { b: A; a?: never }`, is used only when no other
 property finds a member, and is then an
 [unlawful position](#allow-unlawful): an `A` can be `undefined` too.
@@ -179,21 +180,22 @@ function. `reduce` and `traverse` call it; `traverse` hands back a function
 that returns what it found.
 
 A function with parameters cannot be folded or traversed, and which of the
-other classes it allows depends on where the hole is: only in results, and
-the type is Covariant; only in parameters, Contravariant; in both, Invariant.
+other classes it allows depends on the positions of `A`: only in results,
+and the type is Covariant; only in parameters, Contravariant; in both,
+Invariant.
 [Contravariant and Invariant](classes.md#contravariant-and-invariant) has
 the table, the generated code, and how callbacks and fields of other types
 count.
 
-Where the hole is in a parameter, every parameter of that function needs a
+Where `A` is in a parameter, every parameter of that function needs a
 plain name and a type, and that one may not be optional.
 [example/Functions.ts](../example/Functions.ts) has one of each.
 
 ### Intersections
 
 Every member of an intersection must be an object type, an interface or an
-alias of one. No property that mentions the hole may be in two members, and
-at most one member that mentions the hole may be a reference to another type
+alias of one. No property that mentions `A` may be in two members, and at
+most one member that mentions `A` may be a reference to another type
 (`Meta & Named<A> & { value: A }`); write the others out.
 
 ### Map, Set and Promise
@@ -235,13 +237,14 @@ run. Files may refer to each other in a cycle.
 For a type the tool cannot see inside, such as a class or a type from a
 package, see [`@instance`](classes.md#instance).
 
-### A record of holes
+### Phases and extension fields
 
-A syntax tree that goes through phases has many holes: what a column name
-is, what a table name is, what is known about an expression. Instead of a
-type parameter for each, give the family one, constrained to an object type
-whose properties are the holes. This is the pattern of
-[Trees that Grow][trees_that_grow].
+A syntax tree that goes through phases has many things that change from one
+to the next: what a column name is, what a table name is, what is known
+about an expression. Instead of a type parameter for each, give its types
+one, the phase, constrained to an object type whose properties are the
+extension fields. This is the pattern of [Trees that Grow][trees_that_grow],
+where GHC says "pass" for phase.
 
 ```ts
 export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
@@ -258,11 +261,12 @@ export type Expr<P extends Phase> =
 export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
 ```
 
-A derivation over `P` is over every property of Phase at once. `P['Column']`
-is the hole Column, and `P` alone, handed to another type of the family as
-in `Select<P>`, takes the same functions there. The functions are those of
-[several holes at once](classes.md#several-holes-at-once), with the
-properties as the names:
+A derivation over `P` is over every extension field of Phase at once.
+`P['Column']` is the extension field Column, and `P` alone, handed to
+another of the types as in `Select<P>`, takes the same functions there. The
+functions are those of
+[several type parameters at once](classes.md#several-type-parameters-at-once),
+with the extension fields as the names:
 
 ```ts
 export function mapExpr<P extends Phase, P1 extends Phase>(
@@ -292,14 +296,14 @@ const resolved: Expr<Resolved> = mapExpr(parsed, {
 const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
 ```
 
-The whole family is walked once. No type arguments are needed: `P` comes
+The whole tree is walked once. No type arguments are needed: `P` comes
 from the value and `P1` from what the functions return, which is why the
 type of `f` is written over `keyof P1`. The result is `Expr` at an object
 type of those return types, which is assignable to `Expr<Resolved>` when
 they fit. This is tested on TypeScript 5.6 and 7. Two things to know:
 
-- The start value of `reduce` decides `B`, as it does for one hole, so an
-  empty array needs its type: `[] as string[][]`.
+- The start value of `reduce` decides `B`, as it always does, so an empty
+  array needs its type: `[] as string[][]`.
 - A value that TypeScript has narrowed to an anonymous member of a union,
   as it does for `const e: Expr<Parsed> = { typ: 'Ident', ... }`, no longer
   says what `P` is. Give the type arguments, `mapExpr<Parsed, Resolved>(e, ...)`,
@@ -308,26 +312,26 @@ they fit. This is tested on TypeScript 5.6 and 7. Two things to know:
 The rules:
 
 - The constraint is an interface or an object type of your own, exported, or
-  an object type written in place. Every one of its properties is a hole,
-  including those it inherits.
+  an object type written in place. Every one of its properties is an
+  extension field, including those it inherits.
 - `P` may be used as `P['Name']`, with the name written out, and as the type
   argument of another of your types whose parameter is constrained to an
   object type with the same properties. Anything else is an error:
   `P` as a type of its own, `keyof P`, `Array<P>`, `Expr<{ Column: ... }>`.
 - The type may have other type parameters, before or after.
-- An optional hole, `over?: P['Window']`, is an
+- An optional extension field, `over?: P['Window']`, is an
   [unlawful position](#allow-unlawful) like any other, and is accepted with
   the same directive.
-- The members of the family may be in several files of one run. Each file's
+- The types of the tree may be in several files of one run. Each file's
   output calls the functions that the others export.
-- There are no instances, as for several holes of any kind. BaseFunctor can
+- There are no instances, as for several type parameters. BaseFunctor can
   be derived for such a type, and treats `P` as an ordinary type parameter.
 - `reduceRightLazyExpr` is derived with Foldable too, and takes a function
-  for any of the holes, as `reduceExpr` does.
+  for any of the extension fields, as `reduceExpr` does.
 
-The layers of a [family of types](recursion-schemes.md#families-of-types)
-are types of this kind: their record of holes has a property for each type
-of the family.
+The base functors of a
+[family of types](recursion-schemes.md#families-of-types) are derived over
+a record in the same way: theirs has a property for each sort, its carrier.
 
 [example/Phase.ts](../example/Phase.ts) is a small tree of this kind.
 
@@ -370,18 +374,17 @@ mapField(age, n => orZero(check(n))).value // 0
 
 ### When it is safe
 
-The directive is safe when the hole is never instantiated at, and your
-functions never return, `null`, `undefined`, or whichever primitives and
-arrays stand next to it. Otherwise wrap the hole in an object:
-`value: Option<A>`.
+The directive is safe when `A` is never instantiated at, and your functions
+never return, `null`, `undefined`, or whichever primitives and arrays stand
+next to it. Otherwise wrap `A` in an object: `value: Option<A>`.
 
-The directive covers the hole next to `null` and `undefined`, as an optional
-property, and next to primitives and arrays. It also covers the hole as the
-one property that [tells a member of a union](#unions) from the others,
+The directive covers `A` next to `null` and `undefined`, as an optional
+property, and next to primitives and arrays. It also covers `A` as the one
+property that [tells a member of a union](#unions) from the others,
 `{ a: A; b?: never } | { b: A; a?: never }`: a value whose `a` is `undefined`
 is taken for the second member. The generated code then casts `self` to each
 member, because TypeScript does not narrow a union by a property whose type
-is a type parameter. The directive does not cover the hole next to an object
+is a type parameter. The directive does not cover `A` next to an object
 type (`A | { x: number }`), which has no test of its own.
 Positions where something else is nullable, such as `Tree<A> | null` and
 `values?: A[]`, are lawful and need no directive.
@@ -418,7 +421,7 @@ why, with the file, line and column. It goes on to the other types and
 files, reports every error it found, writes nothing, and exits with status 1.
 The ones you are most likely to meet:
 
-**The hole where the class cannot have it.**
+**A type parameter in a position where the class cannot have it.**
 
 ```ts
 // @derive Functor
@@ -433,8 +436,8 @@ effect-derive: Field "test": A occurs in a contravariant position (a function pa
 A function `A => B` cannot turn a test on `A` into a test on `B`; that takes
 a function the other way, which is what `contramap` is given. The message
 names the class that the type does have. Foldable and Traversable have no
-such alternative: a type with the hole in a function that takes parameters
-is neither.
+such alternative: a type with `A` in a function that takes parameters is
+neither.
 
 **Union members that cannot be told apart.**
 
@@ -460,7 +463,7 @@ effect-derive: No Covariant instance is known for WeakSet. Supply one with:
     at src/Weak.ts:2:30
 ```
 
-**The hole in a union with nothing to tell it by.** See
+**A type parameter in a union with nothing to tell it by.** See
 [`@allow-unlawful`](#allow-unlawful).
 
 An error about a base functor is in terms of the type as you wrote it
@@ -470,16 +473,17 @@ An error about a base functor is in terms of the type as you wrote it
 
 These are limits of the tool:
 
-- A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
-  is by GHC. A derivation over [several holes](classes.md#several-holes-at-once)
+- A type parameter in two type arguments of one type (`Map<A, A>`) is
+  rejected, as it is by GHC. A derivation over
+  [several type parameters](classes.md#several-type-parameters-at-once)
   accepts two of them in two type arguments, and can fold or traverse such a
   field only when the type is one of your own.
-- A record of holes can be handed on whole only to a type of your own, and
-  not in the parameter of a function.
+- A phase can be handed on whole only to a type of your own, and not in the
+  parameter of a function.
 - Mapped types, conditional types, the utility types built from them
   (`Partial`, `Pick`), optional tuple elements, template literal
   discriminators and unions inside intersections are not understood where
-  they mention the hole.
+  they mention the type parameter.
 - An interface that is declared more than once, a type declared inside a
   namespace, and an interface with an `extends` clause used as a member of
   an intersection are rejected.
@@ -515,7 +519,7 @@ write by hand as well.
   it is called on its own. Use functions that close over what they need.
 - **Arguments.** A mapped function passes on the parameters that its type
   declares, and no others.
-- **Identity.** A variant that contains the hole is always a new object:
+- **Identity.** A variant that contains an `A` is always a new object:
   `map(x, a => a)` is equal to `x`, not identical to it. A value that occurs
   twice in a structure is mapped twice, into two results.
 - **Cycles.** A value that contains itself is walked forever, or until the

@@ -120,7 +120,7 @@ describe('Syntax, a family of expressions and statements', () => {
     assert.deepStrictEqual(grow.Stmt('y'), { type: 'Let', name: 'y', value: lit(0) })
   })
 
-  test('a sort is its layer at the family, and the other way around', () => {
+  test('a sort is its base functor at the family, and the other way around', () => {
     const layer: SyntaxExprF<Syntax> = block
     const back: Expr = layer
     const stmtLayer: SyntaxStmtF<Syntax> = loop
@@ -129,7 +129,7 @@ describe('Syntax, a family of expressions and statements', () => {
     assert.strictEqual(stmt, loop)
   })
 
-  test('the functions of a layer are those of a type with several holes', () => {
+  test('the functions of a base functor are those of a type with a phase, with a function for each sort', () => {
     const lengths = mapSyntaxStmtF<Printed, { Expr: number; Stmt: number }>(
       { type: 'While', cond: 'x', body: [['a', 'b'], []] },
       { Expr: text => text.length, Stmt: lines => lines.length }
@@ -257,7 +257,7 @@ describe('Parity: Even and Odd as a family', () => {
     }
   }
 
-  test('each of the two has a layer and a result of its own', () => {
+  test('each of the two has a base functor and a carrier of its own', () => {
     // An Even gives the sum of the elements at its even positions, and an Odd both sums.
     type Sums = { Even: number; Odd: { even: number; odd: number } }
     const sums = cataParity<number, Sums>({
@@ -286,7 +286,7 @@ describe('Parity: Even and Odd as a family', () => {
       })
     ))
 
-  test('a sort is its layer at the family, and the other way around', () => {
+  test('a sort is its base functor at the family, and the other way around', () => {
     const layer: ParityEvenF<number, Parity<number>> = even
     const back: Even<number> = layer
     const odd = (o: Odd<string>): ParityOddF<string, Parity<string>> => o
@@ -357,13 +357,13 @@ describe('Sql: a family that is indexed by a phase', () => {
     })
   })
 
-  test('the layers keep the phase, and each of the three sorts has its own result', () => {
+  test('the base functors keep the phase, and each of the three sorts has its own carrier', () => {
     assert.deepStrictEqual(summarize.Select(query), { depth: 2, tables: ['db.outer'] })
     assert.deepStrictEqual(summarize.Table({ typ: 'TSub', query: inner }), ['db.inner'])
     assert.strictEqual(summarize.Expr({ typ: 'Sub', ann: undefined, query }), 3)
   })
 
-  test('a sort is its layer at the family, and the other way around', () => {
+  test('a sort is its base functor at the family, and the other way around', () => {
     const select: SqlSelectF<Parsed, Sql<Parsed>> = query
     const back: Select<Parsed> = select
     const expr = (e: ColumnExpr<Parsed>): SqlExprF<Parsed, Sql<Parsed>> => e

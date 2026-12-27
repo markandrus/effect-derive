@@ -201,7 +201,7 @@ export function cataSyntax<R extends SyntaxSorts>(algs: {
     Expr: (self: Expr): R["Expr"] => algs.Expr(mapSyntaxExprF<Syntax, R>(self, children)),
     Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(mapSyntaxStmtF<Syntax, R>(self, children))
   }
-  // The same record, typed as the map of a layer takes it: over the keys of R, which the compiler does not work
+  // The same record, typed as the map of a base functor takes it: over the keys of R, which the compiler does not work
   // out for a type parameter.
   const children = fold as { [K in keyof R & keyof SyntaxSorts]: (a: Syntax[K]) => R[K] }
   return fold

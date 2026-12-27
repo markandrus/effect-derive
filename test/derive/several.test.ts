@@ -188,7 +188,7 @@ describe('several type parameters at once', () => {
     )
   })
 
-  test('reduce takes a function for some of them, and passes over the holes of the others', () => {
+  test('reduce takes a function for some of them, and passes over the others', () => {
     const out = derive(source)!
     assert.match(
       flat(out),
@@ -200,7 +200,7 @@ describe('several type parameters at once', () => {
     )
   })
 
-  test('reduceRightLazy does the same from the right: without a function for a hole, it goes on to the rest', () => {
+  test('reduceRightLazy does the same from the right: without a function for one, it goes on to the rest', () => {
     const out = flat(derive(source)!)
     assert.ok(
       out.includes(
@@ -259,15 +259,15 @@ describe('several type parameters at once', () => {
     )
   })
 
-  test('a type of the same family is handed the record as it is, when its holes have the same names', () => {
+  test('a type of the same family is handed the record as it is, when its type parameters have the same names', () => {
     const out = derive(
-      '// @derive Functor over Col, Fn as ExprSlots\nexport type Expr<Col, Fn> = { col: Col; fn: Fn; body: Stmt<Col, Fn>[] }\n' +
-        '// @derive Functor over Col, Fn as StmtSlots\nexport type Stmt<Col, Fn> = { value: Expr<Col, Fn> }'
+      '// @derive Functor over Col, Fn as ExprBoth\nexport type Expr<Col, Fn> = { col: Col; fn: Fn; body: Stmt<Col, Fn>[] }\n' +
+        '// @derive Functor over Col, Fn as StmtBoth\nexport type Stmt<Col, Fn> = { value: Expr<Col, Fn> }'
     )!
-    assert.match(out, /body: self\.body\.map<Stmt<Col1, Fn1>>\(x1 => mapStmtSlots<Col, Fn, Col1, Fn1>\(x1, f\)\)/)
+    assert.match(out, /body: self\.body\.map<Stmt<Col1, Fn1>>\(x1 => mapStmtBoth<Col, Fn, Col1, Fn1>\(x1, f\)\)/)
     assert.match(
       out,
-      /\): Stmt<Col1, Fn1> \{\n {2}return \{ \.\.\.self, value: mapExprSlots<Col, Fn, Col1, Fn1>\(self\.value, f\) \}/
+      /\): Stmt<Col1, Fn1> \{\n {2}return \{ \.\.\.self, value: mapExprBoth<Col, Fn, Col1, Fn1>\(self\.value, f\) \}/
     )
   })
 
@@ -279,7 +279,7 @@ describe('several type parameters at once', () => {
       ],
       [
         '// @derive Functor over A, B\nexport type P<A, B> = { a: A; b: (b: B) => void }',
-        /Field "b": B occurs in a contravariant position \(a function parameter, or a type that consumes it\), so a derivation over several holes at once is Covariant in each, and P is not\n {4}at \/Foo\.ts:2:38/
+        /Field "b": B occurs in a contravariant position \(a function parameter, or a type that consumes it\), so a derivation over several type parameters at once is Covariant in each, and P is not\n {4}at \/Foo\.ts:2:38/
       ],
       [
         '// @derive Functor over A, A\nexport type P<A, B> = { a: A; b: B }',
@@ -287,7 +287,7 @@ describe('several type parameters at once', () => {
       ],
       [
         '// @derive Foldable over A, B\nexport type P<A, B> = { m: Map<A, B> }',
-        /"Map<A, B>" has holes in 2 of its type arguments\. Foldable can be derived through such a type only when it is one of your own: the instances over one type parameter each would visit the holes of one argument before those of the next, whatever the order of the fields\n {4}at \/Foo\.ts:2:28/
+        /"Map<A, B>" mentions the type parameters that this derivation is over in 2 of its type arguments\. Foldable can be derived through such a type only when it is one of your own: the instances over one type parameter each would visit the values of one argument before those of the next, whatever the order of the fields\n {4}at \/Foo\.ts:2:28/
       ],
       [
         '// @derive Functor over A, B\n// @allow-unlawful\nexport type P<A, B> = { x: A | B }',
@@ -302,7 +302,7 @@ describe('several type parameters at once', () => {
   })
 })
 
-describe('a type parameter that is a record of holes', () => {
+describe('a type parameter that is a phase', () => {
   const phase = 'export interface Phase { Column: unknown; Table: unknown }\n'
   const expr =
     '// @derive Functor, Foldable, Traversable\n' +
@@ -367,7 +367,7 @@ describe('a type parameter that is a record of holes', () => {
     )
   })
 
-  test('inherited members, and the properties of a record that extends another, are holes too', () => {
+  test('inherited members, and the properties of a constraint that extends another, are extension fields too', () => {
     const out = derive(
       'export interface Names { Column: unknown }\nexport interface Phase extends Names { Ann: unknown }\n' +
         'export interface Node<P extends Phase> { ann: P["Ann"] }\n' +
@@ -376,7 +376,7 @@ describe('a type parameter that is a record of holes', () => {
     assert.match(out, /return \{ \.\.\.self, ann: f\.Ann\(self\.ann\), name: f\.Column\(self\.name\) \}/)
   })
 
-  test('an optional hole is the unlawful position it is for one type parameter', () => {
+  test('an optional extension field is the unlawful position it is for one type parameter', () => {
     const optional = `${phase}// @derive Functor\nexport type T<P extends Phase> = { over?: P['Column'] }`
     assert.throws(
       () => derive(optional),
@@ -416,35 +416,35 @@ describe('a type parameter that is a record of holes', () => {
     const cases: Array<[source: string, message: RegExp]> = [
       [
         t("{ x: P['Column']; p: P }"),
-        /P is a record of holes, and it is used here as a type of its own\. Write one of its properties \(P\["Column"\]\), or pass P on, alone, to another of your types that is indexed by the same record\n {4}at \/Foo\.ts:3:55/
+        /P is a phase, and it is used here as a type of its own\. Write one of its extension fields \(P\["Column"\]\), or pass P on, alone, to another of your types that takes a phase with the same extension fields\n {4}at \/Foo\.ts:3:55/
       ],
       [
         t('{ p: keyof P }'),
-        /Unsupported type syntax \(TypeOperator\): keyof P\. P is a record of holes: only its properties \(P\["Column"\]\) are understood, and P itself as a type argument of another of your types/
+        /Unsupported type syntax \(TypeOperator\): keyof P\. P is a phase: only its extension fields \(P\["Column"\]\) are understood, and P itself as a type argument of another of your types/
       ],
       [
         t("{ x: P['Colum'] }"),
-        /"P\['Colum'\]" is not one of the holes of P\. They are the properties of what P is constrained to, each written with its name: P\["Column"\], P\["Table"\]/
+        /"P\['Colum'\]" is not one of the extension fields of P\. They are the properties of what P is constrained to, each written with its name: P\["Column"\], P\["Table"\]/
       ],
       [
         t('{ ps: Array<P> }'),
-        /P is a record of holes, and "Array<P>" hands it to Array, which is not one of your types that is indexed by the same record/
+        /P is a phase, and "Array<P>" hands it to Array, which is not one of your types that takes a phase with the same extension fields/
       ],
       [
         `export type Box<A> = { value: A }\n${t('{ box: Box<P> }')}`,
-        /"Box<P>" passes the record of holes P on to Box, whose type parameter A is not constrained to an object type with the same properties \(Column, Table\)/
+        /"Box<P>" passes the phase P on to Box, whose type parameter A is not constrained to an object type with the same properties \(Column, Table\)/
       ],
       [
         t("{ x: T<{ Column: P['Column']; Table: string }> }"),
-        /T is indexed by a record of holes, its type parameter P, which "\{ Column: P\['Column'\]; Table: string \}" is not: give it a type parameter that is constrained to the same object type/
+        /T takes a phase, its type parameter P, which "\{ Column: P\['Column'\]; Table: string \}" is not: give it a type parameter that is constrained to the same object type/
       ],
       [
         t("{ run: (column: P['Column']) => void }"),
-        /Field "run": P\['Column'\] occurs in a contravariant position[^\n]*, so a derivation over several holes at once is Covariant in each, and T is not/
+        /Field "run": P\['Column'\] occurs in a contravariant position[^\n]*, so a derivation over a phase is Covariant in each of its extension fields, and T is not/
       ],
       [
         `${phase}// @derive Functor, Contravariant\nexport type T<P extends Phase> = { x: P['Column'] }`,
-        /Contravariant cannot be derived for T over 2 holes at once \(Column, Table\); Covariant, Foldable and Traversable can/
+        /Contravariant cannot be derived for T over the extension fields of P \(Column, Table\); Covariant, Foldable and Traversable can/
       ],
       [
         '// @derive Functor\nexport type T<P extends string> = { x: P }',

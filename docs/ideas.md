@@ -29,7 +29,7 @@ from each input file:
           Covariant: './src/instances/Chunk.ts#ChunkCovariant',
           Foldable: './src/instances/Chunk.ts#ChunkFoldable'
         },
-        // A hole other than the default parameter.
+        // A type parameter other than the last.
         { type: { name: 'Either', from: 'effect/Either' }, over: 'L', Covariant: './src/instances/Either.ts#Left' }
       ]
     })
@@ -85,6 +85,17 @@ through the monad's `flatMap`, so it needs something from the monad, such as
 the `chainRec` of fp-ts or the `tailRecM` of Cats, and a variant of the
 scheme that takes it.
 
+## Monadic para, apo, histo and futu
+
+`paraM`, `apoM`, `histoM` and `futuM` were built, for one type and for a
+family, and then removed: Haskell's recursion-schemes has no monadic scheme
+at all, and the libraries that do have them disagree on these four or lack
+them. `cataM`, `anaM` and `hyloM` stay, since the libraries agree on their
+order. The four are in the history up to commit 6143cec
+(`git show 6143cec:packages/effect-derive-runtime/src/typeclass/Recursive.ts`,
+and `Corecursive.ts`, `RecursiveFamily.ts` and `CorecursiveFamily.ts` next
+to it), with their tests in `test/typeclass`.
+
 ## Iterators
 
 `toIterable` in `typeclass/Foldable` is built on `reduceRightLazy`, which
@@ -107,16 +118,17 @@ canonical answer.
   such as `type V3<A> = { x: A; y: A; z: A }`, has the Applicative that
   works field by field: `of(a)` puts `a` in every field, and `product` pairs
   the fields of the same name. This is what Haskell's `Generically1` gives a
-  product type. Fields that do not mention the hole need a Monoid (there is
-  nothing to put in them for `of`), so the simple version accepts only types
-  where every field is the hole, or another type with such an Applicative.
+  product type. Fields that do not mention the type parameter need a Monoid
+  (there is nothing to put in them for `of`), so the simple version accepts
+  only types where every field is the type parameter, or another type with
+  such an Applicative.
 - **Monad for Free over a derived functor.** `Free<F, A>` in `data/Free` is a
   Monad for any Covariant `F`: `flatMap` grafts a tree onto every `Pure`.
   It needs no derivation, only a function `monad(F)` in the runtime next to
   `mapComposition`. With a derived base functor that gives a monad of syntax
-  trees with holes in them.
+  trees with variables in them.
 - **Substitution monads for syntax trees.** A type with a case that holds
-  nothing but the hole, such as
+  nothing but the type parameter, such as
   `type Expr<V> = { type: 'Var'; name: V } | { type: 'App'; fn: Expr<V>; arg: Expr<V> }`,
   is a Monad whose `flatMap` replaces each variable by an expression: `of` is
   the variable case, and `flatMap` is `map` followed by flattening at that
@@ -127,27 +139,28 @@ canonical answer.
 
 ## More for families of types
 
-A [family of types](recursion-schemes.md#families-of-types) has layers, the
-schemes and the instances. Left out on purpose:
+A [family of types](recursion-schemes.md#families-of-types) has base
+functors, the schemes and the instances. Left out on purpose:
 
-- A class for the `reduce` of a layer. `reduceSyntaxExprF` is a function of
-  its own, as the keyed functions are everywhere; a `FoldableFamily` would
-  be the place for `toArray` and the like at each sort.
-- Working out the record of result types from the algebras. TypeScript does
+- A class for the `reduce` of a base functor. `reduceSyntaxExprF` is a
+  function of its own, as the keyed functions are everywhere; a
+  `FoldableFamily` would be the place for `toArray` and the like at each
+  sort.
+- Working out the record of carriers from the algebras. TypeScript does
   not infer it from what the algebras return, so it is written once, as a
   type argument or on the parameters.
-- Changing the holes of a phase and the sorts in one `map` of a layer. The
-  layers of `Sql<P>` keep `P`; the functions over `P` are derived on the
-  types themselves.
+- Changing the extension fields of a phase and the carriers in one `map` of
+  a base functor. The base functors of `Sql<P>` keep `P`; the functions over
+  `P` are derived on the types themselves.
 - Sorts at different type arguments, or with different type parameters from
-  the family, which have no layers, as such a type has no base functor.
+  the family, which have no base functors, as such a type has none.
 
 ## A Traversal for effect/Optic
 
 Effect 4's `effect/Optic` has Iso, Lens, Prism, Optional and Traversal, and
 builds lenses and prisms from property names and tags itself (`.key` and
 `.tag`), so per-field lenses need no code generation. What it cannot build
-is a Traversal over every hole of a user's recursive type. A Traversal there
+is a Traversal over every element of a user's recursive type. A Traversal there
 is an Optional whose focus is the array of elements, which a derived
 Traversable provides: read with `toArray` from Foldable, write back by
 traversing with a state applicative that hands out replacements in order. A
@@ -166,8 +179,8 @@ example with a directive on the type.
 ## Smaller things
 
 - Built-in instances for Effect's Either, Chunk and HashMap.
-- An optional parameter that mentions the hole (`(a?: A[]) => void`), which is rejected; it would be converted
-  like `a: A[] | undefined`.
+- An optional parameter that mentions the type parameter (`(a?: A[]) => void`), which is rejected; it would be
+  converted like `a: A[] | undefined`.
 - An interface with an `extends` clause as a member of an intersection, and
   inheriting from a type of a package.
 - Discriminators that are template literal types (`` `item-${string}` ``): a

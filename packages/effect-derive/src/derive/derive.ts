@@ -6,11 +6,11 @@ import {
   baseClasses,
   checkDirectives,
   type DeriveTag,
-  holeClasses,
   keyedClasses,
   pairClasses,
   parseDeriveTag,
-  parseInstanceTag
+  parseInstanceTag,
+  singleClasses
 } from './directives.ts'
 import { Emitter, relativeModule } from './emit.ts'
 import { type Class, classOf } from './print.ts'
@@ -36,7 +36,7 @@ export interface Options {
    */
   out?: string
   /**
-   * Accept the hole in a position it shares with other values that cannot be told from it at runtime: `A | null`,
+   * Accept a type parameter where it shares a position with values that cannot be told from it at runtime: `A | null`,
    * `A | undefined`, `value?: A`, and unions with primitives and arrays such as `A | string`. The derived `map` then
    * breaks the composition law when `A` is, or `f` returns, such a value. The default is false: these are errors,
    * except for a type that has an `// @allow-unlawful` directive.
@@ -56,26 +56,26 @@ interface Resolved {
    * The type parameters that the tag's classes are over, when it asks for any that are over one, or over several at
    * once. For the classes over two it is the second, whose instances theirs are kept with.
    */
-  holes: Array<number> | undefined
+  over: Array<number> | undefined
   /** The two type parameters that the tag's Bicovariant and Profunctor are over, when it asks for either. */
   pair: [number, number] | undefined
-  /** The exported name of the instances over that hole, without its `Instances` or `TypeLambda` suffix. */
+  /** The exported name of the instances over them, without its `Instances` or `TypeLambda` suffix. */
   stem: string | undefined
 }
 
-/** Which hole each `@derive` directive of a declaration is about, and what the instances over it are called. */
+/** Which type parameters each `@derive` directive of a declaration is over, and what its instances are called. */
 function resolveTags(decl: Decl): Array<Resolved> {
   const typeParams = decl.getTypeParameters()
   const name = decl.getName()
-  /** The exported name of the instances over each hole, or holes. The first derived gets the type's own name. */
+  /** The exported name of the instances over each type parameter, or several. The first gets the type's own name. */
   const stems = new Map<string, string>()
 
   return readDirectives(decl, 'derive').map(text => {
     const tag = parseDeriveTag(text, decl)
-    const single = tag.classes.filter(cls => holeClasses.includes(cls))
+    const single = tag.classes.filter(cls => singleClasses.includes(cls))
     const double = tag.classes.filter(cls => pairClasses.includes(cls))
     const wanted = [...single, ...double]
-    if (wanted.length === 0) return { tag, holes: undefined, pair: undefined, stem: undefined }
+    if (wanted.length === 0) return { tag, over: undefined, pair: undefined, stem: undefined }
     const needed = double.length > 0 ? 2 : 1
     const several = tag.over != null && tag.over.length > 1
     if (typeParams.length < needed) {
@@ -115,31 +115,31 @@ function resolveTags(decl: Decl): Array<Resolved> {
         decl
       )
     }
-    const holes = double.length > 0 ? indices.slice(-1) : indices
+    const over = double.length > 0 ? indices.slice(-1) : indices
     const pair: [number, number] | undefined = double.length > 0 ? [indices[0], indices[1]] : undefined
-    const names = (over: string): string =>
-      over
+    const names = (joined: string): string =>
+      joined
         .split(',')
         .map(i => typeParams[Number(i)].getName())
         .join(', ')
 
     const first = stems.keys().next().value
-    const stem = stems.get(holes.join()) ?? tag.as ?? (first == null ? name : undefined)
+    const stem = stems.get(over.join()) ?? tag.as ?? (first == null ? name : undefined)
     if (stem == null) {
       throw new DeriveError(
-        `${name} already has instances over ${names(first!)}; name the ones over ${names(holes.join())} with "as", for example:\n` +
-          `    // @derive ${tag.classes.join(', ')} over ${names(indices.join())} as ${name}Over${names(holes.join()).replaceAll(', ', '')}`,
+        `${name} already has instances over ${names(first!)}; name the ones over ${names(over.join())} with "as", for example:\n` +
+          `    // @derive ${tag.classes.join(', ')} over ${names(indices.join())} as ${name}Over${names(over.join()).replaceAll(', ', '')}`,
         decl
       )
     }
     if (tag.as != null && tag.as !== stem) {
       throw new DeriveError(
-        `${name}'s instances over ${names(holes.join())} are already named ${stem}; they cannot also be named ${tag.as}`,
+        `${name}'s instances over ${names(over.join())} are already named ${stem}; they cannot also be named ${tag.as}`,
         decl
       )
     }
-    stems.set(holes.join(), stem)
-    return { tag, holes, pair, stem }
+    stems.set(over.join(), stem)
+    return { tag, over, pair, stem }
   })
 }
 
@@ -222,8 +222,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       exported: (decl, indices, cls) => {
         if (!files.has(decl.getSourceFile())) return undefined
         const theirs = resolveTags(decl).find(
-          ({ tag, holes, pair }) =>
-            tag.classes.includes(cls) && (pairClasses.includes(cls) ? pair : holes)?.join() === indices.join()
+          ({ tag, over, pair }) =>
+            tag.classes.includes(cls) && (pairClasses.includes(cls) ? pair : over)?.join() === indices.join()
         )
         if (theirs?.stem == null) return undefined
         return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), stem: theirs.stem }
@@ -235,7 +235,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     for (const decl of roots) {
       attempt(decl, () => {
         const tags = resolveTags(decl)
-        for (const { holes, stem } of tags) if (holes != null && stem != null) analyzer.name(decl, holes, stem)
+        for (const { over, stem } of tags) if (over != null && stem != null) analyzer.name(decl, over, stem)
         resolved.set(decl, tags)
       })
     }
@@ -243,11 +243,11 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     try {
       for (const decl of roots) {
         attempt(decl, () => {
-          for (const { tag, holes, pair, stem } of resolved.get(decl) ?? []) {
-            const single = tag.classes.filter(cls => holeClasses.includes(cls))
-            if (holes != null && stem != null && single.length > 0) {
-              const d = analyzer.derivation(decl, holes)
-              if (d.holes.length > 1 || d.keys != null) {
+          for (const { tag, over, pair, stem } of resolved.get(decl) ?? []) {
+            const single = tag.classes.filter(cls => singleClasses.includes(cls))
+            if (over != null && stem != null && single.length > 0) {
+              const d = analyzer.derivation(decl, over)
+              if (d.names.length > 1 || d.keys != null) {
                 for (const cls of single) emitter.functionOf(cls, d)
               } else {
                 emitter.typeLambda(d, stem)

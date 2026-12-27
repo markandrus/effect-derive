@@ -141,7 +141,7 @@ describe('laws', () => {
     )
   })
 
-  test('Located is an intersection: the fields of the member without the hole are kept', () => {
+  test('Located is an intersection: the fields of the member without the type parameter are kept', () => {
     const tree: Located<number> = {
       from: 0,
       to: 9,

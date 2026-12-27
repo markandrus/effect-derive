@@ -23,8 +23,8 @@ export type Remote<A> =
 export type Pages<A> = { rows: ReadonlyArray<A>; rest: Pages<A>; done?: never } | { done: true; rows?: never; rest?: never }
 
 /**
- * A form field that holds what was parsed or what was typed. Nothing but the hole tells the first member from the
- * second, and the hole can be `undefined` as well, so this needs the directive: see "@allow-unlawful" in
+ * A form field that holds what was parsed or what was typed. Nothing but an `A` tells the first member from the
+ * second, and an `A` can be `undefined` as well, so this needs the directive: see "@allow-unlawful" in
  * docs/types.md.
  */
 // @derive Functor, Foldable, Traversable

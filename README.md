@@ -67,11 +67,28 @@ schemes. It has no dependencies. Effect is its peer dependency, for
 when derived code runs, unless you import `instances/Option` or
 `instances/Effect`, which are about Effect's own types.
 
+Terms
+-----
+
+- **Type parameter**: what a class is derived over. `// @derive Functor` on
+  `List<A>` derives over `A`.
+- **Position**: where a type parameter occurs in a type. It is covariant
+  where values are given out, and contravariant where they are taken in.
+- **Phase** (GHC's "pass") and **extension field**: a type parameter that is
+  constrained to a record, `P extends Phase`, and a property of it,
+  `P['Column']`, as in [Trees that Grow][trees_that_grow].
+- **Base functor** (`Base t` in recursion-schemes): a recursive type with a
+  type parameter in place of its children, `ListF<A, X>`. One value of it is
+  a layer.
+- **Sort**: one of the types of a family of mutually recursive types.
+- **Carrier** and **seed**: what a fold produces, and what an unfold starts
+  from.
+
 What it derives
 ---------------
 
-Below, `A` is the type parameter that a derivation is about. It is the last
-one, as in Haskell, unless the directive says otherwise.
+Below, `A` is the type parameter that a class is derived over. It is the
+last one, as in Haskell, unless the directive says otherwise.
 
 | `@derive`                 | You get               | What it does                                                    | In Haskell                                    |
 |:------------------------- |:--------------------- |:--------------------------------------------------------------- |:--------------------------------------------- |
@@ -82,7 +99,7 @@ one, as in Haskell, unless the directive says otherwise.
 | Invariant                 | `imap`                | For a type that both takes `A`s and gives them: changes `A`, given a function each way. | [Invariant][h_invariant] |
 | Bicovariant, or Bifunctor | `bimap`               | Maps two type parameters at once.                               | [Bifunctor][h_bifunctor]                      |
 | Profunctor                | `dimap`               | For a type that takes one parameter in and gives the other out: adapts both ends. | [Profunctor][h_profunctor]  |
-| BaseFunctor               | `ListF`, `mapListF`   | Declares one layer of a recursive type, with a type parameter where the children were. | [`makeBaseFunctor`][recursion_schemes] |
+| BaseFunctor               | `ListF`, `mapListF`   | Declares the base functor of a recursive type: the type with a type parameter where the children were. | [`makeBaseFunctor`][recursion_schemes] |
 | Recursive, Corecursive    | `cataList`, `anaList` | Folds a recursive value one layer at a time, and builds one from a seed. | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 Scala's Cats has the same classes under the same names, except that
@@ -172,13 +189,14 @@ type with two parameters, one taken in and one given out, Profunctor derives
 [Contravariant and Invariant](docs/classes.md#contravariant-and-invariant)
 and [Bicovariant and Profunctor](docs/classes.md#bicovariant-and-profunctor).
 
-### Syntax trees with many holes
+### Syntax trees in phases
 
 A syntax tree that goes through phases has several things that change from
 one to the next: what a column name is, what a table name is, what is known
-about each expression. Give the family one type parameter, constrained to an
-object type that has a property for each, and derive over it. This is the
-pattern of [Trees that Grow][trees_that_grow].
+about each expression. Give its types one type parameter, the phase,
+constrained to an object type that has a property for each, its extension
+fields, and derive over it. This is the pattern of
+[Trees that Grow][trees_that_grow].
 
 ```ts
 export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
@@ -195,8 +213,8 @@ export type Expr<P extends Phase> =
 export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
 ```
 
-The derived functions take an object with a function for each property, and
-walk the whole family once:
+The derived functions take an object with a function for each extension
+field, and walk the whole tree once:
 
 ```ts
 const resolved: Expr<Resolved> = mapExpr(parsed, {
@@ -208,11 +226,12 @@ const resolved: Expr<Resolved> = mapExpr(parsed, {
 const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
 ```
 
-`map` and `traverse` need a function for every property, and `reduce` and
-`reduceRightLazy` take any of them. Separate type parameters can be derived over together in the
-same way, with `// @derive Functor over Col, Fn as ExprSlots`. See
-[A record of holes](docs/types.md#a-record-of-holes) and
-[Several holes at once](docs/classes.md#several-holes-at-once).
+`map` and `traverse` need a function for every extension field, and `reduce`
+and `reduceRightLazy` take any of them. Separate type parameters can be
+derived over together in the same way, with
+`// @derive Functor over Col, Fn as ExprBoth`. See
+[Phases and extension fields](docs/types.md#phases-and-extension-fields) and
+[Several type parameters at once](docs/classes.md#several-type-parameters-at-once).
 
 ### Recursive types
 
@@ -260,9 +279,8 @@ const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
 `cataExpr` is the catamorphism of Expr, a fold over the layers of its base
 functor ExprF, and `anaExpr` is the anamorphism, the unfold. They are named
 after `cata` and `ana` in the runtime, as in Haskell's recursion-schemes. The
-runtime has the other schemes (`para`, `histo`, `apo`, `futu` and `hylo`), a
-form of each with effects in a monad (`cataM`, `anaM` and so on), and Free
-and Cofree. See [docs/recursion-schemes.md](docs/recursion-schemes.md),
+runtime has the other schemes (`para`, `histo`, `apo`, `futu` and `hylo`),
+`cataM`, `anaM` and `hyloM` for effects in a monad, and Free and Cofree. See [docs/recursion-schemes.md](docs/recursion-schemes.md),
 which also covers lazy, infinite structures.
 
 ### Families of types
@@ -287,7 +305,7 @@ export type Stmt =
 export type Syntax = { Expr: Expr; Stmt: Stmt }
 ```
 
-Each gets a layer, `SyntaxExprF<R>` and `SyntaxStmtF<R>`, in which a child
+Each gets a base functor, `SyntaxExprF<R>` and `SyntaxStmtF<R>`, in which a child
 is `R['Expr']` or `R['Stmt']`. `cataSyntax` takes a function for each, and
 the record says what each folds to:
 
@@ -328,11 +346,10 @@ also says when the base functor of one type is the better choice.
 What it understands
 -------------------
 
-The type parameter that a derivation is about is called the hole. A type
-alias or an interface can be derived when each of its fields is one of
-these, in any combination:
+A type alias or an interface can be derived over a type parameter `A` when
+each of its fields is one of these, in any combination:
 
-- the hole, or anything without it;
+- `A`, or anything without it;
 - nested objects, tuples, arrays, records, and nullable or optional fields;
 - unions, with a tag (`_tag`, `type`, `kind` and others) or without one;
 - unions told apart by which property has a value, as in
@@ -394,11 +411,11 @@ exported.
 
 | Directive | What it does |
 |:--------- |:------------ |
-| `// @derive <Class>, ... [over <Param>, ...] [as <Name>]` | Derives the classes. `over` names the hole, when it is not the last type parameter, or several to derive over at once. `as` names a second derivation for the same type. [More](docs/classes.md#derive) |
+| `// @derive <Class>, ... [over <Param>, ...] [as <Name>]` | Derives the classes. `over` names the type parameter, when it is not the last one, or several to derive over at once. `as` names a second derivation for the same type. [More](docs/classes.md#derive) |
 | `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"` | Points at an instance you have written, for a type the tool cannot see inside, such as a class or a type from a package. [More](docs/classes.md#instance) |
 | `// @discriminator <property>` | Chooses the property that a union is switched on, when several would do. [More](docs/types.md#unions) |
-| `// @family` | With `// @derive BaseFunctor`, says that the record below is a family of types: each property is one of them, and each gets a layer and a result of its own. [More](docs/recursion-schemes.md#families-of-types) |
-| `// @allow-unlawful` | Accepts the hole where it cannot be told from the rest of a union at runtime, such as `A \| null`. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
+| `// @family` | With `// @derive BaseFunctor`, says that the record below is a family of types: each property is a sort, and each gets a base functor and a carrier of its own. [More](docs/recursion-schemes.md#families-of-types) |
+| `// @allow-unlawful` | Accepts the type parameter where it cannot be told from the rest of a union at runtime, such as `A \| null`. The derived `map` can then break the composition law. [More](docs/types.md#allow-unlawful) |
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -550,14 +567,17 @@ Others are limits of the tool
 ([the full list](docs/types.md#what-is-not-understood)):
 
 - Mapped types, conditional types and the utility types built from them
-  (`Partial`, `Pick`) are not understood where they mention the hole.
-- A hole in two type arguments of one type (`Map<A, A>`) is rejected.
+  (`Partial`, `Pick`) are not understood where they mention the type
+  parameter.
+- A type parameter in two type arguments of one type (`Map<A, A>`) is
+  rejected.
 - Effect's TypeLambda encoding has slots for three type parameters, and for
   four on a Profunctor. A type with more keeps the first ones as type
   parameters of its TypeLambda, and its instances are then functions:
   `QueryInstances.Covariant<Tbl, Col>()`. See
   [TypeLambda slots](docs/classes.md#typelambda-slots).
-- A derivation over several holes at once has functions and no instances.
+- A derivation over several type parameters at once, or over a phase, has
+  functions and no instances.
 - There is no Applicative or Monad to derive; see
   [docs/ideas.md](docs/ideas.md#deriving-applicative-and-monad) for why.
 

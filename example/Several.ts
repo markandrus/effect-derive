@@ -2,12 +2,12 @@
 export type Arm<C, F> = { when: Scalar<C, F>; result: Scalar<C, F> }
 
 /**
- * Derived over each type parameter alone, and over both at once: `mapScalarSlots(scalar, { Col: ..., Fn: ... })`
+ * Derived over each type parameter alone, and over both at once: `mapScalarBoth(scalar, { Col: ..., Fn: ... })`
  * changes columns and functions in one walk, where `mapScalar` and `mapScalarCol` take a walk each.
  */
 // @derive Functor, Foldable, Traversable
 // @derive Functor, Foldable, Traversable over Col as ScalarCol
-// @derive Functor, Foldable, Traversable over Col, Fn as ScalarSlots
+// @derive Functor, Foldable, Traversable over Col, Fn as ScalarBoth
 export type Scalar<Col, Fn> =
   | { type: 'Col'; ref: Col }
   | { type: 'Call'; fn: Fn; args: ReadonlyArray<Scalar<Col, Fn>> }

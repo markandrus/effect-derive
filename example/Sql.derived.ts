@@ -381,7 +381,7 @@ export function cataSql<P extends Phase, R extends SqlSorts>(algs: {
     Table: (self: Table<P>): R["Table"] => algs.Table(mapSqlTableF<P, Sql<P>, R>(self, children)),
     Select: (self: Select<P>): R["Select"] => algs.Select(mapSqlSelectF<P, Sql<P>, R>(self, children))
   }
-  // The same record, typed as the map of a layer takes it: over the keys of R, which the compiler does not work
+  // The same record, typed as the map of a base functor takes it: over the keys of R, which the compiler does not work
   // out for a type parameter.
   const children = fold as { [K in keyof R & keyof SqlSorts]: (a: Sql<P>[K]) => R[K] }
   return fold

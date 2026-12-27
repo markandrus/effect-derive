@@ -193,10 +193,10 @@ export class Emitter {
   private readonly flat = new Map<InterfaceDeclaration, TypeAliasDeclaration>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
   private objects = new Map<string, { owner: Decl; members: Array<string> }>()
-  /** What is known so far of where each hole occurs in each type that has been asked about. */
+  /** What is known so far of where each type parameter occurs in each type that has been asked about. */
   private readonly variances = new Map<Derivation, Array<Variance>>()
   private readonly lambdas = new Map<string, Lambda>()
-  /** The derivation over two holes that each `bimap` and `dimap` of the file is of, by the function's name. */
+  /** The derivation over two parameters that each `bimap` and `dimap` of the file is of, by the function's name. */
   private readonly pairs = new Map<string, Derivation>()
   private readonly analyzer: Analyzer
   private readonly options: EmitOptions
@@ -375,7 +375,7 @@ export class Emitter {
     if (entry != null) {
       const reason = entry.missing?.[cls]
       if (reason != null) {
-        // Unsupported, so that a base functor or a layer through such a type has the classes that are left.
+        // Unsupported, so that a base functor through such a type has the classes that are left.
         const error = new Unsupported(
           `No ${cls} instance for ${target.typeName}. ${reason}, or supply an instance of your own with:\n` +
             `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
@@ -426,19 +426,20 @@ export class Emitter {
   }
 
   /**
-   * Where each hole occurs in a declaration. A type may refer to itself, or to one that refers back, inside a
-   * function parameter, so this is a least fixed point: start from "nowhere" and look again until nothing changes.
+   * Where each type parameter that a derivation is over occurs in its declaration. A type may refer to itself, or
+   * to one that refers back, inside a function parameter, so this is a least fixed point: start from "nowhere" and
+   * look again until nothing changes.
    */
   private varianceOf(d: Derivation): ReadonlyArray<Variance> {
     if (!this.variances.has(d)) {
       this.variances.set(
         d,
-        d.holes.map(() => 0)
+        d.names.map(() => 0)
       )
       for (let changed = true; changed; ) {
         changed = false
         for (const [other, known] of this.variances) {
-          const vs = other.holes.map((_, hole) => this.variance(other.shape, hole))
+          const vs = other.names.map((_, index) => this.variance(other.shape, index))
           if (vs.join() === known.join()) continue
           this.variances.set(other, vs)
           changed = true
@@ -448,13 +449,13 @@ export class Emitter {
     return this.variances.get(d)!
   }
 
-  private variance(shape: Shape, hole: number): Variance {
-    const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner, hole), 0)
+  private variance(shape: Shape, index: number): Variance {
+    const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner, index), 0)
     switch (shape.kind) {
       case 'Const':
         return 0
-      case 'Hole':
-        return shape.index === hole ? produced : 0
+      case 'TypeParam':
+        return shape.index === index ? produced : 0
       case 'Struct':
         return any(shape.fields.map(field => field.shape))
       case 'Tuple':
@@ -464,13 +465,13 @@ export class Emitter {
       case 'Choice':
         return any([shape.rest, ...shape.cases.map(c => c.shape)])
       case 'Fn':
-        return this.variance(shape.ret, hole) | flip(any((shape.params ?? []).map(param => param.shape)))
+        return this.variance(shape.ret, index) | flip(any((shape.params ?? []).map(param => param.shape)))
       case 'App': {
-        // A type that is given the record of holes whole has the same holes, in the same order.
+        // A type that is given the phase whole is over the same extension fields, in the same order.
         const whole = shape.together == null ? undefined : this.varianceOf(shape.together())
-        if (whole != null && shape.args.length === 0) return whole[hole]
+        if (whole != null && shape.args.length === 0) return whole[index]
         return shape.args.reduce(
-          (v, arg, i) => v | through(whole?.[i] ?? this.through(arg.target), this.variance(arg.shape, hole)),
+          (v, arg, i) => v | through(whole?.[i] ?? this.through(arg.target), this.variance(arg.shape, index)),
           0
         )
       }
@@ -494,7 +495,7 @@ export class Emitter {
   }
 
   /**
-   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two holes
+   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two parameters
    * alone, since that is where their instance is kept; when another pair of the type has that name, after the two.
    */
   private functionName(method: Method, d: Derivation): string {
@@ -545,7 +546,7 @@ export class Emitter {
         inText: node => this.inText(node),
         outText: (node, replacements) => {
           this.importNamesIn(node)
-          return rewrite(node, n => replacements[d.over.findIndex(hole => isReferenceTo(n, hole))])
+          return rewrite(node, n => replacements[d.over.findIndex(typeParam => isReferenceTo(n, typeParam))])
         },
         nameable: node => {
           try {
@@ -558,7 +559,7 @@ export class Emitter {
         },
         resolve: (cls, target, node) => this.resolve(cls, target, node),
         tagged: target => this.options.instanceTags.some(tag => tag.typeName === target.typeName),
-        variance: (shape, hole) => this.variance(shape, hole),
+        variance: (shape, index) => this.variance(shape, index),
         varianceOf: other => this.varianceOf(other),
         through: target => this.through(target),
         ensure: (method, other) => this.ensureFunction(method, other),
@@ -593,17 +594,17 @@ export class Emitter {
   // Declarations ------------------------------------------------------------------------------------------------------
 
   /**
-   * What stands for each type parameter in a TypeLambda: the slots given for `holes`, and for the others the slots
+   * What stands for each type parameter in a TypeLambda: the slots in `given`, by index, and for the others the slots
    * that are left, `Out1` last. Effect's TypeLambda has no more, so the parameters before those stay as they are, as
    * type parameters of the TypeLambda itself (see "TypeLambda slots" in docs/classes.md).
    */
-  private slots(d: Derivation, holes: ReadonlyMap<number, string>): Array<string> {
-    const free = ['Out2', 'Out1'].filter(slot => ![...holes.values()].includes(slot))
-    const others = d.params.flatMap((_, i) => (holes.has(i) ? [] : [i]))
+  private slots(d: Derivation, given: ReadonlyMap<number, string>): Array<string> {
+    const free = ['Out2', 'Out1'].filter(slot => ![...given.values()].includes(slot))
+    const others = d.params.flatMap((_, i) => (given.has(i) ? [] : [i]))
     const slotted = others.slice(-free.length)
     const rest = free.slice(free.length - slotted.length)
     return d.params.map((param, i) => {
-      const slot = holes.get(i) ?? rest[slotted.indexOf(i)]
+      const slot = given.get(i) ?? rest[slotted.indexOf(i)]
       return slot == null ? param : `this["${slot}"]`
     })
   }
@@ -697,8 +698,8 @@ export class Emitter {
   }
 
   /**
-   * Export the function of a class for a derivation over several holes. There is no instance to keep it in: no
-   * type class of the encoding is over more than two type parameters.
+   * Export the function of a class for a derivation over several type parameters, or over a phase. There is no
+   * instance to keep it in: no type class of the encoding is over more than two type parameters.
    */
   functionOf(cls: string, d: Derivation): void {
     const keyed: Record<string, ReadonlyArray<Method>> = {
@@ -708,7 +709,7 @@ export class Emitter {
     }
     if (keyed[cls] == null) {
       throw new DeriveError(
-        `${cls} cannot be derived for ${d.typeName} over ${d.holes.length} holes at once (${d.holes.join(', ')}); Covariant, Foldable and Traversable can`,
+        `${cls} cannot be derived for ${d.typeName} over ${d.keys == null ? `${d.names.length} type parameters at once` : `the extension fields of ${d.over[0].getName()}`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
         d.decl
       )
     }
@@ -733,7 +734,7 @@ export class Emitter {
     } catch (error) {
       if (!(error instanceof Mismatch)) throw error
       throw new DeriveError(
-        `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${profunctor ? 'Contravariant' : 'Covariant'} over ${d.holes[0]} and Covariant over ${d.holes[1]}`,
+        `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} is ${profunctor ? 'Contravariant' : 'Covariant'} over ${d.names[0]} and Covariant over ${d.names[1]}`,
         error.at
       )
     }
@@ -844,11 +845,11 @@ export class Emitter {
 
   /**
    * Cut the recursion of some types. Each of `roots` is written into a scratch source file, next to the output so
-   * that the same front end applies, as a type alias named `as` in which every reference to one of the roots is a
-   * hole. The other types that lie between two roots are written there as well, as copies named after `name`, with
-   * the references in them replaced too. Each has the type parameters of its source and then one more, for the
-   * holes: `X` itself for a single root, and for the roots of a family a record `R`, constrained to `record`, whose
-   * property `key` is the hole of a root.
+   * that the same front end applies, as a type alias named `as` in which every reference to one of the roots is
+   * replaced. The other types that lie between two roots are written there as well, as copies named after `name`, with
+   * the references in them replaced too. Each has the type parameters of its source and then one more, for what
+   * replaces them: `X` itself for a single root, and for the roots of a family a record `R`, constrained to `record`,
+   * whose property `key` stands for a root.
    */
   private cut(
     owner: Decl,
@@ -997,7 +998,7 @@ export class Emitter {
   /**
    * Declare the base functor of a recursive type: the same type with each recursive occurrence replaced by a new
    * type parameter. Covariant is always derived for it; Foldable and Traversable whenever its shape allows. A record
-   * with a `// @family` directive gets the layers of its family instead ({@link family}).
+   * with a `// @family` directive gets the base functors of its family instead ({@link family}).
    */
   baseFunctor(decl: Decl, project: Project, wants: { recursive: boolean; corecursive: boolean }): void {
     const sorts = this.sortsOf(decl)
@@ -1045,7 +1046,7 @@ export class Emitter {
     const lambda = this.typeLambda(d, name)
     // The parameters that the TypeLambda of the base functor has in its slots `Out2` and `Out1`, after none in `In`.
     const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
-    const layer = (result: string): string => `${name}<${[...params, result].join(', ')}>`
+    const functor = (result: string): string => `${name}<${[...params, result].join(', ')}>`
     const mapF = this.ensureFunction('map', d, true)
 
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
@@ -1065,7 +1066,7 @@ export class Emitter {
       const B = fresh('B', [...params, ...used])
       this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
-        `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${layer(B)}) => ${B}): ${B} {\n` +
+        `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${functor(B)}) => ${B}): ${B} {\n` +
           `  return alg(${mapF}<${[...params, self, B].join(', ')}>(self, child => cata${typeName}<${[...params, B].join(', ')}>(child, alg)))\n}`
       )
     }
@@ -1074,7 +1075,7 @@ export class Emitter {
       const S = fresh('S', [...params, ...used])
       this.out.declare(`ana${typeName}`, 'value')
       this.out.chunks.push(
-        `export function ana${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${layer(S)}): ${self} {\n` +
+        `export function ana${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${functor(S)}): ${self} {\n` +
           `  return ${mapF}<${[...params, S, self].join(', ')}>(coalg(seed), next => ana${typeName}<${[...params, S].join(', ')}>(next, coalg))\n}`
       )
     }
@@ -1164,12 +1165,12 @@ export class Emitter {
   }
 
   /**
-   * Declare the layers of a family of mutually recursive types, which `decl` lists as a record from the name of each
-   * sort to its type. A layer is one level of one sort, with a reference to any sort replaced by that sort's
-   * property of a new type parameter, a record of what stands for each. It is a base functor with several holes: the
-   * same scratch file, and the functions of a derivation over a record of holes, which take a function for each
-   * sort. The record of layers is the functor of the family, and has the instances that the schemes for families in
-   * the runtime take.
+   * Declare the base functors of a family of mutually recursive types, which `decl` lists as a record from the name
+   * of each sort to its type. The base functor of a sort is the sort with a reference to any sort replaced by that
+   * sort's property of a new type parameter, the record of carriers. The analyzer takes that parameter for a phase:
+   * the same scratch file as for one type, and the functions of a derivation over a phase, which take a function
+   * for each sort. The record of base functors is the functor of the family, and has the instances that the schemes
+   * for families in the runtime take.
    */
   private family(
     decl: Decl,
@@ -1186,11 +1187,11 @@ export class Emitter {
     const at = (type: string): string => (params.length === 0 ? type : `${type}<${params.join(', ')}>`)
     const self = at(typeName)
     const record = `${typeName}Sorts`
-    const layerOf = (key: string): string => `${typeName}${key}F`
+    const functorOf = (key: string): string => `${typeName}${key}F`
     const recordText = `export type ${record} = { ${sorts.map(sort => `${sort.key}: unknown`).join('; ')} }`
     const whole = (R: string): string =>
       `export interface ${name}<${[...this.declared(decl.getTypeParameters()), `${R} extends ${record}`].join(', ')}> {\n` +
-      `${sorts.map(sort => `  ${sort.key}: ${layerOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
+      `${sorts.map(sort => `  ${sort.key}: ${functorOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
 
     const {
       scratch,
@@ -1201,13 +1202,13 @@ export class Emitter {
       decl,
       project,
       name,
-      sorts.map(sort => ({ decl: sort.decl, as: layerOf(sort.key), key: sort.key })),
+      sorts.map(sort => ({ decl: sort.decl, as: functorOf(sort.key), key: sort.key })),
       record,
       {
         through: (member, theirs, ours) =>
-          `The family ${typeName} goes through ${member.getName()}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no layers`,
+          `The family ${typeName} goes through ${member.getName()}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no base functors`,
         elsewhere: reference =>
-          `The family ${typeName} has ${reference.getTypeName().getText()} at its own type parameters, and it is used here at others (${reference.getText()}); such a family has no layers`,
+          `The family ${typeName} has ${reference.getTypeName().getText()} at its own type parameters, and it is used here at others (${reference.getText()}); such a family has no base functors`,
         origin: {
           where: node => {
             const inside = [node, ...node.getAncestors()].find(
@@ -1215,21 +1216,23 @@ export class Emitter {
             )
             return `the family ${typeName}${inside == null || inside === decl ? '' : `, in ${inside.getName()}`}`
           },
-          recursion: hole => {
-            const key = Node.isIndexedAccessTypeNode(hole) ? hole.getIndexTypeNode().getText() : undefined
+          recursion: node => {
+            const key = Node.isIndexedAccessTypeNode(node) ? node.getIndexTypeNode().getText() : undefined
             const sort = sorts.find(candidate => JSON.stringify(candidate.key) === key)
             return sort == null ? `a sort of ${typeName}` : at(sort.decl.getName())
           },
           directive: `${typeName}, the family`,
-          lacks: 'such a family has no layers'
+          lacks: 'such a family has no base functors'
         }
       }
     )
-    // The record of sorts and the functor of the family are declared there as well: a layer is constrained to the one,
-    // and the TypeLambda is of the other.
+    // The record of sorts and the functor of the family are declared there as well: a base functor is constrained
+    // to the one, and the TypeLambda is of the other.
     scratch.replaceWithText(`${scratch.getFullText()}${recordText}\n${whole(R)}\n`)
     const index = [params.length]
-    const layers = sorts.map(sort => this.analyzer.derivation(scratch.getTypeAliasOrThrow(layerOf(sort.key)), index))
+    const functors = sorts.map(sort =>
+      this.analyzer.derivation(scratch.getTypeAliasOrThrow(functorOf(sort.key)), index)
+    )
 
     this.out.merge(imports)
     this.out.declare(record, 'type')
@@ -1242,17 +1245,17 @@ export class Emitter {
     this.out.chunks.push(whole(R))
     const lambda = this.typeLambda(this.analyzer.derivation(scratch.getInterfaceOrThrow(name), index), name)
 
-    const maps = layers.map(d => this.ensureFunction('map', d, true))
+    const maps = functors.map(d => this.ensureFunction('map', d, true))
     this.member(`${name}Instances`, decl, this.familyInstance('Covariant', lambda, record, sorts, maps))
-    // Each layer has the folds and the traversal that its own shape allows; the instance needs that of every layer.
-    for (const d of layers) {
+    // Each base functor has the folds and the traversal that its own shape allows; the instance needs that of all.
+    for (const d of functors) {
       this.whenSupported(trial => {
         for (const method of ['reduce', 'reduceRightLazy'] as const) trial.ensureFunction(method, d, true)
       })
     }
-    const traversed = layers.map(d => this.whenSupported(trial => void trial.ensureFunction('traverse', d, true)))
+    const traversed = functors.map(d => this.whenSupported(trial => void trial.ensureFunction('traverse', d, true)))
     if (traversed.every(kept => kept)) {
-      const traverses = layers.map(d => this.ensureFunction('traverse', d, true))
+      const traverses = functors.map(d => this.ensureFunction('traverse', d, true))
       this.member(`${name}Instances`, decl, this.familyInstance('Traversable', lambda, record, sorts, traverses))
     }
 
@@ -1263,8 +1266,8 @@ export class Emitter {
     const declared = this.declared(decl.getTypeParameters())
     const typeParams = [...declared, `${R} extends ${record}`].join(', ')
     const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
-    const hole = (key: string): string => `${R}[${JSON.stringify(key)}]`
-    const layer = (key: string, result: string): string => `${layerOf(key)}<${[...params, result].join(', ')}>`
+    const carrier = (key: string): string => `${R}[${JSON.stringify(key)}]`
+    const functor = (key: string, result: string): string => `${functorOf(key)}<${[...params, result].join(', ')}>`
     /** Something for each sort, under its name, one to a line. */
     const each = (write: (sort: { key: string; decl: Decl }, i: number) => string, separator = ''): string =>
       sorts.map((sort, i) => `${sort.key}: ${write(sort, i)}`).join(`${separator}\n`)
@@ -1282,18 +1285,18 @@ export class Emitter {
     if (wants.recursive) {
       declare('Recursive', 'project')
       const K = fresh('K', [...params, R])
-      const algs = recordOf(sort => `(layer: ${layer(sort.key, R)}) => ${hole(sort.key)}`)
-      const folds = recordOf(sort => `(self: ${at(sort.decl.getName())}) => ${hole(sort.key)}`)
+      const algs = recordOf(sort => `(layer: ${functor(sort.key, R)}) => ${carrier(sort.key)}`)
+      const folds = recordOf(sort => `(self: ${at(sort.decl.getName())}) => ${carrier(sort.key)}`)
       const fold = each(
         (sort, i) =>
-          `(self: ${at(sort.decl.getName())}): ${hole(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
+          `(self: ${at(sort.decl.getName())}): ${carrier(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
         ','
       )
       this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
         `export function cata${typeName}<${typeParams}>(algs: ${algs}): ${folds} {\n` +
           `  const fold = {\n${fold.replace(/^/gm, '    ')}\n  }\n` +
-          `  // The same record, typed as the map of a layer takes it: over the keys of ${R}, which the compiler does not work\n` +
+          `  // The same record, typed as the map of a base functor takes it: over the keys of ${R}, which the compiler does not work\n` +
           '  // out for a type parameter.\n' +
           `  const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }\n` +
           '  return fold\n}'
@@ -1301,11 +1304,11 @@ export class Emitter {
     }
     if (wants.corecursive) {
       declare('Corecursive', 'embed')
-      const coalgs = recordOf(sort => `(seed: ${hole(sort.key)}) => ${layer(sort.key, R)}`)
-      const unfolds = recordOf(sort => `(seed: ${hole(sort.key)}) => ${at(sort.decl.getName())}`)
+      const coalgs = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${functor(sort.key, R)}`)
+      const unfolds = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${at(sort.decl.getName())}`)
       const unfold = each(
         (sort, i) =>
-          `(seed: ${hole(sort.key)}): ${at(sort.decl.getName())} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
+          `(seed: ${carrier(sort.key)}): ${at(sort.decl.getName())} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
         ','
       )
       this.out.declare(`ana${typeName}`, 'value')

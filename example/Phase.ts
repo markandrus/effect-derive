@@ -1,6 +1,6 @@
 /**
  * A syntax tree that is indexed by a phase: one type parameter, constrained to an object type whose properties are
- * the holes (the "Trees that Grow" pattern). A derivation over `P` is over all of them at once, and its functions
+ * its extension fields (the "Trees that Grow" pattern). A derivation over `P` is over all of them at once, and its functions
  * take an object with a function for each: `mapColumnExpr(e, { Column: ..., Function: ..., ... })` takes a
  * `ColumnExpr<Parsed>` to a `ColumnExpr<Resolved>` in one walk.
  */
@@ -60,7 +60,7 @@ export type ColumnExpr<P extends Phase = Parsed> = Ident<P> | Call<P> | Sub<P>
 // @derive Functor, Foldable, Traversable
 export type Table<P extends Phase = Parsed> = { typ: 'TIdent'; name: P['Table'] } | { typ: 'TSub'; query: Select<P> }
 
-/** Not a type with a directive of its own: structure that passes the holes through. */
+/** Not a type with a directive of its own: structure that passes the phase through. */
 export interface OrderBy<P extends Phase> {
   expr: ColumnExpr<P>
   desc: boolean

@@ -112,7 +112,7 @@ describe('unions told apart by which property has a value', () => {
       derived.mapFetched(explicit, n => n + 1),
       { data: 2, error: undefined }
     )
-    // The hole may be undefined: it is not what the members are told apart by.
+    // An `A` may be undefined: it is not what the members are told apart by.
     const nothing: Fetched<undefined> = { data: undefined }
     assert.deepStrictEqual(
       derived.mapFetched(nothing, () => 1),
@@ -153,7 +153,7 @@ describe('unions told apart by which property has a value', () => {
     )
   })
 
-  test('Input, whose members only the hole tells apart, as long as it is not undefined', () => {
+  test('Input, whose members only the type parameter tells apart, as long as it is not undefined', () => {
     const parsed: Input<number> = { parsed: 1 }
     const raw: Input<number> = { raw: 2 }
     checkLaws(derived.InputInstances, parsed)

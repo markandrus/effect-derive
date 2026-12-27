@@ -5,9 +5,9 @@ export type Carriers<S extends PropertyKey> = { readonly [K in S]: unknown }
 
 /**
  * A family of mutually recursive types is a record from the name of each of its sorts to that sort's type, and its
- * functor `F` takes a record of carriers, one for each sort, to the record of the sorts' layers. `S` are the sorts.
- * The functor is applied to what `A` has for them and to nothing else of `A`, so that the layers at two records that
- * agree on the sorts are the same type.
+ * functor `F` takes a record of carriers, one for each sort, to the record of the sorts' base functors at those
+ * carriers. `S` are the sorts. The functor is applied to what `A` has for them and to nothing else of `A`, so that
+ * what it gives at two records that agree on the sorts is the same type.
  */
 export type Layers<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>> = Kind<
   F,
@@ -17,7 +17,7 @@ export type Layers<F extends TypeLambda, R, O, E, S extends PropertyKey, A exten
   { [J in S]: A[J] }
 >
 
-/** The layer of the sort `K`: one level of it, with what `A` has for a sort wherever it refers to that sort. */
+/** The base functor of the sort `K` at the carriers `A`: one layer of it, with `A[J]` wherever it refers to a sort `J`. */
 export type Layer<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>, K> = Layers<
   F,
   R,
@@ -32,7 +32,7 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
   readonly [K in S]: (a: A[K]) => B[K]
 }
 
-/** Covariant for the functor of a family with the sorts `S`: a `map` for the layer of each sort. */
+/** Covariant for the functor of a family with the sorts `S`: a `map` for the base functor of each sort. */
 export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
   readonly map: {
     readonly [K in S]: <R, O, E, A extends Carriers<S>, B extends Carriers<S>>(
@@ -42,7 +42,7 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
   }
 }
 
-/** Build a {@link CovariantFamily} from the `map` of each sort's layer. */
+/** Build a {@link CovariantFamily} from the `map` of each sort's base functor. */
 export const make = <F extends TypeLambda, S extends PropertyKey>(
   map: CovariantFamily<F, S>['map']
 ): CovariantFamily<F, S> => ({ map })

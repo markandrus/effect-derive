@@ -124,7 +124,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
   describe('allowUnlawful', () => {
     const unlawful = (source: string): string => derive(source, { allowUnlawful: true })!
 
-    test('accepts a hole that may be null, undefined or absent', () => {
+    test('accepts a type parameter that may be null, undefined or absent', () => {
       const out = unlawful('// @derive Covariant\nexport type Foo<A> = { a?: A; b: A | null }')
       assert.match(
         flat(out),
@@ -139,7 +139,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
       assert.match(out, /b: \(self\.b === null \? null : mapFoo<A, B>\(self\.b, f\)\)/)
     })
 
-    test('accepts the hole next to primitives and arrays, as what is left when it is none of them', () => {
+    test('accepts the type parameter next to primitives and arrays, as what is left when it is none of them', () => {
       const out = unlawful('// @derive Covariant, Foldable, Traversable\nexport type Foo<A> = A | string')
       assert.match(out, /return \(typeof self === "string" \? \(self as B \| string\) : f\(self\)\)/)
       assert.match(out, /if \(typeof self !== "string"\) \{\n {4}b = f\(b, self\)\n {2}\}/)
@@ -149,7 +149,7 @@ export type Foo<A> = { value: A } & Named<A>`)!
       )
     })
 
-    test('tests for every other member first, mapping those that mention the hole', () => {
+    test('tests for every other member first, mapping those that mention the type parameter', () => {
       const out = unlawful("// @derive Covariant\nexport type Foo<A> = { a: A | A[] | 'none' | number | null }")
       assert.match(
         flat(out),
@@ -169,11 +169,11 @@ export type Foo<A> = { value: A } & Named<A>`)!
 
     const rejected: Array<[name: string, type: string, message: RegExp]> = [
       [
-        'the hole next to an object type',
+        'the type parameter next to an object type',
         'A | { x: number }',
         /A can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "\{ x: number \}"/
       ],
-      ['the hole next to members that clash', 'A | string[] | A[]', /more than one of them can be an array/],
+      ['the type parameter next to members that clash', 'A | string[] | A[]', /more than one of them can be an array/],
       ['another type parameter', 'A | B | string', /"B" is not an object type, a primitive or an array/]
     ]
     for (const [name, type, message] of rejected) {

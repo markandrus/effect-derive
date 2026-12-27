@@ -29,7 +29,7 @@ const read =
 describe('a family of types, declared as a record of its sorts', () => {
   const out = derive(family('BaseFunctor, Recursive, Corecursive'))!
 
-  test('each sort gets a layer, with a hole for every sort under its name', () => {
+  test('each sort gets a base functor, with the carrier of every sort under its name', () => {
     assert.match(out, /^export type SyntaxSorts = \{ Expr: unknown; Stmt: unknown \}$/m)
     assert.ok(
       flat(out).includes(
@@ -43,7 +43,7 @@ describe('a family of types, declared as a record of its sorts', () => {
     )
   })
 
-  test('the functor of the family is the record of the layers, and its TypeLambda takes the record of carriers', () => {
+  test('the functor of the family is the record of the base functors, and its TypeLambda takes the record of carriers', () => {
     assert.ok(
       out.includes(
         'export interface SyntaxF<R extends SyntaxSorts> {\n  Expr: SyntaxExprF<R>\n  Stmt: SyntaxStmtF<R>\n}'
@@ -56,7 +56,7 @@ describe('a family of types, declared as a record of its sorts', () => {
     )
   })
 
-  test('a layer has the functions of a type with several holes: map, reduce, reduceRightLazy and traverse', () => {
+  test('a base functor has the functions of a type with a phase: map, reduce, reduceRightLazy and traverse', () => {
     const code = flat(out)
     assert.ok(
       code.includes(
@@ -150,9 +150,9 @@ describe('a family of types, declared as a record of its sorts', () => {
   })
 
   test('Recursive and Corecursive are asked for one by one, as for a single type', () => {
-    const layers = derive(family('BaseFunctor'))!
-    assert.match(layers, /SyntaxFInstances/)
-    assert.doesNotMatch(layers, /cataSyntax|anaSyntax|SyntaxInstances|RecursiveFamily/)
+    const functors = derive(family('BaseFunctor'))!
+    assert.match(functors, /SyntaxFInstances/)
+    assert.doesNotMatch(functors, /cataSyntax|anaSyntax|SyntaxInstances|RecursiveFamily/)
     const folds = derive(family('BaseFunctor, Recursive'))!
     assert.match(folds, /cataSyntax/)
     assert.doesNotMatch(folds, /anaSyntax|CorecursiveFamily/)
@@ -192,7 +192,7 @@ describe('the types of a family that are not sorts', () => {
     '// @family\n// @derive BaseFunctor, Recursive\nexport type Syntax = { Expr: Expr; Stmt: Stmt }'
   const out = derive(source)!
 
-  test('one that leads to a sort is copied, as part of the layers that it is in', () => {
+  test('one that leads to a sort is copied, as part of the base functors that it is in', () => {
     assert.match(out, /body: SyntaxF_Body<R> \}$/m)
     assert.match(
       out,
@@ -208,7 +208,7 @@ describe('the types of a family that are not sorts', () => {
     assert.doesNotMatch(out, /SyntaxF_Pos/)
   })
 
-  test('a sort that no other sort refers to has a layer without holes', () => {
+  test('a sort that no other sort refers to has a base functor without a carrier for itself', () => {
     const alone = derive(
       "export type A = { type: 'Z' } | { type: 'S'; pred: A }\nexport type B = { n: number }\n" +
         '// @family\n// @derive BaseFunctor, Recursive\nexport type AB = { A: A; B: B }'
@@ -219,7 +219,7 @@ describe('the types of a family that are not sorts', () => {
 })
 
 describe('a family with type parameters', () => {
-  test('the layers keep them, before the record of carriers, and the instances are functions of them', () => {
+  test('the base functors keep them, before the record of carriers, and the instances are functions of them', () => {
     const out = derive(
       'export type E<A> = { a: A; s: S<A>[] }\nexport type S<A> = { e: E<A> }\n' +
         '// @family\n// @derive BaseFunctor, Recursive, Corecursive\nexport type Fam<A> = { E: E<A>; S: S<A> }'
@@ -239,7 +239,7 @@ describe('a family with type parameters', () => {
     )
   })
 
-  test('a parameter that is a record of holes stays one: the layers have its holes and those of the sorts', () => {
+  test('a parameter that is a phase stays one: the base functors have its extension fields and the carriers', () => {
     const out = derive(
       'export interface Phase { Column: unknown }\n' +
         "export type Expr<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }\n" +
@@ -257,7 +257,7 @@ describe('a family with type parameters', () => {
 })
 
 describe('a family whose sorts are in other files', () => {
-  test('the layers are written where the record is, and import what they refer to', () => {
+  test('the base functors are written where the record is, and import what they refer to', () => {
     const project = new Project({
       useInMemoryFileSystem: true,
       compilerOptions: { strict: true, target: ts.ScriptTarget.ESNext }
@@ -344,7 +344,7 @@ describe('what is read as a family', () => {
   })
 })
 
-describe('a family that has no layers', () => {
+describe('a family that has no base functors', () => {
   const generic = (e: string, s: string, record: string): string =>
     `export type E<A> = ${e}\nexport type S<${s}\n// @family\n// @derive BaseFunctor\nexport type Fam<A> = ${record}`
 
@@ -362,7 +362,7 @@ describe('a family that has no layers', () => {
   test('and is used at them everywhere', () => {
     assert.strictEqual(
       messageOf(generic('{ a: A; s: S<A[]>[] }', 'A> = { e: E<A> }', '{ E: E<A>; S: S<A> }')),
-      'The family Fam has S at its own type parameters, and it is used here at others (S<A[]>); such a family has no layers\n    at /Foo.ts:1:31'
+      'The family Fam has S at its own type parameters, and it is used here at others (S<A[]>); such a family has no base functors\n    at /Foo.ts:1:31'
     )
   })
 
@@ -372,7 +372,7 @@ describe('a family that has no layers', () => {
         'export type E<A> = { a: A; h: H[] }\nexport type H = { s: S<string> }\nexport type S<A> = { e: E<A> }\n' +
           '// @family\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A>; S: S<A> }'
       ),
-      'The family Fam goes through H, which refers to a sort and has different type parameters from the family (<> rather than <A>); such a family has no layers\n    at /Foo.ts:2:1'
+      'The family Fam goes through H, which refers to a sort and has different type parameters from the family (<> rather than <A>); such a family has no base functors\n    at /Foo.ts:2:1'
     )
   })
 
@@ -381,7 +381,7 @@ describe('a family that has no layers', () => {
       `export type E = ${e}\nexport type S = { t: 'b'; e: E }\n// @family\n// @derive BaseFunctor\nexport type Fam = { E: E; S: S }`
     assert.strictEqual(
       messageOf(sorts("{ t: 'a'; f: (s: S) => void }")),
-      'In the family Fam, in E, field "f": S occurs in a contravariant position (a function parameter, or a type that consumes it); such a family has no layers\n    at /Foo.ts:1:34'
+      'In the family Fam, in E, field "f": S occurs in a contravariant position (a function parameter, or a type that consumes it); such a family has no base functors\n    at /Foo.ts:1:34'
     )
     assert.strictEqual(
       messageOf(sorts("{ t: 'a'; k: keyof S }")),
@@ -406,7 +406,7 @@ describe('an unlawful position in a family', () => {
     )
   })
 
-  test('@allow-unlawful above the family accepts it for every layer', () => {
+  test('@allow-unlawful above the family accepts it for every sort', () => {
     const source = `${optional}// @family\n// @allow-unlawful\n// @derive BaseFunctor\nexport type Syntax = { Expr: Expr; Stmt: Stmt }`
     assert.match(derive(source)!, /\.\.\.\(self\.else === undefined \? \{\} : \{ else: f\.Stmt\(self\.else\) \}\)/)
     assert.match(
@@ -418,14 +418,14 @@ describe('an unlawful position in a family', () => {
   })
 })
 
-describe('a family with a layer that cannot be folded or traversed', () => {
+describe('a family with a base functor that cannot be folded or traversed', () => {
   const family = (field: string): string =>
     `export type E = { t: 'a'; f: ${field} }\nexport type S = { t: 'b'; e: E; ss: S[] }\n` +
     '// @family\n// @derive BaseFunctor, Recursive\nexport type Fam = { E: E; S: S }'
   const exported = (out: string): Array<string> =>
     [...out.matchAll(/^export function (\w+)/gm)].map(([, name]) => name).sort()
 
-  test('a sort as the result of a function: that layer has map alone, and the others have everything', () => {
+  test('a sort as the result of a function: that base functor has map alone, and the others have everything', () => {
     const out = derive(family('(n: number) => S'))!
     assert.match(out, /f: \(n: number\) => R\["S"\]/)
     assert.deepStrictEqual(exported(out), [
@@ -450,7 +450,7 @@ describe('a family with a layer that cannot be folded or traversed', () => {
     ])
   })
 
-  test('the instances of the family have Covariant, and Traversable only when every layer can be traversed', () => {
+  test('the instances of the family have Covariant, and Traversable only when every base functor can be traversed', () => {
     const out = derive(family('(n: number) => S'))!
     assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantFamily</)
     assert.doesNotMatch(out, /makeTraversableFamily/)

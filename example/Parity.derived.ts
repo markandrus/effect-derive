@@ -121,7 +121,7 @@ export function cataParity<A, R extends ParitySorts>(algs: {
     Even: (self: Even<A>): R["Even"] => algs.Even(mapParityEvenF<A, Parity<A>, R>(self, children)),
     Odd: (self: Odd<A>): R["Odd"] => algs.Odd(mapParityOddF<A, Parity<A>, R>(self, children))
   }
-  // The same record, typed as the map of a layer takes it: over the keys of R, which the compiler does not work
+  // The same record, typed as the map of a base functor takes it: over the keys of R, which the compiler does not work
   // out for a type parameter.
   const children = fold as { [K in keyof R & keyof ParitySorts]: (a: Parity<A>[K]) => R[K] }
   return fold

@@ -119,7 +119,7 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
   })
 
   describe('names', () => {
-    test('the first hole derived takes the name of the type, whichever parameter it is', () => {
+    test('the first type parameter derived over takes the name of the type, whichever it is', () => {
       const out = derive(these('// @derive Covariant over A\n// @derive Foldable over A'))!
       assert.match(
         out,
@@ -129,7 +129,7 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       assert.doesNotMatch(out, /export .*Over/)
     })
 
-    test('a second hole is named with "as"', () => {
+    test('a second type parameter is named with "as"', () => {
       const out = derive(
         these('// @derive Covariant\n// @derive Covariant over A as TheseLeft\n// @derive Foldable over A')
       )!
@@ -147,14 +147,14 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       )
     })
 
-    test('a second hole without "as" is an error', () => {
+    test('a second type parameter without "as" is an error', () => {
       assert.throws(
         () => derive(these('// @derive Covariant\n// @derive Covariant over A')),
         /These already has instances over B; name the ones over A with "as"[\s\S]*at \/Foo\.ts:3/
       )
     })
 
-    test('"as" also names the first hole, and one hole cannot have two names', () => {
+    test('"as" also names the first, and the instances over one type parameter cannot have two names', () => {
       const out = derive(these('// @derive Covariant as Right'))!
       assert.match(out, /export interface RightTypeLambda/)
       assert.match(out, /export const RightInstances/)

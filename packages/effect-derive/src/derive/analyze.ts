@@ -22,27 +22,27 @@ import type {
   Derivation,
   Elem,
   Field,
-  Hole,
   Presence,
   RuntimeKind,
   Shape,
-  Target
+  Target,
+  TypeParam
 } from './Shape.ts'
 
 /**
- * A scratch source file that a base functor, or the layers of a family, are analysed in, where the recursive
+ * A scratch source file that a base functor, or the base functors of a family, are analysed in, where the recursive
  * references of the user's types are a type parameter. An error raised there is reported in the user's terms.
  */
 export interface Origin {
   /** What a node of the user's source is part of: `the base functor of Expr`, or `the family Syntax, in Stmt`. */
   where(at: Node): string
-  /** What a hole stands in for, as the user wrote it: `Expr<Ann>`. */
-  recursion(hole: Node): string
+  /** What a type parameter of the scratch file stands in for, as the user wrote it: `Expr<Ann>`. */
+  recursion(node: Node): string
   /** The node of the user's source that a node of the scratch file was made from. */
   original(node: Node): Node
   /** What an `@allow-unlawful` directive goes above: `the type`, or the family by its name. */
   directive: string
-  /** What is said of a hole that is not in a covariant position: `such a type has no base functor`. */
+  /** What is said of one that is not in a covariant position: `such a type has no base functor`. */
   lacks: string
 }
 
@@ -406,12 +406,12 @@ function membersOf(node: TypeNode): Array<TypeElementTypes> | undefined {
   return Node.isTypeAliasDeclaration(decl) ? membersOf(decl.getTypeNodeOrThrow()) : undefined
 }
 
-/** What a declaration is analysed for: the type parameters and the record keys of a {@link Derivation}, and its directives. */
+/** What a declaration is analysed for: the type parameters and the keys of a {@link Derivation}, and its directives. */
 interface Context {
   over: Array<TypeParameterDeclaration>
   keys: Array<string> | null
   discriminator: string | undefined
-  /** A hole may share a position with null, undefined, primitives and arrays. */
+  /** A type parameter may share a position with null, undefined, primitives and arrays. */
   allowUnlawful: boolean
 }
 
@@ -421,9 +421,9 @@ function has(node: Node, ctx: Context): boolean {
 
 /**
  * The properties of the object type that a type parameter is constrained to, when that is an object type of the
- * user's: `P extends Phase`. They are the holes of a derivation over that parameter.
+ * user's: `P extends Phase`. The parameter is then a phase, and they are its extension fields.
  */
-function recordKeys(param: TypeParameterDeclaration): Array<string> | null {
+function phaseKeys(param: TypeParameterDeclaration): Array<string> | null {
   const constraint = param.getConstraint()
   if (constraint == null || kindsOf(constraint, new Set())?.join() !== 'object') return null
   const node = unparenthesize(constraint)
@@ -459,22 +459,22 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
 }
 
 /**
- * Holes as the user wrote them: a type parameter by its name and anything else by its text, or for a base functor
- * the recursive reference that its hole stands in for.
+ * What a derivation is over, as the user wrote it: a type parameter by its name and an extension field by its text,
+ * or for a base functor the recursive reference that its type parameter stands in for.
  */
-export function holeName(...holes: ReadonlyArray<Node>): string {
-  const names = holes.map(hole => (Node.isTypeParameterDeclaration(hole) ? hole.getName() : hole.getText()))
-  return origins.get(holes[0].getSourceFile())?.recursion(holes[0]) ?? names.join(' or ')
+export function overNames(...over: ReadonlyArray<Node>): string {
+  const names = over.map(node => (Node.isTypeParameterDeclaration(node) ? node.getName() : node.getText()))
+  return origins.get(over[0].getSourceFile())?.recursion(over[0]) ?? names.join(' or ')
 }
 
-/** A hole shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
-function unlawful(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError {
-  const hole = holeName(at.node)
+/** A type parameter shares a position with values of `kinds`, which only the `allowUnlawful` option accepts. */
+function unlawful(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): DeriveError {
+  const name = overNames(at.node)
   const origin = origins.get(node.getSourceFile())
-  const value = origin != null ? `what stands in for ${hole}` : hole
+  const value = origin != null ? `what stands in for ${name}` : name
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${hole} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
+    `"${written(node)}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
     node
   )
 }
@@ -530,7 +530,10 @@ function propertiesOfInterface(decl: InterfaceDeclaration, seen: Set<Node>): Arr
 }
 
 /** What a property is in one member of a union without a tag; see {@link Analyzer.held}. */
-type Held = { kind: 'value' } | { kind: 'hole'; hole: Hole } | { kind: 'absent'; kinds: Array<'null' | 'undefined'> }
+type Held =
+  | { kind: 'value' }
+  | { kind: 'typeParam'; typeParam: TypeParam }
+  | { kind: 'absent'; kinds: Array<'null' | 'undefined'> }
 
 /**
  * The members of the union at `node`, or the one member that is, cannot be told apart. The message names the type and
@@ -547,12 +550,12 @@ function indistinct(reason: string, node: Node): DeriveError {
 
 /**
  * The property at `node` is all that tells its member of a union from the others, which have `kinds` there, and it
- * is a hole, which only the `allowUnlawful` option accepts.
+ * is a type parameter, which only the `allowUnlawful` option accepts.
  */
-function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: Hole): DeriveError {
-  const hole = holeName(at.node)
+function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): DeriveError {
+  const name = overNames(at.node)
   const origin = origins.get(node.getSourceFile())
-  const value = origin != null ? `what stands in for ${hole}` : hole
+  const value = origin != null ? `what stands in for ${name}` : name
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
     `"${written(node).replace(/[;,]$/, '')}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${origin?.directive ?? 'the type'} (--allow-unlawful does so for every type of a run)`,
@@ -611,12 +614,12 @@ export class Analyzer {
 
   /** The derivation of `decl` over the type parameters at `indices`. */
   derivation(decl: Decl, indices: ReadonlyArray<number>): Derivation {
-    let byHoles = this.cache.get(decl)
-    if (byHoles == null) {
-      byHoles = new Map()
-      this.cache.set(decl, byHoles)
+    let byIndices = this.cache.get(decl)
+    if (byIndices == null) {
+      byIndices = new Map()
+      this.cache.set(decl, byIndices)
     }
-    const cached = byHoles.get(indices.join())
+    const cached = byIndices.get(indices.join())
     if (cached != null) return cached
 
     const typeName = decl.getName()
@@ -629,15 +632,15 @@ export class Analyzer {
     const body = this.body(decl)
     const typeParams = body.getTypeParameters()
     const over = indices.map(index => {
-      const hole = typeParams[index]
-      if (hole == null) throw new DeriveError(`${typeName} has no type parameter at index ${index}`, decl)
-      return hole
+      const typeParam = typeParams[index]
+      if (typeParam == null) throw new DeriveError(`${typeName} has no type parameter at index ${index}`, decl)
+      return typeParam
     })
-    const keys = over.length === 1 ? recordKeys(over[0]) : null
-    for (const [i, hole] of over.entries()) {
-      if (hole.getConstraint() == null || keys != null) continue
+    const keys = over.length === 1 ? phaseKeys(over[0]) : null
+    for (const [i, typeParam] of over.entries()) {
+      if (typeParam.getConstraint() == null || keys != null) continue
       throw new DeriveError(
-        `${typeName}: the type parameter ${hole.getName()} is constrained (${written(hole)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: its properties are then the holes, written ${hole.getName()}["..."])`,
+        `${typeName}: the type parameter ${typeParam.getName()} is constrained (${written(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a phase, and the derivation is over its extension fields, written ${typeParam.getName()}["..."])`,
         decl.getTypeParameters()[indices[i]]
       )
     }
@@ -647,7 +650,7 @@ export class Analyzer {
       over,
       indices: [...indices],
       keys,
-      holes: keys ?? over.map(hole => hole.getName()),
+      names: keys ?? over.map(typeParam => typeParam.getName()),
       name: this.nameOf(decl, indices),
       typeName,
       typeParams,
@@ -655,7 +658,7 @@ export class Analyzer {
       shape: { kind: 'Const' }
     }
     // Register before analysing the body, so that recursive references find this entry.
-    byHoles.set(indices.join(), derivation)
+    byIndices.set(indices.join(), derivation)
 
     const ctx: Context = {
       over,
@@ -670,13 +673,13 @@ export class Analyzer {
   }
 
   /**
-   * Which hole a type is, when it is one: a type parameter that the derivation is over, or a property of the record
-   * of holes, `P['Column']`.
+   * Which of the things that the derivation is over a type is, when it is one: a type parameter, or an extension
+   * field of the phase, `P['Column']`.
    */
-  private holeAt(node: TypeNode, ctx: Context): number | undefined {
+  private typeParamAt(node: TypeNode, ctx: Context): number | undefined {
     node = unparenthesize(node)
     if (ctx.keys == null) {
-      const index = ctx.over.findIndex(hole => isReferenceTo(node, hole))
+      const index = ctx.over.findIndex(typeParam => isReferenceTo(node, typeParam))
       return index < 0 ? undefined : index
     }
     if (!Node.isIndexedAccessTypeNode(node) || !isReferenceTo(node.getObjectTypeNode(), ctx.over[0])) return undefined
@@ -684,9 +687,9 @@ export class Analyzer {
     const literal = Node.isLiteralTypeNode(key) ? key.getLiteral() : undefined
     const index = Node.isStringLiteral(literal) ? ctx.keys.indexOf(literal.getLiteralValue()) : -1
     if (index < 0) {
-      const record = ctx.over[0].getName()
+      const phase = ctx.over[0].getName()
       throw new DeriveError(
-        `"${written(node)}" is not one of the holes of ${record}. They are the properties of what ${record} is constrained to, each written with its name: ${ctx.keys.map(name => `${record}[${JSON.stringify(name)}]`).join(', ')}`,
+        `"${written(node)}" is not one of the extension fields of ${phase}. They are the properties of what ${phase} is constrained to, each written with its name: ${ctx.keys.map(name => `${phase}[${JSON.stringify(name)}]`).join(', ')}`,
         node
       )
     }
@@ -697,8 +700,8 @@ export class Analyzer {
     if (!has(node, ctx)) return { kind: 'Const' }
 
     if (Node.isParenthesizedTypeNode(node)) return this.shape(node.getTypeNode(), ctx)
-    const hole = this.holeAt(node, ctx)
-    if (hole != null) return { kind: 'Hole', node, index: hole }
+    const index = this.typeParamAt(node, ctx)
+    if (index != null) return { kind: 'TypeParam', node, index }
     if (Node.isTypeReference(node)) return this.reference(node, ctx)
     if (Node.isTypeLiteral(node)) return this.struct(node, node.getMembers(), ctx)
     if (Node.isUnionTypeNode(node)) return this.union(node, ctx)
@@ -725,13 +728,13 @@ export class Analyzer {
         if (!has(param, ctx)) continue
         if (!named) {
           throw new DeriveError(
-            `${holeName(...ctx.over)} occurs in a parameter of a function whose parameters cannot be written out again; give each of them a plain name and a type, and leave out "this"`,
+            `${overNames(...ctx.over)} occurs in a parameter of a function whose parameters cannot be written out again; give each of them a plain name and a type, and leave out "this"`,
             param
           )
         }
         if (param.hasQuestionToken()) {
           throw new DeriveError(
-            `${holeName(...ctx.over)} occurs in an optional parameter; write it as "${param.getName()}: ${written(param.getTypeNodeOrThrow())} | undefined"`,
+            `${overNames(...ctx.over)} occurs in an optional parameter; write it as "${param.getName()}: ${written(param.getTypeNodeOrThrow())} | undefined"`,
             param
           )
         }
@@ -750,12 +753,12 @@ export class Analyzer {
       }
     }
 
-    const record = ctx.over[0].getName()
-    // In a scratch file the record is not the user's, and neither is this advice.
+    const phase = ctx.over[0].getName()
+    // In a scratch file the type parameter is not the user's, and neither is this advice.
     const hint =
       ctx.keys == null || origins.has(node.getSourceFile())
         ? ''
-        : `. ${record} is a record of holes: only its properties (${record}[${JSON.stringify(ctx.keys[0])}]) are understood, and ${record} itself as a type argument of another of your types`
+        : `. ${phase} is a phase: only its extension fields (${phase}[${JSON.stringify(ctx.keys[0])}]) are understood, and ${phase} itself as a type argument of another of your types`
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}${hint}`, node)
   }
 
@@ -777,21 +780,21 @@ export class Analyzer {
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
     const args = node.getTypeArguments()
     const indices = args.flatMap((arg, i) => (has(arg, ctx) ? [i] : []))
-    const record = ctx.keys == null ? undefined : ctx.over[0]
-    const whole = record != null && indices.some(i => isReferenceTo(unparenthesize(args[i]), record))
-    if (indices.length === 0 || (indices.length > 1 && (whole || (ctx.over.length === 1 && record == null)))) {
-      if (record != null) {
-        const name = record.getName()
+    const phase = ctx.keys == null ? undefined : ctx.over[0]
+    const whole = phase != null && indices.some(i => isReferenceTo(unparenthesize(args[i]), phase))
+    if (indices.length === 0 || (indices.length > 1 && (whole || (ctx.over.length === 1 && phase == null)))) {
+      if (phase != null) {
+        const name = phase.getName()
         const how = whole
           ? `"${written(node)}" passes it on next to other type arguments that mention it`
           : 'it is used here as a type of its own'
         throw new DeriveError(
-          `${name} is a record of holes, and ${how}. Write one of its properties (${name}[${JSON.stringify(ctx.keys![0])}]), or pass ${name} on, alone, to another of your types that is indexed by the same record`,
+          `${name} is a phase, and ${how}. Write one of its extension fields (${name}[${JSON.stringify(ctx.keys![0])}]), or pass ${name} on, alone, to another of your types that takes a phase with the same extension fields`,
           node
         )
       }
       throw new DeriveError(
-        `${holeName(...ctx.over)} occurs in ${indices.length} type arguments of ${written(node)}; only one is supported`,
+        `${overNames(...ctx.over)} occurs in ${indices.length} type arguments of ${written(node)}; only one is supported`,
         node
       )
     }
@@ -802,12 +805,12 @@ export class Analyzer {
     const external = decl == null || isExternal(decl.getSourceFile())
     const typeName = isDecl ? decl.getName() : node.getTypeName().getText().split('.').pop()!
 
-    // Partial, Pick, NonNullable and the like: where the hole ends up depends on what they are applied to.
+    // Partial, Pick, NonNullable and the like: where a type parameter ends up depends on what they are applied to.
     const computed =
       Node.isTypeAliasDeclaration(decl) && external && computedKinds.has(decl.getTypeNodeOrThrow().getKind())
     if (computed && typeName !== 'Record') {
       throw new DeriveError(
-        `Unsupported type: "${written(node)}". ${typeName} computes a type from its arguments, so the positions of ${holeName(...ctx.over)} in it are not known from the syntax; write the type out`,
+        `Unsupported type: "${written(node)}". ${typeName} computes a type from its arguments, so the positions of ${overNames(...ctx.over)} in it are not known from the syntax; write the type out`,
         node
       )
     }
@@ -833,14 +836,14 @@ export class Analyzer {
     if (whole) {
       if (!own) {
         throw new DeriveError(
-          `${record.getName()} is a record of holes, and "${written(node)}" hands it to ${typeName}, which is not one of your types that is indexed by the same record. Write one of its properties (${record.getName()}[${JSON.stringify(ctx.keys![0])}])`,
+          `${phase.getName()} is a phase, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a phase with the same extension fields. Write one of its extension fields (${phase.getName()}[${JSON.stringify(ctx.keys![0])}])`,
           node
         )
       }
       const together = local(indices, d =>
         d.keys?.join() === ctx.keys!.join()
           ? undefined
-          : `"${written(node)}" passes the record of holes ${record.getName()} on to ${typeName}, whose type parameter ${d.over[0].getName()} is not constrained to an object type with the same properties (${ctx.keys!.join(', ')})`
+          : `"${written(node)}" passes the phase ${phase.getName()} on to ${typeName}, whose type parameter ${d.over[0].getName()} is not constrained to an object type with the same properties (${ctx.keys!.join(', ')})`
       )
       return { kind: 'App', node, args: [], together }
     }
@@ -858,7 +861,7 @@ export class Analyzer {
         : local([paramIndex], d =>
             d.keys == null
               ? undefined
-              : `${typeName} is indexed by a record of holes, its type parameter ${d.over[0].getName()}, which "${written(args[paramIndex])}" is not: give it a type parameter that is constrained to the same object type`
+              : `${typeName} takes a phase, its type parameter ${d.over[0].getName()}, which "${written(args[paramIndex])}" is not: give it a type parameter that is constrained to the same object type`
           )
     })
     return {
@@ -869,15 +872,15 @@ export class Analyzer {
     }
   }
 
-  /** The hole that a shape is, also when it is written through an alias such as `type Id<A> = A`. */
-  private holeIn(shape: Shape, seen = new Set<Shape>()): Hole | undefined {
-    if (shape.kind === 'Hole') return shape
+  /** The type parameter that a shape is, also when it is written through an alias such as `type Id<A> = A`. */
+  private typeParamIn(shape: Shape, seen = new Set<Shape>()): TypeParam | undefined {
+    if (shape.kind === 'TypeParam') return shape
     if (shape.kind !== 'App' || shape.args.length !== 1 || seen.has(shape)) return undefined
     const [{ target, shape: arg }] = shape.args
     if (target.local == null) return undefined
     seen.add(shape)
-    const hole = this.holeIn(arg, seen)
-    return hole != null && this.holeIn(target.local().shape, seen) != null ? hole : undefined
+    const inner = this.typeParamIn(arg, seen)
+    return inner != null && this.typeParamIn(target.local().shape, seen) != null ? inner : undefined
   }
 
   private struct(node: Node, members: Array<TypeElementTypes>, ctx: Context): Shape {
@@ -900,8 +903,8 @@ export class Analyzer {
 
       const typeNode = member.getTypeNodeOrThrow()
       const shape = this.shape(typeNode, ctx)
-      const hole = member.hasQuestionToken() && !ctx.allowUnlawful ? this.holeIn(shape) : undefined
-      if (hole != null) throw unlawful(member, ['undefined'], hole)
+      const bare = member.hasQuestionToken() && !ctx.allowUnlawful ? this.typeParamIn(shape) : undefined
+      if (bare != null) throw unlawful(member, ['undefined'], bare)
       fields.push({ name, optional: member.hasQuestionToken(), node: typeNode, shape })
     }
 
@@ -910,8 +913,8 @@ export class Analyzer {
 
   /**
    * An intersection of object types is one Struct with the fields of them all. A member that is a reference to
-   * another type that mentions a hole is not looked into: it becomes a field without a name, rebuilt as a whole.
-   * It is the first field wherever it is written, because the rebuilt object has to be spread before the others.
+   * another type that mentions a type parameter is not looked into: it becomes a field without a name, rebuilt as
+   * a whole. It is the first field wherever it is written, because the rebuilt object has to be spread before the others.
    */
   private intersection(node: IntersectionTypeNode, ctx: Context): Shape {
     const fields: Array<Field> = []
@@ -929,14 +932,14 @@ export class Analyzer {
       const literal = Node.isTypeLiteral(unparenthesize(member))
       for (const prop of props) {
         const name = propertyName(prop)!
-        const holey = has(literal ? prop : member, ctx)
-        if (names.has(name) && (holey || names.get(name))) {
+        const mentioned = has(literal ? prop : member, ctx)
+        if (names.has(name) && (mentioned || names.get(name))) {
           throw new DeriveError(
-            `Property "${name}" is in more than one member of this intersection, and ${holeName(...ctx.over)} occurs in it; such an overlap is not supported`,
+            `Property "${name}" is in more than one member of this intersection, and ${overNames(...ctx.over)} occurs in it; such an overlap is not supported`,
             member
           )
         }
-        names.set(name, holey)
+        names.set(name, mentioned)
       }
 
       const shape = this.shape(member, ctx)
@@ -946,7 +949,7 @@ export class Analyzer {
 
     if (fields.filter(field => field.name == null).length > 1) {
       throw new DeriveError(
-        `More than one member of this intersection is a reference to a type that mentions ${holeName(...ctx.over)}; write all but one of them out as object types`,
+        `More than one member of this intersection is a reference to a type that mentions ${overNames(...ctx.over)}; write all but one of them out as object types`,
         node
       )
     }
@@ -982,26 +985,27 @@ export class Analyzer {
     const kinds = (['null', 'undefined'] as const).filter(text =>
       members.some(m => isNullish(m) && m.getText() === text)
     )
-    const hole = ctx.allowUnlawful ? undefined : this.holeIn(inner)
-    if (hole != null) throw unlawful(node, kinds, hole)
+    const bare = ctx.allowUnlawful ? undefined : this.typeParamIn(inner)
+    if (bare != null) throw unlawful(node, kinds, bare)
     return { kind: 'Choice', node, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
   }
 
   /**
    * Tell the members of a union apart: by a literal-typed property when they are all objects, and otherwise by what
-   * they are at runtime, with the objects among them as what is left. With `allowUnlawful` a hole itself may be what is left.
+   * they are at runtime, with the objects among them as what is left. With `allowUnlawful` a type
+   * parameter itself may be what is left.
    */
   private discriminate(node: TypeNode, all: Array<TypeNode>, ctx: Context): Shape {
-    const members = all.filter(member => this.holeAt(member, ctx) == null)
-    const holes = all.filter(member => !members.includes(member))
-    if (holes.length > 1) {
+    const members = all.filter(member => this.typeParamAt(member, ctx) == null)
+    const bares = all.filter(member => !members.includes(member))
+    if (bares.length > 1) {
       throw indistinct(
-        `Cannot tell the members of this union apart at runtime: "${written(holes[0])}" and "${written(holes[1])}" can each be anything`,
+        `Cannot tell the members of this union apart at runtime: "${written(bares[0])}" and "${written(bares[1])}" can each be anything`,
         node
       )
     }
-    const bare: Hole | undefined =
-      holes.length === 0 ? undefined : { kind: 'Hole', node: holes[0], index: this.holeAt(holes[0], ctx)! }
+    const bare: TypeParam | undefined =
+      bares.length === 0 ? undefined : { kind: 'TypeParam', node: bares[0], index: this.typeParamAt(bares[0], ctx)! }
     const kinds = members.map(member => {
       const result = kindsOf(member, new Set())
       if (result == null) {
@@ -1016,7 +1020,7 @@ export class Analyzer {
     if (bare != null) {
       if (objects.length > 0) {
         throw indistinct(
-          `Cannot tell the members of this union apart at runtime: ${holeName(bare.node)} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${written(objects[0])}"`,
+          `Cannot tell the members of this union apart at runtime: ${overNames(bare.node)} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${written(objects[0])}"`,
           objects[0]
         )
       }
@@ -1103,8 +1107,8 @@ export class Analyzer {
   }
 
   /**
-   * What a property is in one member of a union without a tag: a value that is never `null` or `undefined`, a hole
-   * (which may be either, for all that is known), or nothing but some of those two. `undefined` for a property that
+   * What a property is in one member of a union without a tag: a value that is never `null` or `undefined`, a type
+   * parameter (which may be either, for all that is known), or nothing but some of those two. `undefined` for a property that
    * is none of these, such as `string | null`, or that is not declared.
    */
   private held(prop: PropertySignature | undefined, ctx: Context): Held | undefined {
@@ -1118,8 +1122,8 @@ export class Analyzer {
     const kinds = members.map(member => (isValue(member) ? ['object' as const] : kindsOf(member, new Set())))
     if (kinds.includes(undefined)) {
       if (optional) return undefined
-      const hole = members.map(member => this.asHole(member, ctx)).find(found => found != null)
-      return hole == null ? undefined : { kind: 'hole', hole }
+      const typeParam = members.map(member => this.asTypeParam(member, ctx)).find(found => found != null)
+      return typeParam == null ? undefined : { kind: 'typeParam', typeParam }
     }
     const all = kinds.flatMap(known => known ?? [])
     const absent = (['null', 'undefined'] as const).filter(kind => all.includes(kind) || (optional && kind !== 'null'))
@@ -1127,10 +1131,12 @@ export class Analyzer {
     return all.every(kind => kind === 'null' || kind === 'undefined') ? { kind: 'absent', kinds: absent } : undefined
   }
 
-  private asHole(node: TypeNode, ctx: Context): Hole | undefined {
-    const index = this.holeAt(node, ctx)
-    if (index != null) return { kind: 'Hole', node, index }
-    return Node.isTypeReference(unparenthesize(node)) && has(node, ctx) ? this.holeIn(this.shape(node, ctx)) : undefined
+  private asTypeParam(node: TypeNode, ctx: Context): TypeParam | undefined {
+    const index = this.typeParamAt(node, ctx)
+    if (index != null) return { kind: 'TypeParam', node, index }
+    return Node.isTypeReference(unparenthesize(node)) && has(node, ctx)
+      ? this.typeParamIn(this.shape(node, ctx))
+      : undefined
   }
 
   /**
@@ -1138,8 +1144,8 @@ export class Analyzer {
    * `undefined` or `never` in the others: `{ data: A; error?: never } | { error: string; data?: never }`. One member
    * is found at a time, among those not found yet: the first, in the order written, that has a property, the first
    * of its own in the order written, which either has a value in it and none in the others, or is `null` or
-   * `undefined` in it and cannot be that in the others. A property that is the hole in its member is the last
-   * resort, and needs `allowUnlawful`: the hole can be `undefined` too.
+   * `undefined` in it and cannot be that in the others. A property that is a type parameter in its member is
+   * the last resort, and needs `allowUnlawful`: it can be `undefined` too.
    *
    * When one property finds every member, it is the tag of a `switch`, as a literal one is, with the member that
    * has the value as the last case, without values.
@@ -1157,7 +1163,7 @@ export class Analyzer {
       member: number
       prop: PropertySignature
       when: Presence
-      hole: Hole | undefined
+      typeParam: TypeParam | undefined
     }
     const steps: Array<Step> = []
     if (members.length < 2) return undefined
@@ -1173,26 +1179,26 @@ export class Analyzer {
             const absent = others.flatMap(other => (other?.kind === 'absent' ? [other.kinds] : []))
             if (absent.length < others.length) return []
             const kinds = (['null', 'undefined'] as const).filter(kind => absent.some(theirs => theirs.includes(kind)))
-            const hole = mine.kind === 'hole' ? mine.hole : undefined
-            return [{ member, prop, when: { prop: name, kinds, present: true }, hole }]
+            const typeParam = mine.kind === 'typeParam' ? mine.typeParam : undefined
+            return [{ member, prop, when: { prop: name, kinds, present: true }, typeParam }]
           }
           const [unit] = mine.kinds
           const never = others.every(
             other => other?.kind === 'value' || (other?.kind === 'absent' && !other.kinds.includes(unit))
           )
           if (mine.kinds.length > 1 || !never) return []
-          return [{ member, prop, when: { prop: name, kinds: [unit], present: false }, hole: undefined }]
+          return [{ member, prop, when: { prop: name, kinds: [unit], present: false }, typeParam: undefined }]
         })
       )
-      const step = candidates.find(candidate => candidate.hole == null) ?? candidates[0]
+      const step = candidates.find(candidate => candidate.typeParam == null) ?? candidates[0]
       if (step == null) return undefined
-      if (step.hole != null && !ctx.allowUnlawful) throw ambiguous(step.prop, step.when.kinds, step.hole)
+      if (step.typeParam != null && !ctx.allowUnlawful) throw ambiguous(step.prop, step.when.kinds, step.typeParam)
       steps.push(step)
       left = left.filter(member => member !== step.member)
     }
 
     // TypeScript does not narrow by a property whose type is a type parameter, so from such a test on it is told.
-    const unsure = steps.findIndex(step => step.hole != null)
+    const unsure = steps.findIndex(step => step.typeParam != null)
     const found = [...steps.map(step => step.member), left[0]].map((member, at) => {
       const c: Case = { values: [], shape: this.shape(members[member], ctx) }
       if (at < steps.length) c.when = steps[at].when

@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 
 import { derive, flat } from './helpers.ts'
 
-describe('the hole in function parameters', () => {
+describe('the type parameter in function parameters', () => {
   test('Contravariant: the new function converts its argument and calls the old one', () => {
     const out = derive('// @derive Contravariant\nexport type Foo<A> = { test: (a: A) => boolean }')!
     assert.match(out, /export function contramapFoo<A, B>\(self: Foo<A>, f: \(b: B\) => A\): Foo<B> \{/)
@@ -66,7 +66,7 @@ describe('the hole in function parameters', () => {
     assert.match(out, /return \(to7: B\) => to\(r6\(from\(to7\)\)\)/)
   })
 
-  test('rest parameters are spread, and parameters without the hole are passed on', () => {
+  test('rest parameters are spread, and parameters without the type parameter are passed on', () => {
     const out = derive(
       '// @derive Contravariant\nexport type Foo<A> = { log: (label: string, flag?: boolean, ...rest: A[]) => void }'
     )!
@@ -76,7 +76,7 @@ describe('the hole in function parameters', () => {
     )
   })
 
-  test('parameters that cannot be written out are passed on as they come, unless the hole is in one', () => {
+  test('parameters that cannot be written out are passed on as they come, unless the type parameter is in one', () => {
     const out = derive('// @derive Covariant\nexport type Foo<A> = { get: ({ k }: { k: string }) => A }')!
     assert.match(
       out,
@@ -113,7 +113,7 @@ describe('the hole in function parameters', () => {
   })
 })
 
-describe('the hole in another type', () => {
+describe('the type parameter in another type', () => {
   const pred = 'export type Pred<A> = (a: A) => boolean'
 
   test('goes through its contramap where the type consumes it, which turns the direction around', () => {

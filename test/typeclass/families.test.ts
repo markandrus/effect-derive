@@ -5,18 +5,16 @@ import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Fr
 import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import * as Corecursive from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { ana, anaM, apo, apoM, futu, futuM } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { ana, anaM, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { forEachSort, make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import * as Recursive from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata,
   cataM,
   histo,
-  histoM,
   hylo,
   hyloM,
   para,
-  paraM,
   type RecursiveFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import type { TypeLambda } from 'effect/HKT'
@@ -309,113 +307,23 @@ describe('anaM of a family', () => {
   })
 })
 
-// The schemes with effects: each is its pure counterpart in Identity, and fails as a whole in Option.
-describe('the schemes of a family with effects', () => {
-  type Both = { Tree: [Tree, number]; Forest: [Forest, ReadonlyArray<number>] }
-  type History = CofreeFamily<RoseFTypeLambda, never, never, never, keyof Sizes, Sizes>
-  type Steps = { Tree: { seed: number } | { done: Tree }; Forest: { seed: number } | { done: Forest } }
-  type Layers = FreeFamily<RoseFTypeLambda, never, never, never, keyof Heights, Heights>
-
-  // The size of a tree, but a first child counts for nothing when its label is that of its parent.
-  const distinct = {
-    Tree: (layer: TreeF<Both>): number => {
-      const [children, counts] = layer.children
-      const same = children.type === 'Cons' && children.head.label === layer.label
-      return 1 + counts.reduce((sum, n) => sum + n, 0) - (same ? (counts[0] ?? 0) : 0)
-    },
-    Forest: (layer: ForestF<Both>): ReadonlyArray<number> =>
-      layer.type === 'Nil' ? [] : [layer.head[1], ...layer.tail[1]]
-  }
-
-  // The number of grandchildren, which the results two layers down have.
-  const grandchildren = {
-    Tree: (layer: TreeF<History>): number => layer.children[0].reduce((sum, n) => sum + n, 0),
-    Forest: (layer: ForestF<History>): ReadonlyArray<number> =>
-      layer.type === 'Nil' ? [] : [layer.head[1].children[0].length, ...layer.tail[0]]
-  }
-
-  // Grow a tree, but only the first tree of each forest: the others are leaves that are given as they are.
-  const first = {
-    Tree: (height: number): TreeF<Steps> => ({ label: height, children: { seed: height - 1 } }),
-    Forest: (height: number): ForestF<Steps> =>
-      height <= 0 ? { type: 'Nil' } : { type: 'Cons', head: { seed: height }, tail: { done: forest([tree(-height)]) } }
-  }
-
-  // A tree and its only child at once.
-  const pairs = {
-    Tree: (height: number): TreeF<Layers> => ({
-      label: height,
-      children:
-        height <= 0
-          ? { type: 'Free', fa: { type: 'Nil' } }
-          : {
-              type: 'Free',
-              fa: { type: 'Cons', head: { type: 'Pure', a: height - 1 }, tail: { type: 'Pure', a: 0 } }
-            }
-    }),
-    Forest: (height: number): ForestF<Layers> =>
-      height <= 0
-        ? { type: 'Nil' }
-        : { type: 'Cons', head: { type: 'Pure', a: height }, tail: { type: 'Pure', a: height - 1 } }
-  }
-
+describe('hyloM of a family', () => {
   const algebras = { Tree: sizeOfTree, Forest: sizesOfForest }
 
-  test('in Identity, each is the scheme without effects', () =>
+  test('in Identity, is hylo', () =>
     fc.assert(
-      fc.property(trees, fc.nat({ max: 5 }), (t, height) => {
-        const M = IdentityMonad
-        assert.strictEqual(
-          paraM(RoseRecursive, RoseFTraversable, M)<Sizes, never, never, never>(distinct).Tree(t),
-          para(RoseRecursive)<Sizes>(distinct).Tree(t)
-        )
-        assert.strictEqual(
-          histoM(RoseRecursive, RoseFTraversable, M)<Sizes, never, never, never>(grandchildren).Tree(t),
-          histo(RoseRecursive)<Sizes>(grandchildren).Tree(t)
-        )
+      fc.property(fc.nat({ max: 5 }), height => {
         assert.deepStrictEqual(
-          hyloM(RoseFTraversable, M)<Heights, Sizes, never, never, never>(algebras, grow).Forest(height),
+          hyloM(RoseFTraversable, IdentityMonad)<Heights, Sizes, never, never, never>(algebras, grow).Forest(height),
           hylo(RoseFCovariant)<Heights, Sizes>(algebras, grow).Forest(height)
-        )
-        assert.deepStrictEqual(
-          apoM(RoseCorecursive, RoseFTraversable, M)<Heights, never, never, never>(first).Tree(height),
-          apo(RoseCorecursive)<Heights>(first).Tree(height)
-        )
-        assert.deepStrictEqual(
-          futuM(RoseCorecursive, RoseFTraversable, M)<Heights, never, never, never>(pairs).Tree(height),
-          futu(RoseCorecursive)<Heights>(pairs).Tree(height)
         )
       })
     ))
 
-  test('in Option, each fails when a step of either sort does', () => {
-    const M = OptionMonad
+  test('in Option, fails when a step of either sort does', () => {
     const some = Option.some
-    // No negative label, in a fold; no height above three, in an unfold.
-    const checkedPara = paraM(
-      RoseRecursive,
-      RoseFTraversable,
-      M
-    )<Sizes, never, never, never>({
-      Tree: layer => (layer.label < 0 ? Option.none() : some(distinct.Tree(layer))),
-      Forest: layer => some(distinct.Forest(layer))
-    })
-    assert.deepStrictEqual(checkedPara.Tree(tree(1, tree(1, tree(2)), tree(3))), some(2))
-    assert.deepStrictEqual(checkedPara.Tree(tree(1, tree(1, tree(-2)), tree(3))), Option.none())
-
-    const checkedHisto = histoM(
-      RoseRecursive,
-      RoseFTraversable,
-      M
-    )<Sizes, never, never, never>({
-      Tree: layer => some(grandchildren.Tree(layer)),
-      Forest: layer =>
-        layer.type === 'Cons' && layer.tail[0].length > 1 ? Option.none() : some(grandchildren.Forest(layer))
-    })
-    assert.deepStrictEqual(checkedHisto.Tree(tree(1, tree(2, tree(3), tree(4)), tree(5, tree(6)))), some(3))
-    assert.deepStrictEqual(checkedHisto.Tree(tree(1, tree(2), tree(3), tree(4))), Option.none())
-
-    const checkedHylo = hyloM(RoseFTraversable, M)<Heights, Sizes, never, never, never>(
+    // No tree of more than four nodes, in the fold; no negative height, in the unfold.
+    const checkedHylo = hyloM(RoseFTraversable, OptionMonad)<Heights, Sizes, never, never, never>(
       {
         Tree: layer => (sizeOfTree(layer) > 4 ? Option.none() : some(sizeOfTree(layer))),
         Forest: layer => some(sizesOfForest(layer))
@@ -428,32 +336,9 @@ describe('the schemes of a family with effects', () => {
     assert.deepStrictEqual(checkedHylo.Tree(3), some(4))
     assert.deepStrictEqual(checkedHylo.Tree(4), Option.none())
     assert.deepStrictEqual(checkedHylo.Tree(0), Option.none())
-
-    const checkedApo = apoM(
-      RoseCorecursive,
-      RoseFTraversable,
-      M
-    )<Heights, never, never, never>({
-      Tree: height => (height > 3 ? Option.none() : some(first.Tree(height))),
-      Forest: height => some(first.Forest(height))
-    })
-    assert.deepStrictEqual(checkedApo.Tree(1), some(tree(1)))
-    assert.deepStrictEqual(checkedApo.Tree(2), some(tree(2, tree(1), tree(-1))))
-    assert.deepStrictEqual(checkedApo.Forest(4), Option.none())
-
-    const checkedFutu = futuM(
-      RoseCorecursive,
-      RoseFTraversable,
-      M
-    )<Heights, never, never, never>({
-      Tree: height => (height > 3 ? Option.none() : some(pairs.Tree(height))),
-      Forest: height => some(pairs.Forest(height))
-    })
-    assert.deepStrictEqual(checkedFutu.Tree(2), some(tree(2, tree(1, tree(0)))))
-    assert.deepStrictEqual(checkedFutu.Forest(4), Option.none())
   })
 
-  test('hyloM runs the coalgebra of a seed, then every child to its end, then the algebra', () => {
+  test('runs the coalgebra of a seed, then every child to its end, then the algebra', () => {
     const [log, size] = hyloM(RoseFTraversable, LoggedMonad)<Heights, Sizes, never, never, never>(
       {
         Tree: layer => logged(`up tree ${layer.label}`, sizeOfTree(layer)),

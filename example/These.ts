@@ -5,8 +5,8 @@ export type That<B> = { type: 'That'; b: B }
 export type Both<A, B> = { type: 'Both'; a: A; b: B }
 
 /**
- * The first hole derived takes the type's name; a second one is named with `as`. Bicovariant is over both, and its
- * `bimap` is kept with the instances over the second.
+ * The first derivation takes the type's name; one over another type parameter is named with `as`. Bicovariant is
+ * over both, and its `bimap` is kept with the instances over the second.
  */
 // @derive Covariant, Foldable, Traversable
 // @derive Covariant, Foldable, Traversable over A as TheseLeft

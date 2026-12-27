@@ -10,8 +10,16 @@ import { derive, flat } from './helpers.ts'
 describe('deriveSourceFile', () => {
   describe('rejects', () => {
     const cases: Array<[name: string, source: string, message: RegExp]> = [
-      ['a hole in a function parameter', 'export type Foo<A> = { test: (a: A) => boolean }', /contravariant position/],
-      ['a hole in two type arguments', 'export type Foo<A> = { both: Map<A, A> }', /occurs in 2 type arguments/],
+      [
+        'the type parameter in a function parameter',
+        'export type Foo<A> = { test: (a: A) => boolean }',
+        /contravariant position/
+      ],
+      [
+        'the type parameter in two type arguments',
+        'export type Foo<A> = { both: Map<A, A> }',
+        /occurs in 2 type arguments/
+      ],
       [
         'a type with no known instance',
         'export type Foo<A> = { set: WeakSet<A> }',
@@ -39,7 +47,7 @@ describe('deriveSourceFile', () => {
       ],
       ['an optional tuple element', 'export type Foo<A> = { as: [string, a?: A[]] }', /Optional tuple elements/],
       [
-        'an intersection whose members share a property that mentions the hole',
+        'an intersection whose members share a property that mentions the type parameter',
         'export type Foo<A> = { value: A } & { value: string }',
         /Property "value" is in more than one member of this intersection, and A occurs in it/
       ],
@@ -49,7 +57,7 @@ describe('deriveSourceFile', () => {
         /Unsupported member of an intersection: "\(\{ type: 'a'; a: A \} \| \{ type: 'b' \}\)"/
       ],
       [
-        'an intersection of two references that mention the hole',
+        'an intersection of two references that mention the type parameter',
         'export type Foo<A> = P<A> & Q<A>\nexport type P<T> = { p: T }\nexport type Q<T> = { q: T }',
         /More than one member of this intersection is a reference to a type that mentions A/
       ],
@@ -91,7 +99,7 @@ describe('deriveSourceFile', () => {
       ["a: A | A[] | 'none' | boolean", 'an array or a string or a boolean']
     ]
     for (const [field, what] of fields) {
-      test(`a hole that cannot be told from the rest of its union, without allowUnlawful: ${field}`, () => {
+      test(`a type parameter that cannot be told from the rest of its union, without allowUnlawful: ${field}`, () => {
         assert.throws(() => derive(`// @derive Covariant\nexport type Foo<A> = { ${field} }`), unlawful(what))
       })
     }
@@ -281,7 +289,7 @@ type Hidden<A> = { a: A }`)
 })
 
 describe('inputs that used to be accepted wrongly', () => {
-  test('the hole behind an alias, next to null or as an optional property', () => {
+  test('the type parameter behind an alias, next to null or as an optional property', () => {
     const source = (field: string): string =>
       `export type Id<T> = T\nexport type Id2<T> = Id<T>\n// @derive Covariant\nexport type Foo<A> = { ${field} }`
     assert.throws(() => derive(source('v: Id<A> | null')), /"Id<A> \| null" is not a lawful functor position/)
@@ -291,7 +299,7 @@ describe('inputs that used to be accepted wrongly', () => {
     assert.match(derive(source('v: Id<A> | null; w?: Id<A>'), { allowUnlawful: true })!, /mapId/)
   })
 
-  test('traverse of an optional hole goes by the input, like map, when f returns undefined', () => {
+  test('traverse of an optional type parameter goes by the input, like map, when f returns undefined', () => {
     const out = derive('// @derive Covariant, Traversable\nexport type Foo<A> = { a?: A; n: number }', {
       allowUnlawful: true
     })!

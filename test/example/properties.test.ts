@@ -410,7 +410,7 @@ describe('laws, on generated values', () => {
   test('Fetched, Remote and Pages, which have no tag', async () => {
     const fetched: fc.Arbitrary<Fetched<number>> = fc.oneof(record({ data: int }), record({ error: word }))
     await checkLawsOn(FetchedInstances, fetched)
-    // The hole may be undefined, since it is not what tells the members apart.
+    // An `A` may be undefined, since it is not what tells the members apart.
     await checkLawsOn(FetchedInstances, fetched, undefined, fc.option(word, { nil: undefined }))
     const remote: fc.Arbitrary<Remote<number>> = fc.oneof(
       record({ rows: ints, total: int }),
@@ -493,7 +493,7 @@ describe('laws, on generated values', () => {
       const jsonF: fc.Arbitrary<JsonF<number>> = fc.oneof(
         fc.constant(null),
         fc.boolean(),
-        // A number at the top is a JSON number and not a hole, so it must come back unchanged.
+        // A number at the top is a JSON number and not an `A`, so it must come back unchanged.
         int,
         word,
         ints,

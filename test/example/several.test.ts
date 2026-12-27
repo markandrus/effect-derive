@@ -6,7 +6,7 @@ import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import type { ColumnExpr, Parsed, Phase, Resolved, Select, Table } from '../../example/Phase.ts'
 import type { Query } from '../../example/Query.ts'
-import type { Scalar } from '../../example/Slots.ts'
+import type { Scalar } from '../../example/Several.ts'
 import { checkBicovariantLaws, checkLaws, checkRecursionLaws } from '../laws.ts'
 import * as derived from './derived.ts'
 
@@ -19,17 +19,17 @@ const {
   mapTable,
   mapScalar,
   mapScalarCol,
-  mapScalarSlots,
+  mapScalarBoth,
   reduceColumnExpr,
   reduceRightLazyColumnExpr,
-  reduceRightLazyScalarSlots,
+  reduceRightLazyScalarBoth,
   reduceRightLazySelect,
   reduceSelect,
   reduceScalar,
   reduceScalarCol,
-  reduceScalarSlots,
+  reduceScalarBoth,
   traverseColumnExpr,
-  traverseScalarSlots
+  traverseScalarBoth
 } = derived
 
 /** `select a, count(x) over w, (select b from db.inner) from db.outer where f(a) order by a`, more or less. */
@@ -53,7 +53,7 @@ const query: Select<Parsed> = {
 }
 const expr: ColumnExpr<Parsed> = { typ: 'Sub', ann: undefined, query }
 
-/** A function for every hole, from Parsed to Resolved, that records what it is called with. */
+/** A function for every extension field, from Parsed to Resolved, that records what it is called with. */
 const resolve = (log: Array<string> = []) => {
   const noting =
     <A, B>(f: (a: A) => B, label: (a: A) => string) =>
@@ -109,7 +109,7 @@ const visited = [
   'column a'
 ]
 
-/** The identity on every hole of a phase. */
+/** The identity on every extension field of a phase. */
 const same = <P extends Phase>(): { [K in keyof Phase]: (a: P[K]) => P[K] } => ({
   Column: a => a,
   Function: a => a,
@@ -118,8 +118,8 @@ const same = <P extends Phase>(): { [K in keyof Phase]: (a: P[K]) => P[K] } => (
   Expr: a => a
 })
 
-describe('a type indexed by a record of holes', () => {
-  test('map takes every hole from one phase to another in one walk, across the family', () => {
+describe('a type indexed by a phase', () => {
+  test('map takes every extension field from one phase to another in one walk, across the types', () => {
     const log: Array<string> = []
     // No type arguments: the new phase is inferred from what the functions return.
     const resolved: ColumnExpr<Resolved> = mapColumnExpr(expr, resolve(log))
@@ -150,7 +150,7 @@ describe('a type indexed by a record of holes', () => {
     assert.ok(resolved.query.where?.typ === 'Call' && !('over' in resolved.query.where))
   })
 
-  test('every type of the family with a directive has the functions', () => {
+  test('every type of the tree with a directive has the functions', () => {
     const table: Table<Parsed> = { typ: 'TIdent', name: ['db', 't'] }
     // TypeScript has narrowed `table` to the one member it was given, which no longer says what `P` is.
     const mapped = mapTable<Parsed, Resolved>(table, resolve())
@@ -162,7 +162,7 @@ describe('a type indexed by a record of holes', () => {
     assert.deepStrictEqual(select.from, { typ: 'TIdent', name: { database: 'db', table: 'inner' } })
   })
 
-  test('reduce takes a function for the holes that are wanted, and finds them inside subqueries', () => {
+  test('reduce takes a function for the extension fields that are wanted, and finds them inside subqueries', () => {
     const tables = reduceColumnExpr(expr, [] as Array<string>, { Table: (names, name) => [...names, name.join('.')] })
     assert.deepStrictEqual(tables, ['db.inner', 'db.outer'])
     const names = reduceSelect(query, [] as Array<string>, {
@@ -174,7 +174,7 @@ describe('a type indexed by a record of holes', () => {
     assert.strictEqual(reduceColumnExpr(expr, 0, {}), 0)
   })
 
-  test('reduce and traverse visit the holes in the order of the fields, as map does', () => {
+  test('reduce and traverse visit the extension fields in the order of the fields, as map does', () => {
     const tag =
       (kind: string) =>
       (log: Array<string>, a: unknown): Array<string> => [
@@ -254,7 +254,7 @@ describe('a type indexed by a record of holes', () => {
     assert.deepStrictEqual(traverseColumnExpr(IdentityApplicative)(expr, resolve()), mapColumnExpr(expr, resolve()))
   })
 
-  test('identity, and composition in each hole and in all of them', () => {
+  test('identity, and composition in each extension field and in all of them', () => {
     assert.deepStrictEqual(mapColumnExpr(expr, same<Parsed>()), expr)
     const again = {
       Column: (column: Resolved['Column']) => column.column.length,
@@ -274,7 +274,7 @@ describe('a type indexed by a record of holes', () => {
         Expr: a => again.Expr(first.Expr(a))
       })
     )
-    // One hole at a time, the others left as they are. The phases in between have no names, so this is not typed.
+    // One extension field at a time, the others left as they are. The phases in between have no names, so this is not typed.
     const map = mapColumnExpr as (self: unknown, f: Record<keyof Phase, (a: never) => unknown>) => unknown
     const resolved = mapColumnExpr(expr, first)
     for (const key of ['Column', 'Function', 'Table', 'Window', 'Expr'] as const) {
@@ -314,15 +314,15 @@ describe('several type parameters at once', () => {
   })).term
 
   test('map over both is the map over each, one after the other, in one walk', () => {
-    const mapped: Scalar<string, boolean> = mapScalarSlots(term, { Col: String, Fn: n => n > 2 })
+    const mapped: Scalar<string, boolean> = mapScalarBoth(term, { Col: String, Fn: n => n > 2 })
     assert.deepStrictEqual(
       mapped,
       mapScalar(mapScalarCol(term, String), n => n > 2)
     )
     return fc.assert(
       fc.property(terms, fc.func(fc.string()), fc.func(fc.boolean()), (sample, f, g) => {
-        assert.deepStrictEqual(mapScalarSlots(sample, { Col: f, Fn: g }), mapScalar(mapScalarCol(sample, f), g))
-        assert.deepStrictEqual(mapScalarSlots(sample, { Col: a => a, Fn: a => a }), sample)
+        assert.deepStrictEqual(mapScalarBoth(sample, { Col: f, Fn: g }), mapScalar(mapScalarCol(sample, f), g))
+        assert.deepStrictEqual(mapScalarBoth(sample, { Col: a => a, Fn: a => a }), sample)
       })
     )
   })
@@ -337,8 +337,8 @@ describe('several type parameters at once', () => {
         fc.func(fc.integer()),
         (sample, f, g, f2, g2) => {
           assert.deepStrictEqual(
-            mapScalarSlots(mapScalarSlots(sample, { Col: f, Fn: g }), { Col: f2, Fn: g2 }),
-            mapScalarSlots(sample, { Col: a => f2(f(a)), Fn: a => g2(g(a)) })
+            mapScalarBoth(mapScalarBoth(sample, { Col: f, Fn: g }), { Col: f2, Fn: g2 }),
+            mapScalarBoth(sample, { Col: a => f2(f(a)), Fn: a => g2(g(a)) })
           )
         }
       )
@@ -346,31 +346,31 @@ describe('several type parameters at once', () => {
 
   test('reduce with one function is the reduce over that type parameter, and with both is in the order of traverse', () => {
     const push = (all: Array<number>, n: number): Array<number> => [...all, n]
-    assert.deepStrictEqual(reduceScalarSlots(term, [], { Col: push }), [1, 3, 5])
-    assert.deepStrictEqual(reduceScalarSlots(term, [], { Fn: push }), [2, 4])
-    assert.deepStrictEqual(reduceScalarSlots(term, [], { Col: push, Fn: push }), [1, 2, 3, 4, 5])
+    assert.deepStrictEqual(reduceScalarBoth(term, [], { Col: push }), [1, 3, 5])
+    assert.deepStrictEqual(reduceScalarBoth(term, [], { Fn: push }), [2, 4])
+    assert.deepStrictEqual(reduceScalarBoth(term, [], { Col: push, Fn: push }), [1, 2, 3, 4, 5])
     return fc.assert(
       fc.property(terms, sample => {
-        assert.deepStrictEqual(reduceScalarSlots(sample, [], { Col: push }), reduceScalarCol(sample, [], push))
-        assert.deepStrictEqual(reduceScalarSlots(sample, [], { Fn: push }), reduceScalar(sample, [], push))
+        assert.deepStrictEqual(reduceScalarBoth(sample, [], { Col: push }), reduceScalarCol(sample, [], push))
+        assert.deepStrictEqual(reduceScalarBoth(sample, [], { Fn: push }), reduceScalar(sample, [], push))
         const seen: Array<number> = []
         const note = (n: number): number => {
           seen.push(n)
           return n
         }
-        assert.deepStrictEqual(traverseScalarSlots(IdentityApplicative)(sample, { Col: note, Fn: note }), sample)
-        assert.deepStrictEqual(reduceScalarSlots(sample, [], { Col: push, Fn: push }), seen)
+        assert.deepStrictEqual(traverseScalarBoth(IdentityApplicative)(sample, { Col: note, Fn: note }), sample)
+        assert.deepStrictEqual(reduceScalarBoth(sample, [], { Col: push, Fn: push }), seen)
 
         const cons = (rest: () => Array<number>, n: number): Array<number> => [n, ...rest()]
         const none = (): Array<number> => []
-        assert.deepStrictEqual(reduceRightLazyScalarSlots(sample, none, { Col: cons, Fn: cons }), seen)
+        assert.deepStrictEqual(reduceRightLazyScalarBoth(sample, none, { Col: cons, Fn: cons }), seen)
         assert.deepStrictEqual(
-          reduceRightLazyScalarSlots(sample, none, { Col: cons }),
-          reduceScalarSlots(sample, [], { Col: push })
+          reduceRightLazyScalarBoth(sample, none, { Col: cons }),
+          reduceScalarBoth(sample, [], { Col: push })
         )
         assert.deepStrictEqual(
-          reduceRightLazyScalarSlots(sample, none, { Fn: cons }),
-          reduceScalarSlots(sample, [], { Fn: push })
+          reduceRightLazyScalarBoth(sample, none, { Fn: cons }),
+          reduceScalarBoth(sample, [], { Fn: push })
         )
       })
     )
@@ -378,12 +378,12 @@ describe('several type parameters at once', () => {
 
   test('traverse collects the effects of the functions for both', () => {
     const positive = (n: number): Option.Option<string> => (n > 0 ? Option.some(`${n}`) : Option.none())
-    const some: Option.Option<Scalar<string, string>> = traverseScalarSlots(OptionApplicative)(term, {
+    const some: Option.Option<Scalar<string, string>> = traverseScalarBoth(OptionApplicative)(term, {
       Col: positive,
       Fn: positive
     })
-    assert.deepStrictEqual(some, Option.some(mapScalarSlots(term, { Col: String, Fn: String })))
-    const none = traverseScalarSlots(OptionApplicative)(term, { Col: positive, Fn: n => positive(n - 4) })
+    assert.deepStrictEqual(some, Option.some(mapScalarBoth(term, { Col: String, Fn: String })))
+    const none = traverseScalarBoth(OptionApplicative)(term, { Col: positive, Fn: n => positive(n - 4) })
     assert.deepStrictEqual(none, Option.none())
   })
 })

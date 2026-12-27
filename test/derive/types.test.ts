@@ -384,7 +384,7 @@ export type Foo<A> = { r: { a: A[]; b?: never; c?: never } | { b: string; a?: ne
     )
   })
 
-  test('a literal tag wins, and a property with a value that is not the hole over one that is', () => {
+  test('a literal tag wins, and a property with a value that is not the type parameter over one that is', () => {
     const tagged = derive(
       "// @derive Covariant\nexport type Foo<A> = { kind: 'a'; a: A; b?: never } | { kind: 'b'; b: A; a?: never }"
     )!
@@ -431,7 +431,7 @@ export type Foo<A> = { on: (a: A) => void; level?: never } | { level: Level; on?
     }
   })
 
-  test('a property that is the hole in its member is an unlawful position, named with its type and field', () => {
+  test('a property that is the type parameter in its member is an unlawful position, named with its type and field', () => {
     const message = (source: string): string => {
       try {
         derive(source)
@@ -504,7 +504,7 @@ export type Foo<A> = { a: A; b?: never; c?: never } | { b: A; a?: never; c?: nev
     assert.match(nested, /case undefined:\n {6}b = f\(b, \(self\.q as \{ b: A; a\?: never \}\)\.b\)\n {6}break/)
   })
 
-  test('members that are references, base functors and several holes at once', () => {
+  test('members that are references, base functors and several type parameters at once', () => {
     const refs = derive(`\
 export interface Ok<T> { value: T; error?: never }
 export interface Err { error: Error; value?: never }
@@ -568,7 +568,7 @@ export type Pair<L, R> = { l: L; r: R }
 // @derive Covariant, Foldable, Traversable
 export type Foo<A> = { box: Box<A>; full: Box<A[], number>; pair: Pair<string, Foo<A>>; next: Foo<[A, A]> | null }`)!
 
-  test('names its type arguments: those of the type, then what takes the place of the hole', () => {
+  test('names its type arguments: those of the type, then what takes the place of the type parameter', () => {
     assert.match(out, /full: mapBoxOverA<A\[\], number, B\[\]>\(self\.full, x1 => x1\.map<B>\(a => f\(a\)\)\)/)
     assert.match(out, /pair: mapPair<string, Foo<A>, Foo<B>>\(self\.pair, x2 => mapFoo<A, B>\(x2, f\)\)/)
     assert.match(out, /mapFoo<\[A, A\], \[B, B\]>\(self\.next, x3 => /)
@@ -600,7 +600,7 @@ describe('the map of an array', () => {
 type Hidden = { n: number }
 // @derive Covariant
 export type Foo<A> = {
-  hole: A[]
+  plain: A[]
   self: ReadonlyArray<Foo<A>>
   nested: A[][]
   inline: { v: A }[]
@@ -610,7 +610,7 @@ export type Foo<A> = {
 }`)!
 
   test('names its type argument, the type of the elements after mapping', () => {
-    assert.match(out, /hole: self\.hole\.map<B>\(a => f\(a\)\)/)
+    assert.match(out, /plain: self\.plain\.map<B>\(a => f\(a\)\)/)
     assert.match(out, /self: self\.self\.map<Foo<B>>\(x1 => mapFoo<A, B>\(x1, f\)\)/)
     assert.match(out, /nested: self\.nested\.map<B\[\]>\(x2 => x2\.map<B>\(a => f\(a\)\)\)/)
     assert.match(out, /inline: self\.inline\.map<\{ v: B \}>\(x3 => /)
