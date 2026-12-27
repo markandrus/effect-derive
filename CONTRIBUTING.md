@@ -1,68 +1,98 @@
+# Layout
+
+A pnpm workspace with two packages that are published, and everything else
+at the root, which is not.
+
+| Path                             | What it is                                                         |
+|:-------------------------------- |:------------------------------------------------------------------ |
+| `packages/effect-derive`         | `@markandrus/effect-derive`: the command line and the generator. Depends on ts-morph. |
+| `packages/effect-derive-runtime` | `@markandrus/effect-derive-runtime`: type classes, instances, schemes, Free and Cofree. No dependencies; `effect` is a peer. |
+| `example`                        | Types with directives, and their checked-in `.derived.ts` files.   |
+| `test`                           | Tests of both packages and of the examples.                        |
+| `bench`                          | The measurements behind the note on stack safety in `docs/ideas.md`. |
+
+The generator never imports the runtime: it only writes its name into the
+files it generates. The examples and the tests import the runtime by that
+name, `@markandrus/effect-derive-runtime/...`, as a user's code does, and
+the workspace links it into the root's `node_modules`.
+
 # Tools
 
-The project runs TypeScript directly on Node.js 23 or later (type stripping),
-so sources must use erasable syntax only. `pnpm build` compiles to `lib` for
-publishing. `pnpm test:effect3` needs Node.js 23.5 or later, for
-`module.registerHooks`.
+Everything runs TypeScript directly on Node.js 23.6 or later (type
+stripping), so sources use erasable syntax only: no enums, namespaces or
+parameter properties. Nothing has to be built first. The `exports` of the
+runtime have a condition of our own, `effect-derive-source`, that leads to
+`src/*.ts` instead of `lib/*.js`; the test scripts pass it to Node
+(`node -C effect-derive-source`) and the root `tsconfig.json` to the
+compiler (`customConditions`). Nobody else sets it, so a published package
+resolves to `lib`.
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts, and example/lax with --allow-unlawful
-pnpm generate:check   # the same commands with --check: fails when a checked-in output is missing or stale
-pnpm typecheck   # src, example and test
-pnpm test        # every test file
-pnpm test:all    # those, and then all of them again on Effect 3
-pnpm check       # lint and format; pnpm fix applies what it can
+pnpm generate         # regenerate example/*.derived.ts
+pnpm generate:check   # the same with --check: fails when a checked-in output is missing or stale
+pnpm typecheck        # both packages, example and test
+pnpm test             # test/**/*.test.ts, about 25 seconds
+pnpm test:all         # those, then all of them again on Effect 3, then test/**/*.slow.ts
+pnpm check            # lint and format; pnpm fix applies what it can
+pnpm build            # compile each package to its lib, as publishing does
 ```
 
-`effect` is a peer dependency, for `>=3.0.0 <5`. The development dependency
-is Effect 4, and Effect 3 is installed next to it under the name `effect-3`.
-Two scripts run against that one:
+A file named `*.test.ts` is part of `pnpm test`. One named `*.slow.ts` only
+runs in `pnpm test:slow` and `pnpm test:all`: `test/pack.slow.ts` packs both
+packages, installs the tarballs into a project in the temporary directory
+with pnpm, and runs the tool and its output there. It needs the packages it
+installs to be in pnpm's store or reachable on the network. The other files
+in `test` are helpers.
+
+`effect` is a peer dependency of the runtime, for `>=3.0.0 <5`. The
+development dependency is Effect 4, and Effect 3 is installed next to it
+under the name `effect-3`. Two scripts run against that one:
 
 ```
 pnpm typecheck:effect3   # tsconfig.effect3.json maps `effect` to `effect-3`
-pnpm test:effect3        # every test file, with test/effect3.ts as a resolve hook that does the same
+pnpm test:effect3        # the fast tests, with test/effect3.ts as a resolve hook that does the same
 ```
 
-`src` and the generated code import `effect` for its types only, so that
-nothing of it is loaded when derived code runs. `src/runtime/dual.ts` is there
-for that reason, and `src/instances/Option.ts` is the one exception, since it
-has to build Effect's Options. `test/runtime.ts` fails on any other import.
+Both packages and the generated code import `effect` for its types only, so
+that nothing of it is loaded when derived code runs. The runtime's
+`src/dual.ts` is there for that reason. `instances/Option` and
+`instances/Effect` are the exceptions, since they have to build Effect's own
+values. `test/runtime.test.ts` fails on any other import, and on a module of
+the runtime that its `exports` do not list.
 
 # The pipeline
 
-A source file goes through these steps.
+A source file goes through these steps, each a file in
+`packages/effect-derive/src/derive`.
 
-1. `src/derive/derive.ts` reads the directives of a file, decides which type
+1. `derive.ts` reads the directives of a file, decides which type
    parameter each `@derive` is about and what its exports are called
    (`resolveTags`), and drives the rest. `deriveFiles` does this for every
    file of a run and hands each one the list of the others. Errors are
    collected, one for each declaration that fails, and thrown together as a
    `DeriveErrors`.
-2. `src/derive/directives.ts` parses the directives, and reports those that
+2. `directives.ts` parses the directives, and reports those that
    would otherwise be ignored: misspelt, malformed, in a block comment, or
    not directly above a type.
-3. `src/derive/analyze.ts`, the front end, turns a declaration and one of its
+3. `analyze.ts`, the front end, turns a declaration and one of its
    type parameters (the hole) into a Shape. It works on syntax, through
    ts-morph, and uses the type checker only to resolve names.
-4. `src/derive/emit.ts`, the back end, names the functions, resolves the
-   types a shape refers to, and declares TypeLambdas, the exported instance
-   objects and base functors.
-5. `src/derive/print.ts` writes the body of each `map`, `reduce` and
+4. `emit.ts`, the back end, names the functions, resolves the types a shape
+   refers to, and declares TypeLambdas, the exported instance objects, base
+   functors and the `fold` and `unfold` of a type.
+5. `print.ts` writes the body of each `map`, `reduce` and
    `traverse` from a Shape, as plain recursive code.
-6. `src/derive/Out.ts` collects the imports and declarations of one output
-   file, checks that no two names clash, and renders the file;
-   `src/derive/layout.ts` then breaks the lines that are longer than 120
+6. `Out.ts` collects the imports and declarations of one output file,
+   checks that no two names clash, and renders the file; `layout.ts` then
+   breaks the lines that are longer than 120
    columns. The printer writes every expression on one line and leaves the
    breaking to that step, which only ever turns the whitespace inside a pair
    of brackets, or before a `|` of a union, into line breaks.
 
-`src/typeclass`, `src/instances`, `src/data` and `src/runtime` are the
-runtime that generated code imports.
-
 ## Shape
 
-`src/derive/Shape.ts` is the intermediate representation, and the place to
+`Shape.ts` is the intermediate representation, and the place to
 start reading. A Shape says how the hole occurs in a type:
 
 | Variant | Meaning                                                              |
@@ -71,7 +101,7 @@ start reading. A Shape says how the hole occurs in a type:
 | Hole    | the hole itself                                                      |
 | Struct  | an object type or an intersection of them; only fields with the hole |
 | Tuple   | a tuple; every element, at most one of them a rest element           |
-| Union   | object types told apart by a literal-typed property                  |
+| Union   | object types told apart by a property: a literal, a member of an enum, or `null` in all but one |
 | Choice  | a union told apart by `typeof`, `Array.isArray`, `null`, `undefined` |
 | App     | another type constructor applied to something with the hole          |
 | Fn      | a function with the hole in its result only                          |
@@ -80,11 +110,11 @@ Choice covers both `T | null` and unions such as `string | A[] | { value: A }`.
 Each of its cases is recognised by a runtime test; `rest` is the one member
 that is whatever fails them all, which is where the objects go.
 
-With the `allowUnlawful` option, `rest` may be the hole itself: `A | null`,
-`a?: A` and `A | string`. Nothing at runtime tells an `A` from the other
-members, so such a `map` is not lawful, and without the option
-`Analyzer.union`, `Analyzer.struct` and `Analyzer.discriminate` reject these
-positions. The hole next to an object type is rejected either way, since both
+For a type with an `@allow-unlawful` directive, and for every type with the
+`allowUnlawful` option, `rest` may be the hole itself: `A | null`, `a?: A`
+and `A | string`. Nothing at runtime tells an `A` from the other members, so
+such a `map` is not lawful, and otherwise `Analyzer.union`, `Analyzer.struct`
+and `Analyzer.discriminate` reject these positions. The hole next to an object type is rejected either way, since both
 would have to be `rest`. In the generated code a member that stays as it is
 next to the hole is cast to the output type (`Printer.unchanged`), because
 TypeScript narrows the hole too (`A & string`), which a literal type does not
@@ -102,7 +132,10 @@ emitter resolves the Target when it generates code, in this order
 1. an `@instance` directive of the file;
 2. the instances exported by another file of the run, when the target is
    declared there with a `@derive` for this class and type parameter;
-3. a built-in instance (Array, ReadonlyArray, Record, Effect's Option);
+3. a built-in instance, from the table `builtins` in `emit.ts`: Array,
+   ReadonlyArray, Record, Map, ReadonlyMap, Set, ReadonlySet, Promise and
+   Effect's Option. An entry says which module of the runtime has the
+   instances, and for a class the type has no lawful instance of, why;
 4. a private helper function, derived on demand from the target's own Shape;
 5. otherwise an error that shows the `@instance` line to add.
 
@@ -130,6 +163,34 @@ when the shape does not allow them. Errors raised in the scratch file are
 reported at the field of the user's declaration that they are about, and in
 its terms (`origins` in `analyze.ts`).
 
+## Scratch source files
+
+The analyzer reads syntax, so two things that are not syntax of the
+declaration at hand are first written out as text, into a source file that
+exists only in the ts-morph project, and analysed there:
+
+- a base functor (above), in `Emitter.baseFunctor`;
+- an interface with an `extends` clause, in `Emitter.flatten`: its own
+  members and the inherited ones, with the type arguments of each `extends`
+  filled in, as one object type. `Analyzer.body` returns that in place of
+  the interface, and the base functor of such an interface is made from it.
+
+An error raised in a scratch file is reported in the user's file: at the
+field for a base functor (`origins`), at the interface for a flattened one
+(`flattened`).
+
+## Names
+
+Generated functions are named after the exports of their type: `mapList`
+goes with ListInstances, and `mapTheseLeft` with a derivation named
+`as TheseLeft`. `deriveOne` therefore gives every derivation that has a
+directive its name (`Analyzer.name`) before anything is generated. A
+function is exported when a directive asks for its class, and is a private
+helper otherwise; `Emitter.ensureFunction` turns a helper into an export
+when the directive comes later in the file. Constants inside a function,
+such as `traverseReadonlyArray`, are reserved through `Out.reserve`, so that
+they do not shadow a function of the file.
+
 # Adding a kind of field
 
 1. Add a variant to Shape, or a field to an existing one.
@@ -139,24 +200,23 @@ its terms (`origins` in `analyze.ts`).
 3. Handle it in `map`, `reduce` and `traverse` in `print.ts`. The compiler
    lists the `switch` statements for you. `traverse` needs the exact output
    type of every sub-expression, which is what `outText` is for.
-4. Add a field to `example/Complex.ts` (or to `example/lax/Field.ts` when it
-   needs `--allow-unlawful`; `pnpm generate` runs the tool once for each
-   directory, and so does the up-to-date check in `test/examples.ts`), run
-   `pnpm generate` and read the diff, then add samples to
-   `test/example/laws.ts`, an arbitrary to `test/example/properties.ts`, and
-   unit tests of the generated text and of every new error to
-   `test/derive.ts`. If the new kind can hold a recursive value, add it to
-   `example/Knot.ts` and a sample to `test/example/positions.ts` as well.
+4. Add a field to `example/Complex.ts` (or to `example/Field.ts` when it
+   needs `@allow-unlawful`), run `pnpm generate` and read the diff, then add
+   samples to `test/example/laws.test.ts`, an arbitrary to
+   `test/example/properties.test.ts`, and unit tests of the generated text
+   and of every new error to a file in `test/derive`. If the new kind can
+   hold a recursive value, add it to `example/Knot.ts` and a sample to
+   `test/example/positions.test.ts` as well.
 
 A type that only needs an instance, not new syntax, is a smaller change: an
-entry in `builtins` in `emit.ts` and a module in `src/instances`.
+entry in `builtins` in `emit.ts`, a module in the runtime's `src/instances`,
+a line for it in the `exports` of the runtime's `package.json`, and its name
+in `objects` in `analyze.ts` if its values are objects.
 
 Things that could be added this way:
 
-- built-in instances for Map (over its values), Set and Promise (Covariant
-  only), and Effect's Chunk, Either and HashMap;
+- built-in instances for Effect's Chunk, Either and HashMap;
 - optional tuple elements (`[A, B?]`);
-- interfaces with an `extends` clause, by collecting inherited members;
 - a union inside an intersection, by distributing the intersection.
 
 Things that cannot be supported, because the hole's positions are not known
@@ -179,36 +239,43 @@ see `docs/ideas.md`), not by a new kind of field.
 
 # Tests
 
-- `test/derive.ts`: unit tests of the deriver on small in-memory sources: the
-  generated text for each feature, every rejected input with its message and
-  location, directives that are misplaced or malformed, and reuse of
-  instances across files.
-- `test/cli.ts`: the command line, run as a process.
-- `test/examples.ts`: that the files in `example` are up to date.
-- `test/runtime.ts`: that `src` and the generated examples import `effect`
-  for its types only, which version of Effect a run has loaded, and `dual`.
+- `test/derive`: unit tests of the deriver on small in-memory sources.
+  `directives.test.ts` has the directives, the names of what is generated
+  and `@instance`; `files.test.ts` imports and reuse of instances across
+  files; `shapes.test.ts` the generated text for unions, functions,
+  intersections, unlawful positions and families of types; `types.test.ts`
+  constraints, inheritance, discriminators, the standard library's types,
+  `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
+  input with its message and location; `layout.test.ts` line breaking.
+- `test/cli.test.ts`: the command line, run as a process.
+- `test/examples.test.ts`: that the files in `example` are up to date.
+- `test/runtime.test.ts`: that the packages and the generated examples
+  import `effect` for its types only, which version of Effect a run has
+  loaded, the `exports` of the runtime, and `dual`.
+- `test/pack.slow.ts`: the packages as published (see above).
 - `test/laws.ts`: `checkLaws`, the functor and traversable laws and the
   agreement of `map`, `reduce` and `traverse` on one sample; `checkLawsOn`,
   the same as a fast-check property over generated samples and functions;
   and `checkRecursionLaws`, for `cata`, `ana` and `hylo`.
-- `test/example/laws.ts`: `checkLaws` on hand-picked values of every example
-  type, and assertions about specific results.
-- `test/example/positions.ts`: the same for types that have themselves in
-  every kind of position, and the test that documents the call stack
+- `test/example/laws.test.ts` and `types.test.ts`: `checkLaws` on hand-picked
+  values of every example type, and assertions about specific results.
+- `test/example/positions.test.ts`: the same for types that have themselves
+  in every kind of position, and the test that documents the call stack
   overflowing on a deep structure.
-- `test/example/properties.ts`: `checkLawsOn` for every example type and base
-  functor and for the built-in instances. Recursive values are generated with
-  `anaM` in fast-check's Arbitrary monad. It also holds the tests that
-  document known failures: composition under `--allow-unlawful`, arrays with
-  holes, prototypes and class instances not being kept, and `this` in a
-  mapped function field.
-- `test/example/recursion.ts`: recursion schemes over derived base functors.
-- `test/typeclass`: the runtime on hand-written instances, independent of the
-  generator: the schemes, Free and Cofree, and the Monad laws.
+- `test/example/properties.test.ts`: `checkLawsOn` for every example type and
+  base functor and for the built-in instances. Recursive values are
+  generated with `anaM` in fast-check's Arbitrary monad. It also holds the
+  tests that document known failures: composition with `@allow-unlawful`,
+  arrays with holes, prototypes and class instances not being kept, and
+  `this` in a mapped function field.
+- `test/example/recursion.test.ts`: recursion schemes over derived base
+  functors.
+- `test/typeclass`: the runtime on its own: the schemes on hand-written
+  instances, Free and Cofree, the Monad laws, and the instances for Map,
+  Set, Promise, Task and Effect.
 
-`pnpm test` takes about 25 seconds, most of it in `test/cli.ts` and
-`test/derive.ts`. `pnpm test:all` runs every file again on Effect 3; run it
-before you push.
+Most of the time of `pnpm test` goes to `test/cli.test.ts` and `test/derive`.
+Run `pnpm test:all` before you push.
 
 fast-check 5 is asynchronous: `fc.assert` returns a promise, and a test that
 does not await or return it passes whatever the property does.
@@ -221,12 +288,13 @@ generated code in `example` is well typed. After changing the generators, run
 
 `bench` holds hand-written recursive, explicit-stack and trampolined versions
 of `map`, `reduce` and `traverse` for List and Expr, and `bench/explicit` a
-prototype of generated code with an explicit stack. Nothing there imports
-`src` or `example`. They are what the note on stack safety in
+prototype of generated code with an explicit stack, which uses the runtime's
+types and schemes for comparison. They are what the note on stack safety in
 `docs/ideas.md` rests on.
 
 ```
 node bench/check.ts                 # the variants agree; where the recursive ones overflow (about 5 s)
+node -C effect-derive-source bench/explicit/check.ts
 node bench/run.ts                   # every group
 node bench/run.ts --list            # group ids
 node bench/run.ts --filter=expr-map # only groups whose id contains the text
@@ -234,3 +302,11 @@ node bench/run.ts --filter=expr-map # only groups whose id contains the text
 
 `bench/README.md` describes the method, has the results of three runs, and
 says which of the numbers are stable enough to rely on.
+
+# Publishing
+
+Each package is published from its own directory with `pnpm publish`, the
+runtime first. `prepack` builds `lib`, and for the tool copies the README of
+the repository next to its `package.json`. `files` in each `package.json`
+says what goes into the tarball: `lib`, `src` (for the source maps and
+declaration maps) and, for the tool, `bin`.

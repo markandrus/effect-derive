@@ -1,63 +1,32 @@
 {
-  "name": "@markandrus/effect-derive",
-  "version": "0.2.0",
-  "description": "Derive Covariant (Functor), Foldable and Traversable instances, and base functors for recursion schemes, from your TypeScript type declarations",
+  "name": "effect-derive-workspace",
+  "private": true,
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./lib/index.d.ts",
-      "default": "./lib/index.js"
-    },
-    "./*": {
-      "types": "./lib/*.d.ts",
-      "default": "./lib/*.js"
-    }
-  },
-  "bin": {
-    "effect-derive": "bin/effect-derive.js"
-  },
-  "files": ["bin", "lib", "src", "README.md"],
   "scripts": {
-    "build": "rm -rf lib && tsc",
+    "build": "pnpm -r build",
     "check": "biome check",
     "fix": "biome check --fix",
-    "generate": "node src/cli.ts --runtime './src/*.ts' example/*.ts && node src/cli.ts --runtime './src/*.ts' --allow-unlawful example/lax/*.ts",
-    "generate:check": "node src/cli.ts --runtime './src/*.ts' --check example/*.ts && node src/cli.ts --runtime './src/*.ts' --allow-unlawful --check example/lax/*.ts",
-    "prepublishOnly": "rm -rf lib && tsc",
-    "test": "node --test 'test/**/*.ts'",
-    "test:all": "pnpm test && pnpm test:effect3",
-    "test:effect3": "node --import ./test/effect3.ts --test 'test/**/*.ts'",
-    "typecheck": "tsc -p tsconfig.check.json",
+    "generate": "node packages/effect-derive/src/cli.ts example/*.ts",
+    "generate:check": "node packages/effect-derive/src/cli.ts --check example/*.ts",
+    "test": "node -C effect-derive-source --test 'test/**/*.test.ts'",
+    "test:slow": "node -C effect-derive-source --test 'test/**/*.slow.ts'",
+    "test:effect3": "node -C effect-derive-source --import ./test/effect3.ts --test 'test/**/*.test.ts'",
+    "test:all": "pnpm test && pnpm test:effect3 && pnpm test:slow",
+    "typecheck": "tsc -p tsconfig.json",
     "typecheck:effect3": "tsc -p tsconfig.effect3.json"
   },
-  "keywords": [
-    "effect",
-    "derive",
-    "deriving",
-    "functor",
-    "covariant",
-    "foldable",
-    "traversable",
-    "corecursive",
-    "recursion-schemes"
-  ],
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
   "license": "BSD-3-Clause",
-  "dependencies": {
-    "ts-morph": "^24.0.0"
-  },
-  "peerDependencies": {
-    "effect": ">=3.0.0 <5"
-  },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
+    "@markandrus/effect-derive": "workspace:*",
+    "@markandrus/effect-derive-runtime": "workspace:*",
     "@tsconfig/node22": "^22.0.0",
     "@types/node": "^22.20.8",
     "effect": "^4.2.2",
     "effect-3": "npm:effect@^3.22.6",
     "fast-check": "^5.0.1",
+    "ts-morph": "^24.0.0",
     "typescript": "^5.9.3"
   },
   "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"

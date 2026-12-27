@@ -9,9 +9,9 @@
 
 import type { Kind, TypeLambda } from 'effect/HKT'
 
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Ping } from '../../example/Ping.ts'
 import type { Pong } from '../../example/Pong.ts'
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
 
 type MapFrame<A, B> = { at: 'Ping.next'; self: Ping<A>; value: B } | { at: 'Pong.next'; self: Pong<A>; value: B }
 

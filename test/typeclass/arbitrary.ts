@@ -1,8 +1,8 @@
 import type { TypeLambda } from 'effect/HKT'
 import * as fc from 'fast-check'
 
-import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
-import { type Monad, make as makeMonad } from '../../src/typeclass/Monad.ts'
+import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { type Monad, make as makeMonad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
 
 export interface ArbitraryTypeLambda extends TypeLambda {
   readonly type: fc.Arbitrary<this['Target']>

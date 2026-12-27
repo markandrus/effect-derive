@@ -1,10 +1,10 @@
 import type { Kind, TypeLambda } from 'effect/HKT'
 
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
-import type { Corecursive } from '../../src/typeclass/Corecursive.ts'
-import { type Covariant, make as makeCovariant } from '../../src/typeclass/Covariant.ts'
-import type { Recursive } from '../../src/typeclass/Recursive.ts'
-import { type Traversable, make as makeTraversable } from '../../src/typeclass/Traversable.ts'
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import type { Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import type { Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { type Traversable, make as makeTraversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 
 // Hand-written sample types and instances, independent of the code generator.
 

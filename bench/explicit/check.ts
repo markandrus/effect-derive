@@ -14,6 +14,12 @@ import assert from 'node:assert/strict'
 import type { TypeLambda } from 'effect/HKT'
 import * as O from 'effect/Option'
 
+import type { IdentityTypeLambda } from '@markandrus/effect-derive-runtime/instances/Identity'
+import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { ana as anaRec } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { cataM as cataMRec, cata as cataRec } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import { ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
 import { ListFInstances, ListInstances } from '../../example/List.derived.ts'
@@ -22,12 +28,6 @@ import { PingInstances } from '../../example/Ping.derived.ts'
 import { PongInstances } from '../../example/Pong.derived.ts'
 import { LazyListInstances } from '../../example/Stream.derived.ts'
 import { type ChainF, ChainFInstances, ChainInstances } from '../../example/Wrapped.derived.ts'
-import type { IdentityTypeLambda } from '../../src/instances/Identity.ts'
-import { OptionMonad } from '../../src/instances/Option.ts'
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
-import { ana as anaRec } from '../../src/typeclass/Corecursive.ts'
-import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
-import { cataM as cataMRec, cata as cataRec } from '../../src/typeclass/Recursive.ts'
 import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList, measureExpr } from '../data.ts'
 import {
   IdentityApplicative as identityOfImpl,
@@ -198,7 +198,7 @@ for (let n = 0; n <= 6; n++) {
   )
 }
 
-// The schemes, against the recursive ones of src/typeclass with the same instances.
+// The schemes, against the recursive ones of the runtime with the same instances.
 const listR = ListInstances.Recursive<number>()
 const listC = ListInstances.Corecursive<number>()
 const exprR = ExprInstances.Recursive<number>()
@@ -428,7 +428,7 @@ deep(
   () => Array.from({ length: lazies }, (_, i) => i + 1)
 )
 
-// The schemes. src/typeclass's recurse, so they overflow here too.
+// The schemes. The runtime's recurse, so they overflow here too.
 type ListLayer = { type: 'Nil' } | { type: 'Cons'; head: number; tail: number }
 const sumLayer = (layer: ListLayer): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
 assert.ok(

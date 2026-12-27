@@ -1,74 +1,31 @@
 effect-derive
 =============
 
-Derive type class instances for your TypeScript data types, in the style of
-Haskell's `deriving (Functor, Foldable, Traversable)`. You annotate a type;
-the tool writes ordinary, readable TypeScript next to it.
-
-| Derives                        | Haskell equivalent                       |
-|:------------------------------ |:---------------------------------------- |
-| Covariant                      | [Functor][h_functor]                     |
-| Foldable                       | [Foldable][h_foldable]                   |
-| Traversable                    | [Traversable][h_traversable]             |
-| BaseFunctor                    | [`makeBaseFunctor`][recursion_schemes]   |
-| Recursive, Corecursive         | [recursion-schemes][recursion_schemes]   |
-
-It builds on [Effect][effect]'s [higher-kinded type encoding][hkt] and works
-with Effect 3 and Effect 4: the tests and the type check run against both.
-The type classes themselves ship with this package, because Effect 4 no
-longer has `@effect/typeclass`.
-
-Usage
------
-
-Install the package; the generated code imports its type classes from it.
+Haskell-style deriving for TypeScript. Put a comment above a type, run the
+tool, and it writes the `map`, `reduce` and `traverse` you would have written
+by hand, as plain functions and as type class instances in
+[Effect][effect]'s [encoding][hkt].
 
 ```sh
-npm install @markandrus/effect-derive effect
+npm install @markandrus/effect-derive-runtime effect
+npm install --save-dev @markandrus/effect-derive
 ```
-
-The generated instances and this package's type classes use `effect` for its
-types only (TypeLambda and Kind, from `effect/HKT`). Without Effect in your
-application you still need the package installed, so that the generated code
-type-checks, but nothing from it is loaded when the code runs. The one
-exception is a type with a field of Effect's Option: its instances come from
-this package's `instances/Option`, which imports `effect/Option`.
-
-Put a `// @derive` comment directly above a type:
 
 ```ts
 // src/List.ts
 
-// @derive Covariant, Foldable, Traversable
+// @derive Functor, Foldable, Traversable
 export type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }
 ```
 
-Run the tool over your sources:
-
 ```sh
-npx effect-derive src/*.ts
+npx effect-derive 'src/**/*.ts'
 ```
 
-It writes `src/List.derived.ts` beside `src/List.ts`. That file exports
-ListTypeLambda and an object, ListInstances, holding the instances:
+That writes `src/List.derived.ts`, which you commit like any other source:
 
 ```ts
-import { ListInstances } from './List.derived.ts'
-import type { List } from './List.ts'
-
-const xs: List<number> = { type: 'Cons', head: 1, tail: { type: 'Nil' } }
-ListInstances.Covariant.map(xs, n => n + 1)
-ListInstances.Foldable.reduce(xs, 0, (sum, n) => sum + n)
-```
-
-Part of the generated code:
-
-```ts
-export interface ListTypeLambda extends TypeLambda {
-  readonly type: List<this["Target"]>
-}
-
-function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
+export function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
   switch (self.type) {
     case "Nil":
       return self
@@ -77,35 +34,192 @@ function mapList<A, B>(self: List<A>, f: (a: A) => B): List<B> {
   }
 }
 
+export function reduceList<A, B>(self: List<A>, b: B, f: (b: B, a: A) => B): B { /* ... */ }
+
+export function traverseList<F extends TypeLambda>(F: Applicative<F>) { /* ... */ }
+
 export const ListInstances = {
-  Covariant: makeCovariant<ListTypeLambda>(mapList),
-  Foldable: makeFoldable<ListTypeLambda>(reduceList),
-  Traversable: makeTraversable<ListTypeLambda>(traverseList)
+  Covariant: /*#__PURE__*/ makeCovariant<ListTypeLambda>(mapList),
+  Foldable: /*#__PURE__*/ makeFoldable<ListTypeLambda>(reduceList),
+  Traversable: /*#__PURE__*/ makeTraversable<ListTypeLambda>(traverseList)
 }
 ```
 
-The output is plain code that the TypeScript compiler checks like any other.
-Commit it, and run the tool with `--check` in CI to catch a stale file. Give
-the tool the same files every time: what it writes for one file can depend on
-the others (see [A field of another of your types](#a-field-of-another-of-your-types)).
+```ts
+import { ListInstances, mapList, reduceList } from './List.derived.ts'
 
-Every output starts with these two lines:
+mapList(xs, n => n + 1)
+reduceList(xs, 0, (sum, n) => sum + n)
+
+// The same functions as instances, for code that is written against the type classes.
+ListInstances.Covariant.map(xs, n => n + 1)
+```
+
+| `@derive`                      | Haskell equivalent                       |
+|:------------------------------ |:---------------------------------------- |
+| Covariant, or Functor          | [Functor][h_functor]                     |
+| Foldable                       | [Foldable][h_foldable]                   |
+| Traversable                    | [Traversable][h_traversable]             |
+| BaseFunctor                    | [`makeBaseFunctor`][recursion_schemes]   |
+| Recursive, Corecursive         | [recursion-schemes][recursion_schemes]   |
+
+`@markandrus/effect-derive` is the tool, a development dependency.
+`@markandrus/effect-derive-runtime` is what the generated code imports: the
+type classes, instances for arrays, records and the like, and the recursion
+schemes. It has no dependencies. Effect is its peer dependency, for
+`>=3.0.0 <5`, and is used for its types only: nothing of Effect is loaded
+when derived code runs, unless you import `instances/Option` or
+`instances/Effect`, which are about Effect's own types.
+
+Using the output
+----------------
+
+A generated file exports, for a type List:
+
+- `mapList`, `reduceList` and `traverseList`, whichever you derived. They take
+  the value first. `traverseList` takes an Applicative and returns the
+  function: `traverseList(OptionApplicative)(xs, f)`.
+- ListInstances, an object with a member for each class. Its methods are the
+  same functions, and can also be called without the value, to get a
+  function that waits for it: `ListInstances.Covariant.map(f)(xs)`.
+- ListTypeLambda, the type-level name of List that instances are indexed by.
+
+The output is ordinary code that the TypeScript compiler checks. An object is
+rebuilt with a spread, `{ ...self, head: f(self.head) }`, which keeps the
+fields a derivation is not about without listing them.
+
+**Commit the files, and check them in CI.** `effect-derive --check` writes
+nothing, and exits with status 1 when a file is missing, differs from what
+the tool would write, or is left over from a type that no longer has a
+directive. Give the tool the same files every time, because what it writes
+for one file can depend on the others
+(see [A field of another of your types](#a-field-of-another-of-your-types)).
+
+**Keep linters and formatters away from them.** Every output starts with
 
 ```ts
 // @generated by effect-derive from ./List.ts. Do not edit.
 /* eslint-disable */
 ```
 
-ESLint skips the file because of the second. Formatters have to be told:
-add `*.derived.ts` to `.prettierignore`, or to the ignored files in
-`biome.json` (Biome has no comment for a whole file that all its versions
-accept). `--check` compares the files byte for byte with what the tool would
-write, so a formatter that rewrites one makes it stale.
+ESLint skips the file because of the second line. Formatters have to be
+told: add `*.derived.ts` to `.prettierignore`, or to the ignored files in
+`biome.json`. `--check` compares byte for byte, so a formatter that rewrites
+a generated file makes it stale.
 
-An object is rebuilt with a spread, `{ ...self, head: f(self.head) }`, which
-keeps the fields the derivation is not about without listing them. A variant
-that contains the hole is therefore always a new object: `map(x, a => a)` is
-equal to `x`, not identical to it.
+What it understands
+-------------------
+
+The type parameter that a derivation is about is called the hole. Given the
+hole, each field may be:
+
+| Field                                   | Example                                   |
+|:--------------------------------------- |:----------------------------------------- |
+| the hole, or anything without it        | `A`, `string`                             |
+| a nested object                         | `{ deep: { deeper: A } }`                 |
+| a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`          |
+| nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
+| a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
+| a union without a tag                   | `string \| A[] \| { value: A }`           |
+| an intersection of object types         | `Meta & { value: A }`                     |
+| an array                                | `A[]`, `ReadonlyArray<A>`                 |
+| a record                                | `Record<string, A>`, `{ [key: string]: A }` |
+| a Map, over its values                  | `Map<string, A>`, `ReadonlyMap<K, A>`     |
+| a Set (Foldable only)                   | `Set<A>`, `ReadonlySet<A>`                |
+| a Promise (Covariant only)              | `Promise<A>`                              |
+| Effect's Option                         | `Option<A>`                               |
+| another of your generic types           | `Tree<NonEmptyList<A>>`                   |
+| a function without parameters           | `() => Stream<A>`                         |
+| a function result (Covariant only)      | `(r: R) => A`                             |
+| the hole itself in a union, with [`@allow-unlawful`](#allow-unlawful) | `A \| null`, `value?: A` |
+
+These compose freely. The declaration itself may be:
+
+- a type alias or an interface, recursive, mutually recursive, or recursive
+  at a different type argument (`PerfectTree<[A, A]>`);
+- an interface with an `extends` clause. The inherited members are included,
+  at the type arguments it extends with (`interface Entity<A> extends
+  Versioned<number, A>`). What it extends has to be an interface, or an alias
+  of an object type, in your own sources;
+- generic in other type parameters, which may have constraints and defaults
+  (`Tagged<T extends string, A = unknown>`). Constraints are copied into the
+  generated signatures. The hole itself cannot have one: a functor maps to
+  any type.
+
+Anything else is an error that names the offending type and its location;
+the tool never skips a field it does not understand.
+[example/Complex.ts](example/Complex.ts) has one of nearly everything, and
+the other files in [example](example) are small types with their output next
+to them.
+
+### Unions
+
+A union of object types is switched on a property whose value tells its
+members apart: string, number and boolean literals, unions of them
+(`'nil' | 'none'`), and members of an enum. The tool prefers `_tag`, `type`,
+`kind`, `tag`, `case` and `__typename`, and
+[`@discriminator`](#discriminator) picks another. Without such a property, one
+that is `null` or `undefined` in every member but one will do:
+
+```ts
+// @derive Functor
+export type Result<A> = { error: null; data: A } | { error: string; data: null }
+```
+
+Any other union is told apart by what its members are at runtime: `null`,
+`undefined`, the primitives by `typeof`, arrays and tuples by
+`Array.isArray`. What is left must be one object type, or several that have
+a tag.
+
+```ts
+// @derive Functor
+export type Nested<A> = { leaf: A } | Nested<A>[] | null
+```
+
+### Functions and intersections
+
+A function without parameters is left uncalled by `map`, which returns a new
+function. `reduce` and `traverse` call it; `traverse` hands back a function
+that returns what it found. A function with parameters can be mapped over
+when the hole is only in its result, and not folded or traversed.
+
+Every member of an intersection must be an object type, an interface or an
+alias of one. No property that mentions the hole may be in two members, and
+at most one member that mentions the hole may be a reference to another type
+(`Meta & Named<A> & { value: A }`); write the others out.
+
+### Map, Set and Promise
+
+A Map is mapped, folded and traversed over its values; keys and their order
+stay. A Set can only be folded. It merges equal elements, and a function
+that returns a new object each time gives equal elements unequal results, so
+mapping a Set with one function and then another can leave fewer elements
+than mapping it once with both; no `map` for it obeys the functor laws. Use
+an array where you need to map. A Promise can only be mapped, with `then`;
+its value is not there to fold.
+
+### A field of another of your types
+
+When a field refers to another of your generic types, the tool derives a
+private helper function for that type in the same output file. Nothing needs
+registering. When that type lives in another file of the same run and has
+its own `@derive` for the class and the type parameter needed, the tool
+imports what that file's output exports instead. For
+`type Entry<A> = { key: string; values: Pair<A>; fallback: Maybe<A> }`, with
+Pair a plain type next to it and Maybe derived in `src/Maybe.ts`:
+
+```ts
+function mapPair<A, B>(self: Pair<A>, f: (a: A) => B): Pair<B> {
+  return { ...self, first: f(self.first), second: f(self.second) }
+}
+
+export function mapEntry<A, B>(self: Entry<A>, f: (a: A) => B): Entry<B> {
+  return { ...self, values: mapPair(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
+}
+```
+
+The import happens only when `src/Maybe.ts` is among the files of the same
+run. Files may refer to each other in a cycle.
 
 Directives
 ----------
@@ -113,12 +227,11 @@ Directives
 A directive is a `//` comment line directly above a type alias or an
 interface at the top level of a file, with no blank line in between. Several
 may be stacked, and a JSDoc block may sit among them. The type has to be
-exported, where it is declared, in an `export { }` list, or as the default
-export.
+exported.
 
 A directive anywhere else is an error, not a comment that is silently
 ignored: inside a `/** */` block, above a blank line, above a class or a
-function, or one that cannot be parsed. A misspelt one is too:
+function, or one that cannot be parsed. So is a misspelt one:
 
 ```
 effect-derive: Unknown directive "@derrive"; did you mean "@derive"?
@@ -128,45 +241,30 @@ effect-derive: Unknown directive "@derrive"; did you mean "@derive"?
 ### @derive
 
 ```ts
-// @derive Covariant, Foldable, Traversable
+// @derive Functor, Foldable, Traversable
 // @derive Covariant over E as EitherLeft
 // @derive BaseFunctor, Recursive, Corecursive
 ```
 
 The syntax is `// @derive <Class>, ... [over <Param>] [as <Name>]`. The
-classes are Covariant, Foldable, Traversable and TypeLambda (the TypeLambda
-alone; the other three declare it too), and BaseFunctor, Recursive and
-Corecursive, which are described under [Recursion schemes](#recursion-schemes).
-`over` chooses the type parameter to derive over, the "hole"; `as` names the
-exports. Both are explained next.
+classes are Covariant, which may be written Functor, Foldable, Traversable,
+TypeLambda (the TypeLambda alone; the other three declare it too), and
+BaseFunctor, Recursive and Corecursive, which are described under
+[Recursion schemes](#recursion-schemes).
 
-### Which type parameter, and what the exports are called
-
-A `@derive` without `over` is about the last type parameter, or the first
-with `--default-hole first`. Haskell derives over the last parameter, and
-Effect's `Kind` puts the mapped parameter last as well. Effect's own data
-types put it first (`Effect<A, E, R>`), because TypeScript only allows
-defaults on trailing parameters. Use whichever your types follow.
-
-The first hole you derive for a type takes the type's name: List gives
-ListInstances and ListTypeLambda, whichever parameter that hole is. A second
-hole for the same type must be named with `as`:
+The hole is the last type parameter, as in Haskell, unless `over` names
+another. The first hole you derive for a type takes the type's name: List
+gives `mapList`, ListInstances and ListTypeLambda. A second hole for the
+same type must be named with `as`:
 
 ```ts
-// @derive Covariant, Foldable, Traversable
-// @derive Covariant, Foldable, Traversable over A as TheseLeft
+// @derive Functor, Foldable, Traversable
+// @derive Functor, Foldable, Traversable over A as TheseLeft
 export type These<A, B> = This<A> | That<B> | Both<A, B>
 ```
 
-This exports TheseInstances and TheseTypeLambda (over `B`), and
-TheseLeftInstances and TheseLeftTypeLambda (over `A`). `as` may also rename
-the first hole. Without it, the second line is an error that suggests a name:
-
-```
-effect-derive: Either already has instances over A; name the ones over E with "as", for example:
-    // @derive Covariant over E as EitherOverE
-    at src/Either.ts:3:1
-```
+This exports `mapThese` and TheseInstances, over `B`, and `mapTheseLeft` and
+TheseLeftInstances, over `A`.
 
 ### @instance
 
@@ -174,202 +272,109 @@ For a type the tool cannot see inside, such as a class or a type from a
 package, point it at an instance you have written:
 
 ```ts
-// @derive Covariant, Foldable
-// @instance Covariant Box from "./Box.ts#BoxCovariant"
+// @derive Functor, Foldable
+// @instance Functor Box from "./Box.ts#BoxCovariant"
 // @instance Foldable Box from "./Box.ts#BoxFoldable"
 export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 ```
 
 The syntax is `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
-one class per line. A relative module is resolved from the annotated file. The
-export may be a dotted path into an exported object, such as
-`"./List.derived.ts#ListInstances.Covariant"`. It must have the named class's
-method (`map`, `reduce` or `traverse`). Without `over` it is about the type's
-last parameter, or the first with `--default-hole first`. An `@instance`
-directive applies to every derivation in its file, and takes precedence over
-everything else the tool would use for that type.
-[example/Box.ts](example/Box.ts) has the instances written out.
+one class per line. A relative module is resolved from the annotated file.
+The export may be a dotted path into an exported object, such as
+`"./List.derived.ts#ListInstances.Covariant"`, and must have the class's
+method (`map`, `reduce` or `traverse`). An `@instance` directive applies to
+every derivation in its file, and takes precedence over everything else the
+tool would use for that type. [example/Box.ts](example/Box.ts) has such
+instances written out.
 
 ### @discriminator
 
-A union of object types needs a property to switch on. The tool picks one
-whose literal values differ in every case, preferring `_tag`, `type`, `kind`,
-`tag`, `case` and `__typename`. Override it with `@discriminator`:
+`// @discriminator id` above a union type chooses the property to switch on,
+when several would do.
+
+### @allow-unlawful
 
 ```ts
-// @derive Covariant
-// @discriminator id
-export type Foo<A> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A }
+// @derive Functor
+// @allow-unlawful
+export type Field<A> = { label: string; value: A | undefined; initial?: A; draft: A | string }
 ```
 
-What it understands
--------------------
+Without the directive, each of the last three fields is an error:
 
-Given the hole, each field may be:
+```
+effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or accept this with a line "// @allow-unlawful" above the type (--allow-unlawful does so for every type of a run)
+    at src/Field.ts:4:10
+```
 
-| Field                                   | Example                                   |
-|:--------------------------------------- |:----------------------------------------- |
-| the hole, or anything without it        | `A`, `string`                             |
-| a nested object                         | `{ deep: { deeper: A } }`                 |
-| a tuple, with or without a rest element | `[A, A]`, `readonly [A, ...A[]]`, `[string, ...A[], A]` |
-| nullable or optional                    | `Tree<A> \| null`, `values?: A[]`         |
-| the hole itself in a union, with `--allow-unlawful` | `A \| null`, `value?: A`, `A \| string`   |
-| a tagged union                          | `{ kind: 'one'; value: A } \| { kind: 'none' }` |
-| a union without a tag                   | `string \| A[] \| { value: A }`           |
-| an intersection of object types         | `Meta & { value: A }`                     |
-| an array                                | `A[]`, `ReadonlyArray<A>`                 |
-| a record                                | `Record<string, A>`, `{ [key: string]: A }` |
-| Effect's Option                         | `Option<A>`                               |
-| another of your generic types           | `Tree<NonEmptyList<A>>`                   |
-| a function without parameters           | `() => Stream<A>`                         |
-| a function result (Covariant only)      | `(r: R) => A`                             |
-
-These compose freely. Type aliases and interfaces are both supported, as are
-unions whose cases are declared separately
-(`type These<A, B> = This<A> | That<B> | Both<A, B>`), mutually recursive
-types, and recursion at a different type argument (`PerfectTree<[A, A]>`). See
-[example/Complex.ts](example/Complex.ts) for one of everything that derives
-without `--allow-unlawful`. Two of the rows have a small example of their own:
-a tuple with a rest element is a non-empty array
-([example/NonEmptyArray.ts](example/NonEmptyArray.ts)),
+At runtime nothing tells an `A` from the `undefined` or the string next to
+it. The `map` you get with the directive leaves `undefined` and strings as
+they are, and applies `f` to anything else:
 
 ```ts
-// @derive Covariant, Foldable, Traversable
-export type NonEmptyArray<A> = readonly [A, ...A[]]
+value: (self.value === undefined ? undefined : f(self.value)),
+draft: (typeof self.draft === "string" ? (self.draft as B | string) : f(self.draft))
 ```
 
-and an intersection attaches the same fields to every node of a tree
-([example/Located.ts](example/Located.ts)):
+That breaks the composition law exactly when `f` returns one of the values
+that share the position:
 
 ```ts
-export type Span = { from: number; to: number }
+const age: Field<number> = { label: 'age', value: 200, draft: 200 }
+const check = (n: number): number | undefined => (n < 150 ? n : undefined)
+const orZero = (n: number | undefined): number => n ?? 0
 
-// @derive Covariant, Foldable, Traversable
-export type Located<A> = Span & { value: A; children: ReadonlyArray<Located<A>> }
+mapField(mapField(age, check), orZero).value // undefined: the second map takes it for a value not filled in
+mapField(age, n => orZero(check(n))).value // 0
 ```
 
-Anything else is an error that names the offending type and its location;
-the tool never skips a field it does not understand.
+So the directive is safe when the hole is never instantiated at, and your
+functions never return, `null`, `undefined`, or whichever primitives and
+arrays stand next to it. Otherwise wrap the hole in an object:
+`value: Option<A>`.
 
-Arrays are handled in place, with `.map` and a `for` loop, unless an
-`@instance` directive supplies an instance for them:
+The directive covers the hole next to `null` and `undefined`, as an optional
+property, and next to primitives and arrays. It does not cover the hole next
+to an object type (`A | { x: number }`), which has no test of its own.
+Positions where something else is nullable, such as `Tree<A> | null` and
+`values?: A[]`, are lawful and need no directive.
+
+**Recursive types with an optional child.** For a type such as
 
 ```ts
-case "Add":
-  return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr(x1, f)) }
+// @derive Functor, Foldable, Traversable
+// @derive BaseFunctor, Recursive
+export type Expr<A> =
+  | { type: 'Lit'; ann: A; value: number }
+  | { type: 'If'; ann: A; test: Expr<A>; then: Expr<A>; else?: Expr<A> }
 ```
 
-### A field of another of your types
+the first line derives without complaint: an `Expr<A>` is never `undefined`,
+so `else?: Expr<A>` is a lawful position, and the instances of Expr are
+lawful. It is the base functor of the second line that has the problem. In
+`ExprF<A, X>` the child is `else?: X`, and `X` can be anything. The directive
+accepts it, and the result is right whenever the `X` you use cannot be
+`undefined`. In a fold, `X` is the result type: a `foldExpr` to `number` or
+to `string` is fine, while one whose algebra can return `undefined` will see
+a missing `else` where a child returned it.
 
-When a field refers to another of your generic types, the tool derives a
-private helper function for that type in the same output file. No
-registration is needed. When that type lives in another file of the same run
-and has its own `@derive` for the class and the type parameter needed, the
-tool imports the instances that file exports instead.
-
-```ts
-// src/Maybe.ts
-
-// @derive Covariant
-export type Maybe<A> = { type: 'Nothing' } | { type: 'Just'; value: A }
-```
-
-```ts
-// src/Entry.ts
-import type { Maybe } from './Maybe.ts'
-
-export type Pair<A> = { first: A; second: A }
-
-// @derive Covariant
-export type Entry<A> = { key: string; values: Pair<A>; fallback: Maybe<A> }
-```
-
-`npx effect-derive src/*.ts` writes this to `src/Entry.derived.ts`: a helper
-for Pair, which has no `@derive`, and a call through MaybeInstances, which
-`src/Maybe.derived.ts` exports.
-
-```ts
-import type { Entry, Pair } from "./Entry.ts"
-import { MaybeInstances } from "./Maybe.derived.ts"
-import { make as makeCovariant } from "@markandrus/effect-derive/typeclass/Covariant"
-import type { TypeLambda } from "effect/HKT"
-
-export interface EntryTypeLambda extends TypeLambda {
-  readonly type: Entry<this["Target"]>
-}
-
-function mapPair<A, B>(self: Pair<A>, f: (a: A) => B): Pair<B> {
-  return { ...self, first: f(self.first), second: f(self.second) }
-}
-
-function mapEntry<A, B>(self: Entry<A>, f: (a: A) => B): Entry<B> {
-  return { ...self, values: mapPair(self.values, f), fallback: MaybeInstances.Covariant.map(self.fallback, f) }
-}
-
-export const EntryInstances = {
-  Covariant: makeCovariant<EntryTypeLambda>(mapEntry)
-}
-```
-
-The import happens only when `src/Maybe.ts` is among the files given to the
-same run. Had Entry asked for Foldable, which Maybe does not derive, it would
-get a private `reduceMaybe` next to the imported `map`. A type declared in the
-same file always gets a helper, and an `@instance` directive wins over both.
-Files may refer to each other in a cycle.
-
-### Unions
-
-A union whose members are all object types is switched on a literal-typed
-property; see [@discriminator](#discriminator). Any other union is told apart
-by what its members are at runtime: `null`, `undefined`, the primitives by
-`typeof`, and arrays and tuples by `Array.isArray`. What is left must be one
-object type, or several that have a tag.
-
-```ts
-// @derive Covariant
-export type Nested<A> = { leaf: A } | Nested<A>[] | null
-```
-
-Two members that would pass the same test are an error, unless neither
-mentions the hole. So is a member that is the hole itself (`A | string`): at
-runtime an `A` could be anything, a string included. With `--allow-unlawful`
-the hole is accepted as what is left when the value is none of the other
-members, which must then be `null`, `undefined`, primitives and arrays; next
-to an object type (`A | { x: number }`) it is an error with or without the
-flag. See [A hole that shares its position](#a-hole-that-shares-its-position).
-
-### Functions
-
-A function without parameters is left uncalled by `map`, which returns a new
-function. `reduce` and `traverse` call it; `traverse` hands back a function
-that returns what it found. Nothing is remembered: every `reduce` calls it
-again. See [example/Stream.ts](example/Stream.ts).
-
-A function with parameters can be mapped over when the hole is only in its
-result, by composing. It cannot be folded or traversed, because there is no
-argument to call it with.
-
-### Intersections
-
-Every member must be an object type, an interface or an alias of one. No
-property that mentions the hole may be in two members, and at most one member
-that mentions the hole may be a reference to another type
-(`Meta & Named<A> & { value: A }`); write the others out. `map`, `reduce` and
-`traverse` all visit that member's fields first, wherever it is written, and
-then the other fields in the order of the declaration.
+`--allow-unlawful` on the command line does the same for every type of a
+run. [example/Field.ts](example/Field.ts) is the type above, and
+[test/example/properties.test.ts](test/example/properties.test.ts) has the
+failures as tests.
 
 When a type cannot be derived
 -----------------------------
 
 For each type, the tool stops at the first field it cannot handle and says
-why, with the file, line and column. It goes on to the other types and files,
-reports every error it found, writes nothing, and exits with status 1. The
-four errors you are most likely to meet, as printed:
+why, with the file, line and column. It goes on to the other types and
+files, reports every error it found, writes nothing, and exits with status 1.
+The ones you are most likely to meet:
 
 **The hole in a function parameter.**
 
 ```ts
-// @derive Covariant
+// @derive Functor
 export type Predicate<A> = { test: (a: A) => boolean }
 ```
 
@@ -382,98 +387,14 @@ A function `A => B` cannot turn a test on `A` into a test on `B`; that takes
 a function the other way. No instance exists, so there is nothing to opt in
 to.
 
-**Foldable or Traversable through a function that takes parameters.**
-
-```ts
-// @derive Covariant, Foldable
-export type Parser<A> = { run: (input: string) => A }
-```
-
-```
-effect-derive: A occurs in the result of a function that takes parameters; Foldable cannot be derived
-    at src/Parser.ts:2:32
-```
-
-Derive Covariant alone for such a type.
-
-<a id="a-hole-that-shares-its-position"></a>
-**A hole that shares its position with other values.**
-
-```ts
-// @derive Covariant
-export type Field<A> = {
-  label: string
-  value: A | undefined
-  initial?: A
-  draft: A | string
-}
-```
-
-```
-effect-derive: "A | undefined" is not a lawful functor position: when A is itself undefined, or f returns undefined, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap A in an object (for example Option), or run with --allow-unlawful to accept this
-    at src/Field.ts:4:10
-```
-
-This is a form field: its value may not be filled in yet, its initial value
-may be absent, and its draft is either the text being typed or what that text
-parses to. All three positions are rejected, for the same reason. The `map`
-you want leaves an empty value empty and a text as it is, and applies `f` to
-anything else. That is what `--allow-unlawful` derives:
-
-```ts
-function mapField<A, B>(self: Field<A>, f: (a: A) => B): Field<B> {
-  return {
-    ...(self as Omit<typeof self, "initial">),
-    value: (self.value === undefined ? undefined : f(self.value)),
-    ...(self.initial === undefined ? {} : { initial: f(self.initial) }),
-    draft: (typeof self.draft === "string" ? (self.draft as B | string) : f(self.draft))
-  }
-}
-```
-
-The price is the composition law, when `f` itself can return `undefined` or
-a string:
-
-```ts
-const { map } = FieldInstances.Covariant
-const age: Field<number> = { label: 'age', value: 200, draft: 200 }
-
-const check = (n: number): number | undefined => (n < 150 ? n : undefined)
-const orZero = (n: number | undefined): number => n ?? 0
-map(map(age, check), orZero).value // undefined: the second map takes the value for one not filled in
-map(age, n => orZero(check(n))).value // 0
-
-const digits = (n: number): string => String(n)
-const length = (s: string): number => s.length
-map(map(age, digits), length).draft // '200': the second map takes the draft for text
-map(age, n => length(digits(n))).draft // 3
-```
-
-At runtime an `undefined` that `f` returned and a value not filled in are the
-same thing, and so are a string that `f` returned and a text. For the same
-reason a Field of strings never has its draft mapped at all. If `A` is never
-one of the other members and your functions never return one, nothing goes
-wrong; `--allow-unlawful` says that you accept this, for every type of the
-run. Otherwise wrap the hole in an object: `value: Option<A>` and
-`draft: { type: 'text'; text: string } | { type: 'parsed'; value: A }` are
-lawful.
-
-`--allow-unlawful` accepts the hole next to `null` and `undefined`, as an
-optional property, and next to primitives and arrays, which the generated
-code tests for first. It does not accept the hole next to an object type
-(`A | { x: number }`), which has no test of its own. Fields where something
-else is nullable, like `Tree<A> | null` or `values?: A[]`, are lawful and
-need no flag. `traverse` decides as `map` does, on the value it is given: an
-optional field that is present stays present, whatever `f` returns. The same
-rules hold for the recursive position of a base
-functor (`next: List | null`). [example/lax/Field.ts](example/lax/Field.ts)
-is this type, and [test/example/properties.ts](test/example/properties.ts)
-has the failures above as tests.
+A function that takes parameters and returns the hole, `run: (input: string)
+=> A`, can be mapped and not folded or traversed; derive Functor alone for
+such a type.
 
 **Union members that cannot be told apart.**
 
 ```ts
-// @derive Covariant
+// @derive Functor
 export type Shape<A> = { radius: A } | { width: A; height: A }
 ```
 
@@ -484,32 +405,79 @@ effect-derive: Cannot tell the members of this union apart at runtime: they shar
 
 Give each member a tag, such as `kind: 'circle'` and `kind: 'rectangle'`.
 
-Other errors follow the same pattern. A type with no instance the tool knows
-of, such as `Set<A>`, is reported with the `@instance` line to add:
+**A type with no instance.** The error has the `@instance` line to add:
 
 ```
-effect-derive: No Covariant instance is known for Set. Supply one with:
-    // @instance Covariant Set from "<module>#<export>"
-    at src/Tags.ts:2:30
+effect-derive: No Covariant instance is known for WeakSet. Supply one with:
+    // @instance Covariant WeakSet from "<module>#<export>"
+    at src/Weak.ts:2:30
 ```
 
-An error about a base functor is in terms of the type as you wrote it, and
-points at the field:
+An error about a base functor is in terms of the type as you wrote it
+(`In the base functor of Expr, field "else": ...`), and points at the field.
 
+Traversing with promises and effects
+------------------------------------
+
+`traverse` runs a function that has an effect at every element and collects
+the results in the same shape. What "an effect" means is up to the
+Applicative you pass. The runtime has these:
+
+| Module              | Applicative, and Monad        | A traversal with it                                 |
+|:------------------- |:----------------------------- |:--------------------------------------------------- |
+| `instances/Promise` | PromiseApplicative            | starts every call at once and awaits them all       |
+| `instances/Promise` | TaskApplicative               | runs one call at a time, when asked                 |
+| `instances/Effect`  | EffectApplicative             | builds one Effect that runs them in order           |
+| `instances/Option`  | OptionApplicative             | is `none` if any call is                            |
+| `instances/Identity`| IdentityApplicative           | is `map`                                            |
+
+With an async function:
+
+```ts
+import { PromiseApplicative, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { traverseTree } from './Tree.derived.ts'
+
+declare const ids: Tree<string>
+declare function fetchUser(id: string): Promise<User>
+
+const users: Promise<Tree<User>> = traverseTree(PromiseApplicative)(ids, fetchUser)
 ```
-effect-derive: In the base functor of Expr, field "else": "else?: Expr<Ann>" is not a lawful functor position: ...
-    at src/Expr.ts:7:7
+
+`fetchUser` is called on every element before any of the promises is
+awaited, so the requests run concurrently, as many as the tree has elements,
+and the first rejection rejects the whole. To run them one after the other,
+traverse with functions that have not been called yet, and call the result:
+
+```ts
+const inOrder: Promise<Tree<User>> = traverseTree(TaskApplicative)(ids, id => () => fetchUser(id))()
 ```
+
+A Promise is a lawful functor only for functions that do not themselves
+return a promise, since `then` flattens one. For a limit on concurrency,
+retries or cancellation, use Effect:
+
+```ts
+import * as Effect from 'effect/Effect'
+import { EffectApplicative } from '@markandrus/effect-derive-runtime/instances/Effect'
+
+declare function getUser(id: string): Effect.Effect<User, NotFound, Database>
+
+const users: Effect.Effect<Tree<User>, NotFound, Database> = traverseTree(EffectApplicative)(ids, getUser)
+```
+
+The effects run in order and the first failure stops the rest. An
+Applicative of your own is an object with `map`, `of` and `product`; any
+from `@effect/typeclass` fits.
 
 Recursion schemes
 -----------------
 
-`// @derive BaseFunctor` declares the base functor of a recursive type: the same
-type with every recursive occurrence replaced by a new type parameter.
-Recursive and Corecursive add the instances that connect the two.
+`// @derive BaseFunctor` declares the base functor of a recursive type: the
+same type with every recursive occurrence replaced by a new type parameter.
+Recursive and Corecursive add what connects the two.
 
 ```ts
-// @derive Covariant, Foldable, Traversable
+// @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive
 export type Expr<Ann> =
   | { type: 'Lit'; ann: Ann; value: number }
@@ -528,43 +496,59 @@ export type ExprF<Ann, X> =
   | { type: 'Neg'; ann: Ann; arg: X }
   | { type: 'Add'; ann: Ann; args: ReadonlyArray<X> }
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
+
+export function foldExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return alg(mapExprF(self, child => foldExpr(child, alg)))
+}
+
+export function unfoldExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
+  return mapExprF(coalg(seed), next => unfoldExpr(next, coalg))
+}
 ```
 
-along with ExprFTypeLambda, ExprFInstances (Covariant, and Foldable and
-Traversable when the type's shape allows them) and two more members of
-ExprInstances, Recursive and Corecursive. A fold is then one function that
-handles a single layer, in which the children have already been replaced by
-their results:
+along with `mapExprF`, ExprFTypeLambda and ExprFInstances (Covariant, and
+Foldable and Traversable when the type's shape allows them), and two more
+members of ExprInstances, Recursive and Corecursive.
+
+A fold is one function that handles a single layer, in which the children
+have already been replaced by their results. `foldExpr` comes with Recursive
+and `unfoldExpr` with Corecursive. Annotate the result of the function you
+pass, and the rest is inferred:
 
 ```ts
-import { cata } from '@markandrus/effect-derive/typeclass/Recursive'
-
-// The same for every node type: one for the node itself, plus what its children counted.
-const size = cata(ExprInstances.Recursive<unknown>())<number>(e =>
-  ExprFInstances.Foldable.reduce(e, 1, (total, child) => total + child)
-)
-
 type Env = Readonly<Record<string, number>>
 
-const evaluate = cata(ExprInstances.Recursive<unknown>())<(env: Env) => number>(e => env => {
-  switch (e.type) {
-    case 'Lit':
-      return e.value
-    case 'Var':
-      return env[e.name]
-    case 'Neg':
-      return -e.arg(env)
-    case 'Add':
-      return e.args.reduce((sum, arg) => sum + arg(env), 0)
-    case 'Let':
-      return e.body({ ...env, [e.name]: e.value(env) })
-  }
-})
+const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
+  foldExpr(expr, (layer): ((env: Env) => number) => env => {
+    switch (layer.type) {
+      case 'Lit':
+        return layer.value
+      case 'Var':
+        return env[layer.name]
+      case 'Neg':
+        return -layer.arg(env)
+      case 'Add':
+        return layer.args.reduce((sum, arg) => sum + arg(env), 0)
+      case 'Let':
+        return layer.body({ ...env, [layer.name]: layer.value(env) })
+    }
+  })
 ```
 
-[test/example/recursion.ts](test/example/recursion.ts) has these, a
-pretty-printer written with `para`, Fibonacci with `histo`, and unfolding with
-`ana`.
+`foldExpr` is `cata` and `unfoldExpr` is `ana`, written out for one type. The
+other schemes are functions of the instances:
+
+```ts
+import { cata, para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+
+const size = cata(ExprInstances.Recursive<unknown>())<number>(layer =>
+  ExprFInstances.Foldable.reduce(layer, 1, (total, child) => total + child)
+)
+```
+
+`Recursive<unknown>()` says what the annotations are, which nothing else in
+that expression would: write `Recursive<number>()` for an algebra that reads
+them.
 
 | Scheme  | Module                  | What it does                                                        |
 |:------- |:----------------------- |:------------------------------------------------------------------- |
@@ -578,36 +562,36 @@ pretty-printer written with `para`, Fibonacci with `histo`, and unfolding with
 | `futu`  | `typeclass/Corecursive` | An unfold whose steps may produce several layers at once, as a Free. |
 | `anaM`  | `typeclass/Corecursive` | An unfold with effects in a monad.                                  |
 
-Recursive is not tied to derived types: a `number` unrolls into Option, for
-instance. `hylo` needs only the base functor's Covariant:
+[test/example/recursion.test.ts](test/example/recursion.test.ts) has an
+evaluator, a pretty-printer written with `para`, Fibonacci with `histo`, and
+unfolds; [test/typeclass/schemes.test.ts](test/typeclass/schemes.test.ts)
+has each scheme on a hand-written instance. Recursive is not tied to derived
+types: a `number` unrolls into Option, for instance. `hylo` needs only the
+base functor's Covariant:
 
 ```ts
-import { hylo } from '@markandrus/effect-derive/typeclass/Recursive'
-
 const factorial = hylo(ListFInstances.Covariant)(
   (layer: ListF<number, number>) => (layer.type === 'Nil' ? 1 : layer.head * layer.tail),
   (n: number): ListF<number, number> => (n === 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 })
 )
 ```
 
-`typeclass/Foldable` also has `toArray` and `foldMap`, which maps every
-element into a monoid given as its empty value and its combining function:
-`foldMap(ListInstances.Foldable)(0, (x, y) => x + y)(xs, n => n * n)`.
-[test/typeclass/schemes.ts](test/typeclass/schemes.ts) has an example of each
-of these.
+`data/Cofree` and `data/Free` are the types that `histo` and `futu` hand to
+their steps. `typeclass/Foldable` also has `toArray` and `foldMap`.
 
 ### Folds and unfolds with effects
 
 `cataM` and `anaM` take the base functor's Traversable and a Monad
 (`typeclass/Monad`: an Applicative with `flatMap`), and run an algebra or
-coalgebra that returns its result inside that monad, children left to right.
-Monad instances for Option and Identity are included; `make` in
-`typeclass/Monad` builds one for anything else that has a `flatMap`.
+coalgebra that returns its result inside that monad, children left to
+right. The runtime has Monads for Option, Identity, Promise, Task and
+Effect; `make` in `typeclass/Monad` builds one for anything else that has a
+`flatMap`.
 
 ```ts
 import * as Option from 'effect/Option'
-import { OptionMonad } from '@markandrus/effect-derive/instances/Option'
-import { anaM } from '@markandrus/effect-derive/typeclass/Corecursive'
+import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import { anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 
 // Counts down to zero, and fails on a negative seed.
 const countdown = anaM(ListInstances.Corecursive<number>(), ListFInstances.Traversable, OptionMonad)(
@@ -616,9 +600,8 @@ const countdown = anaM(ListInstances.Corecursive<number>(), ListFInstances.Trave
 )
 ```
 
-The tests use `anaM` with fast-check's Arbitrary as the monad to generate
-recursive values of bounded size
-([test/example/properties.ts](test/example/properties.ts)).
+The tests use `anaM` with fast-check's Arbitrary as the monad, to generate
+recursive values of bounded size.
 
 ### Mutually recursive types
 
@@ -632,29 +615,12 @@ export type Even<A> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: Odd<
 export type Odd<A> = { type: 'SuccOdd'; head: A; tail: Even<A> }
 ```
 
-generates
-
-```ts
-export type EvenF<A, X> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: EvenF_Odd<A, X> }
-
-export type EvenF_Odd<A, X> = { type: 'SuccOdd'; head: A; tail: X }
-```
-
-One layer of Even is then an Even together with the Odd inside it, and the
-algebra sees both at once: the Odd as plain data, and a result where the next
-Even was.
-
-```ts
-const length = cata(EvenInstances.Recursive<number>())<number>(layer =>
-  layer.type === 'Zero' ? 0 : 2 + layer.tail.tail
-)
-```
-
-There is one result type, for Even; Odd gets no fold of its own from this
-directive. The types of such a family must all have the same type parameters
-and refer to one another at exactly those. Types that do not lead back to the
-annotated one are left as they are. [example/Stmt.ts](example/Stmt.ts) has
-terms that contain statements that contain terms.
+generates `EvenF<A, X>`, whose tail is an `EvenF_Odd<A, X>`, whose tail is
+`X`. One layer of Even is then an Even together with the Odd inside it, and
+the algebra sees both at once: `layer.tail.tail` is the result for the next
+Even. There is one result type, for Even; Odd gets no fold of its own from
+this directive. The types of such a family must all have the same type
+parameters and refer to one another at exactly those.
 
 ### Lazy structures
 
@@ -662,17 +628,16 @@ A recursive position behind a function without parameters makes a structure
 lazy, and possibly infinite:
 
 ```ts
-// @derive Covariant
+// @derive Functor
 // @derive BaseFunctor, Recursive, Corecursive
 export type Stream<A> = { head: A; tail: () => Stream<A> }
 ```
 
-`map` and `ana` do no work until a tail is called, so they work on an
-infinite stream, and walking the result does not grow the stack. `reduce`,
-`traverse` and a `cata` with a strict result visit everything and do not
-terminate on one; `cata` is lazy when its result is itself a function. See
-[example/Stream.ts](example/Stream.ts) and the Stream tests in
-[test/example/recursion.ts](test/example/recursion.ts).
+`mapStream` and `unfoldStream` do no work until a tail is called, so they
+work on an infinite stream, and walking the result does not grow the stack.
+`reduce`, `traverse` and a fold with a strict result visit everything and do
+not terminate on one; a fold is lazy when its result is itself a function.
+See [example/Stream.ts](example/Stream.ts).
 
 Command line
 ------------
@@ -684,116 +649,97 @@ Writes <file>.derived.ts next to every file that has a type with a "// @derive" 
 imports the instances that the other files given derive, so give the same files every time.
 
 Options:
-  --allow-unlawful           Accept the type parameter where it cannot be told from the rest of a union at runtime:
-                             "A | null", "a?: A", "A | string". The derived map then breaks the composition law
+  --allow-unlawful           Treat every type as if it had a "// @allow-unlawful" directive: accept the type
+                             parameter where it cannot be told from the rest of a union at runtime ("A | null",
+                             "a?: A", "A | string"). The derived map then breaks the composition law
   --check                    Do not write; exit with status 1 if any output is missing, stale or left over
-  --default-hole <which>     The type parameter that @derive without "over" means: first or last (default)
   --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
                              file's own first relative import uses, or .ts)
   --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
                              (default "{dir}/{name}.derived.ts")
-  --runtime <pattern>        Where to import type classes from (default "@markandrus/effect-derive/*")
-  --tsconfig <path>          Use this tsconfig.json's compiler options to resolve imports
+  --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one
+                             in the working directory or above it)
+  --help                     Print this
   --version                  Print the version
 ```
 
-Every flag is optional. A file argument may be a glob pattern in quotes
-(`'src/**/*.ts'`), which the tool expands itself. A run that finds no
-`// @derive` in any file says so and exits with status 0.
+Every option is optional. A file argument may be a glob pattern in quotes
+(`'src/**/*.ts'`), which the tool expands itself; files it wrote earlier are
+never read as sources, so a pattern may match them. A run that finds no
+`// @derive` in any file says so and exits with status 0. A run without
+`--check` removes an output whose source no longer has a directive, if its
+first line says that the tool wrote it.
 
-**Checking.** `--check` writes nothing and exits with status 1 when an output
-is missing, differs from what would be written, or is left over: a generated
-file whose source no longer has a `@derive`. A run without `--check` removes
-such a file, if its first line says that the tool wrote it.
+`--out` collects the generated files somewhere else:
+`--out '{dir}/__generated__/{name}.ts'` writes `src/__generated__/List.ts`
+for `src/List.ts`, and the imports in it are relative to where it ends up.
 
-**Where the output goes.** By default each output is written beside its
-source. `--out` takes a pattern; to collect the generated files in a
-directory of their own:
-
-```sh
-npx effect-derive --out '{dir}/__generated__/{name}.ts' src/*.ts
-```
-
-writes `src/__generated__/List.ts` for `src/List.ts`. Imports in the generated
-code are relative to wherever it ends up. Files that match the pattern are
-never read as sources, so a glob may include them.
-
-**Import extensions.** Generated code imports your source files and each
-other. The extension it uses is the one the source file itself uses in its
-first relative import (`./x.ts`, `./x.js` or none), and `.ts` when it has no
-relative import. `--import-extension` overrides that for every file.
-
-**The runtime.** `--runtime` is for the unusual case that the type classes
-are not imported from this package; `*` stands for the module, as in
-`typeclass/Covariant`. A pattern that starts with `.` is a path relative to
-the working directory, and is imported by a relative path.
-
-**Unlawful positions.** `--allow-unlawful` is off by default; see
-[A hole that shares its position](#a-hole-that-shares-its-position) for what
-it accepts and what that costs. It applies to every file of the run, so keep
-the types that need it in files of their own and run the tool twice, as this
-repository does for `example/lax`.
-
-The same is available as a function, `deriveFiles(paths, options)`, which
-returns the `path` and `contents` of every output, and for one ts-morph source
-file at a time as `deriveSourceFile(sourceFile, options)`, which returns the
-text, or `null` for a file without a `@derive` directive. The latter imports
-instances from other files only when they are passed as `options.files`. The
-options are those of the command line, in camel case (`allowUnlawful`,
-`defaultHole`, `importExtension`). Both throw a `DeriveErrors`, whose `errors`
-are `DeriveError`s with a `reason`, and the `file`, `line` and `column` it is
-about.
+The same is available as a function of the package:
+`deriveFiles(paths, options)` returns the `path` and `contents` of every
+output, and `deriveSourceFile(sourceFile, options)` takes one ts-morph source
+file and returns the text, or `null` for a file without a directive. The
+options are those of the command line in camel case (`allowUnlawful`,
+`importExtension`, `out`). Both throw a DeriveErrors, whose `errors` each
+have a `reason` and the `file`, `line` and `column` it is about.
 
 Limitations
 -----------
 
-- The derived functions and the recursion schemes recurse on the call stack,
-  so a structure that is deep enough overflows it with a RangeError. On one
-  machine (Node 23.6 with its default stack) that happened on a List of
-  somewhere between about 4,500 and 8,800 elements, and on an Expr nested
-  between about 2,800 and 6,600 levels deep, depending on the operation and
-  on how warm the code was. Width does not matter, only depth.
+These follow from what JavaScript values are, and hold for code you would
+write by hand as well.
+
+- **Call-stack depth.** The derived functions and the recursion schemes
+  recurse, so a structure that is deep enough overflows the stack with a
+  RangeError. On one machine (Node 23.6, default stack) that happened on a
+  List of somewhere between 4,500 and 8,800 elements, and on an Expr nested
+  between 2,800 and 6,600 levels deep. Width does not matter, only depth.
   [docs/ideas.md](docs/ideas.md#stack-safety) records what was tried.
-- Arrays are assumed dense. On an array with holes, `map` keeps the hole
-  without calling `f`, while `reduce` and `traverse` see `undefined` there.
-- A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
-  is by GHC.
-- A hole in a function parameter is rejected: there is no Contravariant,
-  Invariant or Profunctor yet.
-- Type parameters with constraints (`A extends string`) are not supported.
-- Effect's TypeLambda encoding limits a type to three type parameters, and a
-  type with a base functor to two.
-- Classes are opaque. The tool does not look inside one; supply instances
+- **Prototypes and class instances.** An object is rebuilt with a spread, so
+  the result is always a plain object. An instance of a class passed where an
+  object type is expected comes back with its own data mapped and its
+  methods gone. Classes are opaque to the tool; give one its own instances
   with `@instance`.
-- An object is rebuilt with a spread, so the result is always a plain object,
-  whatever the prototype of the original. An instance of a class passed where
-  an object type or interface is expected comes back with its own data mapped
-  and its methods gone; give the class its own type and instances with
-  `@instance`, as [example/Box.ts](example/Box.ts) does.
-- A mapped function field is called on its own, not as a method of its
-  object, so `this` is undefined in it and a function that reads `this`
-  throws. Use functions that close over what they need.
-- Functions without parameters are not memoised: `reduce` and `traverse` call
-  one each time they run, and `map` wraps it without remembering its result.
+- **Getters** are read once and their value copied, like any property.
+- **`this`.** A mapped function field is called on its own, not as a method
+  of its object, so a function that reads `this` throws. Use functions that
+  close over what they need.
+- **Identity.** A variant that contains the hole is always a new object:
+  `map(x, a => a)` is equal to `x`, not identical to it. A value that occurs
+  twice in a structure is mapped twice, into two results.
+- **Cycles.** A value that contains itself is walked forever, or until the
+  stack overflows.
+- **Dense arrays.** On an array with holes, `map` keeps the hole without
+  calling `f`, while `reduce` and `traverse` see `undefined` there.
+- **Functions without parameters are not memoised**: `reduce` and `traverse`
+  call one each time they run, and `map` wraps it without remembering its
+  result.
+
+And these are limits of the tool:
+
+- A hole in two type arguments of one type (`Map<A, A>`) is rejected, as it
+  is by GHC, and so is a hole in a function parameter: there is no
+  Contravariant, Invariant or Profunctor yet.
+- Effect's TypeLambda encoding leaves room for three type parameters, and
+  for two on a type with a base functor.
 - Mapped types, conditional types, the utility types built from them
-  (`Partial`, `Pick`, `NonNullable`), optional tuple elements and unions
-  inside intersections are not understood where they mention the hole. An
-  interface with an `extends` clause cannot be derived for at all, nor can one
-  that is declared more than once.
-- A type declared inside a namespace cannot be a field's type where it
-  mentions the hole, unless an `@instance` directive supplies its instance.
-- An interface is taken to be an object when telling the members of a union
-  apart, also when it describes a function or extends an array type.
+  (`Partial`, `Pick`), optional tuple elements, template literal
+  discriminators and unions inside intersections are not understood where
+  they mention the hole.
+- An interface that is declared more than once, a type declared inside a
+  namespace, and an interface with an `extends` clause used as a member of
+  an intersection are rejected.
+- There is no Applicative or Monad to derive; see
+  [docs/ideas.md](docs/ideas.md#deriving-applicative-and-monad) for why, and
+  for the cases where one could be.
 
 Developing
 ----------
 
 ```
 pnpm install
-pnpm generate    # regenerate example/*.derived.ts, and example/lax with --allow-unlawful
-pnpm generate:check   # fail if any of those is missing or stale
+pnpm generate    # regenerate example/*.derived.ts
 pnpm typecheck   # and pnpm typecheck:effect3, the same against Effect 3
-pnpm test        # pnpm test:all runs everything again on Effect 3
+pnpm test        # the fast tests; pnpm test:all adds Effect 3 and the packaging test
 pnpm check       # lint and format
 ```
 
@@ -802,8 +748,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised.
 Related work
 ------------
 
-The analysis is a port of [GHC's `DeriveFunctor`][ghc]: classify each field by
-how the type parameter occurs in it, then generate `map`, `reduce` and
+The analysis is a port of [GHC's `DeriveFunctor`][ghc]: classify each field
+by how the type parameter occurs in it, then generate `map`, `reduce` and
 `traverse` as three folds over that classification. Base functors and the
 folds over them follow Edward Kmett's [recursion-schemes][recursion_schemes].
 

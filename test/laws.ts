@@ -4,14 +4,14 @@ import type { Kind, TypeLambda } from 'effect/HKT'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
-import { IdentityApplicative } from '../src/instances/Identity.ts'
-import { OptionApplicative } from '../src/instances/Option.ts'
-import type { Applicative } from '../src/typeclass/Applicative.ts'
-import { type Corecursive, ana } from '../src/typeclass/Corecursive.ts'
-import { type Covariant, make as makeCovariant } from '../src/typeclass/Covariant.ts'
-import type { Foldable } from '../src/typeclass/Foldable.ts'
-import { type Recursive, cata, hylo } from '../src/typeclass/Recursive.ts'
-import type { Traversable } from '../src/typeclass/Traversable.ts'
+import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
+import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { type Corecursive, ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { type Recursive, cata, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 
 /** The constant applicative over the list monoid: it only collects. */
 interface CollectTypeLambda extends TypeLambda {

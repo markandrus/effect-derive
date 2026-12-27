@@ -7,14 +7,16 @@ settings:
 importers:
 
   .:
-    dependencies:
-      ts-morph:
-        specifier: ^24.0.0
-        version: 24.0.0
     devDependencies:
       '@biomejs/biome':
         specifier: 1.9.4
         version: 1.9.4
+      '@markandrus/effect-derive':
+        specifier: workspace:*
+        version: link:packages/effect-derive
+      '@markandrus/effect-derive-runtime':
+        specifier: workspace:*
+        version: link:packages/effect-derive-runtime
       '@tsconfig/node22':
         specifier: ^22.0.0
         version: 22.0.0
@@ -30,9 +32,24 @@ importers:
       fast-check:
         specifier: ^5.0.1
         version: 5.0.1
+      ts-morph:
+        specifier: ^24.0.0
+        version: 24.0.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  packages/effect-derive:
+    dependencies:
+      ts-morph:
+        specifier: ^24.0.0
+        version: 24.0.0
+
+  packages/effect-derive-runtime:
+    devDependencies:
+      effect:
+        specifier: ^4.2.2
+        version: 4.2.2
 
 packages:
 

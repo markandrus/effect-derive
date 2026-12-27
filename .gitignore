@@ -1,2 +1,5 @@
-/lib
 /node_modules
+/packages/*/node_modules
+/packages/*/lib
+/packages/*/*.tgz
+/packages/effect-derive/README.md

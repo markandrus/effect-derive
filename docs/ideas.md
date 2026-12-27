@@ -19,7 +19,6 @@ from each input file:
 
     export default defineConfig({
       // Options that are command-line flags today.
-      runtime: '@markandrus/effect-derive/*',
       importExtension: '.js',
 
       instances: [
@@ -129,6 +128,38 @@ Bicovariant, for two covariant holes, would be the same extension. It does
 not make `Map<A, A>` derivable: that is one hole in two arguments, not two
 holes.
 
+## Deriving Applicative and Monad
+
+Covariant, Foldable and Traversable have one lawful instance for a type, if
+they have any, which is why they can be derived. Applicative and Monad do
+not: lists have two lawful Applicatives (every combination, and zipping), and
+a union such as `{ type: 'A'; a: A } | { type: 'B'; b: A }` has no obvious
+one, since nothing says what the product of an A and a B is. So there is no
+`@derive Applicative` that works in general. Three special cases do have a
+canonical answer.
+
+- **Pointwise Applicative for records.** A type with one shape and no union,
+  such as `type V3<A> = { x: A; y: A; z: A }`, has the Applicative that
+  works field by field: `of(a)` puts `a` in every field, and `product` pairs
+  the fields of the same name. This is what Haskell's `Generically1` gives a
+  product type. Fields that do not mention the hole need a Monoid (there is
+  nothing to put in them for `of`), so the simple version accepts only types
+  where every field is the hole, or another type with such an Applicative.
+- **Monad for Free over a derived functor.** `Free<F, A>` in `data/Free` is a
+  Monad for any Covariant `F`: `flatMap` grafts a tree onto every `Pure`.
+  It needs no derivation, only a function `monad(F)` in the runtime next to
+  `mapComposition`. With a derived base functor that gives a monad of syntax
+  trees with holes in them.
+- **Substitution monads for syntax trees.** A type with a case that holds
+  nothing but the hole, such as
+  `type Expr<V> = { type: 'Var'; name: V } | { type: 'App'; fn: Expr<V>; arg: Expr<V> }`,
+  is a Monad whose `flatMap` replaces each variable by an expression: `of` is
+  the variable case, and `flatMap` is `map` followed by flattening at that
+  case. It could be derived, given a directive that names the variable case.
+  Binders make it harder: under a `Lam`, substitution must not capture, which
+  is what Kmett's bound solves with a nested type (`Scope`), and that is
+  recursion at a different type argument.
+
 ## Family folds for mutually recursive types
 
 The base functor of Even treats the Odd inside each Even as part of the
@@ -171,8 +202,11 @@ example with a directive on the type.
 
 ## Smaller things
 
-- Built-in instances for Map, Set, Promise (Covariant only) and Effect's
-  Either, Chunk and HashMap.
+- Built-in instances for Effect's Either, Chunk and HashMap.
+- An interface with an `extends` clause as a member of an intersection, and
+  inheriting from a type of a package.
+- Discriminators that are template literal types (`` `item-${string}` ``): a
+  `switch` cannot match them, so they need a test of another kind.
 - Reuse across files covers only instances that the other file exports. A
   type without its own `@derive` still gets a private helper in each file
   that uses it.

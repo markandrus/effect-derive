@@ -4,7 +4,7 @@ Hand-written `map`, `reduce` and `traverse` for two data types, in several contr
 what stack-safe generated code would cost. `impl.ts`, `data.ts` and `check.ts` import nothing from `src/` or
 `example/`; the "recursive" variants
 are copies of what the generator emits today (`example/List.derived.ts`, `example/Expr.derived.ts`,
-`src/instances/Array.ts`, including the `dual` wrapper that `make` puts around instance methods).
+`the runtime's instances/Array.ts`, including the `dual` wrapper that `make` puts around instance methods).
 
 The generator was later given a trampoline backend, which was measured here too and then removed; the last section,
 [Generated code](#generated-code), says what it cost. Everything before that section is about the hand-written

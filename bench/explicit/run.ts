@@ -8,6 +8,11 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
+import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { make as makeFoldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { cata as cataSrc } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { make as makeTraversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 import { ExprFInstances, ExprInstances } from '../../example/Expr.derived.ts'
 import type { ExprF, ExprTypeLambda } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
@@ -18,11 +23,6 @@ import { PingInstances } from '../../example/Ping.derived.ts'
 import type { PingTypeLambda } from '../../example/Ping.derived.ts'
 import { ChainInstances } from '../../example/Wrapped.derived.ts'
 import type { ChainTypeLambda } from '../../example/Wrapped.derived.ts'
-import { IdentityApplicative } from '../../src/instances/Identity.ts'
-import { make as makeCovariant } from '../../src/typeclass/Covariant.ts'
-import { make as makeFoldable } from '../../src/typeclass/Foldable.ts'
-import { cata as cataSrc } from '../../src/typeclass/Recursive.ts'
-import { make as makeTraversable } from '../../src/typeclass/Traversable.ts'
 import { assertDeepEqualIterative, buildBalancedExpr, buildDeepExpr, buildList } from '../data.ts'
 import { mapChain, reduceChain } from './Chain.ts'
 import { mapExpr, reduceExpr, traverseExpr } from './Expr.ts'
@@ -158,7 +158,7 @@ for (const n of [10, 1_000, 100_000]) {
   )
 }
 
-// cata: src/typeclass's (plain recursion) and ./schemes.ts's, both with the generated instance.
+// cata: the runtime's (plain recursion) and ./schemes.ts's, both with the generated instance.
 const sumLayer = (layer: ListF<number, number>): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
 const cataList = {
   recursive: cataSrc(ListInstances.Recursive<number>())(sumLayer),

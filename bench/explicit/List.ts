@@ -9,8 +9,8 @@
 
 import type { Kind, TypeLambda } from 'effect/HKT'
 
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { List } from '../../example/List.ts'
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
 
 type Cons<A> = Extract<List<A>, { type: 'Cons' }>
 

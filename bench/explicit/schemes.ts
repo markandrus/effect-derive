@@ -15,11 +15,11 @@
 
 import type { Kind, TypeLambda } from 'effect/HKT'
 
-import type { Corecursive } from '../../src/typeclass/Corecursive.ts'
-import type { Foldable } from '../../src/typeclass/Foldable.ts'
-import type { Monad } from '../../src/typeclass/Monad.ts'
-import type { Recursive } from '../../src/typeclass/Recursive.ts'
-import type { Traversable } from '../../src/typeclass/Traversable.ts'
+import type { Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import type { Monad } from '@markandrus/effect-derive-runtime/typeclass/Monad'
+import type { Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 
 function push<X>(xs: Array<X>, x: X): Array<X> {
   xs.push(x)

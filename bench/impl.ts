@@ -1,4 +1,4 @@
-// Hand-written implementations for the stack-safety benchmark. Nothing here imports from src/ or example/.
+// Hand-written implementations for the stack-safety benchmark. Nothing here imports from the packages or from example/.
 //
 // Variants, per data type and per operation:
 //   (a)  recursive   a copy of what the generator emits today
@@ -24,7 +24,7 @@ export type Expr<Ann> =
   | { type: 'Add'; ann: Ann; args: ReadonlyArray<Expr<Ann>> }
   | { type: 'Let'; ann: Ann; name: string; value: Expr<Ann>; body: Expr<Ann> }
 
-/** The minimum needed to traverse; same members as src/typeclass/Applicative.ts. */
+/** The minimum needed to traverse; same members as the runtime's typeclass/Applicative.ts. */
 export interface Applicative<F extends TypeLambda> {
   readonly of: <A, R = unknown, O = never, E = never>(a: A) => Kind<F, R, O, E, A>
   readonly map: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, f: (a: A) => B) => Kind<F, R, O, E, B>
@@ -63,7 +63,7 @@ export const OptionApplicative: Applicative<OptionTypeLambda> = {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The array instance, copied from src/instances/Array.ts, including the `dual` wrapper that `make` puts around each
+// The array instance, copied from the runtime's instances/Array.ts, including the `dual` wrapper that `make` puts around each
 // method (copied from effect/Function, arities 2 and 3).
 
 // These are function declarations on purpose: each reads its own `arguments`, so it must not become an arrow function

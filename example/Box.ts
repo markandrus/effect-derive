@@ -1,9 +1,9 @@
 import type { Kind, TypeLambda } from 'effect/HKT'
 
-import type { Applicative } from '../src/typeclass/Applicative.ts'
-import { type Covariant, make as makeCovariant } from '../src/typeclass/Covariant.ts'
-import { type Foldable, make as makeFoldable } from '../src/typeclass/Foldable.ts'
-import { type Traversable, make as makeTraversable } from '../src/typeclass/Traversable.ts'
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { type Foldable, make as makeFoldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { type Traversable, make as makeTraversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 
 /** A class, which the deriver cannot see inside; its instances are written by hand below. */
 export class Box<A> {

@@ -4,8 +4,8 @@
 
 import type { Kind, TypeLambda } from 'effect/HKT'
 
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Expr } from '../../example/Expr.ts'
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
 
 /** A list that grows at its end and shares everything before it: what `traverse` collects the `Add` arguments in. */
 type Snoc<B> = readonly [Snoc<B>, B] | null

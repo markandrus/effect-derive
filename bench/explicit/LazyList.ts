@@ -9,8 +9,8 @@
 
 import type { Kind, TypeLambda } from 'effect/HKT'
 
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { LazyList, Stream } from '../../example/Stream.ts'
-import type { Applicative } from '../../src/typeclass/Applicative.ts'
 
 type Cons<A> = Extract<LazyList<A>, { type: 'Cons' }>
 

@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "ignore": ["lib/**/*", "example/**/*"]
+    "ignore": ["**/lib/**", "example/**/*"]
   },
   "formatter": {
     "enabled": true,

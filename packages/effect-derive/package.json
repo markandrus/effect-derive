@@ -1,0 +1,42 @@
+{
+  "name": "@markandrus/effect-derive",
+  "version": "0.3.0",
+  "description": "Haskell-style deriving for TypeScript: Covariant (Functor), Foldable and Traversable instances, and base functors for recursion schemes, generated from your type declarations",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "effect-derive": "bin/effect-derive.js"
+  },
+  "files": ["bin", "lib", "src"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "rm -rf lib && tsc",
+    "prepack": "pnpm build && cp ../../README.md README.md"
+  },
+  "keywords": [
+    "effect",
+    "derive",
+    "deriving",
+    "functor",
+    "covariant",
+    "foldable",
+    "traversable",
+    "corecursive",
+    "recursion-schemes"
+  ],
+  "author": "Mark Roberts <markandrusroberts@gmail.com>",
+  "license": "BSD-3-Clause",
+  "dependencies": {
+    "ts-morph": "^24.0.0"
+  }
+}
