@@ -130,11 +130,19 @@ describe('the packed packages', () => {
 
     const files = (name: string): Array<string> => run(tmp, 'tar', '-tzf', tarballs[name]).trim().split('\n')
     const cli = files('effect-derive')
-    for (const file of ['package.json', 'README.md', 'bin/effect-derive.js', 'lib/cli.js', 'lib/index.d.ts']) {
+    for (const file of [
+      'package.json',
+      'LICENSE',
+      'README.md',
+      'bin/effect-derive.js',
+      'lib/cli.js',
+      'lib/index.d.ts'
+    ]) {
       assert.ok(cli.includes(`package/${file}`), file)
     }
     const runtime = files('effect-derive-runtime')
     for (const file of [
+      'LICENSE',
       'README.md',
       'lib/esm/typeclass/Covariant.js',
       'lib/esm/typeclass/Covariant.d.ts.map',
@@ -145,7 +153,8 @@ describe('the packed packages', () => {
     ]) {
       assert.ok(runtime.includes(`package/${file}`), file)
     }
-    for (const file of [...cli, ...runtime]) assert.match(file, /^package\/(package\.json|README\.md|(bin|lib|src)\/)/)
+    for (const file of [...cli, ...runtime])
+      assert.match(file, /^package\/(package\.json|LICENSE|README\.md|(bin|lib|src)\/)/)
   })
 
   for (const consumer of consumers) {
