@@ -146,7 +146,7 @@ describe('Syntax, a family of expressions and statements', () => {
     assert.strictEqual(stmt, loop)
   })
 
-  test('the functions of a base functor are those of a type with a phase, with a function for each sort', () => {
+  test('the functions of a base functor are those of a type with a record parameter, with a function for each sort', () => {
     const lengths = mapSyntaxStmtF<Printed, { Expr: number; Stmt: number }>(
       { type: 'While', cond: 'x', body: [['a', 'b'], []] },
       { Expr: text => text.length, Stmt: lines => lines.length }
@@ -364,7 +364,7 @@ describe('Parity: Even and Odd as a family', () => {
     ))
 })
 
-describe('Sql: a family that is indexed by a phase', () => {
+describe('Sql: a family that is indexed by a record parameter', () => {
   const column: ColumnExpr<Parsed> = { typ: 'Ident', ann: undefined, name: ['a'] }
   const inner: Select<Parsed> = {
     typ: 'Select',
@@ -401,7 +401,7 @@ describe('Sql: a family that is indexed by a phase', () => {
     })
   })
 
-  test('the base functors keep the phase, and each of the three sorts has its own carrier', () => {
+  test('the base functors keep the record parameter, and each of the three sorts has its own carrier', () => {
     assert.deepStrictEqual(summarize.Select(query), { depth: 2, tables: ['db.outer'] })
     assert.deepStrictEqual(summarize.Table({ typ: 'TSub', query: inner }), ['db.inner'])
     assert.strictEqual(summarize.Expr({ typ: 'Sub', ann: undefined, query }), 3)
@@ -456,7 +456,7 @@ describe('Sql: a family that is indexed by a phase', () => {
     assert.deepStrictEqual(inOnePass.Select(query), ['db', 'db'])
   })
 
-  test('bimap of a base functor is its map after the map over the phase alone, and keeps a layer with identities', () => {
+  test('bimap of a base functor is its map after the map over the record parameter alone, and keeps a layer with identities', () => {
     const length = { Expr: (n: number) => `${n}`, Table: (n: number) => `${n}`, Select: (n: number) => `${n}` }
     const same = { Column: <A>(a: A): A => a, Function: <A>(a: A): A => a, Table: <A>(a: A): A => a }
     const identity = { ...same, Window: <A>(a: A): A => a, Expr: <A>(a: A): A => a }
@@ -488,7 +488,7 @@ describe('Sql: a family that is indexed by a phase', () => {
     }).Select(query)
   })
 
-  test('on generated queries, bimap of every base functor is its map after the map over the phase alone', () => {
+  test('on generated queries, bimap of every base functor is its map after the map over the record parameter alone', () => {
     // Plain objects, as the derived functions build them.
     const plain = { noNullPrototype: true } as const
     const names = fc.array(fc.string(), { minLength: 1, maxLength: 2 })

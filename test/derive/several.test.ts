@@ -306,15 +306,15 @@ describe('several type parameters at once', () => {
         /In P, field "x": Cannot tell the members of this union apart at runtime: "A" and "B" can each be anything/
       ],
       [
-        'export type Pair<X, Y> = { x: X; y: Y }\n// @derive Functor\nexport type T<A> = { p: Pair<A, A> }',
-        /A occurs in 2 type arguments of Pair<A, A>; only one is supported/
+        '// @derive Functor\nexport type T<A> = { p: Map<A, A> }',
+        /A occurs in 2 type arguments of Map<A, A>; only one is supported, except for a type of your own/
       ]
     ]
     for (const [input, message] of cases) assert.throws(() => derive(input), message, input)
   })
 })
 
-describe('a type parameter that is a phase', () => {
+describe('a type parameter that is a record parameter', () => {
   const phase = 'export interface Phase { Column: unknown; Table: unknown }\n'
   const expr =
     '// @derive Functor, Foldable, Traversable\n' +
@@ -379,7 +379,7 @@ describe('a type parameter that is a phase', () => {
     )
   })
 
-  test('inherited members, and the properties of a constraint that extends another, are extension fields too', () => {
+  test('inherited members, and the properties of a constraint that extends another, are properties too', () => {
     const out = derive(
       'export interface Names { Column: unknown }\nexport interface Phase extends Names { Ann: unknown }\n' +
         'export interface Node<P extends Phase> { ann: P["Ann"] }\n' +
@@ -388,7 +388,7 @@ describe('a type parameter that is a phase', () => {
     assert.match(out, /return \{ \.\.\.self, ann: f\.Ann\(self\.ann\), name: f\.Column\(self\.name\) \}/)
   })
 
-  test('an optional extension field is the unlawful position it is for one type parameter', () => {
+  test('an optional property is the unlawful position it is for one type parameter', () => {
     const optional = `${phase}// @derive Functor\nexport type T<P extends Phase> = { over?: P['Column'] }`
     assert.throws(
       () => derive(optional),
@@ -428,35 +428,35 @@ describe('a type parameter that is a phase', () => {
     const cases: Array<[source: string, message: RegExp]> = [
       [
         t("{ x: P['Column']; p: P }"),
-        /P is a phase, and it is used here as a type of its own\. Write one of its extension fields \(P\["Column"\]\), or pass P on, alone, to another of your types that takes a phase with the same extension fields\n {4}at \/Foo\.ts:3:55/
+        /P is a record parameter, and it is used here as a type of its own\. Write one of its properties \(P\["Column"\]\), or pass P on, alone, to another of your types that takes a record parameter with the same properties\n {4}at \/Foo\.ts:3:55/
       ],
       [
         t('{ p: keyof P }'),
-        /Unsupported type syntax \(TypeOperator\): keyof P\. P is a phase: only its extension fields \(P\["Column"\]\) are understood, and P itself as a type argument of another of your types/
+        /Unsupported type syntax \(TypeOperator\): keyof P\. P is a record parameter: only its properties \(P\["Column"\]\) are understood, and P itself as a type argument of another of your types/
       ],
       [
         t("{ x: P['Colum'] }"),
-        /"P\['Colum'\]" is not one of the extension fields of P\. They are the properties of what P is constrained to, each written with its name: P\["Column"\], P\["Table"\]/
+        /"P\['Colum'\]" is not one of the properties of P\. They are those of what P is constrained to, each written with its name: P\["Column"\], P\["Table"\]/
       ],
       [
         t('{ ps: Array<P> }'),
-        /P is a phase, and "Array<P>" hands it to Array, which is not one of your types that takes a phase with the same extension fields/
+        /P is a record parameter, and "Array<P>" hands it to Array, which is not one of your types that takes a record parameter with the same properties/
       ],
       [
         `export type Box<A> = { value: A }\n${t('{ box: Box<P> }')}`,
-        /"Box<P>" passes the phase P on to Box, whose type parameter A is not constrained to an object type with the same properties \(Column, Table\)/
+        /"Box<P>" passes the record parameter P on to Box, whose type parameter A is not constrained to an object type with the same properties \(Column, Table\)/
       ],
       [
         t("{ x: T<{ Column: P['Column']; Table: string }> }"),
-        /T takes a phase, its type parameter P, which "\{ Column: P\['Column'\]; Table: string \}" is not: give it a type parameter that is constrained to the same object type/
+        /T takes a record parameter, its type parameter P, which "\{ Column: P\['Column'\]; Table: string \}" is not: give it a type parameter that is constrained to the same object type/
       ],
       [
         t("{ run: (column: P['Column']) => void }"),
-        /Field "run": P\['Column'\] occurs in a contravariant position[^\n]*, so a derivation over a phase is Covariant in each of its extension fields, and T is not/
+        /Field "run": P\['Column'\] occurs in a contravariant position[^\n]*, so a derivation over a record parameter is Covariant in each of its properties, and T is not/
       ],
       [
         `${phase}// @derive Functor, Contravariant\nexport type T<P extends Phase> = { x: P['Column'] }`,
-        /Contravariant cannot be derived for T over the extension fields of P \(Column, Table\); Covariant, Foldable and Traversable can/
+        /Contravariant cannot be derived for T over the properties of P \(Column, Table\); Covariant, Foldable and Traversable can/
       ],
       [
         '// @derive Functor\nexport type T<P extends string> = { x: P }',

@@ -62,7 +62,7 @@ const query: Select<Parsed> = {
 }
 const expr: ColumnExpr<Parsed> = { typ: 'Sub', ann: undefined, query }
 
-/** A function for every extension field, from Parsed to Resolved, that records what it is called with. */
+/** A function for every property, from Parsed to Resolved, that records what it is called with. */
 const resolve = (log: Array<string> = []) => {
   const noting =
     <A, B>(f: (a: A) => B, label: (a: A) => string) =>
@@ -118,7 +118,7 @@ const visited = [
   'column a'
 ]
 
-/** The identity on every extension field of a phase. */
+/** The identity on every property of a record parameter. */
 const same = <P extends Phase>(): { [K in keyof Phase]: (a: P[K]) => P[K] } => ({
   Column: a => a,
   Function: a => a,
@@ -127,8 +127,8 @@ const same = <P extends Phase>(): { [K in keyof Phase]: (a: P[K]) => P[K] } => (
   Expr: a => a
 })
 
-describe('a type indexed by a phase', () => {
-  test('map takes every extension field from one phase to another in one walk, across the types', () => {
+describe('a type indexed by a record parameter', () => {
+  test('map takes every property from one phase to another in one walk, across the types', () => {
     const log: Array<string> = []
     // No type arguments: the new phase is inferred from what the functions return.
     const resolved: ColumnExpr<Resolved> = mapColumnExpr(expr, resolve(log))
@@ -171,7 +171,7 @@ describe('a type indexed by a phase', () => {
     assert.deepStrictEqual(select.from, { typ: 'TIdent', name: { database: 'db', table: 'inner' } })
   })
 
-  test('reduce takes a function for the extension fields that are wanted, and finds them inside subqueries', () => {
+  test('reduce takes a function for the properties that are wanted, and finds them inside subqueries', () => {
     const tables = reduceColumnExpr(expr, [] as Array<string>, { Table: (names, name) => [...names, name.join('.')] })
     assert.deepStrictEqual(tables, ['db.inner', 'db.outer'])
     const names = reduceSelect(query, [] as Array<string>, {
@@ -183,7 +183,7 @@ describe('a type indexed by a phase', () => {
     assert.strictEqual(reduceColumnExpr(expr, 0, {}), 0)
   })
 
-  test('reduce and traverse visit the extension fields in the order of the fields, as map does', () => {
+  test('reduce and traverse visit the properties in the order of the fields, as map does', () => {
     const tag =
       (kind: string) =>
       (log: Array<string>, a: unknown): Array<string> => [
@@ -263,7 +263,7 @@ describe('a type indexed by a phase', () => {
     assert.deepStrictEqual(traverseColumnExpr(IdentityApplicative)(expr, resolve()), mapColumnExpr(expr, resolve()))
   })
 
-  test('identity, and composition in each extension field and in all of them', () => {
+  test('identity, and composition in each property and in all of them', () => {
     assert.deepStrictEqual(mapColumnExpr(expr, same<Parsed>()), expr)
     const again = {
       Column: (column: Resolved['Column']) => column.column.length,
@@ -283,7 +283,7 @@ describe('a type indexed by a phase', () => {
         Expr: a => again.Expr(first.Expr(a))
       })
     )
-    // One extension field at a time, the others left as they are. The phases in between have no names, so this is not typed.
+    // One property at a time, the others left as they are. The record parameters in between have no names, so this is not typed.
     const map = mapColumnExpr as (self: unknown, f: Record<keyof Phase, (a: never) => unknown>) => unknown
     const resolved = mapColumnExpr(expr, first)
     for (const key of ['Column', 'Function', 'Table', 'Window', 'Expr'] as const) {
@@ -296,13 +296,13 @@ describe('a type indexed by a phase', () => {
     assert.deepStrictEqual(mapColumnExpr(resolved, same<Resolved>()), resolved)
   })
 
-  // The example of "Phases and extension fields" in docs/types.md: `same`, above, is the record it spreads.
-  test('one extension field alone: the identity for every field, spread, and the function for that one', () => {
+  // The example of "Phases and properties" in docs/types.md: `same`, above, is the record it spreads.
+  test('one property alone: the identity for every field, spread, and the function for that one', () => {
     type Counted = Omit<Parsed, 'Expr'> & { Expr: number }
     const counted: ColumnExpr<Counted> = mapColumnExpr(expr, { ...same<Parsed>(), Expr: () => 1 })
     assert.strictEqual(counted.ann, 1)
     assert.deepStrictEqual(mapColumnExpr(counted, { ...same<Counted>(), Expr: () => undefined }), expr)
-    // The same record serves the functions of a base functor that take one for the extension fields.
+    // The same record serves the functions of a base functor that take one for the properties.
     const layer: SqlExprF<Parsed, Sql<Parsed>> = expr
     const over = { ...same<Parsed>(), Expr: () => 1 }
     assert.strictEqual(mapSqlExprFOverP(layer, over).ann, 1)

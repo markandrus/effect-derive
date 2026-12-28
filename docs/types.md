@@ -45,7 +45,7 @@ These compose freely. The declaration itself may be:
   (`Tagged<T extends string, A = unknown>`). Constraints are copied into the
   generated signatures. `A` itself cannot have one: a functor maps to any
   type. The exception is a type parameter that is
-  [a phase](#phases-and-extension-fields).
+  [a record parameter](#record-parameters).
 
 Anything else is an error that names the offending type and its location;
 the tool never skips a field it does not understand.
@@ -69,7 +69,9 @@ these, or a union of them (`'nil' | 'none'`), written out or behind an alias:
 Nothing else is a tag: not `string`, a template literal type or a symbol.
 The tool prefers `_tag`, `type`, `kind`, `tag`, `case` and `__typename`. A
 line `// @discriminator id` above the union type chooses another property to
-switch on, when several would do.
+switch on, when several would do. In a type with several unions it is about
+those that have the property; the others are told apart as usual, and it is
+an error when none has it.
 
 ```ts
 // @derive Functor
@@ -238,14 +240,30 @@ may refer to each other in a cycle.
 For a type the tool cannot see inside, such as a class or a type from a
 package, see [`@instance`](classes.md#instance).
 
-### Phases and extension fields
+### Defaults and `this`
 
-A syntax tree that goes through phases has many things that change from one
-to the next: what a column name is, what a table name is, what is known
-about an expression. Instead of a type parameter for each, give its types
-one, the phase, constrained to an object type whose properties are the
-extension fields. This is the pattern of [Trees that Grow][trees_that_grow],
-where GHC says "pass" for phase.
+What a type leaves out is filled in before it is analysed. With
+`type Pair<X, Y = X> = { x: X; y: Y }`, a field `Pair<A>` is `Pair<A, A>`,
+and both of its properties are mapped, folded and traversed. In an
+interface, `this` is the interface at its own type parameters, so these two
+are the same:
+
+```ts
+export interface List<A> { head: A; tail: this | null }
+export interface List<A> { head: A; tail: List<A> | null }
+```
+
+### Record parameters
+
+A type parameter that is constrained to an object type is a record
+parameter: one type parameter that stands for several, its properties. A
+derivation over `P` is over all of them at once.
+
+One use is a syntax tree that goes through phases, where what a column name
+is, what a table name is, and what is known about an expression change from
+one phase to the next. This is the pattern of
+[Trees that Grow][trees_that_grow], and the example here. Nothing in the
+tool is about syntax trees: `Phase` below is a type like any other.
 
 ```ts
 export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
@@ -262,12 +280,11 @@ export type Expr<P extends Phase> =
 export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
 ```
 
-A derivation over `P` is over every extension field of Phase at once.
-`P['Column']` is the extension field Column, and `P` alone, handed to
+`P['Column']` is the property Column of `P`, and `P` alone, handed to
 another of the types as in `Select<P>`, takes the same functions there. The
 functions are those of
 [several type parameters at once](classes.md#several-type-parameters-at-once),
-with the extension fields as the names:
+with the properties as the names:
 
 ```ts
 export function mapExpr<P extends Phase, P1 extends Phase>(
@@ -310,7 +327,7 @@ they fit. This is tested on TypeScript 5.6 and 7. Two things to know:
   says what `P` is. Give the type arguments, `mapExpr<Parsed, Resolved>(e, ...)`,
   or pass a value that has not been narrowed, such as a parameter.
 
-To change one extension field and leave the others, write the record of
+To change one property and leave the others, write the record of
 identities once and spread it:
 
 ```ts
@@ -330,13 +347,13 @@ The rules:
 
 - The constraint is an interface or an object type of your own, exported, or
   an object type written in place. Every one of its properties is an
-  extension field, including those it inherits.
+  property, including those it inherits.
 - `P` may be used as `P['Name']`, with the name written out, and as the type
   argument of another of your types whose parameter is constrained to an
   object type with the same properties. Anything else is an error:
   `P` as a type of its own, `keyof P`, `Array<P>`, `Expr<{ Column: ... }>`.
 - The type may have other type parameters, before or after.
-- An optional extension field, `over?: P['Window']`, is an
+- An optional property, `over?: P['Window']`, is an
   [unlawful position](#allow-unlawful) like any other, and is accepted with
   the same directive.
 - The types of the tree may be in several files of one run. Each file's
@@ -344,7 +361,7 @@ The rules:
 - There are no instances, as for several type parameters. BaseFunctor can
   be derived for such a type, and treats `P` as an ordinary type parameter.
 - `reduceRightLazyExpr` is derived with Foldable too, and takes a function
-  for any of the extension fields, as `reduceExpr` does.
+  for any of the properties, as `reduceExpr` does.
 
 The base functors of a
 [family of types](recursion-schemes.md#families-of-types) are derived over
@@ -519,12 +536,13 @@ An error about a base functor is in terms of the type as you wrote it
 
 These are limits of the tool:
 
-- A type parameter in two type arguments of one type (`Map<A, A>`) is
-  rejected, as it is by GHC. A derivation over
+- A type parameter in two type arguments of one type is understood when the
+  type is one of your own (`Pair<A, A>`), and rejected when it is not
+  (`Map<A, A>`). A derivation over
   [several type parameters](classes.md#several-type-parameters-at-once)
   accepts two of them in two type arguments, and can fold or traverse such a
   field only when the type is one of your own.
-- A phase can be handed on whole only to a type of your own, and not in the
+- A record parameter can be handed on whole only to a type of your own, and not in the
   parameter of a function.
 - Mapped types, conditional types, the utility types built from them
   (`Partial`, `Pick`), optional tuple elements, template literal

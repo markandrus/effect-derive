@@ -170,14 +170,14 @@ hoist(ExprInstances.Recursive<Span>(), ExprInstances.Corecursive<number>())(laye
 ```
 
 Where `map` takes a record, for several type parameters or for the
-extension fields of a [phase](types.md#phases-and-extension-fields), `bimap`
+properties of a [record parameter](types.md#record-parameters), `bimap`
 takes that record first.
 
 The base functors of a [family](#families-of-types) that has type
 parameters get `bimap` from the family itself, for every sort and whatever
 the sorts derive: the record says what the type parameters are. It is over
 all of them, with a function for one, a record for several or for the
-extension fields of a phase, and then a function for each sort. In
+properties of a record parameter, and then a function for each sort. In
 [example/Sql.ts](../example/Sql.ts), with the record `resolve` that
 `mapSelect` takes, a fold sees every layer resolved:
 
@@ -202,7 +202,7 @@ a record there is no instance, only the function.
 A family whose base functors are not Covariant in its type parameters, with
 one of them in a function's parameter or in another position that `map` is
 not derived for, gets neither function for any sort, and no error, since no
-directive asked for them. The same goes for a family with a phase next to
+directive asked for them. The same goes for a family with a record parameter next to
 other type parameters, and for one with a type parameter that has another
 constraint.
 
@@ -349,7 +349,7 @@ export type SyntaxStmtF<R extends SyntaxSorts> =
 A sort is its own base functor at the family: `Expr` and
 `SyntaxExprF<Syntax>` are assignable to each other, with no wrapper and no
 cast. A base functor has the functions of a type with
-[a phase](types.md#phases-and-extension-fields), which take a function for
+[a record parameter](types.md#record-parameters), which take a function for
 each sort: `mapSyntaxExprF`, `reduceSyntaxExprF`,
 `reduceRightLazySyntaxExprF` and `traverseSyntaxExprF`, and the same for
 Stmt. Given a whole tree, `mapSyntaxExprF(expr, ...)` with `expr: Expr`,
@@ -484,7 +484,7 @@ of their base functors.
   parameters of the family, and refer to one another at exactly those. The
   base functors keep them, before the record: `SqlExprF<P, R>` in
   [example/Sql.ts](../example/Sql.ts), where `P` is a
-  [phase](types.md#phases-and-extension-fields).
+  [record parameter](types.md#record-parameters).
 - A type of yours that is not a sort and leads to one is part of the base
   functors that it is in, as it is for a single type: it is copied with `R`
   in it, as `SyntaxF_Body<R>`, and the copy is private to the generated

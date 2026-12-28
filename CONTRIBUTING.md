@@ -102,7 +102,7 @@ which imports nothing of the packages.
 
 The README has the [terms](README.md#terms) that the documentation, the
 error messages and the comments use, and no others for the same things: type
-parameter, position, phase and extension field, base functor, sort, carrier
+parameter, position, record parameter, base functor, sort, carrier
 and seed. A type parameter that is derived over is not a "hole", and a base functor
 is not a "layer": a layer is one value of a base functor. `In`, `Out2`, `Out1` and `Target` are
 the TypeLambda's four type parameters, as Effect calls them, and are named
@@ -110,7 +110,7 @@ directly where one is meant ("the TypeLambda's `Out1`"). Those of a type
 that are none of the four are the type's remaining type parameters, which
 the TypeLambda carries (`QueryTypeLambda<Tbl, Col>`).
 
-In the generator, the extension fields of a phase, and the carriers in the
+In the generator, the properties of a record parameter, and the carriers in the
 base functors of a family, are analysed as type parameters are, under their
 keys. `TypeParam` in a Shape is any of the three.
 
@@ -242,10 +242,10 @@ argument is a function or a record of them:
 - One type parameter. The argument is a function.
 - Several, from `// @derive ... over A, B` with Covariant, Foldable or
   Traversable. The argument is a record, and the function for `A` is `f.A`.
-- One type parameter that is a phase: constrained to an object type of the
-  user's (`phaseKeys`). The group is then over its extension fields,
+- A record parameter: a type parameter constrained to an object type of the
+  user's (`propertyKeys`). The group is then over its properties,
   `Group.keys`; one is written `P['Key']` (`Analyzer.typeParamAt`), and the
-  argument is a record with a function for each. A phase is always a group
+  argument is a record with a function for each. A record parameter is always a group
   of its own.
 
 `map`, `reduce`, `reduceRightLazy` and `traverse` are over one group, and
@@ -265,13 +265,13 @@ Variance is computed for each of the names (`Emitter.varianceOf` gives an
 array), and a function for a record requires every one to be covariant.
 
 An App has an Arg for every type argument with one of them in it, and lists
-the phases that it is given whole, `Select<P>`, in `App.phases`. With one
-Arg and no phase, it is as it always was: the target's function over that
+the record parameters that it is given whole, `Select<P>`, in `App.recordParams`. With one
+Arg and no record parameter, it is as it always was: the target's function over that
 parameter. Otherwise, for a target of the user's, `App.together` is the
 target's own derivation over all of those parameters, in groups that follow
 ours (`Analyzer.reference` says how), and the printer calls its one function
 (`Printer.together`) with an argument for each of its groups: the record at
-hand for a phase; a function that converts what the parameter is applied to
+hand for a record parameter; a function that converts what the parameter is applied to
 for one type parameter; and for several a record of those
 (`Printer.functions`), which is the record at hand where the names agree.
 So a function of two is called with two functions (`bimap`, or `dimap` when
@@ -282,7 +282,9 @@ function, a type of the standard library or one with `@instance` directives,
 `reduce` and `traverse` are an error (`Printer.whole`), because the
 instances would not visit the values in the order of the fields.
 
-A derivation over one type parameter still rejects it in two type arguments.
+A derivation over one type parameter that is in several type arguments of one
+of the user's types, `Pair<A, A>`, goes through that type's function over all
+of them, with a record that has the same function for each.
 A keyed function has no class, so it gets no TypeLambda and no instance
 (`Emitter.functionOf`), and another file of the run imports the function
 itself. `reduce` and `reduceRightLazy` take a function for some of them
@@ -359,7 +361,7 @@ parameters are. It is the function of the derivation over two groups:
 those type parameters, and the children. So it is one walk over a layer in
 every form, and takes what each of the two `map`s takes: with one type
 parameter each, two functions, which is the derivation that Bicovariant
-has, and its instance; with several type parameters, a phase or the sorts
+has, and its instance; with several type parameters, a record parameter or the sorts
 of a family, a record for that group, and no instance. A part of the base
 functor (`SqlF_Call`) gets a `bimap` of its own, a helper, also when it has
 nothing of one group, and that parameter then has an underscore. The `map`
@@ -370,11 +372,11 @@ children. Both are tried in a scratch emitter, and left out when the base
 functor is not Covariant in the first. For a family they are tried for all
 its base functors at once, and any DeriveError leaves them all out, since
 no directive asked for them: a type parameter that is consumed, one in an
-unlawful or unsupported position, and a phase next to other type
+unlawful or unsupported position, and a record parameter next to other type
 parameters, which would be a third group. `Analyzer.grouped` forgets a
 derivation whose analysis failed, so that a directive which asks for the
 same one later gets the error and not an empty Shape. A part of a base functor that is
-given a phase and has nothing of the derivation in it gets no function: the
+given a record parameter and has nothing of the derivation in it gets no function: the
 printer leaves the value as it is (`Printer.inert`).
 
 ## Families of types
@@ -382,7 +384,7 @@ printer leaves the value as it is (`Printer.inert`).
 A record with a `// @family` directive is a family, and only the directive
 says so (`familyTag` in `directives.ts` is the one place that spells it;
 `Emitter.sortsOf` reads it and checks the record). The base functors of a
-family are derived over a record of carriers, as over a phase, and are made
+family are derived over a record of carriers, as over a record parameter, and are made
 from the two things above:
 
 - `Emitter.cut` is what `baseFunctor` and `family` share. It writes the
@@ -394,7 +396,7 @@ from the two things above:
   file.
 - In that file the base functor of a sort is a type with a parameter that
   is constrained to a record, so `Analyzer.derivation` and the printer treat
-  it as one with a phase (`phaseKeys`), and its `map`, `reduce`,
+  it as one with a record parameter (`propertyKeys`), and its `map`, `reduce`,
   `reduceRightLazy` and `traverse` are the keyed functions, with nothing
   written for families in `print.ts`.
   A copy takes `R` whole, as `Select<P>` takes `P`.
@@ -427,10 +429,13 @@ declaration at hand are first written out as text, into a source file that
 exists only in the ts-morph project, and analysed there:
 
 - a base functor, and those of a family (above), in `Emitter.cut`;
-- an interface with an `extends` clause, in `Emitter.flatten`: its own
-  members and the inherited ones, with the type arguments of each `extends`
-  filled in, as one object type. `Analyzer.body` returns that in place of
-  the interface, and the base functor of such an interface is made from it.
+- a declaration that leaves something out, in `Emitter.flatten`: type arguments
+  left to a default that depends on the others (`leavesOut`) and `this` are
+  written out (`Emitter.complete`), and an interface with an `extends`
+  clause has its own members and the inherited ones, with the type arguments
+  of each `extends` filled in, as one object type. `Analyzer.body` returns
+  that in place of the declaration, and its base functor is made from it. An
+  error in such an alias is reported through `expanded`.
 
 An error raised in a scratch file is reported in the user's file: at the
 field for a base functor (`origins`), and for a flattened interface at the
@@ -589,7 +594,7 @@ from the syntax:
   `variance.test.ts` function parameters, Contravariant, Invariant, the
   classes over two parameters and `reduceRightLazy`; `several.test.ts` types
   with more parameters than a TypeLambda has, `bimap` and `dimap` in
-  one pass, and derivations over several type parameters and over a phase;
+  one pass, and derivations over several type parameters and over a record parameter;
   `families.test.ts` the `// @family` directive: the base functors, their
   `bimap`, the fold and unfold, and every error; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
@@ -627,7 +632,7 @@ from the syntax:
 - `test/example/variance.test.ts`: the laws of the classes above on the
   examples that hold functions, which are compared by calling them.
 - `test/example/several.test.ts`: the functions over several type
-  parameters and over a phase, on the examples Phase, Several and Query:
+  parameters and over a record parameter, on the examples Phase, Several and Query:
   that they agree with the functions over one type parameter, the laws for
   each, and the order of visits.
 - `test/example/markers.test.ts`: that an instance line is still checked.

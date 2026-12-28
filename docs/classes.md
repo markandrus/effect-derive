@@ -389,10 +389,10 @@ yours, such as `Map<Col, Fn>`, is mapped through its instances one argument
 after the other, and cannot be folded or traversed here, because that would
 visit all of one argument's values before the other's.
 
-The same functions are derived for one type parameter that is a phase, with
-a function for each of its extension fields: the usual choice when a syntax
+The same functions are derived for a record parameter, with
+a function for each of its properties: the usual choice when a syntax
 tree has many things that change; see
-[Phases and extension fields](types.md#phases-and-extension-fields).
+[Record parameters](types.md#record-parameters).
 [example/Several.ts](../example/Several.ts) and
 [example/Phase.ts](../example/Phase.ts) have one of each.
 
@@ -484,6 +484,7 @@ package, point it at an instance you have written:
 export type Crate<A> = { boxes: ReadonlyArray<Box<A>>; spare: Box<A> | null }
 ```
 
+A directive for a type that nothing derived in the file refers to is an error.
 The syntax is `// @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
 one class per line. A relative module is resolved from the annotated file.
 The class is one of Covariant, Contravariant, Invariant, Foldable and

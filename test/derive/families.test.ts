@@ -56,7 +56,7 @@ describe('a family of types, declared as a record of its sorts', () => {
     )
   })
 
-  test('a base functor has the functions of a type with a phase: map, reduce, reduceRightLazy and traverse', () => {
+  test('a base functor has the functions of a type with a record parameter: map, reduce, reduceRightLazy and traverse', () => {
     const code = flat(out)
     assert.ok(
       code.includes(
@@ -282,7 +282,7 @@ describe('a family with type parameters', () => {
     )
   })
 
-  test('a parameter that is a phase stays one: the base functors have its extension fields and the carriers', () => {
+  test('a parameter that is a record parameter stays one: the base functors have its properties and the carriers', () => {
     const out = derive(
       'export interface Phase { Column: unknown }\n' +
         "export type Expr<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }\n" +
@@ -322,7 +322,7 @@ describe('the bimap of the base functors of a family', () => {
     )
   })
 
-  test('takes two records for a phase: a function for each extension field, and one for each sort', () => {
+  test('takes two records for a record parameter: a function for each property, and one for each sort', () => {
     const out = derive(
       'export interface Phase { Column: unknown }\n' +
         "// @derive Functor\nexport type Expr<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }\n" +
@@ -335,7 +335,7 @@ describe('the bimap of the base functors of a family', () => {
           'switch (self.type) { case "Col": return { ...self, ref: f.Column(self.ref) } case "Sub": return { ...self, query: g.Query(self.query) } } }'
       )
     )
-    // A sort without an extension field does not use the record of functions for them.
+    // A sort without a property does not use the record of functions for them.
     assert.ok(
       flat(out).includes(
         'export function bimapSqlQueryF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(self: SqlQueryF<P, R>, _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] }, g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }): SqlQueryF<P1, R2> { ' +
@@ -444,7 +444,7 @@ describe('the bimap of the base functors of a family', () => {
     ])
   })
 
-  test('is left out when a type parameter is a phase next to others, or has another constraint', () => {
+  test('is left out when a type parameter is a record parameter next to others, or has another constraint', () => {
     const two = (params: string, a: string): string =>
       `export interface Phase { Column: unknown }\nexport type E<${params}> = { a: ${a}; b: B; s: S<A, B>[] }\n` +
       `export type S<${params}> = { e: E<A, B> }\n` +

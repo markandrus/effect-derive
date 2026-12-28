@@ -77,9 +77,9 @@ Terms
   `List<A>` derives over `A`.
 - **Position**: where a type parameter occurs in a type. It is covariant
   where values are given out, and contravariant where they are taken in.
-- **Phase** (GHC's "pass") and **extension field**: a type parameter that is
-  constrained to a record, `P extends Phase`, and a property of it,
-  `P['Column']`, as in [Trees that Grow][trees_that_grow].
+- **Record parameter**: a type parameter that is constrained to an object
+  type, `P extends { Name: unknown }`. A derivation over it is over its
+  properties, `P['Name']`.
 - **Base functor** (`Base t` in recursion-schemes): a recursive type with a
   type parameter in place of its children, `ListF<A, X>`. One value of it is
   a layer.
@@ -192,14 +192,14 @@ type with two parameters, one taken in and one given out, Profunctor derives
 [Contravariant and Invariant](docs/classes.md#contravariant-and-invariant)
 and [Bicovariant and Profunctor](docs/classes.md#bicovariant-and-profunctor).
 
-### Syntax trees in phases
+### Several things that change together
 
-A syntax tree that goes through phases has several things that change from
-one to the next: what a column name is, what a table name is, what is known
-about each expression. Give its types one type parameter, the phase,
-constrained to an object type that has a property for each, its extension
-fields, and derive over it. This is the pattern of
-[Trees that Grow][trees_that_grow].
+*Advanced.* A type parameter may be constrained to an object type, and
+stand for several things at once, one for each property. An example is a
+syntax tree that goes through phases, as in
+[Trees that Grow][trees_that_grow]: what a column name is, what a table name
+is and what is known about each expression all change from one phase to the
+next.
 
 ```ts
 export interface Phase { Column: unknown; Table: unknown; Expr: unknown }
@@ -216,8 +216,8 @@ export type Expr<P extends Phase> =
 export interface Select<P extends Phase> { exprs: Expr<P>[]; from: P['Table']; where: Expr<P> | null }
 ```
 
-The derived functions take an object with a function for each extension
-field, and walk the whole tree once:
+The derived functions take an object with a function for each property
+of `Phase`, and walk the whole tree once:
 
 ```ts
 const resolved: Expr<Resolved> = mapExpr(parsed, {
@@ -229,11 +229,11 @@ const resolved: Expr<Resolved> = mapExpr(parsed, {
 const tables = reduceExpr(parsed, [] as string[][], { Table: (names, name) => [...names, name] })
 ```
 
-`map` and `traverse` need a function for every extension field, and `reduce`
+`map` and `traverse` need a function for every property, and `reduce`
 and `reduceRightLazy` take any of them. Separate type parameters can be
 derived over together in the same way, with
 `// @derive Functor over Col, Fn as ExprBoth`. See
-[Phases and extension fields](docs/types.md#phases-and-extension-fields) and
+[Record parameters](docs/types.md#record-parameters) and
 [Several type parameters at once](docs/classes.md#several-type-parameters-at-once).
 
 ### Recursive types
@@ -283,12 +283,12 @@ const evaluate = (expr: Expr<unknown>): ((env: Env) => number) =>
 functor ExprF, and `anaExpr` is the anamorphism, the unfold. They are named
 after `cata` and `ana` in the runtime, as in Haskell's recursion-schemes. The
 runtime has the other schemes (`para`, `histo`, `apo`, `futu`, `hylo` and `hoist`),
-`cataM`, `anaM` and `hyloM` for effects in a monad, and Free and Cofree. See [docs/recursion-schemes.md](docs/recursion-schemes.md),
+`cataM`, `anaM` and `hyloM` for effects in a monad (advanced), and Free and Cofree. See [docs/recursion-schemes.md](docs/recursion-schemes.md),
 which also covers lazy, infinite structures.
 
 ### Families of types
 
-Types that refer to one another can be folded together, each to a result of
+*Advanced.* Types that refer to one another can be folded together, each to a result of
 its own. Name them in a record, with `// @family` above it:
 
 ```ts
@@ -477,6 +477,8 @@ first line says that the tool wrote it.
 `--out` collects the generated files somewhere else:
 `--out '{dir}/__generated__/{name}.ts'` writes `src/__generated__/List.ts`
 for `src/List.ts`, and the imports in it are relative to where it ends up.
+Two sources with the same output are an error, and so is an output that
+exists already and was not written by the tool.
 
 The same is available as a function of the package:
 `deriveFiles(paths, options)` returns the `path` and `contents` of every
@@ -520,6 +522,10 @@ are `// biome-ignore-all lint: generated`, and the same with `format` and
 
 ESM and CommonJS
 ----------------
+
+Generated code calls helpers of the runtime that are made for it, so keep
+`@markandrus/effect-derive` and `@markandrus/effect-derive-runtime` at the
+same version, and run the tool again after an upgrade.
 
 The runtime is published as both: `import` gets ES modules and `require`
 gets CommonJS, each with its own type declarations. It needs Node.js 18 or
@@ -605,14 +611,14 @@ of the compiler:
 - Mapped types, conditional types and the utility types built from them
   (`Partial`, `Pick`) are not understood where they mention the type
   parameter.
-- A type parameter in two type arguments of one type (`Map<A, A>`) is
-  rejected.
+- A type parameter in two type arguments of one type that is not your own
+  (`Map<A, A>`) is rejected.
 - Effect's TypeLambda has four type parameters, of which a derived class
   uses three, and a Profunctor all four. A type with more keeps the first
   ones as type parameters that its TypeLambda carries, and its instances are
   then functions: `QueryInstances.Covariant<Tbl, Col>()`. See
   [More type parameters than a TypeLambda has](docs/classes.md#more-type-parameters-than-a-typelambda-has).
-- A derivation over several type parameters at once, or over a phase, has
+- A derivation over several type parameters at once, or over a record parameter, has
   functions and no instances.
 - There is no Applicative or Monad to derive; see
   [docs/ideas.md](docs/ideas.md#deriving-applicative-and-monad) for why.

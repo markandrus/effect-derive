@@ -993,7 +993,7 @@ describe('the bimap of a base functor', () => {
     )
   })
 
-  test('takes a function for each extension field of a phase', () => {
+  test('takes a function for each property of a record parameter', () => {
     const out = derive(
       'export interface Phase { Col: unknown; Fn: unknown }\n' +
         '// @derive Functor\n// @derive BaseFunctor\n' +
@@ -1026,7 +1026,7 @@ describe('the bimap of a base functor', () => {
     assert.doesNotMatch(derive(foo('// @derive BaseFunctor'))!, /mapFooFOverA/)
   })
 
-  test('a part of the base functor that has none of the extension fields is left as it is, with no function of its own', () => {
+  test('a part of the base functor that has none of the properties is left as it is, with no function of its own', () => {
     const out = derive(
       'export interface Phase { Col: unknown }\n' +
         'export type Order<P extends Phase> = { by: Expr<P>; desc: boolean }\n' +

@@ -57,6 +57,30 @@ export const origins = new WeakMap<SourceFile, Origin>()
 export const flattened = new WeakMap<SourceFile, InterfaceDeclaration>()
 
 /**
+ * For a scratch source file that holds a type alias with what it leaves out written into it ({@link leavesOut}): the
+ * node of the user's source that a node of it was made from.
+ */
+export const expanded = new WeakMap<SourceFile, (node: Node) => Node>()
+
+/**
+ * The node of `source` that is where `node` is in `copy`, which has the same syntax tree but for some nodes that were
+ * replaced; for one inside of those, the node that was replaced.
+ */
+export function counterpart(node: Node, copy: Node, source: Node): Node {
+  const path: Array<number> = []
+  for (let n = node; n !== copy; n = n.getParentOrThrow()) {
+    path.unshift(n.getParentOrThrow().forEachChildAsArray().indexOf(n))
+  }
+  let cur = source
+  for (const i of path) {
+    const next = (Node.isInterfaceDeclaration(cur) ? cur.getMembers() : cur.forEachChildAsArray())[i]
+    if (next == null) break
+    cur = next
+  }
+  return cur
+}
+
+/**
  * What is known of a member of an object type in a scratch source file, by the file and by where the member starts:
  * the property of the user's that it was made from, when the scratch file is a flattened interface, and whether an
  * `@allow-unlawful` directive above the declaration of that property accepts what is in it.
@@ -85,7 +109,8 @@ function ownerOf(node: Node): Decl | undefined {
 }
 
 function original(node: Node): Node {
-  return origins.get(node.getSourceFile())?.original(node) ?? node
+  const from = origins.get(node.getSourceFile())?.original(node) ?? node
+  return expanded.get(from.getSourceFile())?.(from) ?? from
 }
 
 /** The text of a node as the user wrote it, for a message. */
@@ -117,10 +142,11 @@ export class DeriveError extends Error {
     if (at != null) {
       const origin = Node.isNode(at) ? origins.get(at.getSourceFile()) : undefined
       if (Node.isNode(at) && origin != null) {
-        at = origin.original(at)
+        at = original(at)
         reason = `In ${origin.where(flattened.get(at.getSourceFile()) ?? at)}${fieldPath(at)}: ${reason}`
       }
       // In a flattened interface, the property as it is declared, which may be in an interface that it inherits from.
+      if (Node.isNode(at)) at = original(at)
       if (Node.isNode(at)) at = memberOf(at)?.declared ?? flattened.get(at.getSourceFile()) ?? at
       const sourceFile = Node.isNode(at) ? at.getSourceFile() : at.sourceFile
       file = sourceFile.getFilePath()
@@ -187,6 +213,36 @@ export function mentions(node: Node, param: TypeParameterDeclaration): boolean {
   return (
     isReferenceTo(node, param) || node.getDescendantsOfKind(SyntaxKind.TypeReference).some(n => isReferenceTo(n, param))
   )
+}
+
+/** Whether a type mentions a type parameter, `this`, or a type of the user's, which a base functor may replace. */
+function isOpen(node: Node): boolean {
+  return [node, ...node.getDescendants()].some(n => {
+    if (Node.isThisTypeNode(n)) return true
+    const decl = Node.isTypeReference(n) ? resolveDeclaration(n.getTypeName()) : undefined
+    if (Node.isTypeParameterDeclaration(decl)) return true
+    return (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl)) && !isExternal(decl.getSourceFile())
+  })
+}
+
+/**
+ * Whether a type reference leaves out type arguments that hold something of those it has: `Pair<A>`, for a
+ * `Pair<X, Y = X>` of the user's. It says less than it means, so it is analysed as `Pair<A, A>`.
+ */
+export function leavesOut(node: Node): node is TypeReferenceNode {
+  if (!Node.isTypeReference(node)) return false
+  const args = node.getTypeArguments()
+  if (args.length === 0) return false
+  const decl = resolveDeclaration(node.getTypeName())
+  if (!Node.isTypeAliasDeclaration(decl) && !Node.isInterfaceDeclaration(decl)) return false
+  const typeParams = decl.getTypeParameters()
+  if (args.length >= typeParams.length || isExternal(decl.getSourceFile())) return false
+  const open = args.map(isOpen)
+  for (const typeParam of typeParams.slice(args.length)) {
+    const fallback = typeParam.getDefault()
+    open.push(fallback != null && typeParams.some((other, i) => open[i] && mentions(fallback, other)))
+  }
+  return open.slice(args.length).includes(true)
 }
 
 /** The comments directly above a declaration, last first. A blank line ends the block. */
@@ -443,6 +499,8 @@ interface Context {
   /** The type parameters of every group. */
   over: Array<TypeParameterDeclaration>
   discriminator: string | undefined
+  /** The unions that the discriminator tells the members of apart, and those that it does not. */
+  discriminated: { some: boolean; not: TypeNode | undefined }
   /** A type parameter may share a position with null, undefined, primitives and arrays. */
   allowUnlawful: boolean
 }
@@ -453,9 +511,9 @@ function has(node: Node, ctx: Context): boolean {
 
 /**
  * The properties of the object type that a type parameter is constrained to, when that is an object type of the
- * user's: `P extends Phase`. The parameter is then a phase, and they are its extension fields.
+ * user's: `P extends Phase`. The parameter is then a record parameter, and they are its properties.
  */
-function phaseKeys(param: TypeParameterDeclaration): Array<string> | null {
+function propertyKeys(param: TypeParameterDeclaration): Array<string> | null {
   const constraint = param.getConstraint()
   if (constraint == null || kindsOf(constraint, new Set())?.join() !== 'object') return null
   const node = unparenthesize(constraint)
@@ -491,7 +549,7 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
 }
 
 /**
- * What a derivation is over, as the user wrote it: a type parameter by its name and an extension field by its text,
+ * What a derivation is over, as the user wrote it: a type parameter by its name and a property by its text,
  * or for a base functor the recursive reference that its type parameter stands in for.
  */
 export function overNames(...over: ReadonlyArray<Node>): string {
@@ -506,7 +564,7 @@ export function overNames(...over: ReadonlyArray<Node>): string {
  */
 function directivePlace(node: Node): string {
   const origin = origins.get(node.getSourceFile())
-  const at = origin?.original(node) ?? node
+  const at = original(node)
   const inheriting = flattened.get(at.getSourceFile())
   const owner = ownerOf(memberOf(at)?.declared ?? inheriting ?? at)
   if (origin != null) {
@@ -520,15 +578,15 @@ function directivePlace(node: Node): string {
     : `${owner.getName()}, which declares the property, or above a type that inherits it`
 }
 
-/** The group of the phase that the type at `node` mentions, when it mentions one. */
-function phaseIn(node: Node, ctx: Context): Group | undefined {
+/** The group of the record parameter that the type at `node` mentions, when it mentions one. */
+function recordParamIn(node: Node, ctx: Context): Group | undefined {
   return ctx.groups.find(group => group.keys != null && mentions(node, group.over[0]))
 }
 
-/** A type parameter that is derived over has a constraint, and is no phase. `at` is where the user declares it. */
+/** A type parameter that is derived over has a constraint, and is no record parameter. `at` is where the user declares it. */
 export function constrained(typeName: string, typeParam: TypeParameterDeclaration, at: Node): DeriveError {
   return new DeriveError(
-    `${typeName}: the type parameter ${typeParam.getName()} is constrained (${written(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a phase, and the derivation is over its extension fields, written ${typeParam.getName()}["..."])`,
+    `${typeName}: the type parameter ${typeParam.getName()} is constrained (${written(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a record parameter, and the derivation is over its properties, written ${typeParam.getName()}["..."])`,
     at
   )
 }
@@ -609,7 +667,7 @@ function indistinct(reason: string, node: Node): DeriveError {
   const sourceFile = node.getSourceFile()
   if (origins.has(sourceFile)) return new DeriveError(reason, node)
   // The declaration that the union is written in: for an inherited property, the one it is inherited from.
-  const decl = ownerOf(memberOf(node)?.declared ?? flattened.get(sourceFile) ?? node)
+  const decl = ownerOf(memberOf(node)?.declared ?? flattened.get(sourceFile) ?? original(node))
   return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
 }
 
@@ -688,10 +746,13 @@ export class Analyzer {
   private readonly named = new Map<Decl, Map<string, string>>()
   private readonly allowUnlawful: boolean
   /**
-   * Writes an interface that has an `extends` clause as one object type with the inherited members in it, in a
-   * scratch source file. The emitter supplies it, since the scratch file needs the imports of what it names.
+   * Writes a declaration as a type alias in a scratch source file, with what it leaves out written into it: the
+   * members that an interface inherits, what `this` stands for, and type arguments left to their defaults. The
+   * emitter supplies it, since the scratch file needs the imports of what it names.
    */
-  flatten: ((decl: InterfaceDeclaration) => TypeAliasDeclaration) | undefined
+  flatten: ((decl: Decl) => TypeAliasDeclaration) | undefined
+  /** What {@link body} gives for each declaration it was asked about. */
+  private readonly bodies = new Map<Decl, Decl>()
 
   /** With `allowUnlawful`, every type is treated as one that has an `@allow-unlawful` directive. */
   constructor(allowUnlawful = false) {
@@ -718,13 +779,21 @@ export class Analyzer {
     return name
   }
 
-  /** What a declaration is analysed as: itself, or the flattened form of an interface with an `extends` clause. */
+  /** What a declaration is analysed as: itself, or where it leaves something out, what {@link flatten} makes of it. */
   body(decl: Decl): Decl {
-    if (!Node.isInterfaceDeclaration(decl) || decl.getExtends().length === 0) return decl
-    if (this.flatten == null) {
-      throw new DeriveError(`${decl.getName()}: interfaces with an extends clause are not supported here`, decl)
+    const known = this.bodies.get(decl)
+    if (known != null) return known
+    // A base functor is made from what is complete already.
+    const complete =
+      origins.has(decl.getSourceFile()) ||
+      ((Node.isTypeAliasDeclaration(decl) || decl.getExtends().length === 0) &&
+        !decl.getDescendants().some(node => Node.isThisTypeNode(node) || leavesOut(node)))
+    if (!complete && this.flatten == null) {
+      throw new DeriveError(`${decl.getName()} needs to be written out, which is not supported here`, decl)
     }
-    return this.flatten(decl)
+    const body = complete ? decl : this.flatten!(decl)
+    this.bodies.set(decl, body)
+    return body
   }
 
   /** The derivation of `decl` over the type parameters at `indices`, as one group. */
@@ -762,7 +831,7 @@ export class Analyzer {
         if (typeParam == null) throw new DeriveError(`${typeName} has no type parameter at index ${index}`, decl)
         return typeParam
       })
-      const keys = over.length === 1 ? phaseKeys(over[0]) : null
+      const keys = over.length === 1 ? propertyKeys(over[0]) : null
       for (const [i, typeParam] of over.entries()) {
         if (typeParam.getConstraint() != null && keys == null) {
           throw constrained(typeName, typeParam, decl.getTypeParameters()[indices[i]])
@@ -794,12 +863,17 @@ export class Analyzer {
       groups: made,
       over,
       discriminator: readDirectives(decl, 'discriminator')[0],
+      discriminated: { some: false, not: undefined },
       allowUnlawful: this.allowUnlawful || readDirectives(decl, 'allow-unlawful').length > 0
     }
     try {
       derivation.shape = Node.isInterfaceDeclaration(body)
         ? this.struct(body, body.getMembers(), ctx)
         : this.shape(body.getTypeNodeOrThrow(), ctx)
+      const { some, not } = ctx.discriminated
+      if (!some && not != null) {
+        throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, not)
+      }
     } catch (error) {
       // One that failed is not kept: a caller that goes on after the error would be handed it without a shape.
       byIndices.delete(id)
@@ -810,7 +884,7 @@ export class Analyzer {
 
   /**
    * Which of the things that the derivation is over a type is, when it is one: a type parameter, or an extension
-   * field of the phase, `P['Column']`.
+   * field of the record parameter, `P['Column']`.
    */
   private typeParamAt(node: TypeNode, ctx: Context): number | undefined {
     node = unparenthesize(node)
@@ -825,9 +899,9 @@ export class Analyzer {
       const literal = Node.isLiteralTypeNode(key) ? key.getLiteral() : undefined
       const index = Node.isStringLiteral(literal) ? group.keys.indexOf(literal.getLiteralValue()) : -1
       if (index < 0) {
-        const phase = group.over[0].getName()
+        const recordParam = group.over[0].getName()
         throw new DeriveError(
-          `"${written(node)}" is not one of the extension fields of ${phase}. They are the properties of what ${phase} is constrained to, each written with its name: ${group.keys.map(name => `${phase}[${JSON.stringify(name)}]`).join(', ')}`,
+          `"${written(node)}" is not one of the properties of ${recordParam}. They are those of what ${recordParam} is constrained to, each written with its name: ${group.keys.map(name => `${recordParam}[${JSON.stringify(name)}]`).join(', ')}`,
           node
         )
       }
@@ -893,13 +967,13 @@ export class Analyzer {
       }
     }
 
-    const group = phaseIn(node, ctx)
-    const phase = group?.over[0].getName()
+    const group = recordParamIn(node, ctx)
+    const recordParam = group?.over[0].getName()
     // In a scratch file the type parameter is not the user's, and neither is this advice.
     const hint =
       group?.keys == null || origins.has(node.getSourceFile())
         ? ''
-        : `. ${phase} is a phase: only its extension fields (${phase}[${JSON.stringify(group.keys[0])}]) are understood, and ${phase} itself as a type argument of another of your types`
+        : `. ${recordParam} is a record parameter: only its properties (${recordParam}[${JSON.stringify(group.keys[0])}]) are understood, and ${recordParam} itself as a type argument of another of your types`
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}${hint}`, node)
   }
 
@@ -915,31 +989,42 @@ export class Analyzer {
       decl: null,
       local: null
     }
-    return { kind: 'App', node, args: [{ node: arg, target, shape: this.shape(arg, ctx) }], phases: [], together: null }
+    return {
+      kind: 'App',
+      node,
+      args: [{ node: arg, target, shape: this.shape(arg, ctx) }],
+      recordParams: [],
+      together: null
+    }
   }
 
   /**
    * An App through a type that is referred to by name. Where several of its parameters are given something of the
    * derivation, and the type is one of the user's, `together` is its derivation over all of them, in groups that
-   * follow ours: a parameter that is given a phase whole is a group; so is each one whose argument has only type
+   * follow ours: a parameter that is given a record parameter whole is a group; so is each one whose argument has only type
    * parameters that take a function; and those whose arguments have the type parameters of one record are one group,
    * for a record. An argument that has those of a record and others besides fits none, and there is no `together`.
+   * In a derivation over one type parameter, all the arguments that have it are one group: `Pair<A, A>`.
    */
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
     const args = node.getTypeArguments()
     const indices = args.flatMap((arg, i) => (has(arg, ctx) ? [i] : []))
-    const phases = indices.flatMap(paramIndex => {
+    const recordParams = indices.flatMap(paramIndex => {
       const arg = unparenthesize(args[paramIndex])
       const group = ctx.groups.find(candidate => candidate.keys != null && isReferenceTo(arg, candidate.over[0]))
       return group == null ? [] : [{ group, paramIndex }]
     })
-    // A phase that is handed on whole is in no other type argument.
-    const again = phases.find(({ group, paramIndex }) =>
+    // A record parameter that is handed on whole is in no other type argument.
+    const again = recordParams.find(({ group, paramIndex }) =>
       indices.some(i => i !== paramIndex && mentions(args[i], group.over[0]))
     )
+    const decl = resolveDeclaration(node.getTypeName())
+    const isDecl = decl != null && (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl))
+    const external = decl == null || isExternal(decl.getSourceFile())
+    const own = isDecl && !external
     const alone = ctx.over.length === 1 && ctx.groups[0].keys == null
-    if (indices.length === 0 || again != null || (indices.length > 1 && alone)) {
-      const group = again == null ? phaseIn(node, ctx) : again.group
+    if (indices.length === 0 || again != null || (indices.length > 1 && alone && !own)) {
+      const group = again == null ? recordParamIn(node, ctx) : again.group
       if (group?.keys != null) {
         const name = group.over[0].getName()
         const how =
@@ -947,20 +1032,17 @@ export class Analyzer {
             ? `"${written(node)}" passes it on next to other type arguments that mention it`
             : 'it is used here as a type of its own'
         throw new DeriveError(
-          `${name} is a phase, and ${how}. Write one of its extension fields (${name}[${JSON.stringify(group.keys[0])}]), or pass ${name} on, alone, to another of your types that takes a phase with the same extension fields`,
+          `${name} is a record parameter, and ${how}. Write one of its properties (${name}[${JSON.stringify(group.keys[0])}]), or pass ${name} on, alone, to another of your types that takes a record parameter with the same properties`,
           node
         )
       }
       throw new DeriveError(
-        `${overNames(...ctx.over)} occurs in ${indices.length} type arguments of ${written(node)}; only one is supported`,
+        `${overNames(...ctx.over)} occurs in ${indices.length} type arguments of ${written(node)}; only one is supported, except for a type of your own`,
         node
       )
     }
 
-    const decl = resolveDeclaration(node.getTypeName())
-    const isDecl = decl != null && (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl))
     const typeParams = isDecl ? decl.getTypeParameters() : []
-    const external = decl == null || isExternal(decl.getSourceFile())
     const typeName = isDecl ? decl.getName() : node.getTypeName().getText().split('.').pop()!
 
     // Partial, Pick, NonNullable and the like: where a type parameter ends up depends on what they are applied to.
@@ -973,28 +1055,27 @@ export class Analyzer {
       )
     }
 
-    const own = isDecl && !external
     // The generated file can import a declaration only from the top level of its file.
     const nested = own && !Node.isSourceFile(decl.getParent())
-    if (phases.length > 0 && !own) {
-      const { keys, over } = phases[0].group
-      const phase = over[0].getName()
+    if (recordParams.length > 0 && !own) {
+      const { keys, over } = recordParams[0].group
+      const recordParam = over[0].getName()
       throw new DeriveError(
-        `${phase} is a phase, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a phase with the same extension fields. Write one of its extension fields (${phase}[${JSON.stringify(keys![0])}])`,
+        `${recordParam} is a record parameter, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a record parameter with the same properties. Write one of its properties (${recordParam}[${JSON.stringify(keys![0])}])`,
         node
       )
     }
-    /** What is wrong with a parameter of the type being a phase, or not being one, given what it is handed. */
+    /** What is wrong with a parameter of the type being a record parameter, or not being one, given what it is handed. */
     const check = (d: Derivation): string | undefined => {
       for (const group of d.groups) {
-        const handed = phases.find(phase => phase.paramIndex === group.indices[0])
+        const handed = recordParams.find(recordParam => recordParam.paramIndex === group.indices[0])
         if (handed == null) {
           if (group.keys == null) continue
-          return `${typeName} takes a phase, its type parameter ${group.over[0].getName()}, which "${written(args[group.indices[0]])}" is not: give it a type parameter that is constrained to the same object type`
+          return `${typeName} takes a record parameter, its type parameter ${group.over[0].getName()}, which "${written(args[group.indices[0]])}" is not: give it a type parameter that is constrained to the same object type`
         }
         const ours = handed.group
         if (group.keys?.join() === ours.keys!.join()) continue
-        return `"${written(node)}" passes the phase ${ours.over[0].getName()} on to ${typeName}, whose type parameter ${group.over[0].getName()} is not constrained to an object type with the same properties (${ours.keys!.join(', ')})`
+        return `"${written(node)}" passes the record parameter ${ours.over[0].getName()} on to ${typeName}, whose type parameter ${group.over[0].getName()} is not constrained to an object type with the same properties (${ours.keys!.join(', ')})`
       }
       return undefined
     }
@@ -1013,27 +1094,29 @@ export class Analyzer {
       return d
     }
 
-    const rest = indices.filter(i => !phases.some(phase => phase.paramIndex === i))
-    const groups: Array<Array<number>> = phases.map(phase => [phase.paramIndex])
+    const rest = indices.filter(i => !recordParams.some(recordParam => recordParam.paramIndex === i))
+    const groups: Array<Array<number>> = recordParams.map(recordParam => [recordParam.paramIndex])
     const records = new Map<number, Array<number>>()
     let fits = own
-    for (const i of rest) {
-      const mentioned = ctx.groups.flatMap((group, k) =>
-        group.over.some(param => mentions(args[i], param)) ? [k] : []
-      )
-      if (mentioned.every(k => !ctx.groups[k].record)) groups.push([i])
-      else if (mentioned.length > 1) fits = false
-      else if (records.has(mentioned[0])) records.get(mentioned[0])!.push(i)
-      else {
-        const record = [i]
-        records.set(mentioned[0], record)
-        groups.push(record)
+    if (alone && rest.length > 1) groups.push(rest)
+    else
+      for (const i of rest) {
+        const mentioned = ctx.groups.flatMap((group, k) =>
+          group.over.some(param => mentions(args[i], param)) ? [k] : []
+        )
+        if (mentioned.every(k => !ctx.groups[k].record)) groups.push([i])
+        else if (mentioned.length > 1) fits = false
+        else if (records.has(mentioned[0])) records.get(mentioned[0])!.push(i)
+        else {
+          const record = [i]
+          records.set(mentioned[0], record)
+          groups.push(record)
+        }
       }
-    }
     groups.sort((a, b) => a[0] - b[0])
-    if (phases.length > 0 && !fits) {
+    if (recordParams.length > 0 && !fits) {
       throw new DeriveError(
-        `"${written(node)}" is given a phase whole, next to a type argument that mentions type parameters of the derivation which do not go together; write that type argument out as a type of its own`,
+        `"${written(node)}" is given a record parameter whole, next to a type argument that mentions type parameters of the derivation which do not go together; write that type argument out as a type of its own`,
         node
       )
     }
@@ -1052,8 +1135,8 @@ export class Analyzer {
       kind: 'App',
       node,
       args: rest.map(i => ({ node: args[i], target: target(i), shape: this.shape(args[i], ctx) })),
-      phases,
-      together: fits && (phases.length > 0 || rest.length > 1) ? local(groups) : null
+      recordParams,
+      together: fits && (recordParams.length > 0 || rest.length > 1) ? local(groups) : null
     }
   }
 
@@ -1277,14 +1360,13 @@ export class Analyzer {
       })
     })
 
-    let tag: string | undefined
+    let tag = preferredTags.find(prop => candidates.includes(prop)) ?? candidates[0]
     if (ctx.discriminator != null) {
-      if (!candidates.includes(ctx.discriminator)) {
-        throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, node)
-      }
-      tag = ctx.discriminator
-    } else {
-      tag = preferredTags.find(prop => candidates.includes(prop)) ?? candidates[0]
+      // A type may have several unions. The directive is about those that have the property, and one at least has to.
+      if (candidates.includes(ctx.discriminator)) {
+        tag = ctx.discriminator
+        ctx.discriminated.some = true
+      } else ctx.discriminated.not ??= node
     }
     if (tag == null) {
       const untagged = this.untagged(node, members, ctx)

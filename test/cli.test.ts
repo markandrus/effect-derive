@@ -149,6 +149,24 @@ describe('the command line', () => {
     assert.strictEqual(inDirectory({ 'A.ts': 'export type A = 1\n' }, '--check', 'A.ts').errors, '')
   })
 
+  test('two sources with one output are an error, and nothing is written', () => {
+    const run = inDirectory({ 'a/X.ts': good, 'b/X.ts': good }, '--out', 'gen/{name}.ts', 'a/X.ts', 'b/X.ts')
+    assert.strictEqual(run.status, 1)
+    assert.match(run.errors, /a\/X\.ts and b\/X\.ts would both be written to gen\/X\.ts/)
+    assert.deepStrictEqual(run.list(), ['a', 'a/X.ts', 'b', 'b/X.ts'])
+  })
+
+  test('a file given twice is read once', () => {
+    assert.strictEqual(inDirectory({ 'Good.ts': good }, 'Good.ts', '*.ts').stdout, 'wrote Good.derived.ts\n')
+  })
+
+  test('a file that the tool did not write is not overwritten', () => {
+    const run = inDirectory({ 'Good.ts': good, 'Good.derived.ts': 'export const mine = 1\n' }, 'Good.ts')
+    assert.strictEqual(run.status, 1)
+    assert.match(run.errors, /Good\.derived\.ts exists and was not written by this tool/)
+    assert.strictEqual(fs.readFileSync(path.join(run.dir, 'Good.derived.ts'), 'utf8'), 'export const mine = 1\n')
+  })
+
   describe('an output whose source has no directive any more', () => {
     const derived = (dir: string): string => path.join(dir, 'Good.derived.ts')
     const rerun = (dir: string, ...args: Array<string>) =>

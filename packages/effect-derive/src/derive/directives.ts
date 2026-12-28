@@ -7,6 +7,7 @@ import type { Decl } from './Shape.ts'
  * classes over two type parameters, and those of a recursive type.
  */
 export const singleClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
+export const instanceClasses = singleClasses.filter(cls => cls !== 'TypeLambda')
 export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
 export const pairClasses = ['Bicovariant', 'Profunctor']
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
@@ -73,8 +74,15 @@ export function parseInstanceTag(text: string, at: Place): InstanceTag {
       at
     )
   }
+  const cls = aliases[match[1]] ?? match[1]
+  if (!instanceClasses.includes(cls)) {
+    throw new DeriveError(
+      `Unknown class "${match[1]}" in @instance. An instance can be supplied of ${instanceClasses.join(', ')}`,
+      at
+    )
+  }
   return {
-    cls: aliases[match[1]] ?? match[1],
+    cls,
     typeName: match[2],
     over: match[3],
     module: match[4],
