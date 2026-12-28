@@ -20,8 +20,11 @@ export const make = <F extends TypeLambda>(contramap: DataFirst<F>): Contravaria
 })
 
 /**
- * Build a {@link Contravariant} from a generic data-first `contramap` that is given at fixed type arguments, as
- * generated code does; see `makeAt` in `Covariant`. `"B"` is what `f` takes.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
+ * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
+ * code writes type arguments out" in CONTRIBUTING.md.
+ *
+ * `"B"` is what `f` takes.
  */
 export const makeAt = <F extends TypeLambda>(
   contramap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (b: 'B') => 'A') => Kind<F, 'R', 'O', 'E', 'B'>

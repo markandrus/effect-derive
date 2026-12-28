@@ -1,7 +1,8 @@
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
+import { forEachSort } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
-import { type Carriers, type CovariantFamily, forEachSort, type Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 import type { Monad } from './Monad.ts'
 import type { TraversableFamily } from './TraversableFamily.ts'
 
@@ -14,18 +15,21 @@ export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, 
   readonly project: { readonly [K in keyof T]: (t: T[K]) => Layer<F, R, O, E, keyof T, T, K> }
 }
 
-/** A fold for each sort of the family `T`, to what `A` has for the sort. */
-export type Folds<T, A extends Carriers<keyof T>> = { readonly [K in keyof T]: (t: T[K]) => A[K] }
+/** An algebra for each sort of the family `T`, to what `A` has for the sort. */
+export type Algebras<T, F extends TypeLambda, R, O, E, A extends Carriers<keyof T>> = {
+  readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K]
+}
+
+/** For each of the sorts `S`, what `A` has for it together with what `B` has: the carriers of {@link zip}. */
+export type Zipped<S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>> = {
+  readonly [K in S]: readonly [A[K], B[K]]
+}
 
 /** Fold every sort bottom-up, with an algebra for each: the result type of a sort is what `A` has for it. */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
-  <A extends Carriers<keyof T>>(
-    algs: {
-      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K]
-    }
-  ): Folds<T, A> => {
-    const go: Folds<T, A> = forEachSort(
+  <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> => {
+    const go: Functions<keyof T, T, A> = forEachSort(
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): A[K] =>
@@ -41,19 +45,91 @@ export const para =
     algs: {
       readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, { readonly [J in keyof T]: [T[J], A[J]] }, K>) => A[K]
     }
-  ): Folds<T, A> => {
-    const both: Folds<T, { readonly [J in keyof T]: [T[J], A[J]] }> = forEachSort(
+  ): Functions<keyof T, T, A> => {
+    const both: Functions<keyof T, T, { readonly [J in keyof T]: [T[J], A[J]] }> = forEachSort(
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): [T[K], A[K]] => [t, go[sort](t)]
     )
-    const go: Folds<T, A> = forEachSort(
+    const go: Functions<keyof T, T, A> = forEachSort(
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): A[K] =>
           algs[sort](T.F.map[sort](T.project[sort](t), both))
     )
     return go
+  }
+
+/**
+ * Two algebras for each sort as one, whose result is the pair of theirs: `cata(T)(zip(T)<A, B>(a, b))` gives what
+ * `cata(T)(a)` and `cata(T)(b)` do, in one walk. The two records of carriers are not inferred. The result is a record
+ * of algebras like any other: it can be given to a generated `cata`, to {@link zygo} or to another `zip`.
+ */
+export const zip =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>, B extends Carriers<keyof T>>(
+    a: Algebras<T, F, R, O, E, A>,
+    b: Algebras<T, F, R, O, E, B>
+  ): Algebras<T, F, R, O, E, Zipped<keyof T, A, B>> => {
+    type Both = Zipped<keyof T, A, B>
+    const first: Functions<keyof T, Both, A> = forEachSort(
+      T.project,
+      <K extends keyof T>() =>
+        (pair: Both[K]): A[K] =>
+          pair[0]
+    )
+    const second: Functions<keyof T, Both, B> = forEachSort(
+      T.project,
+      <K extends keyof T>() =>
+        (pair: Both[K]): B[K] =>
+          pair[1]
+    )
+    return forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(
+      T.project,
+      <K extends keyof T>(sort: K) =>
+        (layer: Layer<F, R, O, E, keyof T, Both, K>): Both[K] => [
+          a[sort](T.F.map[sort]<R, O, E, Both, A>(layer, first)),
+          b[sort](T.F.map[sort]<R, O, E, Both, B>(layer, second))
+        ]
+    )
+  }
+
+/**
+ * Like {@link cata}, but each step also sees the results of a second fold, that of `helper`, which does not see those
+ * of `main`: a child of the sort `K` is `[H[K], A[K]]`. Both run in one walk, and only the results of `main` are
+ * returned. The two records of carriers are not inferred.
+ */
+export const zygo =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
+    helper: Algebras<T, F, R, O, E, H>,
+    main: {
+      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, Zipped<keyof T, H, A>, K>) => A[K]
+    }
+  ): Functions<keyof T, T, A> => {
+    type Both = Zipped<keyof T, H, A>
+    const first: Functions<keyof T, Both, H> = forEachSort(
+      T.project,
+      <K extends keyof T>() =>
+        (pair: Both[K]): H[K] =>
+          pair[0]
+    )
+    const go = cata(T)<Both>(
+      forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(
+        T.project,
+        <K extends keyof T>(sort: K) =>
+          (layer: Layer<F, R, O, E, keyof T, Both, K>): Both[K] => [
+            helper[sort](T.F.map[sort]<R, O, E, Both, H>(layer, first)),
+            main[sort](layer)
+          ]
+      )
+    )
+    return forEachSort(
+      T.project,
+      <K extends keyof T>(sort: K) =>
+        (t: T[K]): A[K] =>
+          go[sort](t)[1]
+    )
   }
 
 /**
@@ -66,8 +142,8 @@ export const histo =
     algs: {
       readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, CofreeFamily<F, R, O, E, keyof T, A>, K>) => A[K]
     }
-  ): Folds<T, A> => {
-    const go: Folds<T, CofreeFamily<F, R, O, E, keyof T, A>> = forEachSort(
+  ): Functions<keyof T, T, A> => {
+    const go: Functions<keyof T, T, CofreeFamily<F, R, O, E, keyof T, A>> = forEachSort(
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): CofreeFamily<F, R, O, E, keyof T, A>[K] => {
@@ -99,7 +175,7 @@ export const hoist =
         layer: Layer<F, R, O, E, keyof S, A, K>
       ) => Layer<G, R2, O2, E2, keyof T, A, K>
     }
-  ): Folds<S, T> =>
+  ): Functions<keyof S, S, T> =>
     cata(S)<T>(
       forEachSort(
         S.project,

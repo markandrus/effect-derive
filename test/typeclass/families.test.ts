@@ -7,7 +7,7 @@ import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Ident
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import * as Corecursive from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { ana, anaM, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
-import { forEachSort, make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
+import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import * as Recursive from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata,
@@ -17,10 +17,14 @@ import {
   hylo,
   hyloM,
   para,
-  type RecursiveFamily
+  type RecursiveFamily,
+  type Zipped,
+  zip,
+  zygo
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
+import { forEachSort } from '../../packages/effect-derive-runtime/src/internal/family.ts'
 import { checkFamilyLaws } from '../laws.ts'
 import {
   type Forest,
@@ -163,6 +167,58 @@ describe('para of a family', () => {
         })
         assert.strictEqual(viaPara.Tree(t), sizes.Tree(t))
         assert.deepStrictEqual(viaPara.Forest(t.children), sizes.Forest(t.children))
+      })
+    ))
+})
+
+describe('zip and zygo of a family', () => {
+  type Sorts = keyof Sizes
+  /** The largest label of a tree, and of each tree of a forest. */
+  type Largest = { Tree: number; Forest: ReadonlyArray<number> }
+  const largest = {
+    Tree: (layer: TreeF<Largest>): number => Math.max(layer.label, ...layer.children),
+    Forest: (layer: ForestF<Largest>): ReadonlyArray<number> =>
+      layer.type === 'Nil' ? [] : [layer.head, ...layer.tail]
+  }
+  const size = { Tree: sizeOfTree, Forest: sizesOfForest }
+
+  test('zip gives the pair of what the two folds give, at every sort', () =>
+    fc.assert(
+      fc.property(trees, t => {
+        const both = cata(RoseRecursive)<Zipped<Sorts, Sizes, Largest>>(
+          zip(RoseRecursive)<Sizes, Largest>(size, largest)
+        )
+        const alone = cata(RoseRecursive)<Largest>(largest)
+        assert.deepStrictEqual(both.Tree(t), [sizes.Tree(t), alone.Tree(t)])
+        assert.deepStrictEqual(both.Forest(t.children), [sizes.Forest(t.children), alone.Forest(t.children)])
+      })
+    ))
+
+  test('in zygo a step sees what the helper gives for each child, at the sort of the child', () => {
+    // The labels of the trees that have more than one tree in them.
+    type Labels = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
+    const branches = zygo(RoseRecursive)<Sizes, Labels>(size, {
+      Tree: layer => {
+        const [below, labels] = layer.children
+        return below.length > 0 ? [layer.label, ...labels] : labels
+      },
+      Forest: layer => (layer.type === 'Nil' ? [] : [...layer.head[1], ...layer.tail[1]])
+    })
+    assert.deepStrictEqual(branches.Tree(sample), [1, 2, 5])
+    assert.deepStrictEqual(branches.Forest(sample.children), [2, 5])
+  })
+
+  test('zygo with a main algebra that ignores the helper is cata', () =>
+    fc.assert(
+      fc.property(trees, t => {
+        type Both = Zipped<Sorts, Largest, Sizes>
+        const results = { Tree: ([, n]: Both['Tree']) => n, Forest: ([, ns]: Both['Forest']) => ns }
+        const viaZygo = zygo(RoseRecursive)<Largest, Sizes>(largest, {
+          Tree: layer => sizeOfTree(map.Tree<never, never, never, Both, Sizes>(layer, results)),
+          Forest: layer => sizesOfForest(map.Forest<never, never, never, Both, Sizes>(layer, results))
+        })
+        assert.strictEqual(viaZygo.Tree(t), sizes.Tree(t))
+        assert.deepStrictEqual(viaZygo.Forest(t.children), sizes.Forest(t.children))
       })
     ))
 })

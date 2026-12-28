@@ -20,7 +20,7 @@ export type CofreeFamily<F extends TypeLambda, R, O, E, S extends PropertyKey, A
  * The pair that {@link CofreeFamily} has for the sort `K`. It is an alias of its own so that the compiler does not
  * work out the layer in it until something looks at it: a layer may need the pair of its own sort.
  */
-export type CofreeOf<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>, K extends S> = [
+type CofreeOf<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>, K extends S> = [
   A[K],
   Layer<F, R, O, E, S, CofreeFamily<F, R, O, E, S, A>, K>
 ]

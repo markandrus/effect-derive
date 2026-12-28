@@ -48,8 +48,11 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
 }
 
 /**
- * Build a {@link Foldable} from a generic data-first `reduce` and `reduceRightLazy` that are given at fixed type
- * arguments, as generated code does; see `makeAt` in `Covariant`. `"B"` is the accumulator.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
+ * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
+ * code writes type arguments out" in CONTRIBUTING.md.
+ *
+ * `"B"` is the accumulator.
  */
 export const makeAt = <F extends TypeLambda>(
   reduce: (self: Kind<F, 'R', 'O', 'E', 'A'>, b: 'B', f: (b: 'B', a: 'A') => 'B') => 'B',

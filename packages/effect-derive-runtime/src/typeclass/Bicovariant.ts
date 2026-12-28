@@ -22,8 +22,11 @@ type DataFirst<F extends TypeLambda> = <R, O, E1, A, E2, B>(
 export const make = <F extends TypeLambda>(bimap: DataFirst<F>): Bicovariant<F> => ({ bimap: dual(3, bimap) })
 
 /**
- * Build a {@link Bicovariant} from a generic data-first `bimap` that is given at fixed type arguments, as generated
- * code does; see `makeAt` in `Covariant`. `"E2"` is what `f` returns.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
+ * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
+ * code writes type arguments out" in CONTRIBUTING.md.
+ *
+ * `"E2"` is what `f` returns.
  */
 export const makeAt = <F extends TypeLambda>(
   bimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (e: 'E') => 'E2', g: (a: 'A') => 'B') => Kind<F, 'R', 'O', 'E2', 'B'>

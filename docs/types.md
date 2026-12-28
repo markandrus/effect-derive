@@ -618,7 +618,15 @@ comparing types", in two cases:
   24 errors in the generated file (17 of them TS2321, and the rest what
   follows from those), and none on 7.1.2. The base functors, their `map`,
   `reduce` and `traverse`, and the instances of the family were not
-  affected.
+  affected. In your own code, give the runtime's `cata`, `zip` and `zygo`
+  algebras that are declared as `Algebras<...>` of
+  `typeclass/RecursiveFamily`, or written in the call: that compiled on all
+  three. Algebras annotated with the generated layer types (`FamK0F<...>`)
+  did not go into `zip` or `zygo` on 5.9.3 and 6.0.3, and the result of
+  `zip` went into the runtime's `cata` but not into the generated `cataX`.
+  With such algebras, write the pair in the algebra of each sort:
+  `[a.K0(mapFamK0F<P, Both, A>(layer, first)), b.K0(mapFamK0F<P, Both, B>(layer, second))]`,
+  with the type arguments.
 - **A long chain, where a call infers from a generated function.** With
   union types of two type parameters that refer to one another, handing a
   generated function to a generic parameter, as in

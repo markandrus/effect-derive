@@ -1,7 +1,16 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
-import { cata, cataM, hoist, para } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import {
+  type Algebras,
+  cata,
+  cataM,
+  hoist,
+  para,
+  type Zipped,
+  zip,
+  zygo
+} from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import type { Even, Odd } from '../../example/EvenOdd.ts'
@@ -52,6 +61,7 @@ const {
   mapSqlExprF,
   mapSqlSelectF,
   mapSqlTableF,
+  mapSyntaxExprF,
   mapSyntaxStmtF,
   reduceRightLazySyntaxExprF,
   reduceSyntaxExprF,
@@ -261,6 +271,101 @@ describe('Syntax, a family of expressions and statements', () => {
     assert.deepStrictEqual(evaluate.Expr(add(lit(1), add(lit(2), lit(3)))), Option.some(6))
     assert.deepStrictEqual(evaluate.Expr(block), Option.none())
   })
+
+  // The variables that an expression reads or a statement prints, next to the sizes above.
+  type Names = { Expr: ReadonlyArray<string>; Stmt: { names: ReadonlyArray<string> } }
+  const names = {
+    Expr: (layer: SyntaxExprF<Names>): ReadonlyArray<string> =>
+      layer.type === 'Var'
+        ? [layer.name]
+        : reduceSyntaxExprF<Names, ReadonlyArray<string>>(layer, [], {
+            Expr: (all, ns) => [...all, ...ns],
+            Stmt: (all, stmt) => [...all, ...stmt.names]
+          }),
+    Stmt: (layer: SyntaxStmtF<Names>): { names: ReadonlyArray<string> } => ({
+      names: reduceSyntaxStmtF<Names, ReadonlyArray<string>>(layer, [], {
+        Expr: (all, ns) => [...all, ...ns],
+        Stmt: (all, stmt) => [...all, ...stmt.names]
+      })
+    })
+  }
+
+  test('zip: cataSyntax takes the two algebras as one, and infers what it folds to', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 6 }), depth => {
+        const sample = anaSyntax<Depths>(grow)
+        const both = cataSyntax(zip(SyntaxInstances.Recursive)<Sizes, Names>(sizes, names))
+        const expr: readonly [number, ReadonlyArray<string>] = both.Expr(sample.Expr(depth))
+        const stmt: readonly [ReadonlyArray<number>, { names: ReadonlyArray<string> }] = both.Stmt(sample.Stmt(depth))
+        const [size, read] = [cataSyntax<Sizes>(sizes), cataSyntax<Names>(names)]
+        assert.deepStrictEqual(expr, [size.Expr(sample.Expr(depth)), read.Expr(sample.Expr(depth))])
+        assert.deepStrictEqual(stmt, [size.Stmt(sample.Stmt(depth)), read.Stmt(sample.Stmt(depth))])
+        assert.deepStrictEqual(both.Expr(block), [size.Expr(block), ['y', 'x', 'x', 'x']])
+      })
+    ))
+
+  test('zygo: how many blocks read a name, the example of docs/recursion-schemes.md', () => {
+    type Read = { Expr: ReadonlyArray<string>; Stmt: ReadonlyArray<string> }
+    type Count = { Expr: number; Stmt: number }
+    const read: Algebras<Syntax, SyntaxFTypeLambda, never, never, never, Read> = {
+      Expr: layer =>
+        layer.type === 'Var'
+          ? [layer.name]
+          : reduceSyntaxExprF<Read, ReadonlyArray<string>>(layer, [], {
+              Expr: (all, ns) => [...all, ...ns],
+              Stmt: (all, ns) => [...all, ...ns]
+            }),
+      Stmt: layer =>
+        reduceSyntaxStmtF<Read, ReadonlyArray<string>>(layer, [], {
+          Expr: (all, ns) => [...all, ...ns],
+          Stmt: (all, ns) => [...all, ...ns]
+        })
+    }
+    const blocks = zygo(SyntaxInstances.Recursive)<Read, Count>(read, {
+      Expr: layer => {
+        if (layer.type === 'Add') return layer.left[1] + layer.right[1]
+        if (layer.type !== 'Block') return 0
+        const reads = [...layer.body, layer.result].some(([names]) => names.length > 0)
+        return (reads ? 1 : 0) + layer.body.reduce((sum, [, n]) => sum + n, layer.result[1])
+      },
+      Stmt: layer => {
+        if (layer.type === 'While') return layer.body.reduce((sum, [, n]) => sum + n, layer.cond[1])
+        return layer.type === 'Let' ? layer.value[1] : layer.expr[1]
+      }
+    })
+    const silent: Expr = { type: 'Block', body: [], result: lit(1) }
+    assert.strictEqual(blocks.Expr(block), 1)
+    assert.strictEqual(blocks.Expr(add(silent, { type: 'Block', body: [loop], result: block })), 2)
+  })
+
+  test('zygo is cata on pairs of the helper and the main result', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 6 }), depth => {
+        type Both = Zipped<keyof Syntax, Names, Sizes>
+        const first = { Expr: ([n]: Both['Expr']) => n, Stmt: ([n]: Both['Stmt']) => n }
+        // The size, where an expression counts only if something in it is read.
+        const main = {
+          Expr: (layer: SyntaxExprF<Both>): number =>
+            reduceSyntaxExprF<Both, number>(layer, 0, {
+              Expr: (sum, [read, n]) => sum + (read.length > 0 ? n + 1 : 0),
+              Stmt: (sum, [, ns]) => sum + ns.length
+            }),
+          Stmt: (layer: SyntaxStmtF<Both>): ReadonlyArray<number> =>
+            reduceSyntaxStmtF<Both, ReadonlyArray<number>>(layer, [0], {
+              Expr: (all, [read, n]) => (read.length > 0 ? [...all, n] : all),
+              Stmt: (all, [, ns]) => [...all, ...ns]
+            })
+        }
+        const viaZygo = zygo(SyntaxInstances.Recursive)<Names, Sizes>(names, main)
+        const viaCata = cataSyntax<Both>({
+          Expr: layer => [names.Expr(mapSyntaxExprF<Both, Names>(layer, first)), main.Expr(layer)],
+          Stmt: layer => [names.Stmt(mapSyntaxStmtF<Both, Names>(layer, first)), main.Stmt(layer)]
+        })
+        const sample = anaSyntax<Depths>(grow)
+        for (const expr of [block, sample.Expr(depth)]) assert.strictEqual(viaZygo.Expr(expr), viaCata.Expr(expr)[1])
+        for (const stmt of [loop, sample.Stmt(depth)]) assert.deepStrictEqual(viaZygo.Stmt(stmt), viaCata.Stmt(stmt)[1])
+      })
+    ))
 })
 
 describe('Parity: Even and Odd as a family', () => {
@@ -359,6 +464,59 @@ describe('Parity: Even and Odd as a family', () => {
             Even: layer => (layer.type === 'Zero' ? 0 : layer.head + layer.tail),
             Odd: layer => layer.head * layer.tail
           }
+        )
+      })
+    ))
+
+  test('zip and zygo of a family with a type parameter', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 10 }), fc.func(fc.integer({ min: -9, max: 9 })), (n, headAt) => {
+        type Length = { Even: number; Odd: { length: number } }
+        type Text = { Even: string; Odd: string }
+        type Of<A extends { Even: unknown; Odd: unknown }> = Algebras<
+          Parity<number>,
+          ParityFTypeLambda,
+          never,
+          never,
+          number,
+          A
+        >
+        const length: Of<Length> = {
+          Even: layer => (layer.type === 'Zero' ? 0 : 1 + layer.tail.length),
+          Odd: layer => ({ length: 1 + layer.tail })
+        }
+        const text: Of<Text> = {
+          Even: layer => (layer.type === 'Zero' ? '' : `${layer.head};${layer.tail}`),
+          Odd: layer => `${layer.head};${layer.tail}`
+        }
+        const sample = anaParity<number, { Even: number; Odd: number }>({
+          Even: k => (k <= 0 ? { type: 'Zero' } : { type: 'SuccEven', head: headAt(k), tail: k }),
+          Odd: k => ({ type: 'SuccOdd', head: -headAt(k), tail: k - 1 })
+        })
+        const T = ParityInstances.Recursive<number>()
+        const both = cataParity(zip(T)<Length, Text>(length, text))
+        const lengths = cataParity<number, Length>(length)
+        const texts = cataParity<number, Text>(text)
+        const evenPair: readonly [number, string] = both.Even(sample.Even(n))
+        const oddPair: readonly [{ length: number }, string] = both.Odd(sample.Odd(n))
+        assert.deepStrictEqual(evenPair, [lengths.Even(sample.Even(n)), texts.Even(sample.Even(n))])
+        assert.deepStrictEqual(oddPair, [lengths.Odd(sample.Odd(n)), texts.Odd(sample.Odd(n))])
+
+        const ignoring = zygo(T)<Length, Text>(length, {
+          Even: layer => (layer.type === 'Zero' ? '' : `${layer.head};${layer.tail[1]}`),
+          Odd: layer => `${layer.head};${layer.tail[1]}`
+        })
+        assert.strictEqual(ignoring.Even(sample.Even(n)), texts.Even(sample.Even(n)))
+        assert.strictEqual(ignoring.Odd(sample.Odd(n)), texts.Odd(sample.Odd(n)))
+
+        // Each element with the number of elements after it.
+        const numbered = zygo(T)<Length, Text>(length, {
+          Even: layer => (layer.type === 'Zero' ? '' : `${layer.tail[0].length} ${layer.tail[1]}`),
+          Odd: layer => `${layer.tail[0]} ${layer.tail[1]}`
+        })
+        assert.strictEqual(
+          numbered.Even(sample.Even(n)),
+          Array.from({ length: 2 * n }, (_, i) => `${2 * n - 1 - i} `).join('')
         )
       })
     ))
@@ -577,6 +735,44 @@ describe('Sql: a family that is indexed by a record parameter', () => {
       SqlInstances.Corecursive<Parsed>()
     )({ Expr: layer => layer, Table: layer => layer, Select: layer => layer })
     assert.deepStrictEqual(same.Select(query), query)
+  })
+
+  test('zip and zygo: with a record parameter, whose names the main algebra resolves in the same walk', () => {
+    type Depth = { Expr: number; Table: number; Select: number }
+    const depth: Algebras<Sql<Parsed>, SqlFTypeLambda, never, never, Parsed, Depth> = {
+      Expr: layer =>
+        layer.typ === 'Ident' ? 1 : layer.typ === 'Call' ? 1 + Math.max(0, ...layer.args) : 1 + layer.query,
+      Table: layer => (layer.typ === 'TIdent' ? 1 : 1 + layer.query),
+      Select: layer =>
+        1 + Math.max(...layer.exprs, layer.from ?? 0, layer.where ?? 0, ...layer.orderBy.map(by => by.expr))
+    }
+    type Both = Zipped<keyof Depth, Depth, Databases>
+    const second = {
+      Expr: ([, names]: Both['Expr']) => names,
+      Table: ([, names]: Both['Table']) => names,
+      Select: ([, names]: Both['Select']) => names
+    }
+    const T = SqlInstances.Recursive<Parsed>()
+    const main = zygo(T)<Depth, Databases>(depth, {
+      Expr: layer => databases.Expr(bimapSqlExprF<Parsed, Both, Resolved, Databases>(layer, resolve, second)),
+      Table: layer => databases.Table(bimapSqlTableF<Parsed, Both, Resolved, Databases>(layer, resolve, second)),
+      Select: layer => databases.Select(bimapSqlSelectF<Parsed, Both, Resolved, Databases>(layer, resolve, second))
+    })
+    assert.deepStrictEqual(
+      main.Select(query),
+      cataSql<Resolved, Databases>(databases).Select(mapSelect(query, resolve))
+    )
+
+    const inParsed: Algebras<Sql<Parsed>, SqlFTypeLambda, never, never, Parsed, Databases> = {
+      Expr: layer => (layer.typ === 'Ident' ? [] : layer.typ === 'Call' ? layer.args.flat() : layer.query),
+      Table: layer => (layer.typ === 'TIdent' ? [layer.name[0]] : layer.query),
+      Select: layer => [...layer.exprs.flat(), ...(layer.from ?? []), ...(layer.where ?? [])]
+    }
+    const [deep, read]: readonly [number, ReadonlyArray<string>] = cataSql(
+      zip(T)<Depth, Databases>(depth, inParsed)
+    ).Select(query)
+    assert.strictEqual(deep, cataSql<Parsed, Depth>(depth).Select(query))
+    assert.deepStrictEqual(read, ['db', 'db'])
   })
 
   test('laws, at every sort', () => {

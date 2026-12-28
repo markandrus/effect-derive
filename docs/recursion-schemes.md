@@ -116,11 +116,15 @@ them.
 | `cata`   | `typeclass/Recursive`   | Folds bottom-up.                                                     |
 | `para`   | `typeclass/Recursive`   | A fold whose steps also see the original substructure.               |
 | `histo`  | `typeclass/Recursive`   | A fold whose steps also see every earlier result, as a Cofree.       |
+| `zygo`   | `typeclass/Recursive`   | A fold whose steps also see the results of a helper fold.            |
 | `hylo`   | `typeclass/Recursive`   | An unfold followed by a fold, without the structure in between.      |
 | `hoist`  | `typeclass/Recursive`   | Rebuilds a structure as one of another type, a layer at a time.      |
 | `ana`    | `typeclass/Corecursive` | Unfolds from a seed.                                                 |
 | `apo`    | `typeclass/Corecursive` | An unfold that may stop early with a finished substructure.          |
 | `futu`   | `typeclass/Corecursive` | An unfold whose steps may produce several layers at once, as a Free. |
+
+`zip`, in `typeclass/Recursive`, is not a scheme: it makes one algebra of
+two. See [Two folds in one walk](#two-folds-in-one-walk).
 
 Three of them have a form with effects in a monad, named with an `M` and in
 the same module: `cataM`, `hyloM` and `anaM`. See
@@ -144,6 +148,87 @@ const factorial = hylo(ListFInstances.Covariant)(
 
 `data/Cofree` and `data/Free` are the types that `histo` and `futu` hand to
 their steps.
+
+Two folds in one walk
+---------------------
+
+`zip` makes one algebra of two that do not know of each other. Its result is
+the pair of theirs:
+
+```ts
+import { zip, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+
+const total = (layer: ListF<number, number>): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
+const count = (layer: ListF<number, number>): number => (layer.type === 'Nil' ? 0 : 1 + layer.tail)
+
+const both = zip(ListInstances.Recursive<number>())(total, count)
+const [sum, length] = cataList(list, both)
+```
+
+What it returns is an ordinary algebra: for `cataList`, for `cata`, or for
+another `zip`. Three are `zip(T)(zip(T)(a, b), c)`, whose result is
+`[[A, B], C]`.
+
+`zygo` is for two folds of which one needs the other. It takes a helper
+algebra and a main one, which sees each child as the pair of the helper's
+result and its own, and returns the main result alone:
+
+```ts
+const isEven = (layer: ListF<number, boolean>): boolean => layer.type === 'Nil' || !layer.tail
+
+// The elements with an even number of elements after them.
+const everyOther = zygo(ListInstances.Recursive<number>())(
+  isEven,
+  (layer: ListF<number, readonly [boolean, ReadonlyArray<number>]>): ReadonlyArray<number> => {
+    if (layer.type === 'Nil') return []
+    const [even, rest] = layer.tail
+    return even ? [layer.head, ...rest] : rest
+  }
+)
+```
+
+The helper is an algebra of its own, to test and to use alone, and its type
+keeps it from depending on the main one. One `cata` with a record as its
+carrier does the same work: use that when the two are written together.
+
+A [family](#families-of-types) has both in `typeclass/RecursiveFamily`, with
+an algebra for each sort. The two records of carriers have to be written:
+
+```ts
+import { type Algebras, zip, zygo } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+
+type Count = { Expr: number; Stmt: number }
+type Names = { Expr: ReadonlyArray<string>; Stmt: ReadonlyArray<string> }
+
+const both = cataSyntax(zip(SyntaxInstances.Recursive)<Count, Names>(size, names))
+const [n, read] = both.Expr(expr)
+
+// How many blocks read a name. layer.result is [ReadonlyArray<string>, number]: what each fold gives for the child.
+const blocks = zygo(SyntaxInstances.Recursive)<Names, Count>(names, {
+  Expr: layer => {
+    if (layer.type === 'Add') return layer.left[1] + layer.right[1]
+    if (layer.type !== 'Block') return 0
+    const reads = [...layer.body, layer.result].some(([names]) => names.length > 0)
+    return (reads ? 1 : 0) + layer.body.reduce((sum, [, n]) => sum + n, layer.result[1])
+  },
+  Stmt: layer => {
+    if (layer.type === 'While') return layer.body.reduce((sum, [, n]) => sum + n, layer.cond[1])
+    return layer.type === 'Let' ? layer.value[1] : layer.expr[1]
+  }
+})
+```
+
+`Algebras` is the type of such a record, and `Zipped<Sorts, A, B>` that of
+the paired carriers. The functor's type arguments follow the family in
+`Algebras`, in the order of its Recursive instance:
+`Algebras<Syntax, SyntaxFTypeLambda, never, never, never, Count>`.
+
+Each node costs a pair. A layer is also copied, once by `zygo` for the
+helper and twice by `zip`, besides the copy that every fold makes.
+
+When a carrier is a function, as in `evaluate` [above](#folds-and-unfolds),
+the fold only builds the functions, and calling the one at the root goes as
+deep as the tree does. No scheme changes that, with effects or without.
 
 Changing the type parameter in the same pass
 --------------------------------------------
@@ -274,7 +359,7 @@ const find = <A>(list: List<A>, accept: (a: A) => Promise<boolean>): Task<A | un
 
 Only these three schemes have a form with effects. Those of `para`, `apo`,
 `histo` and `futu` are left out, because libraries disagree on them or do
-not have them.
+not have them. There is none of `zygo` either.
 
 Mutually recursive types
 ------------------------
@@ -413,7 +498,7 @@ to start from.
 ### The schemes of a family
 
 The runtime has every scheme for a family, in `typeclass/RecursiveFamily`
-(`cata`, `para`, `histo`, `hylo`, `hoist`, and `cataM`, `hyloM`) and
+(`cata`, `para`, `histo`, `zygo`, `hylo`, `hoist`, and `cataM`, `hyloM`) and
 `typeclass/CorecursiveFamily` (`ana`, `apo`, `futu`, and `anaM`). They take
 the instances that the directive generates, and the record of carriers or
 of seeds:
@@ -430,7 +515,8 @@ const count = para(SyntaxInstances.Recursive)<{ Expr: number; Stmt: number }>({
 ```
 
 A step of `para` sees a child of each sort paired with the child itself; one
-of `histo` sees the result of a child with the layer it was made from, as
+of `zygo` sees [the results of two folds](#two-folds-in-one-walk); one of
+`histo` sees the result of a child with the layer it was made from, as
 `CofreeFamily` in `data/Cofree`; one of `apo` gives `{ seed }` or `{ done }`
 with a finished structure of the child's sort; one of `futu` gives a
 `FreeFamily` (`data/Free`). The schemes with effects take

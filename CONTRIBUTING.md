@@ -415,7 +415,8 @@ the functor of the family applied to a record of carriers, at one sort, which
 is that sort's base functor at those carriers. The
 schemes in `RecursiveFamily.ts` and `CorecursiveFamily.ts` are those of
 `Recursive.ts` and `Corecursive.ts` with a function for each sort, built by
-`forEachSort`, which holds the only casts: the keys of a record as its
+`forEachSort` in `internal/family.ts` (a file the package does not export),
+which holds the only casts: the keys of a record as its
 sorts (`Reflect.ownKeys`, so that a sort named by a symbol is one), and the
 record that the loop has filled. The type of a pair in
 `CofreeFamily` is an alias of its own (`CofreeOf`) so that the compiler

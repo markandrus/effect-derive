@@ -24,8 +24,9 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(
 export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => ({ imap: dual(3, imap) })
 
 /**
- * Build an {@link Invariant} from a generic data-first `imap` that is given at fixed type arguments, as generated
- * code does; see `makeAt` in `Covariant`.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
+ * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
+ * code writes type arguments out" in CONTRIBUTING.md.
  */
 export const makeAt = <F extends TypeLambda>(
   imap: (self: Kind<F, 'R', 'O', 'E', 'A'>, to: (a: 'A') => 'B', from: (b: 'B') => 'A') => Kind<F, 'R', 'O', 'E', 'B'>

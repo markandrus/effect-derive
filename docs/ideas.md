@@ -112,7 +112,8 @@ Cofree are in the history up to commit 090e5b3
 either, went after them and are in commit a83ad5d. The
 design that fixes the problem is Gather and Scatter in Scala's droste
 (`gcata` with `Gather.histo`), which would be the way to bring combinable
-schemes and `zygo` back.
+schemes back. `zygo` alone does not need it: it is written directly, like
+`histo`, in `typeclass/Recursive` and `typeclass/RecursiveFamily`.
 
 ## Iterators
 

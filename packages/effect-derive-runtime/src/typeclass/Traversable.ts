@@ -29,9 +29,12 @@ export const make = <T extends TypeLambda>(traverse: DataFirst<T>): Traversable<
 })
 
 /**
- * Build a {@link Traversable} from a generic data-first `traverse` that is given at fixed type arguments, as
- * generated code does; see `makeAt` in `Covariant`. The applicative stays generic, and what it is applied to is
- * `"FR"`, `"FO"` and `"FE"`: `makeAt<ListTypeLambda>(F => traverseList(F)<"A", "B", "FR", "FO", "FE">)`.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type
+ * (`makeAt<ListTypeLambda>(F => traverseList(F)<"A", "B", "FR", "FO", "FE">)`), so the compiler compares two types and
+ * infers nothing. Use `make` for an instance written by hand. Why: "Why generated code writes type arguments out" in
+ * CONTRIBUTING.md.
+ *
+ * The applicative stays generic, and what it is applied to is `"FR"`, `"FO"` and `"FE"`.
  */
 export const makeAt = <T extends TypeLambda>(
   traverse: <F extends TypeLambda>(

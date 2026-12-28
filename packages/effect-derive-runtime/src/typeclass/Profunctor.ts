@@ -23,8 +23,11 @@ type DataFirst<F extends TypeLambda> = <A, O, E, B, C, D>(
 export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> => ({ dimap: dual(3, dimap) })
 
 /**
- * Build a {@link Profunctor} from a generic data-first `dimap` that is given at fixed type arguments, as generated
- * code does; see `makeAt` in `Covariant`. `"R2"` is what `f` takes.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
+ * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
+ * code writes type arguments out" in CONTRIBUTING.md.
+ *
+ * `"R2"` is what `f` takes.
  */
 export const makeAt = <F extends TypeLambda>(
   dimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (r: 'R2') => 'R', g: (a: 'A') => 'B') => Kind<F, 'R2', 'O', 'E', 'B'>

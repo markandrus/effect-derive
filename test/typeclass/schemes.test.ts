@@ -4,7 +4,7 @@ import type * as Free from '@markandrus/effect-derive-runtime/data/Free'
 import { ReadonlyArrayFoldable } from '@markandrus/effect-derive-runtime/instances/Array'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { combineMap } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata, hoist, hylo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata, hoist, hylo, zip, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as fc from 'fast-check'
 import { checkRecursionLaws } from '../laws.ts'
 import {
@@ -100,6 +100,62 @@ describe('hoist', () => {
     )(layer => (layer.type === 'Leaf' ? { type: 'Nil' } : { type: 'Cons', head: layer.value, tail: layer.right }))
     assert.deepStrictEqual(spine(tree), fromArray([2, 4]))
   })
+})
+
+describe('zip', () => {
+  const text = (listF: ListF<number, string>): string => (listF.type === 'Nil' ? '.' : listF.head + listF.tail)
+  const recursive = ListRecursive<number>()
+
+  test('gives the pair of what the two folds give', () =>
+    fc.assert(
+      fc.property(fc.array(fc.integer(), { maxLength: 12 }), as => {
+        const list = fromArray(as)
+        const both: readonly [number, string] = cata(recursive)(zip(recursive)(sum, text))(list)
+        assert.deepStrictEqual(both, [cata(recursive)(sum)(list), cata(recursive)(text)(list)])
+      })
+    ))
+
+  test('of a zip is three algebras in one walk, each called once for each layer', () => {
+    let calls = 0
+    const count = (listF: ListF<number, number>): number => {
+      calls++
+      return listF.type === 'Nil' ? 0 : 1 + listF.tail
+    }
+    const three = zip(recursive)(zip(recursive)(sum, text), count)
+    assert.deepStrictEqual(cata(recursive)(three)(fromArray([4, 5, 6])), [[15, '456.'], 3])
+    assert.strictEqual(calls, 4)
+  })
+})
+
+describe('zygo', () => {
+  const recursive = ListRecursive<number>()
+  const even = (listF: ListF<number, boolean>): boolean => listF.type === 'Nil' || !listF.tail
+
+  test('a step sees the result of the helper at each child, before that of the main algebra', () => {
+    // The elements that have an even number of elements after them.
+    const kept = zygo(recursive)(even, (listF: ListF<number, readonly [boolean, ReadonlyArray<number>]>) =>
+      listF.type === 'Nil' ? [] : listF.tail[0] ? [listF.head, ...listF.tail[1]] : listF.tail[1]
+    )
+    assert.deepStrictEqual(kept(fromArray([1, 2, 3, 4, 5])), [1, 3, 5])
+    assert.deepStrictEqual(kept(fromArray([1, 2])), [2])
+    assert.deepStrictEqual(kept(fromArray([])), [])
+  })
+
+  test('is cata on pairs, and with a main algebra that ignores the helper, cata', () =>
+    fc.assert(
+      fc.property(fc.array(fc.integer(), { maxLength: 12 }), as => {
+        const list = fromArray(as)
+        const main = (listF: ListF<number, readonly [boolean, number]>): number =>
+          listF.type === 'Nil' ? 0 : listF.tail[1] + (listF.tail[0] ? listF.head : -listF.head)
+        const [, viaCata] = cata(recursive)<readonly [boolean, number]>(listF => [
+          listF.type === 'Nil' || !listF.tail[0],
+          main(listF)
+        ])(list)
+        assert.strictEqual(zygo(recursive)(even, main)(list), viaCata)
+        const ignoring = zygo(recursive)<boolean, number>(even, listF => sum(ListFCovariant.map(listF, ([, n]) => n)))
+        assert.strictEqual(ignoring(list), cata(recursive)(sum)(list))
+      })
+    ))
 })
 
 describe('recursion scheme laws', () => {

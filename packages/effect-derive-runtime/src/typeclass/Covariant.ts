@@ -17,14 +17,12 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>
 export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => ({ map: dual(2, map) })
 
 /**
- * Build a {@link Covariant} from a generic data-first `map` that is given at fixed type arguments, as generated code
- * does: `makeAt<ListTypeLambda>(mapList<"A", "B">)`. The type arguments are literal types that stand for any type:
- * `"R"`, `"O"`, `"E"` and `"A"` for the `In`, `Out2`, `Out1` and `Target` of the TypeLambda, and `"B"` for what `f`
- * returns. A function for another type, or over another type parameter, is rejected as {@link make} rejects it.
+ * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type
+ * (`makeAt<ListTypeLambda>(mapList<"A", "B">)`), so the compiler compares two types and infers nothing. Use `make` for
+ * an instance written by hand. Why: "Why generated code writes type arguments out" in CONTRIBUTING.md.
  *
- * It is here for the time the compiler takes. `make` has it infer one generic signature from another, which for a
- * type alias means working out how the alias varies in its parameters: in a large group of types that refer to one
- * another that is most of the time of a build. Here the two sides are the same type, and nothing is inferred.
+ * `"R"`, `"O"`, `"E"` and `"A"` stand for the `In`, `Out2`, `Out1` and `Target` of the TypeLambda, and `"B"` for what
+ * `f` returns. A function for another type, or over another type parameter, is rejected as `make` rejects it.
  */
 export const makeAt = <F extends TypeLambda>(
   map: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (a: 'A') => 'B') => Kind<F, 'R', 'O', 'E', 'B'>

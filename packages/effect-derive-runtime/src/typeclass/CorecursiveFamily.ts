@@ -1,6 +1,7 @@
 import type { FreeFamily } from '../data/Free.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
-import { type Carriers, type CovariantFamily, forEachSort, type Layer } from './CovariantFamily.ts'
+import { forEachSort } from '../internal/family.ts'
+import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 import type { Monad } from './Monad.ts'
 import type { TraversableFamily } from './TraversableFamily.ts'
 
@@ -13,9 +14,6 @@ export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never
   readonly embed: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, T, K>) => T[K] }
 }
 
-/** An unfold for each sort of the family `T`, from the seed that `A` has for the sort. */
-export type Unfolds<T, A extends Carriers<keyof T>> = { readonly [K in keyof T]: (a: A[K]) => T[K] }
-
 /** Unfold every sort from a seed, with a coalgebra for each: the seed type of a sort is what `A` has for it. */
 export const ana =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
@@ -23,8 +21,8 @@ export const ana =
     coalgs: {
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, keyof T, A, K>
     }
-  ): Unfolds<T, A> => {
-    const go: Unfolds<T, A> = forEachSort(
+  ): Functions<keyof T, A, T> => {
+    const go: Functions<keyof T, A, T> = forEachSort(
       T.embed,
       <K extends keyof T>(sort: K) =>
         (a: A[K]): T[K] =>
@@ -45,14 +43,14 @@ export const apo =
         a: A[K]
       ) => Layer<F, R, O, E, keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
     }
-  ): Unfolds<T, A> => {
-    const next: Unfolds<T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }> = forEachSort(
+  ): Functions<keyof T, A, T> => {
+    const next: Functions<keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, T> = forEachSort(
       T.embed,
       <K extends keyof T>(sort: K) =>
         (step: { seed: A[K] } | { done: T[K] }): T[K] =>
           'seed' in step ? go[sort](step.seed) : step.done
     )
-    const go: Unfolds<T, A> = forEachSort(
+    const go: Functions<keyof T, A, T> = forEachSort(
       T.embed,
       <K extends keyof T>(sort: K) =>
         (a: A[K]): T[K] =>
@@ -71,8 +69,8 @@ export const futu =
     coalgs: {
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, keyof T, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
-  ): Unfolds<T, A> => {
-    const unfold: Unfolds<T, FreeFamily<F, R, O, E, keyof T, A>> = forEachSort(
+  ): Functions<keyof T, A, T> => {
+    const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = forEachSort(
       T.embed,
       <K extends keyof T>(sort: K) =>
         (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
