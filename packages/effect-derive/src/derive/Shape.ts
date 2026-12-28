@@ -145,11 +145,10 @@ export interface Fn {
   node: TypeNode
   /**
    * The parameters, or `null` when they cannot be written out again one by one (a destructured one, say). None of
-   * them mentions a type parameter then, and the generated function passes its arguments on as they come.
+   * them mentions a type parameter then, and the generated function passes its arguments on as they come. A
+   * function without any can be called to fold or traverse its result.
    */
   params: Array<Param> | null
-  /** It takes no parameters, so it can be called to fold or traverse its result. */
-  thunk: boolean
   ret: Shape
 }
 
@@ -187,17 +186,15 @@ export type Decl = TypeAliasDeclaration | InterfaceDeclaration
  * keys, so "a type parameter" in the comments of the generator is also a property.
  */
 export interface Group {
+  /** Only `one` has a function as its argument; that of the others is a record of functions, one under each of `names`. */
+  kind: 'one' | 'several' | 'recordParam'
   /** The type parameters, and where each is among those of the type. */
   over: Array<TypeParameterDeclaration>
   indices: Array<number>
-  /** The names of the properties, for a record parameter. */
-  keys: Array<string> | null
-  /** A name for each thing it is over: `keys`, or the names of the type parameters in `over`. */
+  /** A name for each thing it is over: the properties of a record parameter, or the type parameters in `over`. */
   names: Array<string>
   /** Where `names` begin in {@link Derivation.names}. */
   start: number
-  /** The argument is a record of functions, one under each of `names`, and not a function. */
-  record: boolean
 }
 
 /** The group that the name at `index` of {@link Derivation.names} is in. */

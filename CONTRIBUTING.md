@@ -236,15 +236,14 @@ A derivation is over groups of type parameters (`Derivation.groups`,
 argument for each group. Its Shape is the result of one walk that classifies
 every field against all of them: a TypeParam says which it is, by its index
 in `Derivation.names`, which has the names of every group one after the
-other. A Group is one of three things, and its `record` says whether its
-argument is a function or a record of them:
+other. A Group is one of three things, its `kind`:
 
-- One type parameter. The argument is a function.
-- Several, from `// @derive ... over A, B` with Covariant, Foldable or
+- `one` type parameter. The argument is a function.
+- `several`, from `// @derive ... over A, B` with Covariant, Foldable or
   Traversable. The argument is a record, and the function for `A` is `f.A`.
-- A record parameter: a type parameter constrained to an object type of the
+- A `recordParam`: a type parameter constrained to an object type of the
   user's (`propertyKeys`). The group is then over its properties,
-  `Group.keys`; one is written `P['Key']` (`Analyzer.typeParamAt`), and the
+  `Group.names`; one is written `P['Key']` (`Analyzer.typeParamAt`), and the
   argument is a record with a function for each. A record parameter is always a group
   of its own.
 

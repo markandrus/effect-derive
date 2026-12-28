@@ -580,7 +580,7 @@ function directivePlace(node: Node): string {
 
 /** The group of the record parameter that the type at `node` mentions, when it mentions one. */
 function recordParamIn(node: Node, ctx: Context): Group | undefined {
-  return ctx.groups.find(group => group.keys != null && mentions(node, group.over[0]))
+  return ctx.groups.find(group => group.kind === 'recordParam' && mentions(node, group.over[0]))
 }
 
 /** A type parameter that is derived over has a constraint, and is no record parameter. `at` is where the user declares it. */
@@ -838,7 +838,8 @@ export class Analyzer {
         }
       }
       const names = keys ?? over.map(typeParam => typeParam.getName())
-      const group = { over, indices: [...indices], keys, names, start, record: keys != null || over.length > 1 }
+      const kind = keys != null ? 'recordParam' : over.length > 1 ? 'several' : 'one'
+      const group: Group = { kind, over, indices: [...indices], names, start }
       start += names.length
       return group
     })
@@ -889,7 +890,7 @@ export class Analyzer {
   private typeParamAt(node: TypeNode, ctx: Context): number | undefined {
     node = unparenthesize(node)
     for (const group of ctx.groups) {
-      if (group.keys == null) {
+      if (group.kind !== 'recordParam') {
         const index = group.over.findIndex(typeParam => isReferenceTo(node, typeParam))
         if (index >= 0) return group.start + index
         continue
@@ -897,11 +898,11 @@ export class Analyzer {
       if (!Node.isIndexedAccessTypeNode(node) || !isReferenceTo(node.getObjectTypeNode(), group.over[0])) continue
       const key = node.getIndexTypeNode()
       const literal = Node.isLiteralTypeNode(key) ? key.getLiteral() : undefined
-      const index = Node.isStringLiteral(literal) ? group.keys.indexOf(literal.getLiteralValue()) : -1
+      const index = Node.isStringLiteral(literal) ? group.names.indexOf(literal.getLiteralValue()) : -1
       if (index < 0) {
         const recordParam = group.over[0].getName()
         throw new DeriveError(
-          `"${written(node)}" is not one of the properties of ${recordParam}. They are those of what ${recordParam} is constrained to, each written with its name: ${group.keys.map(name => `${recordParam}[${JSON.stringify(name)}]`).join(', ')}`,
+          `"${written(node)}" is not one of the properties of ${recordParam}. They are those of what ${recordParam} is constrained to, each written with its name: ${group.names.map(name => `${recordParam}[${JSON.stringify(name)}]`).join(', ')}`,
           node
         )
       }
@@ -962,7 +963,6 @@ export class Analyzer {
               const type = param.getTypeNodeOrThrow()
               return { name: param.getName(), node: param, type, shape: this.shape(type, ctx) }
             }),
-        thunk: declared.length === 0,
         ret: this.shape(node.getReturnTypeNodeOrThrow(), ctx)
       }
     }
@@ -971,9 +971,9 @@ export class Analyzer {
     const recordParam = group?.over[0].getName()
     // In a scratch file the type parameter is not the user's, and neither is this advice.
     const hint =
-      group?.keys == null || origins.has(node.getSourceFile())
+      group == null || origins.has(node.getSourceFile())
         ? ''
-        : `. ${recordParam} is a record parameter: only its properties (${recordParam}[${JSON.stringify(group.keys[0])}]) are understood, and ${recordParam} itself as a type argument of another of your types`
+        : `. ${recordParam} is a record parameter: only its properties (${recordParam}[${JSON.stringify(group.names[0])}]) are understood, and ${recordParam} itself as a type argument of another of your types`
     throw new DeriveError(`Unsupported type syntax (${node.getKindName()}): ${written(node)}${hint}`, node)
   }
 
@@ -1011,7 +1011,9 @@ export class Analyzer {
     const indices = args.flatMap((arg, i) => (has(arg, ctx) ? [i] : []))
     const recordParams = indices.flatMap(paramIndex => {
       const arg = unparenthesize(args[paramIndex])
-      const group = ctx.groups.find(candidate => candidate.keys != null && isReferenceTo(arg, candidate.over[0]))
+      const group = ctx.groups.find(
+        candidate => candidate.kind === 'recordParam' && isReferenceTo(arg, candidate.over[0])
+      )
       return group == null ? [] : [{ group, paramIndex }]
     })
     // A record parameter that is handed on whole is in no other type argument.
@@ -1022,17 +1024,17 @@ export class Analyzer {
     const isDecl = decl != null && (Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl))
     const external = decl == null || isExternal(decl.getSourceFile())
     const own = isDecl && !external
-    const alone = ctx.over.length === 1 && ctx.groups[0].keys == null
+    const alone = ctx.groups.length === 1 && ctx.groups[0].kind === 'one'
     if (indices.length === 0 || again != null || (indices.length > 1 && alone && !own)) {
       const group = again == null ? recordParamIn(node, ctx) : again.group
-      if (group?.keys != null) {
+      if (group != null) {
         const name = group.over[0].getName()
         const how =
           again != null
             ? `"${written(node)}" passes it on next to other type arguments that mention it`
             : 'it is used here as a type of its own'
         throw new DeriveError(
-          `${name} is a record parameter, and ${how}. Write one of its properties (${name}[${JSON.stringify(group.keys[0])}]), or pass ${name} on, alone, to another of your types that takes a record parameter with the same properties`,
+          `${name} is a record parameter, and ${how}. Write one of its properties (${name}[${JSON.stringify(group.names[0])}]), or pass ${name} on, alone, to another of your types that takes a record parameter with the same properties`,
           node
         )
       }
@@ -1058,10 +1060,10 @@ export class Analyzer {
     // The generated file can import a declaration only from the top level of its file.
     const nested = own && !Node.isSourceFile(decl.getParent())
     if (recordParams.length > 0 && !own) {
-      const { keys, over } = recordParams[0].group
+      const { names, over } = recordParams[0].group
       const recordParam = over[0].getName()
       throw new DeriveError(
-        `${recordParam} is a record parameter, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a record parameter with the same properties. Write one of its properties (${recordParam}[${JSON.stringify(keys![0])}])`,
+        `${recordParam} is a record parameter, and "${written(node)}" hands it to ${typeName}, which is not one of your types that takes a record parameter with the same properties. Write one of its properties (${recordParam}[${JSON.stringify(names[0])}])`,
         node
       )
     }
@@ -1070,12 +1072,12 @@ export class Analyzer {
       for (const group of d.groups) {
         const handed = recordParams.find(recordParam => recordParam.paramIndex === group.indices[0])
         if (handed == null) {
-          if (group.keys == null) continue
+          if (group.kind !== 'recordParam') continue
           return `${typeName} takes a record parameter, its type parameter ${group.over[0].getName()}, which "${written(args[group.indices[0]])}" is not: give it a type parameter that is constrained to the same object type`
         }
         const ours = handed.group
-        if (group.keys?.join() === ours.keys!.join()) continue
-        return `"${written(node)}" passes the record parameter ${ours.over[0].getName()} on to ${typeName}, whose type parameter ${group.over[0].getName()} is not constrained to an object type with the same properties (${ours.keys!.join(', ')})`
+        if (group.kind === 'recordParam' && group.names.join() === ours.names.join()) continue
+        return `"${written(node)}" passes the record parameter ${ours.over[0].getName()} on to ${typeName}, whose type parameter ${group.over[0].getName()} is not constrained to an object type with the same properties (${ours.names.join(', ')})`
       }
       return undefined
     }
@@ -1104,7 +1106,7 @@ export class Analyzer {
         const mentioned = ctx.groups.flatMap((group, k) =>
           group.over.some(param => mentions(args[i], param)) ? [k] : []
         )
-        if (mentioned.every(k => !ctx.groups[k].record)) groups.push([i])
+        if (mentioned.every(k => ctx.groups[k].kind === 'one')) groups.push([i])
         else if (mentioned.length > 1) fits = false
         else if (records.has(mentioned[0])) records.get(mentioned[0])!.push(i)
         else {

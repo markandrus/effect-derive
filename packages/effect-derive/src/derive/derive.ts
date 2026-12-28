@@ -269,7 +269,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
             const single = tag.classes.filter(cls => singleClasses.includes(cls))
             if (over != null && stem != null && single.length > 0) {
               const d = analyzer.derivation(decl, over)
-              if (d.groups[0].record) {
+              if (d.groups[0].kind !== 'one') {
                 for (const cls of single) emitter.functionOf(cls, d)
               } else {
                 emitter.typeLambda(d, stem)
