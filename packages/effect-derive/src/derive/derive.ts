@@ -274,7 +274,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
               emitter.baseFunctor(decl, project, {
                 recursive: tag.classes.includes('Recursive'),
                 corecursive: tag.classes.includes('Corecursive'),
-                mapped
+                mapped: mapped(decl)
               })
             }
           }

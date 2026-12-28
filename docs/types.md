@@ -482,6 +482,25 @@ Give each member a tag, such as `kind: 'circle'` and `kind: 'rectangle'`.
 The message names the type and, for a union inside it, the field:
 `In Drawing, field "layers.shape": ...`.
 
+**A child in a union next to another child, or next to an object type.**
+In a base functor a child is its carrier, which can be any type, so two
+sorts of a family in one position, or the type itself next to an object
+type, cannot be told apart, whatever tag the trees have:
+
+```ts
+export interface DataType<P extends Phase> { typ: 'DataType'; name: string; arguments?: (DataType<P> | Expr<P>)[] }
+```
+
+```
+effect-derive: In the family Sql, in DataType, field "arguments": This position holds one of several sorts, DataType<P> or Expr<P>. In a fold each sort is replaced by its carrier, and the carriers can be any types (all of them could be numbers), so nothing at runtime tells them apart. Wrap each sort in an object with a tag of its own, for example:
+    | { typ: 'DataType'; dataType: DataType<P> }
+    | { typ: 'Expr'; expr: Expr<P> }
+    at src/Sql.ts:4:77
+```
+
+Only the base functor is refused: `// @derive Functor` on such a type is
+accepted, since its `map` sees the trees and their tag.
+
 **A type with no instance.** The error has the `@instance` line to add:
 
 ```

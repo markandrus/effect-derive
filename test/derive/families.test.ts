@@ -304,8 +304,8 @@ describe('the bimap of the base functors of a family', () => {
     `${e}export type E<A> = { a: A; s: S<A>[] }\n${s}export type S<A> = { e: E<A> }\n` +
     '// @family\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A>; S: S<A> }'
 
-  test('is over what the map of every sort is over, and takes a function for each sort', () => {
-    const out = derive(fam('// @derive Functor\n', '// @derive Functor\n'))!
+  test('is over the type parameters of the family, and takes a function for each sort', () => {
+    const out = derive(fam('', ''))!
     const g = 'g: { [K in keyof R2 & keyof FamSorts]: (a: R[K]) => R2[K] }'
     assert.ok(
       flat(out).includes(
@@ -345,16 +345,127 @@ describe('the bimap of the base functors of a family', () => {
     assert.doesNotMatch(out, /mapSql\w+FOverP<P, R, P1>\(/)
   })
 
-  test('is left out when a sort has no map under its own name, or the sorts map different type parameters', () => {
-    assert.doesNotMatch(derive(fam('// @derive Functor\n', ''))!, /bimap/)
-    assert.doesNotMatch(derive(fam('', ''))!, /bimap/)
-    assert.doesNotMatch(derive(fam('// @derive Functor\n', '// @derive Functor as Other\n'))!, /bimap/)
-    const two = (e: string, s: string): string =>
-      `// @derive Functor${e}\nexport type E<A, B> = { a: A; b: B; s: S<A, B>[] }\n` +
-      `// @derive Functor${s}\nexport type S<A, B> = { e: E<A, B> }\n` +
-      '// @family\n// @derive BaseFunctor\nexport type Fam<A, B> = { E: E<A, B>; S: S<A, B> }'
-    assert.doesNotMatch(derive(two(' over A', ''))!, /bimap/)
-    assert.match(derive(two(' over A', ' over A'))!, /^export function bimapFamEF<A, B, R extends FamSorts, /m)
+  const names = (out: string): Array<string> => out.match(/\b(bimap\w+|map\w+FOver\w+)(?=<)/g) ?? []
+
+  test('is there for every sort, whatever the sorts derive for themselves', () => {
+    const all = ['mapFamEFOverA', 'bimapFamEF', 'mapFamSFOverA', 'bimapFamSF']
+    assert.deepStrictEqual(names(derive(fam('', ''))!), all)
+    assert.deepStrictEqual(names(derive(fam('// @derive Functor\n', ''))!), all)
+    assert.deepStrictEqual(names(derive(fam('// @derive Functor\n', '// @derive Functor as Other\n'))!), all)
+    assert.deepStrictEqual(names(derive(fam('// @derive Foldable\n', '// @derive Foldable as Other\n'))!), all)
+  })
+
+  test('takes a record with a function for each of several type parameters, also when a sort maps one of them', () => {
+    const out = derive(
+      '// @derive Functor over A\nexport type E<A, B> = { a: A; b: B; s: S<A, B>[] }\n' +
+        'export type S<A, B> = { e: E<A, B> }\n' +
+        '// @family\n// @derive BaseFunctor\nexport type Fam<A, B> = { E: E<A, B>; S: S<A, B> }'
+    )!
+    assert.deepStrictEqual(names(out), ['mapFamEFOverAB', 'bimapFamEF', 'mapFamSFOverAB', 'bimapFamSF'])
+    assert.ok(
+      flat(out).includes(
+        'export function bimapFamEF<A, B, R extends FamSorts, A1, B2, R2 extends FamSorts>(self: FamEF<A, B, R>, f: { A: (a: A) => A1; B: (a: B) => B2 }, g: { [K in keyof R2 & keyof FamSorts]: (a: R[K]) => R2[K] }): FamEF<A1, B2, R2> { ' +
+          'return { ...self, a: f.A(self.a), b: f.B(self.b), s: self.s.map<R2["S"]>(a => g.S(a)) } }'
+      )
+    )
+  })
+
+  test('does not take the name of a function that a sort derives', () => {
+    const out = derive(fam('// @derive Functor as FamEFOverA\n', ''))!
+    assert.match(out, /^export function mapFamEFOverA<A, B>\(self: E<A>, /m)
+    assert.match(out, /^export function mapFamEFOverA_2<A, R extends FamSorts, B>\(self: FamEF<A, R>, /m)
+    assert.match(out, /^export function bimapFamEF</m)
+  })
+
+  test('maps a type that is not a sort with a helper, which needs no directive either', () => {
+    const out = derive(
+      'export type Name<A> = { text: string; note: A }\n' +
+        'export type Arm<A> = { name: Name<A>; then: E<A> }\n' +
+        'export type E<A> = { name: Name<A>; arms: Arm<A>[] }\n' +
+        '// @family\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A> }'
+    )!
+    assert.match(out, /^function mapName<A, B>\(self: Name<A>, f: \(a: A\) => B\): Name<B> \{$/m)
+    assert.match(out, /^function bimapFamF_Arm<A, R extends FamSorts, B, R2 extends FamSorts>\($/m)
+    assert.ok(
+      flat(out).includes(
+        'return { ...self, name: mapName<A, B>(self.name, f), arms: self.arms.map<FamF_Arm<B, R2>>(x1 => bimapFamF_Arm<A, R, B, R2>(x1, f, g)) }'
+      )
+    )
+  })
+
+  test('maps a type of another file with a helper too, or with the function that the file exports', () => {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: { strict: true, target: ts.ScriptTarget.ESNext }
+    })
+    const name = (directive: string) =>
+      project.createSourceFile('/Name.ts', `${directive}export type Name<A> = { text: string; note: A }`, {
+        overwrite: true
+      })
+    const fam = () =>
+      project.createSourceFile(
+        '/Fam.ts',
+        "import type { Name } from './Name.ts'\nexport type E<A> = { name: Name<A>; next: E<A> | null }\n" +
+          '// @family\n// @allow-unlawful\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A> }',
+        { overwrite: true }
+      )
+    name('')
+    const helper = deriveSourceFile(fam())!
+    assert.match(helper, /^function mapName<A, B>\(/m)
+    assert.match(helper, /^export function bimapFamEF</m)
+    const files = [name('// @derive Functor\n'), fam()]
+    const imported = deriveSourceFile(files[1], { files })!
+    assert.match(imported, /^import \{ mapName \} from "\.\/Name\.derived\.ts"$/m)
+    assert.doesNotMatch(imported, /function mapName/)
+  })
+
+  test('is left out, for every sort and without an error, when a type parameter is not in covariant positions alone', () => {
+    const one = (a: string, rest = ''): string =>
+      `export type E<A> = { a: ${a}; s: S<A>[] }\nexport type S<A> = { e: E<A>; a: A }\n${rest}` +
+      '// @family\n// @derive BaseFunctor, Recursive\nexport type Fam<A> = { E: E<A>; S: S<A> }'
+    for (const source of [
+      one('(a: A) => void'),
+      one('(a: A) => A'),
+      one('Sink<A>', 'export type Sink<A> = { put: (a: A) => void }\n'),
+      // Not a position that a map is derived for.
+      one('A | null'),
+      one('WeakSet<object> & A')
+    ]) {
+      const out = derive(source)!
+      assert.deepStrictEqual(names(out), [])
+      assert.match(out, /^export function mapFamSF<A, R extends FamSorts, R2 extends FamSorts>\(/m)
+      assert.match(out, /^export function cataFam</m)
+    }
+    assert.deepStrictEqual(names(derive(one('A | null').replace('// @derive', '// @allow-unlawful\n// @derive'))!), [
+      'mapFamEFOverA',
+      'bimapFamEF',
+      'mapFamSFOverA',
+      'bimapFamSF'
+    ])
+  })
+
+  test('is left out when a type parameter is a phase next to others, or has another constraint', () => {
+    const two = (params: string, a: string): string =>
+      `export interface Phase { Column: unknown }\nexport type E<${params}> = { a: ${a}; b: B; s: S<A, B>[] }\n` +
+      `export type S<${params}> = { e: E<A, B> }\n` +
+      `// @family\n// @derive BaseFunctor\nexport type Fam<${params}> = { E: E<A, B>; S: S<A, B> }`
+    assert.deepStrictEqual(names(derive(two('A extends Phase, B', "A['Column']"))!), [])
+    assert.deepStrictEqual(names(derive(two('A extends string, B', 'A'))!), [])
+  })
+
+  test('a sort that fails for its own directive after that is still an error', () => {
+    assert.match(
+      messageOf(
+        'export type E<A> = { name: Name<A>; next: S<A> }\nexport type S<A> = { e: E<A> }\n' +
+          '// @family\n// @derive BaseFunctor\nexport type Fam<A> = { E: E<A>; S: S<A> }\n' +
+          '// @derive Functor\nexport type Name<A> = { note: A | null }'
+      ),
+      /^"A \| null" is not a lawful functor position: /
+    )
+  })
+
+  test('a family without type parameters has none', () => {
+    assert.deepStrictEqual(names(derive(family('BaseFunctor, Recursive, Corecursive'))!), [])
   })
 })
 
@@ -489,10 +600,59 @@ describe('a family that has no base functors', () => {
       messageOf(sorts("{ t: 'a'; k: keyof S }")),
       'In the family Fam, in E, field "k": Unsupported type syntax (TypeOperator): keyof S\n    at /Foo.ts:1:30'
     )
+  })
+
+  const arguments_ = (type: string): string =>
+    'export interface Phase { Column: unknown }\n' +
+    `export interface DataType<P extends Phase> { typ: 'DataType'; name: string; arguments?: ${type} }\n` +
+    "export interface Expr<P extends Phase> { typ: 'Expr'; ref: P['Column']; cast?: DataType<P> }\n" +
+    '// @family\n// @allow-unlawful\n// @derive BaseFunctor\nexport type Sql<P extends Phase> = { DataType: DataType<P>; Expr: Expr<P> }'
+  const fold = (replaced: string): string => `In a fold ${replaced}, so nothing at runtime tells`
+
+  test('two sorts in one position are carriers that nothing tells apart, and the error shows them wrapped', () => {
+    assert.strictEqual(
+      messageOf(arguments_('(DataType<P> | Expr<P>)[]')),
+      'In the family Sql, in DataType, field "arguments": This position holds one of several sorts, DataType<P> or Expr<P>. ' +
+        `${fold('each sort is replaced by its carrier, and the carriers can be any types (all of them could be numbers)')} them apart. ` +
+        'Wrap each sort in an object with a tag of its own, for example:\n' +
+        "    | { typ: 'DataType'; dataType: DataType<P> }\n    | { typ: 'Expr'; expr: Expr<P> }\n    at /Foo.ts:2:77"
+    )
+    // What the message shows is accepted.
+    const wrapped = derive(
+      arguments_("({ typ: 'DataType'; dataType: DataType<P> } | { typ: 'Expr'; expr: Expr<P> })[]")
+    )!
+    assert.ok(
+      flat(wrapped).includes(
+        'x1.typ === "DataType" ? { ...x1, dataType: f.DataType(x1.dataType) } : { ...x1, expr: f.Expr(x1.expr) }'
+      )
+    )
+  })
+
+  test('a sort next to an object type is one too, and the tag is named as that of the other member', () => {
+    assert.strictEqual(
+      messageOf(arguments_("DataType<P> | { kind: 'Star' }")),
+      `In the family Sql, in DataType, field "arguments": This position holds the sort DataType<P> or the object type "{ kind: 'Star' }". ` +
+        `${fold('DataType<P> is replaced by its carrier, which can be any type (a number, or another object)')} the two apart. ` +
+        'Wrap DataType<P> in an object with a tag of its own, for example:\n' +
+        "    | { kind: 'DataType'; dataType: DataType<P> }\n    | { kind: 'Star' }\n    at /Foo.ts:2:77"
+    )
+    const sorts = (e: string): string =>
+      `export type E = ${e}\nexport type S = { t: 'b'; e: E }\n// @family\n// @derive BaseFunctor\nexport type Fam = { E: E; S: S }`
     assert.strictEqual(
       messageOf(sorts("{ t: 'a' } | S")),
-      `In the family Fam, in E: Cannot tell the members of this union apart at runtime: S can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "{ t: 'a' }"\n    at /Foo.ts:1:17`
+      `In the family Fam, in E: This position holds the sort S or the object type "{ t: 'a' }". ` +
+        `${fold('S is replaced by its carrier, which can be any type (a number, or another object)')} the two apart. ` +
+        "Wrap S in an object with a tag of its own, for example:\n    | { t: 'S'; s: S }\n    | { t: 'a' }\n    at /Foo.ts:1:17"
     )
+  })
+
+  test('the functions of the sorts themselves take such a union, since a tree has its tag', () => {
+    const out = derive(
+      arguments_('(DataType<P> | Expr<P>)[]')
+        .replaceAll('export interface DataType', '// @derive Functor\nexport interface DataType')
+        .replace(/\/\/ @family.*$/s, '')
+    )!
+    assert.ok(flat(out).includes('(x1.typ === "DataType" ? mapDataType<P, P1>(x1, f) : mapExpr<P, P1>(x1, f))'))
   })
 })
 

@@ -629,6 +629,56 @@ function ambiguous(node: Node, kinds: Array<RuntimeKind>, at: TypeParam): Derive
 }
 
 /**
+ * Whether a type in a scratch source file is what stands in there for a recursive reference: the type parameter that
+ * {@link origins} is about, which is the last one of its declaration, or a property of it, for a sort of a family.
+ */
+function isChild(node: TypeNode): boolean {
+  node = unparenthesize(node)
+  if (!origins.has(node.getSourceFile())) return false
+  const param = ownerOf(node)?.getTypeParameters().at(-1)
+  return param != null && isReferenceTo(Node.isIndexedAccessTypeNode(node) ? node.getObjectTypeNode() : node, param)
+}
+
+/**
+ * A union in a base functor that has children in it, directly, next to each other or next to object types. As the
+ * user wrote it, its members are types of theirs, which a tag may well tell apart; in a fold the children are
+ * carriers, which nothing does. The error is at the property that the union is in, and shows the members wrapped.
+ */
+function carriers(node: TypeNode, children: Array<TypeNode>, others: Array<TypeNode>): DeriveError {
+  const names = children.map(child => overNames(child))
+  const family = children.some(child => Node.isIndexedAccessTypeNode(unparenthesize(child)))
+  const several = children.length > 1
+  const objects = others.map(other => `"${written(other)}"`)
+  const next =
+    objects.length === 0 ? '' : ` or the object type${objects.length > 1 ? 's' : ''} ${objects.join(' and ')}`
+  const holds = several
+    ? `one of several sorts, ${names.join(' or ')}${next === '' ? '' : `,${next}`}`
+    : `${family ? `the sort ${names[0]}` : `${names[0]} itself`}${next}`
+  const replaced = several
+    ? 'each sort is replaced by its carrier, and the carriers can be any types (all of them could be numbers)'
+    : `${names[0]} is replaced by ${family ? 'its' : 'the'} carrier, which can be any type (a number, or another object)`
+
+  // The example has a tag under the name that the user's types have theirs: of the other members, or of the object
+  // type that the union is a property of.
+  const at = [node, ...node.getAncestors()].find(Node.isPropertySignature) ?? node
+  const around = original(at).getParent()
+  const tags = [
+    ...others.map(other => tagsOf(other, new Set())),
+    Node.isTypeLiteral(around) || Node.isInterfaceDeclaration(around) ? tagsOfMembers(around.getMembers()) : undefined
+  ].flatMap(found => (found == null || found.size === 0 ? [] : [[...found.keys()]]))[0]
+  const tag = preferredTags.find(prop => tags?.includes(prop)) ?? tags?.[0] ?? 'type'
+  const wrapped = names.map(name => {
+    const type = /[\w$]+(?=<|$)/.exec(name)?.[0] ?? 'Child'
+    return `{ ${tag}: '${type}'; ${type[0].toLowerCase()}${type.slice(1)}: ${name} }`
+  })
+  const example = [...wrapped, ...others.map(other => written(other))].map(member => `    | ${member}`).join('\n')
+  return new DeriveError(
+    `This position holds ${holds}. In a fold ${replaced}, so nothing at runtime tells ${several || objects.length > 1 ? 'them' : 'the two'} apart. Wrap ${several ? 'each sort' : names[0]} in an object with a tag of its own, for example:\n${example}`,
+    at
+  )
+}
+
+/**
  * Turns declarations into {@link Shape}s. Nothing is inlined or substituted: a reference to another generic type
  * becomes an {@link App}, to be resolved to an instance or a derived helper when code is generated.
  */
@@ -746,9 +796,15 @@ export class Analyzer {
       discriminator: readDirectives(decl, 'discriminator')[0],
       allowUnlawful: this.allowUnlawful || readDirectives(decl, 'allow-unlawful').length > 0
     }
-    derivation.shape = Node.isInterfaceDeclaration(body)
-      ? this.struct(body, body.getMembers(), ctx)
-      : this.shape(body.getTypeNodeOrThrow(), ctx)
+    try {
+      derivation.shape = Node.isInterfaceDeclaration(body)
+        ? this.struct(body, body.getMembers(), ctx)
+        : this.shape(body.getTypeNodeOrThrow(), ctx)
+    } catch (error) {
+      // One that failed is not kept: a caller that goes on after the error would be handed it without a shape.
+      byIndices.delete(id)
+      throw error
+    }
     return derivation
   }
 
@@ -1138,6 +1194,10 @@ export class Analyzer {
   private discriminate(node: TypeNode, all: Array<TypeNode>, ctx: Context): Shape {
     const members = all.filter(member => this.typeParamAt(member, ctx) == null)
     const bares = all.filter(member => !members.includes(member))
+    const objectTypes = members.filter(member => kindsOf(member, new Set())?.[0] === 'object')
+    if (bares.length > 0 && bares.every(isChild) && (bares.length > 1 || objectTypes.length > 0)) {
+      throw carriers(node, bares, objectTypes)
+    }
     if (bares.length > 1) {
       throw indistinct(
         `Cannot tell the members of this union apart at runtime: "${written(bares[0])}" and "${written(bares[1])}" can each be anything`,

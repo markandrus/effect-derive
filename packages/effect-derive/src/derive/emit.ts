@@ -113,8 +113,8 @@ const builtins: Record<string, Builtin> = {
 export interface Wants {
   recursive: boolean
   corecursive: boolean
-  /** The type parameters that the `map` exported under a type's own name is over, when a directive of its asks for one. */
-  mapped: (decl: Decl) => ReadonlyArray<number> | undefined
+  /** The type parameters that the `map` exported under the type's own name is over, when a directive of its asks for one. */
+  mapped: ReadonlyArray<number> | undefined
 }
 
 /** A TypeLambda that has been declared. */
@@ -893,28 +893,23 @@ export class Emitter {
   }
 
   /**
-   * `bimap` for a base functor, as Haskell's has it: over what the `map` of the type itself is over, the type
-   * parameters at `over`, and over the children, at `children`, in one layer. It is the function of the derivation
-   * over those two groups, so it takes what each of the two `map`s takes: a function, or a record for several type
-   * parameters, for the extension fields of a phase and for the sorts of a family. Two functions make it the `bimap`
-   * of Bicovariant, with the instance.
+   * `bimap` for a base functor, as Haskell's has it: over the type's own parameters at `over` and over the children,
+   * at `children`, in one layer. It is the function of the derivation over those two groups, so it takes what each of
+   * the two `map`s takes: a function, or a record for several type parameters, for the extension fields of a phase
+   * and for the sorts of a family. Two functions make it the `bimap` of Bicovariant, with the instance.
    *
    * The `map` over the first alone is exported with it, under the name that a derivation which is not over the last
    * type parameter has ({@link Analyzer.nameOf}): `mapExprFOverP`. It changes what one layer has of the type's own
-   * parameters and leaves the children. Nothing is generated for a base functor that is not Covariant in what `over`
-   * names.
+   * parameters and leaves the children.
+   *
+   * It throws what a base functor that is not Covariant in `over` throws, so it is for a scratch emitter
+   * ({@link whenSupported}): the caller says which errors mean that there is no `bimap`.
    */
   private bimapOf(alias: Decl, over: ReadonlyArray<number>, children: number, stem: string): void {
-    const first = this.analyzer.derivation(alias, over)
-    this.whenSupported(
-      trial => {
-        trial.ensureFunction('map', first, true)
-        const d = this.analyzer.grouped(alias, [over, [children]])
-        if (d.groups.some(group => group.record)) trial.ensureFunction('bimap', d, true)
-        else trial.pair('Bicovariant', d, stem)
-      },
-      error => error instanceof Mismatch
-    )
+    this.ensureFunction('map', this.analyzer.derivation(alias, over), true)
+    const d = this.analyzer.grouped(alias, [over, [children]])
+    if (d.groups.some(group => group.record)) this.ensureFunction('bimap', d, true)
+    else this.pair('Bicovariant', d, stem)
   }
 
   /**
@@ -1254,8 +1249,14 @@ export class Emitter {
     }
     const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) this.whenSupported(trial => trial.instanceOf(cls, d, name))
-    const over = wants.mapped(decl)
-    if (over != null) this.bimapOf(d.decl, over, params.length, name)
+    // Over what the `map` under the type's own name is over, and left out when the base functor is not Covariant in it.
+    const over = wants.mapped
+    if (over != null) {
+      this.whenSupported(
+        trial => trial.bimapOf(d.decl, over, params.length, name),
+        error => error instanceof Mismatch
+      )
+    }
 
     if (!wants.recursive && !wants.corecursive) return
 
@@ -1476,11 +1477,18 @@ export class Emitter {
         this.familyInstance('Traversable', lambda, record, sorts, functors, traverses)
       )
     }
-    // What the `map` of a sort is over is in its base functor under the same name. The sorts have to agree on it:
-    // the base functors of a family are mapped together.
-    const [over, ...others] = sorts.map(sort => wants.mapped(sort.decl))
-    if (over != null && others.every(other => other?.join() === over.join())) {
-      for (const d of functors) this.bimapOf(d.decl, over, params.length, name)
+    // The family says what its type parameters are, so its base functors are mapped over all of them, whatever the
+    // sorts derive for themselves. No directive asks for these functions: when one of them cannot be written, because
+    // a type parameter is consumed somewhere or is in a position that no `map` is derived for, the family has none
+    // of them, and that is not an error.
+    if (params.length > 0) {
+      const over = params.map((_, i) => i)
+      this.whenSupported(
+        trial => {
+          for (const d of functors) trial.bimapOf(d.decl, over, params.length, name)
+        },
+        error => error instanceof DeriveError
+      )
     }
 
     if (!wants.recursive && !wants.corecursive) return

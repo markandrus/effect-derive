@@ -184,7 +184,11 @@ For a type with an `@allow-unlawful` directive, and for every type with the
 and `A | string`. Nothing at runtime tells an `A` from the other members, so
 such a `map` is not lawful, and otherwise `Analyzer.union`, `Analyzer.struct`
 and `Analyzer.discriminate` reject these positions. `A` next to an object
-type is rejected either way, since both would have to be `rest`. In the
+type is rejected either way, since both would have to be `rest`. In a base
+functor, where what is next to an object type or to another of its kind is
+a child, the error is one of its own (`carriers` in `analyze.ts`): it says
+that the carriers are what cannot be told apart, and shows the members
+wrapped. In the
 generated code a member that stays as it is next to `A` is cast to the
 output type (`Printer.unchanged`), because TypeScript narrows `A` too
 (`A & string`), which a literal type does not accept.
@@ -347,10 +351,12 @@ reported at the field of the user's declaration that they are about, and in
 its terms (`origins` in `analyze.ts`).
 
 `Emitter.bimapOf` adds the `bimap` of a base functor, as Haskell's
-recursion-schemes has it, when the type has a `map` under its own name
-(`mapped` in `derive.ts`); for a family, when every sort has one over the
-same type parameters. It is the function of the derivation over two groups:
-what that `map` is over, and the children. So it is one walk over a layer in
+recursion-schemes has it. For a single type that is when the type has a
+`map` under its own name (`mapped` in `derive.ts`), and it is over what
+that `map` is over. A family with type parameters has it for every sort,
+over all of them, whatever the sorts derive: the record says what the type
+parameters are. It is the function of the derivation over two groups:
+those type parameters, and the children. So it is one walk over a layer in
 every form, and takes what each of the two `map`s takes: with one type
 parameter each, two functions, which is the derivation that Bicovariant
 has, and its instance; with several type parameters, a phase or the sorts
@@ -361,7 +367,13 @@ over the first, named `mapExprFOverP` as any derivation that is not over the
 last type parameter is, is exported with it, and `bimap` does not call it:
 it is what changes the type's own parameters in one layer and leaves the
 children. Both are tried in a scratch emitter, and left out when the base
-functor is not Covariant in the first. A part of a base functor that is
+functor is not Covariant in the first. For a family they are tried for all
+its base functors at once, and any DeriveError leaves them all out, since
+no directive asked for them: a type parameter that is consumed, one in an
+unlawful or unsupported position, and a phase next to other type
+parameters, which would be a third group. `Analyzer.grouped` forgets a
+derivation whose analysis failed, so that a directive which asks for the
+same one later gets the error and not an empty Shape. A part of a base functor that is
 given a phase and has nothing of the derivation in it gets no function: the
 printer leaves the value as it is (`Printer.inert`).
 
@@ -578,8 +590,8 @@ from the syntax:
   classes over two parameters and `reduceRightLazy`; `several.test.ts` types
   with more parameters than a TypeLambda has, `bimap` and `dimap` in
   one pass, and derivations over several type parameters and over a phase;
-  `families.test.ts` the `// @family` directive: the base functors, the
-  fold and unfold, and every error; `types.test.ts`
+  `families.test.ts` the `// @family` directive: the base functors, their
+  `bimap`, the fold and unfold, and every error; `types.test.ts`
   constraints, inheritance, discriminators, the standard library's types,
   `@allow-unlawful` and the fold and unfold; `rejects.test.ts` every rejected
   input with its message and location; `layout.test.ts` line breaking.

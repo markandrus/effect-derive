@@ -245,6 +245,23 @@ describe('a union whose members cannot be told apart', () => {
       `In the base functor of Foo, field "deep.x": ${untagged}\n    at /Foo.ts:2:32`
     )
   })
+
+  test('in a base functor, the type itself next to an object type: its carrier is what cannot be told apart', () => {
+    const list = (directive: string): string =>
+      `// @derive ${directive}\nexport type List<A> = { typ: 'Nil' } | { typ: 'Cons'; head: A; tail: List<A> | End }\n` +
+      "export type End = { typ: 'End' }"
+    assert.strictEqual(
+      reasonOf(list('BaseFunctor')),
+      'In the base functor of List, field "tail": This position holds List<A> itself or the object type "End". ' +
+        'In a fold List<A> is replaced by the carrier, which can be any type (a number, or another object), so nothing at runtime tells the two apart. ' +
+        "Wrap List<A> in an object with a tag of its own, for example:\n    | { typ: 'List'; list: List<A> }\n    | End\n    at /Foo.ts:2:64"
+    )
+    // The type's own functions go by the tag that a List has.
+    assert.match(
+      derive(list('Functor'))!,
+      /\(self\.tail\.typ === "Nil" \|\| self\.tail\.typ === "Cons"\) \? mapList<A, B>\(self\.tail, f\)/
+    )
+  })
 })
 
 describe('errors', () => {

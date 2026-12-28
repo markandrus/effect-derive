@@ -102,7 +102,7 @@ last one, as in Haskell, unless the directive says otherwise.
 | Invariant                 | `imap`                | For a type that both takes `A`s and gives them: changes `A`, given a function each way. | [Invariant][h_invariant] |
 | Bicovariant, or Bifunctor | `bimap`               | Maps two type parameters at once.                               | [Bifunctor][h_bifunctor]                      |
 | Profunctor                | `dimap`               | For a type that takes one parameter in and gives the other out: adapts both ends. | [Profunctor][h_profunctor]  |
-| BaseFunctor               | `ListF`, `mapListF`   | Declares the base functor of a recursive type: the type with a type parameter where the children were. With Functor, also `bimapListF`, which maps the elements and the children of one layer, and `mapListFOverA`, which maps the elements alone. | [`makeBaseFunctor`][recursion_schemes] |
+| BaseFunctor               | `ListF`, `mapListF`   | Declares the base functor of a recursive type: the type with a type parameter where the children were. With Functor, also `bimapListF`, which maps the elements and the children of one layer, and `mapListFOverA`, which maps the elements alone; the base functors of a family with type parameters have both without it. | [`makeBaseFunctor`][recursion_schemes] |
 | Recursive, Corecursive    | `cataList`, `anaList` | Folds a recursive value one layer at a time, and builds one from a seed. | [recursion-schemes][recursion_schemes]: `cata`, `ana` |
 
 Scala's Cats has the same classes under the same names, except that

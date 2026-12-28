@@ -171,9 +171,15 @@ hoist(ExprInstances.Recursive<Span>(), ExprInstances.Corecursive<number>())(laye
 
 Where `map` takes a record, for several type parameters or for the
 extension fields of a [phase](types.md#phases-and-extension-fields), `bimap`
-takes that record first, and for a [family](#families-of-types) a function
-for each sort second. In [example/Sql.ts](../example/Sql.ts), with the
-record `resolve` that `mapSelect` takes, a fold sees every layer resolved:
+takes that record first.
+
+The base functors of a [family](#families-of-types) that has type
+parameters get `bimap` from the family itself, for every sort and whatever
+the sorts derive: the record says what the type parameters are. It is over
+all of them, with a function for one, a record for several or for the
+extension fields of a phase, and then a function for each sort. In
+[example/Sql.ts](../example/Sql.ts), with the record `resolve` that
+`mapSelect` takes, a fold sees every layer resolved:
 
 ```ts
 const databases = cataSql<Parsed, Databases>({
@@ -188,11 +194,17 @@ they are (Haskell's `first`). It is named as any function over a type
 parameter that is not the last: `mapExprFOverAnn(layer, width)`,
 `mapSqlExprFOverP(layer, resolve)`. No function is needed for the children.
 
-`bimapExprF` is over what the `map` under the type's own name is over, not
-one named with `as`. It rebuilds a layer once, whatever it takes. Over one
-type parameter it is also `ExprFInstances.Bicovariant`; with a record there
-is no instance, only the function. A family has it when every sort derives
-Functor under its own name, over the same type parameters.
+For a single type, `bimapExprF` is over what the `map` under the type's own
+name is over, not one named with `as`. It rebuilds a layer once, whatever it
+takes. Over one type parameter it is also `ExprFInstances.Bicovariant`; with
+a record there is no instance, only the function.
+
+A family whose base functors are not Covariant in its type parameters, with
+one of them in a function's parameter or in another position that `map` is
+not derived for, gets neither function for any sort, and no error, since no
+directive asked for them. The same goes for a family with a phase next to
+other type parameters, and for one with a type parameter that has another
+constraint.
 
 Folds and unfolds with effects
 ------------------------------
@@ -481,9 +493,17 @@ of their base functors.
   directive.
 - A sort that no sort refers to is allowed. Its base functor does not
   mention it, and nothing calls its algebra but its own fold.
-- A sort that stands directly in a union next to object types, as in
-  `type Table = Named | Select`, cannot be told from them once it is
-  `R["Select"]`, which can be anything. Wrap it in a member with a tag.
+- A sort that stands directly in a union next to another sort or an object
+  type, as in `type Table = Named | Select` or
+  `arguments: (DataType | Expr)[]`, is an error: in a fold it is its
+  carrier, `R["Select"]`, which can be any type, so nothing tells the
+  members apart. Wrap it in a member with a tag of its own,
+  `{ type: 'Sub'; select: Select }`; the message shows the members wrapped.
+  The functions of the sorts themselves, such as `mapTable`, take such a
+  union when the trees have a tag.
+- With type parameters, every base functor also has `bimap` and the `map`
+  over the family's type parameters:
+  [above](#changing-the-type-parameter-in-the-same-pass).
 - An unlawful position, such as a child that may be absent, is the same
   error as elsewhere, and `// @allow-unlawful` goes above the family, or
   above the type that the position is written in.
