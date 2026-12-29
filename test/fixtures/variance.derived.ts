@@ -15,7 +15,7 @@ import type {
   Wrapper
 } from "./variance.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { ArrayFoldable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { reduceRightLazyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -80,7 +80,7 @@ export function reduceRightLazyLazyRose<A, B>(self: LazyRose<A>, b: () => B, f: 
   return f(
     () => (r1 => (r1 === null
       ? b()
-      : ArrayFoldable.reduceRightLazy(r1, b, (rest2, x3) => reduceRightLazyLazyRose<A, B>(x3, rest2, f))))(self.tail()),
+      : reduceRightLazyArray(r1, b, (rest2, x3) => reduceRightLazyLazyRose<A, B>(x3, rest2, f))))(self.tail()),
     self.head
   )
 }

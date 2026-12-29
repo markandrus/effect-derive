@@ -2,7 +2,7 @@
 
 import { type ByEnum, type Handler, Kind } from "./enums.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { ArrayFoldable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { reduceRightLazyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 
@@ -25,7 +25,7 @@ export function reduceRightLazyByEnum<A, B>(self: ByEnum<A>, b: () => B, f: (b: 
     case Kind.Leaf:
       return f(b, self.value)
     case Kind.Node:
-      return ArrayFoldable.reduceRightLazy(self.children, b, (rest1, x2) => reduceRightLazyByEnum<A, B>(x2, rest1, f))
+      return reduceRightLazyArray(self.children, b, (rest1, x2) => reduceRightLazyByEnum<A, B>(x2, rest1, f))
   }
 }
 

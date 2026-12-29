@@ -17,14 +17,16 @@ export interface ReadonlyArrayTypeLambda extends TypeLambda {
 /** `Array.isArray`, typed so that it also narrows readonly arrays and tuples. */
 export const isArray: (u: unknown) => u is ReadonlyArray<unknown> = Array.isArray
 
-const map = <A, B>(self: ReadonlyArray<A>, f: (a: A) => B): Array<B> => self.map(a => f(a))
+// The functions that the instances below are made of. Generated code calls them directly.
 
-const reduce = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => {
+export const mapArray = <A, B>(self: ReadonlyArray<A>, f: (a: A) => B): Array<B> => self.map(a => f(a))
+
+export const reduceArray = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) => B): B => {
   for (const a of self) b = f(b, a)
   return b
 }
 
-const reduceRightLazy = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (b: () => B, a: A) => B): B => {
+export const reduceRightLazyArray = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (b: () => B, a: A) => B): B => {
   // `i` is in range where `self[i]` is read, which the type of an indexed read does not say.
   const from = (i: number): B => (i < self.length ? f(() => from(i + 1), self[i] as A) : b())
   return from(0)
@@ -39,7 +41,7 @@ function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
   return bs.reverse()
 }
 
-const traverse =
+export const traverseArray =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Array<B>> => {
     // An applicative may run its continuation more than once (a list or nondeterminism applicative does), so results
@@ -52,20 +54,22 @@ const traverse =
     return F.map(acc, fromSnoc)
   }
 
-export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(map)
-export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduce, reduceRightLazy)
-export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverse)
+// An `Array<B>` is a `ReadonlyArray<B>`, and an applicative is covariant in its target. The cast is needed because
+// `Kind` of a generic `F` is invariant in its target, so the compiler does not widen the result itself.
+export const traverseReadonlyArray = traverseArray as <F extends TypeLambda>(
+  F: Applicative<F>
+) => <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>) => Kind<F, R, O, E, ReadonlyArray<B>>
+
+export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(mapArray)
+export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduceArray, reduceRightLazyArray)
+export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverseArray)
 
 // ReadonlyArray uses Effect's own TypeLambda, so these work wherever an instance for it is expected.
-export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> = makeCovariant<ReadonlyArrayTypeLambda>(map)
+export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> =
+  makeCovariant<ReadonlyArrayTypeLambda>(mapArray)
 export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFoldable<ReadonlyArrayTypeLambda>(
-  reduce,
-  reduceRightLazy
+  reduceArray,
+  reduceRightLazyArray
 )
-export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> = makeTraversable<ReadonlyArrayTypeLambda>(
-  // An `Array<B>` is a `ReadonlyArray<B>`, and an applicative is covariant in its target. The cast is needed because
-  // `Kind` of a generic `F` is invariant in its target, so the compiler does not widen the result itself.
-  traverse as <F extends TypeLambda>(
-    F: Applicative<F>
-  ) => <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>) => Kind<F, R, O, E, ReadonlyArray<B>>
-)
+export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> =
+  makeTraversable<ReadonlyArrayTypeLambda>(traverseReadonlyArray)

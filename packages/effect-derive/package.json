@@ -41,6 +41,7 @@
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
   "license": "BSD-3-Clause",
   "dependencies": {
+    "@markandrus/effect-derive-runtime": "workspace:*",
     "ts-morph": "^29.1.1"
   }
 }

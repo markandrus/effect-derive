@@ -20,12 +20,12 @@ import type {
 } from "./params.ts"
 import type { Kind as Kind_, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import {
-  ArrayFoldable,
-  ArrayTraversable,
-  ReadonlyArrayTraversable
+  reduceRightLazyArray,
+  traverseArray,
+  traverseReadonlyArray as traverseReadonlyArray_
 } from "@markandrus/effect-derive-runtime/instances/Array"
-import { MapCovariant, MapFoldable } from "@markandrus/effect-derive-runtime/instances/Map"
-import { RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
+import { mapMap, reduceMap, reduceRightLazyMap } from "@markandrus/effect-derive-runtime/instances/Map"
+import { traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -41,14 +41,12 @@ export interface ConstrainedTypeLambda extends TypeLambda {
 }
 
 export function traverseConstrained<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseRecordF = traverseRecord(F)
   return function go<K extends string | number, T extends HasKey<K>, A, B, R, O, E>(
     self: Constrained<K, T, A>,
     f: (a: A) => Kind_<F, R, O, E, B>
   ): Kind_<F, R, O, E, Constrained<K, T, B>> {
-    return F.map(
-      RecordTraversable<K>().traverse(F)(self.byKey, f),
-      (v1): Constrained<K, T, B> => ({ ...self, byKey: v1 })
-    )
+    return F.map(traverseRecordF(self.byKey, f), (v1): Constrained<K, T, B> => ({ ...self, byKey: v1 }))
   }
 }
 
@@ -97,8 +95,8 @@ export function reduceRightLazyDefaults<A, B>(self: Defaults<A>, b: () => B, f: 
     b,
     {
       X: f,
-      Y: (rest1, x2) => ArrayFoldable.reduceRightLazy(x2, rest1, f),
-      Z: (rest3, x4) => ArrayFoldable.reduceRightLazy(x4.y, rest3, f)
+      Y: (rest1, x2) => reduceRightLazyArray(x2, rest1, f),
+      Z: (rest3, x4) => reduceRightLazyArray(x4.y, rest3, f)
     }
   )
 }
@@ -129,11 +127,7 @@ export function reduceInheriting<A, B>(self: Inheriting<A>, b: B, f: (b: B, a: A
 }
 
 export function reduceRightLazyInheriting<A, B>(self: Inheriting<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return ArrayFoldable.reduceRightLazy(
-    self.first,
-    () => f(b, self.own),
-    (rest1, x2) => ArrayFoldable.reduceRightLazy(x2, rest1, f)
-  )
+  return reduceRightLazyArray(self.first, () => f(b, self.own), (rest1, x2) => reduceRightLazyArray(x2, rest1, f))
 }
 
 export interface SelfTypeLambda extends TypeLambda {
@@ -180,7 +174,7 @@ function traverseSwappedOverXY<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function traverseSeveral<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<A, B, C, A1, B2, R, O, E>(
     self: Several<A, B, C>,
     f: { A: (a: A) => Kind_<F, R, O, E, A1>; B: (a: B) => Kind_<F, R, O, E, B2> }
@@ -188,7 +182,7 @@ export function traverseSeveral<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(
         F.product(
-          F.product(f.A(self.a), traverseArray(self.b, f.B)),
+          F.product(f.A(self.a), traverseArrayF(self.b, f.B)),
           (self.again === null
             ? F.of<Several<A1, B2, C> | null, R, O, E>(null)
             : (go<A, B, C, A1, B2, R, O, E>(self.again, f) as Kind_<F, R, O, E, Several<A1, B2, C> | null>))
@@ -218,12 +212,12 @@ export interface ReadonlyArrayTypeLambda extends TypeLambda {
 }
 
 export function traverseReadonlyArray<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseReadonlyArray2 = ReadonlyArrayTraversable.traverse(F)
+  const traverseReadonlyArrayF = traverseReadonlyArray_(F)
   return function go<A, B, R, O, E>(
     self: Renamed<A>,
     f: (a: A) => Kind_<F, R, O, E, B>
   ): Kind_<F, R, O, E, Renamed<B>> {
-    return F.map(traverseReadonlyArray2(self.a, f), (v1): Renamed<B> => ({ ...self, a: v1 }))
+    return F.map(traverseReadonlyArrayF(self.a, f), (v1): Renamed<B> => ({ ...self, a: v1 }))
   }
 }
 
@@ -241,7 +235,7 @@ export function mapIndexed<A, P extends { X: object; 'a-b': object }, P1 extends
   self: Indexed<A, P>,
   f: { [K in keyof P1 & keyof { X: object; 'a-b': object }]: (a: P[K]) => P1[K] }
 ): Indexed<A, P1> {
-  return { ...self, x: MapCovariant<string>().map(self.x, f.X), y: (self.y === null ? null : f["a-b"](self.y)) }
+  return { ...self, x: mapMap(self.x, f.X), y: (self.y === null ? null : f["a-b"](self.y)) }
 }
 
 export function reduceIndexed<A, P extends { X: object; 'a-b': object }, B>(
@@ -249,7 +243,7 @@ export function reduceIndexed<A, P extends { X: object; 'a-b': object }, B>(
   b: B,
   f: { [K in keyof { X: object; 'a-b': object }]?: (b: B, a: P[K]) => B }
 ): B {
-  b = MapFoldable<string>().reduce(self.x, b, (b1, x2) => (f.X === undefined ? b1 : f.X(b1, x2)))
+  b = reduceMap(self.x, b, (b1, x2) => (f.X === undefined ? b1 : f.X(b1, x2)))
   if (self.y !== null) {
     if (f["a-b"] !== undefined) b = f["a-b"](b, self.y)
   }
@@ -261,7 +255,7 @@ export function reduceRightLazyIndexed<A, P extends { X: object; 'a-b': object }
   b: () => B,
   f: { [K in keyof { X: object; 'a-b': object }]?: (b: () => B, a: P[K]) => B }
 ): B {
-  return MapFoldable<string>().reduceRightLazy(
+  return reduceRightLazyMap(
     self.x,
     () => (self.y === null ? b() : (f["a-b"] === undefined ? b() : f["a-b"](b, self.y))),
     (rest3, x4) => (f.X === undefined ? rest3() : f.X(rest3, x4))

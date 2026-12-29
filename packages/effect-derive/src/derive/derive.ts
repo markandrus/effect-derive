@@ -1,7 +1,7 @@
 import * as path from 'node:path'
 
 import { Project, type SourceFile, ts } from 'ts-morph'
-import { Analyzer, DeriveError, DeriveErrors, readDirectives } from './analyze.ts'
+import { Analyzer } from './analyze.ts'
 import {
   baseClasses,
   checkDirectives,
@@ -10,11 +10,13 @@ import {
   pairClasses,
   parseDeriveTag,
   parseInstanceTag,
+  readDirectives,
   singleClasses
 } from './directives.ts'
 import { Emitter, relativeModule } from './emit.ts'
+import { DeriveError, DeriveErrors } from './errors.ts'
+import { type Decl, declaredOf } from './lower.ts'
 import { type Class, classOf } from './print.ts'
-import type { Decl } from './Shape.ts'
 
 export interface Options {
   /**
@@ -229,7 +231,6 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
 
   const roots = decls.filter(decl => readDirectives(decl, 'derive').length > 0)
   if (found.length === 0 && roots.length > 0) {
-    const project = sourceFile.getProject()
     const outDir = path.dirname(outputPath(sourceFile.getFilePath(), options.out))
     const files = new Set(options.files)
     const instances = decls.flatMap(decl =>
@@ -257,59 +258,56 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     for (const decl of roots) {
       attempt(decl, () => {
         const tags = resolveTags(decl)
-        for (const { over, stem } of tags) if (over != null && stem != null) analyzer.name(decl, over, stem)
+        for (const { over, stem } of tags) if (over != null && stem != null) analyzer.name(declaredOf(decl), over, stem)
         resolved.set(decl, tags)
       })
     }
 
-    try {
-      for (const decl of roots) {
-        attempt(decl, () => {
-          for (const { tag, over, pair, stem } of resolved.get(decl) ?? []) {
-            const single = tag.classes.filter(cls => singleClasses.includes(cls))
-            if (over != null && stem != null && single.length > 0) {
-              const d = analyzer.derivation(decl, over)
-              if (d.groups[0].kind !== 'one') {
-                for (const cls of single) emitter.functionOf(cls, d)
-              } else {
-                emitter.typeLambda(d, stem)
-                for (const cls of single) {
-                  if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
-                }
+    for (const decl of roots) {
+      attempt(decl, () => {
+        for (const { tag, over, pair, stem } of resolved.get(decl) ?? []) {
+          const single = tag.classes.filter(cls => singleClasses.includes(cls))
+          if (over != null && stem != null && single.length > 0) {
+            const d = analyzer.derivation(declaredOf(decl), over)
+            if (d.groups[0].kind !== 'one') {
+              for (const cls of single) emitter.functionOf(cls, d)
+            } else {
+              emitter.typeLambda(d, stem)
+              for (const cls of single) {
+                if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
               }
-            }
-            if (pair != null && stem != null) {
-              for (const cls of tag.classes) {
-                if (cls === 'Bicovariant' || cls === 'Profunctor') emitter.instanceOfTwo(cls, decl, pair, stem)
-              }
-            }
-
-            if (tag.classes.some(cls => baseClasses.includes(cls))) {
-              emitter.baseFunctor(decl, project, {
-                recursive: tag.classes.includes('Recursive'),
-                corecursive: tag.classes.includes('Corecursive'),
-                mapped: mapped(decl)
-              })
             }
           }
-        })
-      }
-      attempt(roots[0], () => emitter.finish())
-      // After an error, a type may be missing only because what refers to it was not reached.
-      if (found.length === 0) {
-        const unused = emitter.unused()
-        for (const { decl, tag } of instances) {
-          if (!unused.includes(tag)) continue
-          found.push(
-            new DeriveError(
-              `The @instance directive for ${tag.typeName} is not used: nothing that is derived in this file refers to a type of that name over a type parameter`,
-              decl
-            )
-          )
+          if (pair != null && stem != null) {
+            for (const cls of tag.classes) {
+              if (cls === 'Bicovariant' || cls === 'Profunctor')
+                emitter.instanceOfTwo(cls, declaredOf(decl), pair, stem)
+            }
+          }
+
+          if (tag.classes.some(cls => baseClasses.includes(cls))) {
+            emitter.baseFunctor(declaredOf(decl), {
+              recursive: tag.classes.includes('Recursive'),
+              corecursive: tag.classes.includes('Corecursive'),
+              mapped: mapped(decl)
+            })
+          }
         }
+      })
+    }
+    attempt(roots[0], () => emitter.finish())
+    // After an error, a type may be missing only because what refers to it was not reached.
+    if (found.length === 0) {
+      const unused = emitter.unused()
+      for (const { decl, tag } of instances) {
+        if (!unused.includes(tag)) continue
+        found.push(
+          new DeriveError(
+            `The @instance directive for ${tag.typeName} is not used: nothing that is derived in this file refers to a type of that name over a type parameter`,
+            decl
+          )
+        )
       }
-    } finally {
-      emitter.dispose(project)
     }
     if (found.length === 0)
       return emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()), options.header)

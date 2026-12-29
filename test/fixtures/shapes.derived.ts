@@ -28,12 +28,7 @@ import type {
   XorOnce
 } from "./shapes.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import {
-  ArrayFoldable,
-  ArrayTraversable,
-  isArray,
-  ReadonlyArrayFoldable
-} from "@markandrus/effect-derive-runtime/instances/Array"
+import { isArray, reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -77,13 +72,13 @@ export function reduceRightLazyFields<A, B>(self: Fields<A>, b: () => B, f: (b: 
   const rest1 = () => reduceRightLazyBox<A, B>(self.intersection, () => f(b, self.intersection.extra), f)
   const rest6 = () => (self.inline.kind === "one"
     ? (x2 => f(
-        () => (x2.fallback === undefined ? rest1() : ArrayFoldable.reduceRightLazy(x2.fallback, rest1, f)),
+        () => (x2.fallback === undefined ? rest1() : reduceRightLazyArray(x2.fallback, rest1, f)),
         x2.value
       ))(self.inline)
     : self.inline.kind === "many"
-    ? ArrayFoldable.reduceRightLazy(self.inline.values, rest1, f)
+    ? reduceRightLazyArray(self.inline.values, rest1, f)
     : rest1())
-  const rest7 = () => ArrayFoldable.reduceRightLazy(
+  const rest7 = () => reduceRightLazyArray(
     (self.variadic.slice(1, -1) as A[]),
     () => f(rest6, (self.variadic[self.variadic.length - 1] as A)),
     f
@@ -99,7 +94,7 @@ function traverseBox<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<A, B, R, O, E>(self: Fields<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Fields<B>> {
     return F.map(
       F.product(
@@ -113,7 +108,7 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
             ),
             F.map(
               F.product(
-                traverseArray((self.variadic.slice(1, -1) as A[]), f),
+                traverseArrayF((self.variadic.slice(1, -1) as A[]), f),
                 f((self.variadic[self.variadic.length - 1] as A))
               ),
               ([v5, v6]): [first: string, ...middle: B[], last: B] => [self.variadic[0], ...v5, v6]
@@ -125,7 +120,7 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
                   f(x8.value),
                   (x8.fallback === undefined
                     ? F.of<B[] | undefined, R, O, E>(undefined)
-                    : (traverseArray(x8.fallback, f) as Kind<F, R, O, E, B[] | undefined>))
+                    : (traverseArrayF(x8.fallback, f) as Kind<F, R, O, E, B[] | undefined>))
                 ),
                 ([v9, v11]): {
                   kind: 'one'
@@ -142,7 +137,7 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
               ))(self.inline)
             : self.inline.kind === "many"
             ? (x12 => F.map(
-                traverseArray(x12.values, f),
+                traverseArrayF(x12.values, f),
                 (v13): {
                   kind: 'one'
                   value: B
@@ -209,7 +204,7 @@ export function reduceMiddle<A, B>(self: Middle<A>, b: B, f: (b: B, a: A) => B):
 }
 
 export function reduceRightLazyMiddle<A, B>(self: Middle<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => ArrayFoldable.reduceRightLazy((self.slice(1, -1) as A[]), b, f), self[0])
+  return f(() => reduceRightLazyArray((self.slice(1, -1) as A[]), b, f), self[0])
 }
 
 export interface ManyValuedTypeLambda extends TypeLambda {
@@ -315,10 +310,10 @@ export function reduceXor<A, B>(self: Xor<A>, b: B, f: (b: B, a: A) => B): B {
 
 export function reduceRightLazyXor<A, B>(self: Xor<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return (self.r.a !== undefined
-    ? ArrayFoldable.reduceRightLazy(self.r.a, b, f)
+    ? reduceRightLazyArray(self.r.a, b, f)
     : self.r.b !== undefined
     ? b()
-    : ArrayFoldable.reduceRightLazy(self.r.c, b, f))
+    : reduceRightLazyArray(self.r.c, b, f))
 }
 
 export interface XorOnceTypeLambda extends TypeLambda {
@@ -335,7 +330,7 @@ export function reduceXorOnce<A, B>(self: XorOnce<A>, b: B, f: (b: B, a: A) => B
 
 export function reduceRightLazyXorOnce<A, B>(self: XorOnce<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   if (self.a !== undefined) {
-    return ArrayFoldable.reduceRightLazy(self.a, b, f)
+    return reduceRightLazyArray(self.a, b, f)
   }
   return b()
 }
@@ -429,13 +424,13 @@ export interface UnlawfulXorTypeLambda extends TypeLambda {
 }
 
 export function traverseUnlawfulXor<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<A, B, R, O, E>(
     self: UnlawfulXor<A>,
     f: (a: A) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, UnlawfulXor<B>> {
     if (self.c !== undefined) {
-      return F.map(traverseArray(self.c, f), (v1): UnlawfulXor<B> => ({ ...self, c: v1 }))
+      return F.map(traverseArrayF(self.c, f), (v1): UnlawfulXor<B> => ({ ...self, c: v1 }))
     }
     if (self.a !== undefined) {
       const self2 = self as { a: A; b?: never; c?: never }
@@ -583,9 +578,9 @@ function reduceRightLazyTied<A, B>(self: Tied<A>, b: () => B, f: (b: () => B, a:
 
 export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return (rest5 => (self.tuple[0] === null ? rest5() : reduceRightLazyKnot<A, B>(self.tuple[0], rest5, f)))(() => f(
-    () => ArrayFoldable.reduceRightLazy(
+    () => reduceRightLazyArray(
       (self.tuple.slice(2) as Knot<A>[]),
-      () => ReadonlyArrayFoldable.reduceRightLazy(
+      () => reduceRightLazyArray(
         self.sparse,
         () => reduceRightLazyTied<A, B>(self.intersection, () => f(b, self.intersection.extra), f),
         (rest1, x2) => (x2 === null ? rest1() : reduceRightLazyKnot<A, B>(x2, rest1, f))

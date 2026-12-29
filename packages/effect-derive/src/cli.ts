@@ -2,9 +2,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as url from 'node:url'
 import * as util from 'node:util'
-
-import { DeriveErrors } from './derive/analyze.ts'
 import { deriveFiles, generated, outputPath } from './derive/derive.ts'
+import { DeriveErrors } from './derive/errors.ts'
 
 const usage = `\
 Usage: effect-derive [options] <file.ts>...

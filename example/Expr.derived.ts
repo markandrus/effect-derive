@@ -2,7 +2,7 @@
 
 import type { Expr } from "./Expr.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { ReadonlyArrayFoldable, ReadonlyArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { reduceRightLazyArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
@@ -60,11 +60,7 @@ export function reduceRightLazyExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (b: 
       return f(() => reduceRightLazyExpr<Ann, B>(self.arg, b, f), self.ann)
     case "Add":
       return f(
-        () => ReadonlyArrayFoldable.reduceRightLazy(
-          self.args,
-          b,
-          (rest1, x2) => reduceRightLazyExpr<Ann, B>(x2, rest1, f)
-        ),
+        () => reduceRightLazyArray(self.args, b, (rest1, x2) => reduceRightLazyExpr<Ann, B>(x2, rest1, f)),
         self.ann
       )
     case "Let":
@@ -76,7 +72,7 @@ export function reduceRightLazyExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (b: 
 }
 
 export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
+  const traverseReadonlyArrayF = traverseReadonlyArray(F)
   return function go<Ann, B, R, O, E>(self: Expr<Ann>, f: (a: Ann) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Expr<B>> {
     switch (self.type) {
       case "Lit":
@@ -90,7 +86,7 @@ export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
         )
       case "Add":
         return F.map(
-          F.product(f(self.ann), traverseReadonlyArray(self.args, x6 => go<Ann, B, R, O, E>(x6, f))),
+          F.product(f(self.ann), traverseReadonlyArrayF(self.args, x6 => go<Ann, B, R, O, E>(x6, f))),
           ([v5, v7]): Expr<B> => ({ ...self, ann: v5, args: v7 })
         )
       case "Let":
@@ -154,14 +150,14 @@ export function reduceRightLazyExprF<Ann, X, B>(self: ExprF<Ann, X>, b: () => B,
     case "Neg":
       return f(b, self.arg)
     case "Add":
-      return ReadonlyArrayFoldable.reduceRightLazy(self.args, b, f)
+      return reduceRightLazyArray(self.args, b, f)
     case "Let":
       return f(() => f(b, self.body), self.value)
   }
 }
 
 export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
+  const traverseReadonlyArrayF = traverseReadonlyArray(F)
   return function go<Ann, X, B, R, O, E>(
     self: ExprF<Ann, X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -174,7 +170,7 @@ export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
       case "Neg":
         return F.map(f(self.arg), (v1): ExprF<Ann, B> => ({ ...self, arg: v1 }))
       case "Add":
-        return F.map(traverseReadonlyArray(self.args, f), (v2): ExprF<Ann, B> => ({ ...self, args: v2 }))
+        return F.map(traverseReadonlyArrayF(self.args, f), (v2): ExprF<Ann, B> => ({ ...self, args: v2 }))
       case "Let":
         return F.map(
           F.product(f(self.value), f(self.body)),

@@ -10,10 +10,11 @@ export interface PromiseTypeLambda extends TypeLambda {
 /**
  * `then`. A Promise never resolves to another Promise, so the laws hold only for functions that do not return one
  * (or any other object with a `then` method): where `f` does, the next function is given what it resolves to.
+ * Generated code calls this directly.
  */
-export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<PromiseTypeLambda>((self, f) =>
-  self.then(f)
-)
+export const mapPromise = <A, B>(self: Promise<A>, f: (a: A) => B): Promise<B> => self.then(f)
+
+export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<PromiseTypeLambda>(mapPromise)
 
 /**
  * Promises that are already running, combined with `Promise.all`. A traversal with this calls its function on every

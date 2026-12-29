@@ -1,6 +1,31 @@
-import { type SourceFile, SyntaxKind } from 'ts-morph'
-import { commentsAbove, DeriveError, type Place } from './analyze.ts'
-import type { Decl } from './Shape.ts'
+import { type InterfaceDeclaration, type SourceFile, SyntaxKind, type TypeAliasDeclaration } from 'ts-morph'
+import { DeriveError, type Place } from './errors.ts'
+
+type Decl = TypeAliasDeclaration | InterfaceDeclaration
+
+/** The comments directly above a declaration, last first. A blank line ends the block. */
+function commentsAbove(decl: Decl): Array<{ pos: number; text: string }> {
+  const out: Array<{ pos: number; text: string }> = []
+  const text = decl.getSourceFile().getFullText()
+  let next = decl.getStart()
+  for (const range of decl.getLeadingCommentRanges().toReversed()) {
+    if (text.slice(range.getEnd(), next).split('\n').length > 2) break
+    next = range.getPos()
+    out.push({ pos: next, text: range.getText() })
+  }
+  return out
+}
+
+/**
+ * What follows `// @tag` in each such line of the comments directly above a declaration, in order. JSDoc and other
+ * block comments among them are skipped.
+ */
+export function readDirectives(decl: Decl, tag: string): Array<string> {
+  const re = new RegExp(`^//\\s*@${tag}\\b(.*)$`)
+  return commentsAbove(decl)
+    .flatMap(comment => re.exec(comment.text)?.[1].trim() ?? [])
+    .reverse()
+}
 
 /**
  * The classes over one type parameter, those of them that can also be derived over several at once, the

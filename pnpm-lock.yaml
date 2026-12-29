@@ -44,6 +44,9 @@ importers:
 
   packages/effect-derive:
     dependencies:
+      '@markandrus/effect-derive-runtime':
+        specifier: workspace:*
+        version: link:../effect-derive-runtime
       ts-morph:
         specifier: ^29.1.1
         version: 29.1.1

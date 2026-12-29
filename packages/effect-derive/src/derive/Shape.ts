@@ -1,12 +1,6 @@
-import type {
-  EnumDeclaration,
-  InterfaceDeclaration,
-  Node,
-  ParameterDeclaration,
-  TypeAliasDeclaration,
-  TypeNode,
-  TypeParameterDeclaration
-} from 'ts-morph'
+import type { EnumDeclaration } from 'ts-morph'
+import type { Decl, Declared, TParam } from './lower.ts'
+import type { FnParam, Type } from './Type.ts'
 
 /**
  * The shape of a type with respect to what a derivation is over: one type parameter, or several, or the extension
@@ -27,7 +21,7 @@ export interface Const {
 /** One of the type parameters that the derivation is over, itself; or, for a record parameter, one of its properties. */
 export interface TypeParam {
   kind: 'TypeParam'
-  node: Node
+  type: Type
   /** Which one, counted as {@link Derivation.names} lists them. */
   index: number
 }
@@ -35,7 +29,7 @@ export interface TypeParam {
 /** An object type, or an intersection of object types; only fields that mention a type parameter are listed. */
 export interface Struct {
   kind: 'Struct'
-  node: Node
+  type: Type
   fields: Array<Field>
 }
 
@@ -43,19 +37,19 @@ export interface Field {
   /** `null` for a member of an intersection that is a reference to another type: it is rebuilt whole and spread. */
   name: string | null
   optional: boolean
-  node: TypeNode
+  type: Type
   shape: Shape
 }
 
 /** A tuple; every element is listed. At most one is a rest element, whose shape is that of its array type. */
 export interface Tuple {
   kind: 'Tuple'
-  node: TypeNode
+  type: Type
   elems: Array<Elem>
 }
 
 export interface Elem {
-  node: TypeNode
+  type: Type
   rest: boolean
   shape: Shape
 }
@@ -66,7 +60,7 @@ export interface Elem {
  */
 export interface Union {
   kind: 'Union'
-  node: TypeNode
+  type: Type
   tag: string | null
   /** The enums whose members are among the values of the tag; the generated code compares with them. */
   enums: Array<EnumDeclaration>
@@ -85,7 +79,7 @@ export interface Case {
    * The member, where TypeScript does not narrow to it: its test, or an earlier one, is of a property that is the
    * type parameter in its member (only with `allowUnlawful`), and the compiler does not narrow by a type parameter.
    */
-  cast?: TypeNode
+  cast?: Type
   shape: Shape
 }
 
@@ -108,7 +102,7 @@ export type RuntimeKind = 'null' | 'undefined' | 'string' | 'number' | 'boolean'
  */
 export interface Choice {
   kind: 'Choice'
-  node: TypeNode
+  type: Type
   cases: Array<{ kinds: Array<RuntimeKind>; shape: Shape }>
   rest: Shape
 }
@@ -116,7 +110,7 @@ export interface Choice {
 /** Another type constructor applied to something that mentions one, for example `ReadonlyArray<Foo<A>>`. */
 export interface App {
   kind: 'App'
-  node: TypeNode
+  type: Type
   /** The type arguments that mention one. A derivation over one type parameter has one. */
   args: Array<Arg>
   /**
@@ -133,7 +127,7 @@ export interface App {
 }
 
 export interface Arg {
-  node: TypeNode
+  type: Type
   /** The type constructor, and the parameter that this is the argument for. */
   target: Target
   shape: Shape
@@ -142,7 +136,7 @@ export interface Arg {
 /** A function with a type parameter in its parameters, its result, or both. */
 export interface Fn {
   kind: 'Fn'
-  node: TypeNode
+  type: Type
   /**
    * The parameters, or `null` when they cannot be written out again one by one (a destructured one, say). None of
    * them mentions a type parameter then, and the generated function passes its arguments on as they come. A
@@ -153,9 +147,8 @@ export interface Fn {
 }
 
 export interface Param {
-  name: string
-  node: ParameterDeclaration
-  type: TypeNode
+  /** The parameter as declared; its `type` is what `shape` is of. */
+  param: FnParam
   shape: Shape
 }
 
@@ -168,13 +161,11 @@ export interface Target {
   isLastParam: boolean
   /** Declared outside the user's sources (the standard library or a package). */
   external: boolean
-  /** The target's declaration, when it is a type alias or interface in the user's sources. */
-  decl: Decl | null
+  /** The target, when it is a type alias or an interface at the top level of the user's sources, or a copy of one. */
+  declared: Declared | null
   /** Derive a helper for the target, when it has such a declaration. */
   local: (() => Derivation) | null
 }
-
-export type Decl = TypeAliasDeclaration | InterfaceDeclaration
 
 /**
  * The type parameters that one argument of a generated function is for. One type parameter takes a function. Several
@@ -187,7 +178,7 @@ export interface Group {
   /** Only `one` has a function as its argument; that of the others is a record of functions, one under each of `names`. */
   kind: 'one' | 'several' | 'recordParam'
   /** The type parameters, and where each is among those of the type. */
-  over: Array<TypeParameterDeclaration>
+  over: Array<TParam>
   indices: Array<number>
   /** A name for each thing it is over: the properties of a record parameter, or the type parameters in `over`. */
   names: Array<string>
@@ -211,18 +202,19 @@ export function nameIndex(d: Derivation, paramIndex: number): number {
  * `map`, with one type parameter or several; two for `bimap` and `dimap`, each with an argument of its own.
  */
 export interface Derivation {
+  declared: Declared
+  /** The user's declaration; for a base functor, the one it is made from. */
   decl: Decl
   groups: Array<Group>
   /** The type parameters of every group, in that order, and where each is among those of the type. */
-  over: Array<TypeParameterDeclaration>
+  over: Array<TParam>
   indices: Array<number>
   /** The names of every group, in that order. A {@link TypeParam} is one of them. */
   names: Array<string>
   /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
   name: string
   typeName: string
-  /** The type parameters as analysed; those of a scratch declaration when `decl` is an interface that was flattened. */
-  typeParams: Array<TypeParameterDeclaration>
+  typeParams: ReadonlyArray<TParam>
   params: Array<string>
   shape: Shape
 }

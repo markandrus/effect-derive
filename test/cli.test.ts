@@ -24,7 +24,10 @@ describe('the command line', () => {
   }
 
   const cli = (dir: string, ...args: Array<string>) => {
-    const run = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, ['-C', 'effect-derive-source', script, ...args], {
+      cwd: dir,
+      encoding: 'utf8'
+    })
     return {
       status: run.status,
       stdout: run.stdout,

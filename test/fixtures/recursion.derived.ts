@@ -3,13 +3,17 @@
 import type { Arm, Both, Branch, Either, Entries, Even, Odd, Pair, Tree } from "./recursion.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import {
-  ArrayFoldable,
-  ArrayTraversable,
   isArray,
-  ReadonlyArrayFoldable,
-  ReadonlyArrayTraversable
+  reduceRightLazyArray,
+  traverseArray,
+  traverseReadonlyArray
 } from "@markandrus/effect-derive-runtime/instances/Array"
-import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
+import {
+  mapRecord,
+  reduceRecord,
+  reduceRightLazyRecord,
+  traverseRecord
+} from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -28,7 +32,7 @@ export function mapJsonF<X, B>(self: JsonF<X>, f: (a: X) => B): JsonF<B> {
         ? self
         : isArray(self)
         ? self.map<B>(a => f(a))
-        : RecordCovariant<string>().map(self, f)))
+        : mapRecord(self, f)))
 }
 
 export function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B {
@@ -37,7 +41,7 @@ export function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B
       if (isArray(self)) {
         for (const a of self) b = f(b, a)
       } else {
-        b = RecordFoldable<string>().reduce(self, b, f)
+        b = reduceRecord(self, b, f)
       }
     }
   }
@@ -50,21 +54,21 @@ export function reduceRightLazyJsonF<X, B>(self: JsonF<X>, b: () => B, f: (b: ()
     : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
         ? b()
         : isArray(self)
-        ? ArrayFoldable.reduceRightLazy(self, b, f)
-        : RecordFoldable<string>().reduceRightLazy(self, b, f)))
+        ? reduceRightLazyArray(self, b, f)
+        : reduceRightLazyRecord(self, b, f)))
 }
 
 export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseRecord = RecordTraversable<string>().traverse(F)
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseRecordF = traverseRecord(F)
+  const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(self: JsonF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, JsonF<B>> {
     return (self === null
       ? F.of<JsonF<B>, R, O, E>(null)
       : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
           ? F.of<JsonF<B>, R, O, E>(self)
           : isArray(self)
-          ? (traverseArray(self, f) as Kind<F, R, O, E, JsonF<B>>)
-          : (traverseRecord(self, f) as Kind<F, R, O, E, JsonF<B>>)))
+          ? (traverseArrayF(self, f) as Kind<F, R, O, E, JsonF<B>>)
+          : (traverseRecordF(self, f) as Kind<F, R, O, E, JsonF<B>>)))
   }
 }
 
@@ -384,7 +388,7 @@ export function reduceRightLazyEntriesF<A, B, X, B1>(
   b: () => B1,
   f: (b: () => B1, a: X) => B1
 ): B1 {
-  return ReadonlyArrayFoldable.reduceRightLazy(
+  return reduceRightLazyArray(
     self.arms,
     () => f(b, self.next()),
     (rest1, x2) => reduceRightLazyEntriesF_Arm<A, B, X, B1>(x2, rest1, f)
@@ -418,14 +422,14 @@ function traverseEntriesF_Arm<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function traverseEntriesF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
+  const traverseReadonlyArrayF = traverseReadonlyArray(F)
   return function go<A, B, X, B1, R, O, E>(
     self: EntriesF<A, B, X>,
     f: (a: X) => Kind<F, R, O, E, B1>
   ): Kind<F, R, O, E, EntriesF<A, B, B1>> {
     return F.map(
       F.product(
-        traverseReadonlyArray(self.arms, x1 => traverseEntriesF_Arm(F)<A, B, X, B1, R, O, E>(x1, f)),
+        traverseReadonlyArrayF(self.arms, x1 => traverseEntriesF_Arm(F)<A, B, X, B1, R, O, E>(x1, f)),
         (r3 => F.map(f(r3), (v4): (() => B1) => () => v4))(self.next())
       ),
       ([v2, v5]): EntriesF<A, B, B1> => ({ ...self, arms: v2, next: v5 })
@@ -608,7 +612,7 @@ export type EF<X> = EF_Neg<X> | EF_Add<X> | EF_Mul<X>
 
 export type EF_Neg<X> = { type: 'Neg'; arg: X }
 
-export type EF_Add<X> = { type: 'Add'; right: X; }
+export type EF_Add<X> = { type: 'Add'; right: X }
 
 export type EF_Mul<X> = { type: 'Mul'; args: Array<X> }
 
@@ -672,7 +676,7 @@ function reduceRightLazyEF_Add<X, B>(self: EF_Add<X>, b: () => B, f: (b: () => B
 }
 
 function reduceRightLazyEF_Mul<X, B>(self: EF_Mul<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return ArrayFoldable.reduceRightLazy(self.args, b, f)
+  return reduceRightLazyArray(self.args, b, f)
 }
 
 export function reduceRightLazyEF<X, B>(self: EF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
@@ -699,9 +703,9 @@ function traverseEF_Add<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 function traverseEF_Mul<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(self: EF_Mul<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Mul<B>> {
-    return F.map(traverseArray(self.args, f), (v1): EF_Mul<B> => ({ ...self, args: v1 }))
+    return F.map(traverseArrayF(self.args, f), (v1): EF_Mul<B> => ({ ...self, args: v1 }))
   }
 }
 

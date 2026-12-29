@@ -4,7 +4,7 @@ import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
 import { make as makeTraversable, type Traversable } from '../typeclass/Traversable.ts'
-import { ArrayFoldable, ArrayTraversable } from './Array.ts'
+import { reduceRightLazyArray, traverseArray } from './Array.ts'
 
 /**
  * The key type is a parameter of the TypeLambda, so each instance is a function of it: `RecordCovariant<'a' | 'b'>()`.
@@ -25,22 +25,27 @@ const set = <K extends PropertyKey, B>(out: Record<K, B>, k: K, b: B): void => {
   else out[k] = b
 }
 
-const map = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a: A) => B): Record<K, B> => {
+// The functions that the instances below are made of. Generated code calls them directly.
+
+export const mapRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a: A) => B): Record<K, B> => {
   // Empty for now: the loop below sets every key that `self` has.
   const out = {} as Record<K, B>
   for (const k of keys(self)) set(out, k, f(self[k]))
   return out
 }
 
-const reduce = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B, a: A) => B): B => {
+export const reduceRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B, a: A) => B): B => {
   for (const k of keys(self)) b = f(b, self[k])
   return b
 }
 
-const reduceRightLazy = <K extends PropertyKey, A, B>(self: Record<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
-  ArrayFoldable.reduceRightLazy(keys(self), b, (rest, k) => f(rest, self[k]))
+export const reduceRightLazyRecord = <K extends PropertyKey, A, B>(
+  self: Record<K, A>,
+  b: () => B,
+  f: (b: () => B, a: A) => B
+): B => reduceRightLazyArray(keys(self), b, (rest, k) => f(rest, self[k]))
 
-const traverse =
+export const traverseRecord =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <K extends PropertyKey, A, R, O, E, B>(
     self: Record<K, A>,
@@ -49,7 +54,7 @@ const traverse =
     const ks = keys(self)
     // The values are collected as an array's are, and the record is built once from all of them.
     return F.map(
-      ArrayTraversable.traverse(F)(ks, k => f(self[k])),
+      traverseArray(F)(ks, k => f(self[k])),
       bs => {
         // Empty for now: the loop below sets every key that `self` has.
         const out = {} as Record<K, B>
@@ -61,8 +66,8 @@ const traverse =
 
 // The key type is a parameter of the TypeLambda, so there is an instance for each key type.
 export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<RecordTypeLambda<K>> =>
-  makeCovariant<RecordTypeLambda<K>>(map)
+  makeCovariant<RecordTypeLambda<K>>(mapRecord)
 export const RecordFoldable = <K extends PropertyKey = string>(): Foldable<RecordTypeLambda<K>> =>
-  makeFoldable<RecordTypeLambda<K>>(reduce, reduceRightLazy)
+  makeFoldable<RecordTypeLambda<K>>(reduceRecord, reduceRightLazyRecord)
 export const RecordTraversable = <K extends PropertyKey = string>(): Traversable<RecordTypeLambda<K>> =>
-  makeTraversable<RecordTypeLambda<K>>(traverse)
+  makeTraversable<RecordTypeLambda<K>>(traverseRecord)

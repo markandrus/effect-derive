@@ -2,7 +2,7 @@
 
 import type { Expr, Stmt, Syntax } from "./Syntax.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
 import {
@@ -99,7 +99,7 @@ export function reduceRightLazySyntaxExprF<R extends SyntaxSorts, B>(
       return (f.Expr === undefined ? rest1() : f.Expr(rest1, self.left))
     }
     case "Block":
-      return ArrayFoldable.reduceRightLazy(
+      return reduceRightLazyArray(
         self.body,
         () => (f.Expr === undefined ? b() : f.Expr(b, self.result)),
         (rest2, x3) => (f.Stmt === undefined ? rest2() : f.Stmt(rest2, x3))
@@ -137,7 +137,7 @@ export function reduceRightLazySyntaxStmtF<R extends SyntaxSorts, B>(
     case "Print":
       return (f.Expr === undefined ? b() : f.Expr(b, self.expr))
     case "While": {
-      const rest3 = () => ArrayFoldable.reduceRightLazy(
+      const rest3 = () => reduceRightLazyArray(
         self.body,
         b,
         (rest1, x2) => (f.Stmt === undefined ? rest1() : f.Stmt(rest1, x2))
@@ -148,7 +148,7 @@ export function reduceRightLazySyntaxStmtF<R extends SyntaxSorts, B>(
 }
 
 export function traverseSyntaxExprF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<R extends SyntaxSorts, R2 extends SyntaxSorts, R1, O, E>(
     self: SyntaxExprF<R>,
     f: { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
@@ -165,7 +165,7 @@ export function traverseSyntaxExprF<F extends TypeLambda>(F: Applicative<F>) {
         )
       case "Block":
         return F.map(
-          F.product(traverseArray(self.body, f.Stmt), f.Expr(self.result)),
+          F.product(traverseArrayF(self.body, f.Stmt), f.Expr(self.result)),
           ([v3, v4]): SyntaxExprF<R2> => ({ ...self, body: v3, result: v4 })
         )
     }
@@ -173,7 +173,7 @@ export function traverseSyntaxExprF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function traverseSyntaxStmtF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<R extends SyntaxSorts, R2 extends SyntaxSorts, R1, O, E>(
     self: SyntaxStmtF<R>,
     f: { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
@@ -185,7 +185,7 @@ export function traverseSyntaxStmtF<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(f.Expr(self.expr), (v2): SyntaxStmtF<R2> => ({ ...self, expr: v2 }))
       case "While":
         return F.map(
-          F.product(f.Expr(self.cond), traverseArray(self.body, f.Stmt)),
+          F.product(f.Expr(self.cond), traverseArrayF(self.body, f.Stmt)),
           ([v3, v4]): SyntaxStmtF<R2> => ({ ...self, cond: v3, body: v4 })
         )
     }

@@ -2,7 +2,7 @@
 
 import type { Holder, Holders, Opaque, Phase, Tree } from "./family.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { ArrayFoldable, ArrayTraversable } from "@markandrus/effect-derive-runtime/instances/Array"
+import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import {
   makeAt as makeCovariantFamilyAt,
@@ -76,7 +76,7 @@ export function reduceRightLazySqlDataTypeF<P extends Phase, R extends SqlSorts,
 ): B {
   return (self.arguments === undefined
     ? b()
-    : (x1 => ArrayFoldable.reduceRightLazy(
+    : (x1 => reduceRightLazyArray(
         x1,
         b,
         (rest2, x3) => (x3.typ === "DataType"
@@ -102,7 +102,7 @@ export function reduceRightLazySqlExprF<P extends Phase, R extends SqlSorts, B>(
 }
 
 export function traverseSqlDataTypeF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<P extends Phase, R extends SqlSorts, R2 extends SqlSorts, R1, O, E>(
     self: SqlDataTypeF<P, R>,
     f: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
@@ -115,7 +115,7 @@ export function traverseSqlDataTypeF<F extends TypeLambda>(F: Applicative<F>) {
             O,
             E
           >(undefined)
-        : (x1 => (traverseArray(
+        : (x1 => (traverseArrayF(
             x1,
             x2 => (x2.typ === "DataType"
               ? F.map(
@@ -322,9 +322,9 @@ export function reduceRightLazyQueriesQueryF<P extends Phase, R extends QueriesS
   b: () => B,
   f: { [K in keyof QueriesSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
-  return ArrayFoldable.reduceRightLazy(
+  return reduceRightLazyArray(
     self.exprs,
-    () => ArrayFoldable.reduceRightLazy(
+    () => reduceRightLazyArray(
       self.order,
       () => (f.Limit === undefined ? b() : f.Limit(b, self.limit)),
       (rest1, x2) => reduceRightLazyQueriesF_OrderBy<P, R, B>(x2, rest1, f)
@@ -373,7 +373,7 @@ function traverseQueriesF_OrderBy<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function traverseQueriesQueryF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts, R1, O, E>(
     self: QueriesQueryF<P, R>,
     f: { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
@@ -381,8 +381,8 @@ export function traverseQueriesQueryF<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(
         F.product(
-          traverseArray(self.exprs, f.Col),
-          traverseArray(self.order, x2 => traverseQueriesF_OrderBy(F)<P, R, R2, R1, O, E>(x2, f))
+          traverseArrayF(self.exprs, f.Col),
+          traverseArrayF(self.order, x2 => traverseQueriesF_OrderBy(F)<P, R, R2, R1, O, E>(x2, f))
         ),
         f.Limit(self.limit)
       ),
@@ -511,11 +511,7 @@ export function reduceRightLazyListsItemF<A extends string, B, R extends ListsSo
   b: () => B1,
   f: { [K in keyof ListsSorts]?: (b: () => B1, a: R[K]) => B1 }
 ): B1 {
-  return ArrayFoldable.reduceRightLazy(
-    self.lists,
-    b,
-    (rest1, x2) => (f.List === undefined ? rest1() : f.List(rest1, x2))
-  )
+  return reduceRightLazyArray(self.lists, b, (rest1, x2) => (f.List === undefined ? rest1() : f.List(rest1, x2)))
 }
 
 export function reduceListsListF<A extends string, B, R extends ListsSorts, B1>(
@@ -536,12 +532,12 @@ export function reduceRightLazyListsListF<A extends string, B, R extends ListsSo
 }
 
 export function traverseListsItemF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<A extends string, B, R extends ListsSorts, R2 extends ListsSorts, R1, O, E>(
     self: ListsItemF<A, B, R>,
     f: { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
   ): Kind<F, R1, O, E, ListsItemF<A, B, R2>> {
-    return F.map(traverseArray(self.lists, f.List), (v1): ListsItemF<A, B, R2> => ({ ...self, lists: v1 }))
+    return F.map(traverseArrayF(self.lists, f.List), (v1): ListsItemF<A, B, R2> => ({ ...self, lists: v1 }))
   }
 }
 
@@ -597,11 +593,7 @@ export function reduceRightLazyHoldersOpaqueF<A, R extends HoldersSorts, B>(
   b: () => B,
   f: { [K in keyof HoldersSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
-  return ArrayFoldable.reduceRightLazy(
-    self.holders,
-    b,
-    (rest1, x2) => (f.Holder === undefined ? rest1() : f.Holder(rest1, x2))
-  )
+  return reduceRightLazyArray(self.holders, b, (rest1, x2) => (f.Holder === undefined ? rest1() : f.Holder(rest1, x2)))
 }
 
 export function reduceHoldersHolderF<A, R extends HoldersSorts, B>(
@@ -622,12 +614,12 @@ export function reduceRightLazyHoldersHolderF<A, R extends HoldersSorts, B>(
 }
 
 export function traverseHoldersOpaqueF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<A, R extends HoldersSorts, R2 extends HoldersSorts, R1, O, E>(
     self: HoldersOpaqueF<A, R>,
     f: { [K in keyof R2 & keyof HoldersSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
   ): Kind<F, R1, O, E, HoldersOpaqueF<A, R2>> {
-    return F.map(traverseArray(self.holders, f.Holder), (v1): HoldersOpaqueF<A, R2> => ({ ...self, holders: v1 }))
+    return F.map(traverseArrayF(self.holders, f.Holder), (v1): HoldersOpaqueF<A, R2> => ({ ...self, holders: v1 }))
   }
 }
 
@@ -701,7 +693,7 @@ export function reduceRightLazyThunksChainF<R extends ThunksSorts, B>(
   b: () => B,
   f: { [K in keyof ThunksSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
-  const rest3 = () => ArrayFoldable.reduceRightLazy(
+  const rest3 = () => reduceRightLazyArray(
     self.chains,
     b,
     (rest1, x2) => (f.Chain === undefined ? rest1() : f.Chain(rest1, x2))
@@ -710,13 +702,13 @@ export function reduceRightLazyThunksChainF<R extends ThunksSorts, B>(
 }
 
 export function traverseThunksChainF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArray = ArrayTraversable.traverse(F)
+  const traverseArrayF = traverseArray(F)
   return function go<R extends ThunksSorts, R2 extends ThunksSorts, R1, O, E>(
     self: ThunksChainF<R>,
     f: { [K in keyof R2 & keyof ThunksSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
   ): Kind<F, R1, O, E, ThunksChainF<R2>> {
     return F.map(
-      F.product(f.Thunk(self.thunk), traverseArray(self.chains, f.Chain)),
+      F.product(f.Thunk(self.thunk), traverseArrayF(self.chains, f.Chain)),
       ([v1, v2]): ThunksChainF<R2> => ({ ...self, thunk: v1, chains: v2 })
     )
   }

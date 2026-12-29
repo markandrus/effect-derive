@@ -1,5 +1,7 @@
-import { type EnumDeclaration, Node, SyntaxKind } from 'ts-morph'
-import { DeriveError, origins, overNames, Unsupported } from './analyze.ts'
+import { type EnumDeclaration, type Node, SyntaxKind } from 'ts-morph'
+import { overNames } from './analyze.ts'
+import { DeriveError, Unsupported } from './errors.ts'
+import { bare, type Origin, typeText } from './lower.ts'
 import {
   type App,
   type Arg,
@@ -13,6 +15,7 @@ import {
   type Target,
   type TypeParam
 } from './Shape.ts'
+import type { Type } from './Type.ts'
 
 /** The functions that are generated for a type and one type parameter, and the class each is a method of. */
 export const classOf = {
@@ -67,19 +70,18 @@ function opposite(dir: Dir): Dir {
 export class Mismatch extends DeriveError {
   readonly at: Node
 
-  constructor(reason: string, at: Node) {
-    super(reason, at)
+  constructor(reason: string, at: Node, origin: Origin | undefined) {
+    super(reason, at, origin)
     this.at = at
   }
 }
 
 /** What stands behind a referenced type. */
 export type Resolved =
-  /**
-   * An instance object, and whether it is one of the built-in ones. `expr` imports it and returns an expression.
-   * `generic` is for one that mentions a type parameter of the type, and so can only be written where that is in scope.
-   */
-  | { kind: 'instance'; builtin: string | undefined; generic: boolean; expr: () => string }
+  /** An instance object that an `@instance` directive supplies. `expr` imports it and returns an expression. */
+  | { kind: 'instance'; expr: () => string }
+  /** A type of the standard library. `fn` imports the runtime's function for a method and returns its name. */
+  | { kind: 'builtin'; typeName: string; fn: (method: Method) => string }
   /** One of the user's own types, to be derived as a private function. */
   | { kind: 'local'; d: Derivation }
   /** Nothing; `error` says how to supply an instance. */
@@ -100,13 +102,13 @@ export interface Context {
   reserve(base: string, inUse: ReadonlyArray<string>): string
   /** Import an enum as a value, so that the code can compare with its members. */
   importEnum(decl: EnumDeclaration): void
-  /** The type at `node` as written. Whatever it names is imported. */
-  inText(node: Node): string
-  /** The type at `node` with each type parameter the function is over replaced by the one of `replacements` for it. */
-  outText(node: Node, replacements: ReadonlyArray<string>): string
-  /** Whether the type at `node` can be written in the generated file: every type of the user's that it names is exported. */
-  nameable(node: Node): boolean
-  resolve(cls: Class, target: Target, node: Node): Resolved
+  /** A type as written. Whatever it names is imported. */
+  inText(type: Type): string
+  /** A type with each type parameter the function is over replaced by the one of `replacements` for it. */
+  outText(type: Type, replacements: ReadonlyArray<string>): string
+  /** Whether a type can be written in the generated file: every type of the user's that it names is exported. */
+  nameable(type: Type): boolean
+  resolve(cls: Class, target: Target, type: Type): Resolved
   /** Whether an `@instance` directive of the file is about the type. Its instances are then what the type has. */
   tagged(target: Target): boolean
   /** Where the type parameter at `index` occurs in a shape. */
@@ -208,6 +210,33 @@ function closed(lines: Array<string>): Array<string> {
   return lines.map((line, i) => (i === lines.length - 1 ? `${line})` : line))
 }
 
+/**
+ * Whether a shape has nothing in it to convert, fold or traverse, though it mentions the record parameter: a type that is given
+ * the record parameter whole and has none of its properties, as a part of a base functor that has only children does,
+ * or an array of those. Its value is then left as it is, and no function of the type is called.
+ */
+export function inert(shape: Shape): boolean {
+  switch (shape.kind) {
+    case 'Const':
+      return true
+    case 'TypeParam':
+    case 'Fn':
+      return false
+    case 'Struct':
+      return shape.fields.every(field => inert(field.shape))
+    case 'Tuple':
+      return shape.elems.every(elem => inert(elem.shape))
+    case 'Union':
+      return shape.cases.every(c => inert(c.shape))
+    case 'Choice':
+      return inert(shape.rest) && shape.cases.every(c => inert(c.shape))
+    case 'App':
+      return shape.recordParams.length > 0
+        ? shape.together?.().shape.kind === 'Const'
+        : shape.args.every(arg => inert(arg.shape))
+  }
+}
+
 const arrays = ['Array', 'ReadonlyArray']
 
 /** The longest element type that is written as the type argument of an array's `map`. */
@@ -235,8 +264,8 @@ export class Printer {
   /** The parameters of the function that its body uses. */
   private readonly used = new Set<string>()
   /**
-   * The `traverse` of each built-in or supplied instance that the function uses, by the expression for the instance:
-   * a constant declared once, outside the function `go` that calls it at every node.
+   * The traversal in `F` of each built-in type or supplied instance that the function uses, by the expression for
+   * it: a constant declared once, outside the function `go` that calls it at every node.
    */
   private readonly hoisted = new Map<string, string>()
   /**
@@ -260,9 +289,13 @@ export class Printer {
     this.F = ctx.typeParam('F')
   }
 
-  /** The type at `node` after mapping: each type parameter the function is over replaced by its output one. */
-  private outText(node: Node): string {
-    return this.ctx.outText(node, this.outs)
+  /** A type after mapping: each type parameter the function is over replaced by its output one. */
+  private outText(type: Type): string {
+    return this.ctx.outText(type, this.outs)
+  }
+
+  private get origin(): Origin | undefined {
+    return this.ctx.d.declared.origin
   }
 
   private kind(target: string): string {
@@ -299,10 +332,10 @@ export class Printer {
     if (group.kind !== 'recordParam') {
       return `{ ${group.names.map((name, i) => `${key(name)}${optional ? '?' : ''}: ${fn(name, out(i))}`).join('; ')} }`
     }
-    const record = group.over[0].getName()
-    const constraint = group.over[0].getConstraintOrThrow()
+    const record = group.over[0].name
+    const constraint = group.over[0].constraint!
     const text = this.ctx.inText(constraint)
-    const keys = `keyof ${Node.isTypeReference(constraint) || Node.isTypeLiteral(constraint) ? text : `(${text})`}`
+    const keys = `keyof ${constraint.kind === 'Ref' || constraint.kind === 'Object' ? text : `(${text})`}`
     this.K ??= this.ctx.typeParam('K')
     if (optional) return `{ [${this.K} in ${keys}]?: ${fn(`${record}[${this.K}]`, '')} }`
     // Mapped over the keys of the new record, TypeScript infers that record from what the functions return.
@@ -321,12 +354,12 @@ export class Printer {
       this.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
     } else if (!this.keyed() || method === 'map' || method === 'traverse' || method === 'bimap') {
       this.outs = d.groups.flatMap(group =>
-        group.kind === 'one' ? [this.B] : group.over.map(typeParam => ctx.typeParam(typeParam.getName()))
+        group.kind === 'one' ? [this.B] : group.over.map(typeParam => ctx.typeParam(typeParam.name))
       )
     }
     return this.outs.map((out, i) => {
       const recordParam = d.groups.some(group => group.kind === 'recordParam' && group.over[0] === d.over[i])
-      return recordParam ? `${out} extends ${this.outText(d.over[i].getConstraintOrThrow())}` : out
+      return recordParam ? `${out} extends ${this.outText(d.over[i].constraint!)}` : out
     })
   }
 
@@ -437,7 +470,7 @@ export class Printer {
           : `(a: ${A}) => ${this.kind(B)}`
         return [
           `function ${ctx.name}<${this.F} extends ${typeLambda}>(F: ${applicative}<${this.F}>) {`,
-          ...[...this.hoisted].map(([instance, name]) => `  const ${name} = ${instance}.traverse(F)`),
+          ...[...this.hoisted].map(([traversal, name]) => `  const ${name} = ${traversal}`),
           `  return function go<${params}, ${this.R}, ${this.O}, ${this.E}>(${parameters(
             [
               ['self', input],
@@ -453,10 +486,10 @@ export class Printer {
     }
   }
 
-  /** Whether `target` is an array that nothing but the built-in instance stands behind, so that it can be looped over. */
-  private isArray(cls: Class, target: Target, node: Node): boolean {
-    const resolved = this.ctx.resolve(cls, target, node)
-    return resolved.kind === 'instance' && resolved.builtin != null && arrays.includes(resolved.builtin)
+  /** Whether `target` is an array that no `@instance` directive is about, so that it can be looped over. */
+  private isArray(cls: Class, target: Target, type: Type): boolean {
+    const resolved = this.ctx.resolve(cls, target, type)
+    return resolved.kind === 'builtin' && arrays.includes(resolved.typeName)
   }
 
   /**
@@ -467,24 +500,24 @@ export class Printer {
   private callee(
     method: keyof typeof classOf,
     target: Target,
-    node: Node,
+    type: Type,
     dir: Dir = 'to',
     done: ReadonlyArray<number> = []
   ): string {
-    const resolved = this.ctx.resolve(classOf[method], target, node)
+    const resolved = this.ctx.resolve(classOf[method], target, type)
     switch (resolved.kind) {
-      case 'instance': {
-        const instance = resolved.expr()
-        if (method !== 'traverse') return `${instance}.${method}`
-        if (resolved.generic) return `${instance}.traverse(F)`
+      case 'instance':
+      case 'builtin': {
+        const fn = resolved.kind === 'builtin' ? resolved.fn(method) : `${resolved.expr()}.${method}`
+        if (method !== 'traverse') return fn
         const name =
-          this.hoisted.get(instance) ?? this.ctx.reserve(`traverse${target.typeName}`, [...this.hoisted.values()])
-        this.hoisted.set(instance, name)
+          this.hoisted.get(`${fn}(F)`) ?? this.ctx.reserve(`traverse${target.typeName}F`, [...this.hoisted.values()])
+        this.hoisted.set(`${fn}(F)`, name)
         return name
       }
       case 'local': {
         const name = this.ctx.ensure(method, resolved.d)
-        const typeArgs = this.typeArgs(method, node, resolved.d, dir, done)
+        const typeArgs = this.typeArgs(method, type, resolved.d, dir, done)
         // Inside the function `go` that `traverse` returns, that is how it calls itself.
         if (method === 'traverse') return `${resolved.d === this.ctx.d ? 'go' : `${name}(F)`}${typeArgs}`
         return `${name}${typeArgs}`
@@ -588,7 +621,7 @@ export class Printer {
     c: Case,
     x: string,
     k: (x: string) => string | null,
-    type = (node: Node) => this.ctx.inText(node)
+    type = (type: Type) => this.ctx.inText(type)
   ): string | null {
     const as = `${x} as ${type(c.cast!)}`
     const e = this.placed('x', k)
@@ -604,10 +637,10 @@ export class Printer {
   private spread(
     shape: Extract<Shape, { kind: 'Struct' }>,
     x: string,
-    type = (node: Node) => this.ctx.inText(node)
+    type = (type: Type) => this.ctx.inText(type)
   ): string {
     const rebuilt = shape.fields.flatMap(field => {
-      if (field.name == null) return [`keyof ${type(field.node)}`]
+      if (field.name == null) return [`keyof ${type(field.type)}`]
       return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
     })
     return rebuilt.length === 0 ? x : `(${x} as Omit<typeof ${x}, ${rebuilt.join(' | ')}>)`
@@ -653,7 +686,7 @@ export class Printer {
   private elems(
     shape: Extract<Shape, { kind: 'Tuple' }>,
     x: string,
-    type = (node: Node) => this.ctx.inText(node)
+    type = (type: Type) => this.ctx.inText(type)
   ): Array<string> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
@@ -663,22 +696,22 @@ export class Printer {
         i === rest
           ? `${x}.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')})`
           : `${x}[${x}.length - ${n - i}]`
-      return `(${from} as ${type(elem.node)})`
+      return `(${from} as ${type(elem.type)})`
     })
   }
 
   // map, contramap and imap -------------------------------------------------------------------------------------------
 
   /** The type at `node` that a conversion in direction `dir` ends at, or the one it starts from. */
-  private side(node: Node, dir: Dir, end: boolean): string {
-    return (dir === 'to') === end ? this.outText(node) : this.ctx.inText(node)
+  private side(type: Type, dir: Dir, end: boolean): string {
+    return (dir === 'to') === end ? this.outText(type) : this.ctx.inText(type)
   }
 
   /**
    * The function that converts a type parameter in direction `dir`. The class at hand may not have it. `at` is the
    * type parameter, or for a type that is given the record parameter, that type and the index of one of the properties.
    */
-  private fn(dir: Dir, at: Pick<TypeParam, 'node' | 'index'>): string {
+  private fn(dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): string {
     const param = this.fns[at.index][dir]
     if (param != null) return this.at(param, at.index)
     const { d } = this.ctx
@@ -686,15 +719,16 @@ export class Printer {
       dir === 'to'
         ? ['a covariant position', 'Contravariant', 'Covariant']
         : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
-    const where = `${overNames(at.node)} occurs in ${position}`
-    const origin = origins.get(at.node.getSourceFile())
-    if (origin != null) throw new Mismatch(`${where}; ${origin.lacks}`, at.node)
-    const field = at.node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
+    const { origin } = this
+    const { node } = at.type
+    const where = `${overNames(origin, at.type)} occurs in ${position}`
+    if (origin != null) throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
+    const field = node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
     const instead = this.ctx.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
     const reason = this.keyed(at.index)
       ? `a derivation over ${groupAt(d, at.index).kind === 'several' ? 'several type parameters at once is Covariant in each' : 'a record parameter is Covariant in each of its properties'}, and ${d.typeName} is not`
       : `${d.typeName} has no ${missing} instance over it; derive ${instead} instead`
-    throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${reason}`, at.node)
+    throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${reason}`, node, origin)
   }
 
   /** Whether the functions at hand convert every type parameter of `shape` in direction `dir`. */
@@ -764,15 +798,15 @@ export class Printer {
           if (e != null) parts.push(`...(${fx} === undefined ? {} : { ${key(field.name)}: ${e} })`)
         }
         if (parts.length === 0) return null
-        return `{ ...${this.spread(shape, x, node => this.side(node, dir, false))}, ${parts.join(', ')} }`
+        return `{ ...${this.spread(shape, x, type => this.side(type, dir, false))}, ${parts.join(', ')} }`
       }
 
       case 'Tuple': {
-        const xs = this.elems(shape, x, node => this.side(node, dir, false))
+        const xs = this.elems(shape, x, type => this.side(type, dir, false))
         const elems = shape.elems.map((elem, i) => this.convert(elem.shape, xs[i], dir))
         if (elems.every(e => e == null)) return null
         const items = elems.map((e, i) => `${shape.elems[i].rest ? '...' : ''}${e ?? xs[i]}`)
-        return `([${items.join(', ')}] satisfies ${this.side(shape.node, dir, true)})`
+        return `([${items.join(', ')}] satisfies ${this.side(shape.type, dir, true)})`
       }
 
       case 'Choice': {
@@ -780,7 +814,7 @@ export class Printer {
           [shape.rest, ...shape.cases.map(c => c.shape)].map(inner => this.convert(inner, x, dir))
         )
         if (rest == null && branches.every(e => e == null)) return null
-        const same = this.same(shape, x, () => this.side(shape.node, dir, true))
+        const same = this.same(shape, x, () => this.side(shape.type, dir, true))
         const head = shape.cases.map(
           (c, i) => `${this.is(x, c.kinds)} ? ${this.branch(branches[i] ?? unchanged(same, c.kinds))} : `
         )
@@ -788,7 +822,7 @@ export class Printer {
       }
 
       case 'Union': {
-        const from = (node: Node): string => this.side(node, dir, false)
+        const from = (type: Type): string => this.side(type, dir, false)
         const branches = this.testing(x, () =>
           shape.cases.map(c => {
             if (c.cast == null) return this.convert(c.shape, x, dir)
@@ -804,14 +838,14 @@ export class Printer {
       }
 
       case 'App':
-        if (this.inert(shape)) return null
+        if (inert(shape)) return null
         // Without a function of the type over all of its arguments, one argument after the other.
         return (
           this.together(shape, x, dir) ??
           shape.args.reduce(
             (e, arg, i) =>
               this.apply(
-                shape.node,
+                shape.type,
                 arg,
                 e,
                 dir,
@@ -824,17 +858,17 @@ export class Printer {
       case 'Fn':
         return this.closure(x, y => {
           if (shape.params == null) {
-            return this.returns(shape, `${y}(...args)`, dir, `...args: Parameters<${this.ctx.inText(shape.node)}>`)
+            return this.returns(shape, `${y}(...args)`, dir, `...args: Parameters<${this.ctx.inText(shape.type)}>`)
           }
-          const names = shape.params.map(param => this.param(param.name))
+          const names = shape.params.map(({ param }) => this.param(param.name))
           this.scope.push(...names)
-          const params = shape.params.map(({ node, type }, i) => {
-            const mark = `${node.isRestParameter() ? '...' : ''}${names[i]}${node.hasQuestionToken() ? '?' : ''}`
-            return `${mark}: ${this.side(type, dir, true)}`
+          const params = shape.params.map(({ param }, i) => {
+            const mark = `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}`
+            return `${mark}: ${this.side(param.type, dir, true)}`
           })
-          const args = shape.params.map(({ node, shape: inner }, i) => {
+          const args = shape.params.map(({ param, shape: inner }, i) => {
             const arg = this.convert(inner, names[i], opposite(dir)) ?? names[i]
-            return node.isRestParameter() ? `...${arg}` : arg
+            return param.rest ? `...${arg}` : arg
           })
           const fn = this.returns(shape, `${y}(${args.join(', ')})`, dir, params.join(', '))
           this.scope.length -= names.length
@@ -858,8 +892,8 @@ export class Printer {
    * it is whichever the functions at hand allow.
    */
   private apply(
-    node: Node,
-    { target, shape: arg, node: argNode }: Arg,
+    type: Type,
+    { target, shape: arg, type: argType }: Arg,
     x: string,
     dir: Dir,
     done: ReadonlyArray<number> = []
@@ -869,41 +903,14 @@ export class Printer {
     switch (v) {
       case produced:
         // Never `f` itself: `Array.prototype.map` would hand it the index too.
-        if (this.isArray('Covariant', target, node)) {
-          return `${x}.map${this.elementArg(argNode, dir)}(${this.mapper(arg, dir, true)})`
+        if (this.isArray('Covariant', target, type)) {
+          return `${x}.map${this.elementArg(argType, dir)}(${this.mapper(arg, dir, true)})`
         }
-        return `${this.callee('map', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)})`
+        return `${this.callee('map', target, type, dir, done)}(${x}, ${this.mapper(arg, dir)})`
       case consumed:
-        return `${this.callee('contramap', target, node, dir, done)}(${x}, ${this.mapper(arg, opposite(dir))})`
+        return `${this.callee('contramap', target, type, dir, done)}(${x}, ${this.mapper(arg, opposite(dir))})`
       default:
-        return `${this.callee('imap', target, node, dir, done)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
-    }
-  }
-
-  /**
-   * Whether a shape has nothing in it to convert, fold or traverse, though it mentions the record parameter: a type that is given
-   * the record parameter whole and has none of its properties, as a part of a base functor that has only children does,
-   * or an array of those. Its value is then left as it is, and no function of the type is called.
-   */
-  private inert(shape: Shape): boolean {
-    switch (shape.kind) {
-      case 'Const':
-        return true
-      case 'TypeParam':
-      case 'Fn':
-        return false
-      case 'Struct':
-        return shape.fields.every(field => this.inert(field.shape))
-      case 'Tuple':
-        return shape.elems.every(elem => this.inert(elem.shape))
-      case 'Union':
-        return shape.cases.every(c => this.inert(c.shape))
-      case 'Choice':
-        return this.inert(shape.rest) && shape.cases.every(c => this.inert(c.shape))
-      case 'App':
-        return shape.recordParams.length > 0
-          ? shape.together?.().shape.kind === 'Const'
-          : shape.args.every(arg => this.inert(arg.shape))
+        return `${this.callee('imap', target, type, dir, done)}(${x}, ${this.mapper(arg, dir)}, ${this.mapper(arg, opposite(dir))})`
     }
   }
 
@@ -933,9 +940,9 @@ export class Printer {
       // Nothing else converts a record parameter, so this is where a type that is not Covariant in its fields is found out.
       const start = nameIndex(d, paramIndex)
       const index = dir === 'to' ? group.names.findIndex((_, i) => (vs[start + i] & consumed) !== 0) : 0
-      if (index >= 0) this.fn('from', { node: shape.node, index: group.start + index })
+      if (index >= 0) this.fn('from', { type: shape.type, index: group.start + index })
     }
-    const typeArgs = this.typeArgs('map', shape.node, d, dir)
+    const typeArgs = this.typeArgs('map', shape.type, d, dir)
     const argsOf = (group: Group): Array<Arg> => shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
 
     if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
@@ -953,8 +960,9 @@ export class Printer {
       // type parameter is asked for, which is the error when there is none.
       this.mapper(consuming.shape, opposite(dir))
       throw new Mismatch(
-        `"${consuming.node.getText()}" is in a contravariant position of ${d.typeName}, which is given a record parameter next to it`,
-        consuming.node
+        `"${typeText(consuming.type)}" is in a contravariant position of ${d.typeName}, which is given a record parameter next to it`,
+        consuming.type.node,
+        this.origin
       )
     }
     const fns = d.groups.map(group => {
@@ -977,14 +985,15 @@ export class Printer {
    */
   private typeArgs(
     method: Method,
-    node: Node,
+    type: Type,
     d: Derivation,
     dir: Dir = 'to',
     done: ReadonlyArray<number> = []
   ): string {
-    const args = Node.isTypeReference(node) ? node.getTypeArguments() : []
+    type = bare(type)
+    const args = type.kind === 'Ref' ? type.args : []
     // A type argument that is left to its default is not there to be written after mapping.
-    if (args.length !== d.decl.getTypeParameters().length) return ''
+    if (args.length !== d.typeParams.length) return ''
     const before = args.map((arg, i) => this.side(arg, dir, done.includes(i)))
     const after = d.indices.map(index => this.side(args[index], dir, true))
     const rest =
@@ -1006,10 +1015,10 @@ export class Printer {
    * else in the file may need that type by name, and one that is written inline and is too long to read as a type
    * argument.
    */
-  private elementArg(node: Node, dir: Dir): string {
-    if (!this.ctx.nameable(node)) return ''
-    const type = this.side(node, dir, true)
-    return type.includes('\n') || type.length > maxElement ? '' : `<${type}>`
+  private elementArg(type: Type, dir: Dir): string {
+    if (!this.ctx.nameable(type)) return ''
+    const text = this.side(type, dir, true)
+    return text.length > maxElement ? '' : `<${text}>`
   }
 
   /**
@@ -1129,24 +1138,24 @@ export class Printer {
       }
 
       case 'App': {
-        if (this.inert(shape)) return []
+        if (inert(shape)) return []
         const all = this.whole('Foldable', shape)
         if (all != null) {
           const [first, ...rest] = this.functions(shape.args, all.names, arg => this.reducer(arg.shape))
           return closed([
-            `${b} = ${this.ctx.ensure('reduce', all)}${this.typeArgs('reduce', shape.node, all)}(${x}, ${b}, ${first}`,
+            `${b} = ${this.ctx.ensure('reduce', all)}${this.typeArgs('reduce', shape.type, all)}(${x}, ${b}, ${first}`,
             ...rest
           ])
         }
         const [{ target, shape: arg }] = shape.args
-        if (this.isArray('Foldable', target, shape.node)) {
+        if (this.isArray('Foldable', target, shape.type)) {
           const v = arg.kind === 'TypeParam' ? 'a' : this.ctx.local('x')
           const lines = this.reduce(arg, v, b)
           if (lines.length === 1) return [`for (const ${v} of ${x}) ${lines[0]}`]
           return lines.length === 0 ? [] : [`for (const ${v} of ${x}) {`, ...indent(lines), '}']
         }
         const [first, ...rest] = this.reducer(arg)
-        return closed([`${b} = ${this.callee('reduce', target, shape.node)}(${x}, ${b}, ${first}`, ...rest])
+        return closed([`${b} = ${this.callee('reduce', target, shape.type)}(${x}, ${b}, ${first}`, ...rest])
       }
 
       case 'Fn': {
@@ -1171,11 +1180,11 @@ export class Printer {
   }
 
   private needsArguments(cls: Class, shape: Extract<Shape, { kind: 'Fn' }>): Unsupported {
-    const name = overNames(...this.ctx.d.over)
+    const name = overNames(this.origin, ...this.ctx.d.over)
     const where = shape.params?.some(param => param.shape.kind !== 'Const')
       ? 'a function parameter (a contravariant position)'
       : 'the result of a function that takes parameters'
-    return new Unsupported(`${name} occurs in ${where}; ${cls} cannot be derived`, shape.node)
+    return new Unsupported(`${name} occurs in ${where}; ${cls} cannot be derived`, shape.type.node, this.origin)
   }
 
   // reduceRightLazy -----------------------------------------------------------------------------------------------
@@ -1297,15 +1306,15 @@ export class Printer {
         })
 
       case 'App': {
-        if (this.inert(shape)) return null
+        if (inert(shape)) return null
         const all = this.whole('Foldable', shape)
         if (all != null) {
           const fns = this.functions(shape.args, all.names, arg => [this.righter(arg.shape)])[0]
-          const fn = `${this.ctx.ensure('reduceRightLazy', all)}${this.typeArgs('reduceRightLazy', shape.node, all)}`
+          const fn = `${this.ctx.ensure('reduceRightLazy', all)}${this.typeArgs('reduceRightLazy', shape.type, all)}`
           return `${fn}(${x}, ${rest}, ${fns})`
         }
         const [{ target, shape: arg }] = shape.args
-        return `${this.callee('reduceRightLazy', target, shape.node)}(${x}, ${rest}, ${this.righter(arg)})`
+        return `${this.callee('reduceRightLazy', target, shape.type)}(${x}, ${rest}, ${this.righter(arg)})`
       }
 
       case 'Fn': {
@@ -1366,7 +1375,7 @@ export class Printer {
         for (const field of shape.fields) {
           if (field.name == null) {
             const v = this.ctx.local('v')
-            effects.push(this.traverse(field.shape, x, null) ?? this.of(this.outText(field.node), x))
+            effects.push(this.traverse(field.shape, x, null) ?? this.of(this.outText(field.type), x))
             vars.push(v)
             parts.push(`...${v}`)
             continue
@@ -1381,7 +1390,7 @@ export class Printer {
             parts.push(`${key(field.name)}: ${v}`)
             continue
           }
-          const present = this.outText(field.node)
+          const present = this.outText(field.type)
           const optional = orUndefined(present)
           const e = this.narrowed(fx, y => this.traverse(field.shape, y, optional))
           if (e == null) continue
@@ -1396,7 +1405,7 @@ export class Printer {
         return this.combine(
           effects,
           vars,
-          type ?? this.outText(shape.node),
+          type ?? this.outText(shape.type),
           `{ ...${this.spread(shape, x)}, ${parts.join(', ')} }`
         )
       }
@@ -1415,11 +1424,11 @@ export class Printer {
           return spread + v
         })
         if (effects.length === 0) return null
-        return this.combine(effects, vars, type ?? this.outText(shape.node), `[${elems.join(', ')}]`)
+        return this.combine(effects, vars, type ?? this.outText(shape.type), `[${elems.join(', ')}]`)
       }
 
       case 'Choice': {
-        const wide = type ?? this.outText(shape.node)
+        const wide = type ?? this.outText(shape.type)
         const rest = this.narrowed(x, y => this.traverse(shape.rest, y, wide))
         const branches = shape.cases.map(c =>
           c.shape.kind === 'Const' ? null : this.narrowed(x, y => this.traverse(c.shape, y, wide))
@@ -1433,7 +1442,7 @@ export class Printer {
       }
 
       case 'Union': {
-        const wide = type ?? this.outText(shape.node)
+        const wide = type ?? this.outText(shape.type)
         const branches = shape.cases.map(c => {
           const write = (y: string): string | null => this.traverse(c.shape, y, wide)
           return c.cast == null ? this.narrowed(x, write) : this.cast(c, x, write)
@@ -1447,13 +1456,13 @@ export class Printer {
       }
 
       case 'App': {
-        if (this.inert(shape)) return null
+        if (inert(shape)) return null
         const all = this.whole('Traversable', shape)
         const name = all == null ? '' : this.ctx.ensure('traverse', all)
         const e =
           all == null
-            ? `${this.callee('traverse', shape.args[0].target, shape.node)}(${x}, ${this.traverser(shape.args[0])})`
-            : `${all === this.ctx.d ? 'go' : `${name}(F)`}${this.typeArgs('traverse', shape.node, all)}(${x}, ${this.functions(shape.args, all.names, arg => [this.traverser(arg)])[0]})`
+            ? `${this.callee('traverse', shape.args[0].target, shape.type)}(${x}, ${this.traverser(shape.args[0])})`
+            : `${all === this.ctx.d ? 'go' : `${name}(F)`}${this.typeArgs('traverse', shape.type, all)}(${x}, ${this.functions(shape.args, all.names, arg => [this.traverser(arg)])[0]})`
         return type == null ? e : `(${e} as ${this.kind(type)})`
       }
 
@@ -1464,7 +1473,7 @@ export class Printer {
         if (e == null) return null
         // Run the function now, and hand back one that returns the traversed result.
         const v = this.ctx.local('v')
-        return `(${r} => F.map(${e}, (${v}): ${type ?? `(${this.outText(shape.node)})`} => () => ${v}))(${x}())`
+        return `(${r} => F.map(${e}, (${v}): ${type ?? `(${this.outText(shape.type)})`} => () => ${v}))(${x}())`
       }
     }
   }
@@ -1473,7 +1482,7 @@ export class Printer {
   private traverser(arg: Arg): string {
     if (arg.shape.kind === 'TypeParam') return this.f(arg.shape)
     const v = this.ctx.local('x')
-    return `${v} => ${this.traverse(arg.shape, v, null) ?? this.of(this.outText(arg.node), v)}`
+    return `${v} => ${this.traverse(arg.shape, v, null) ?? this.of(this.outText(arg.type), v)}`
   }
 
   /**
@@ -1485,8 +1494,9 @@ export class Printer {
     if (all != null || shape.args.length === 1) return all
     const tagged = shape.args.some(arg => this.ctx.tagged(arg.target))
     throw new DeriveError(
-      `"${shape.node.getText()}" mentions the ${this.ctx.d.groups[0].kind === 'recordParam' ? 'properties' : 'type parameters'} that this derivation is over in ${shape.args.length} of its type arguments. ${cls} can be derived through such a type only when it is one of your own${tagged ? ' and no @instance directive is about it' : ''}: the instances over one type parameter each would visit the values of one argument before those of the next, whatever the order of the fields`,
-      shape.node
+      `"${typeText(shape.type)}" mentions the ${this.ctx.d.groups[0].kind === 'recordParam' ? 'properties' : 'type parameters'} that this derivation is over in ${shape.args.length} of its type arguments. ${cls} can be derived through such a type only when it is one of your own${tagged ? ' and no @instance directive is about it' : ''}: the instances over one type parameter each would visit the values of one argument before those of the next, whatever the order of the fields`,
+      shape.type.node,
+      this.origin
     )
   }
 }

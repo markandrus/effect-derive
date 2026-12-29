@@ -52,12 +52,12 @@ export function reduceRightLazyNonEmptyListF<A, X, B>(
 }
 
 export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseOption = OptionInstance.traverse(F)
+  const traverseOptionF = OptionInstance.traverse(F)
   return function go<A, X, B, R, O, E>(
     self: NonEmptyListF<A, X>,
     f: (a: X) => Kind<F, R, O, E, B>
   ): Kind<F, R, O, E, NonEmptyListF<A, B>> {
-    return F.map(traverseOption(self.tail, f), (v1): NonEmptyListF<A, B> => ({ ...self, tail: v1 }))
+    return F.map(traverseOptionF(self.tail, f), (v1): NonEmptyListF<A, B> => ({ ...self, tail: v1 }))
   }
 }
 

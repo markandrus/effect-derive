@@ -12,6 +12,7 @@
       "!**/lib",
       "!example",
       "!test/fixtures/*.derived.ts",
+      "!packages/*/src/**/*.derived.ts",
       "!.claude"
     ]
   },

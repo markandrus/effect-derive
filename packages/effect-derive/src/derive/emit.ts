@@ -1,46 +1,31 @@
 import * as path from 'node:path'
 
+import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
+import { type Analyzer, constrained } from './analyze.ts'
+import { familyTag, type InstanceTag, readDirectives } from './directives.ts'
+import { DeriveError, Unsupported } from './errors.ts'
+import { width } from './layout.ts'
 import {
-  type EnumDeclaration,
-  type ExportableNode,
-  type Identifier,
-  Node,
-  type Project,
-  type SourceFile,
-  SyntaxKind,
-  type TypeAliasDeclaration,
-  type TypeParameterDeclaration,
-  type TypeReferenceNode
-} from 'ts-morph'
-import {
-  type Analyzer,
-  constrained,
-  counterpart,
-  DeriveError,
-  declarationOf,
-  expanded,
-  flattened,
+  type Decl,
+  Declared,
   isExternal,
-  isReferenceTo,
-  leavesOut,
   leftmost,
+  levelOf,
   mentions,
   type Origin,
-  origins,
-  readDirectives,
-  resolveDeclaration,
-  type ScratchMember,
-  scratchMembers,
-  Unsupported
-} from './analyze.ts'
-import { familyTag, type InstanceTag } from './directives.ts'
-import { width } from './layout.ts'
+  type Printed,
+  paramText,
+  reachable,
+  TParam,
+  typeText
+} from './lower.ts'
 import { lengthOf, Out } from './Out.ts'
 import {
   type Class,
   classOf,
   consumed,
   flip,
+  inert,
   type Method,
   Mismatch,
   methods,
@@ -50,7 +35,9 @@ import {
   through,
   type Variance
 } from './print.ts'
-import { type Decl, type Derivation, nameIndex, type Shape, type Target } from './Shape.ts'
+import { type Derivation, nameIndex, type Shape, type Target } from './Shape.ts'
+import { cataType } from './Type.derived.ts'
+import type { Type } from './Type.ts'
 
 export interface EmitOptions {
   /** Directory the generated file is written to; import paths are relative to it. */
@@ -68,19 +55,17 @@ export interface EmitOptions {
   exported?: (decl: Decl, indices: ReadonlyArray<number>, cls: string) => { path: string; stem: string } | undefined
 }
 
-/** The package that generated code imports the type classes and the built-in instances from. */
+/** The package that generated code imports the type classes and the functions of built-in types from. */
 const runtime = '@markandrus/effect-derive-runtime'
 
 interface Builtin {
-  /** The module of the runtime that has the instances, which are named after the type: `ReadonlyMapFoldable`. */
+  /** The module of the runtime that has the type's functions, which are named after it: `mapRecord`. */
   module: string
-  /** The instances are functions of the type's first argument, its key type: `MapCovariant<string>()`. */
-  keyed?: boolean
   /** Why the type has no instance of a class, for the classes it has none of. */
   missing?: Partial<Record<Class, string>>
 }
 
-const map: Builtin = { module: 'instances/Map', keyed: true }
+const map: Builtin = { module: 'instances/Map' }
 // A function that returns a new object each time, as most do, gives equal elements unequal results. Mapping twice
 // then merges what mapping once with the composed function keeps apart, so no `map` of a Set obeys the laws.
 const set: Builtin = {
@@ -92,11 +77,11 @@ const set: Builtin = {
   }
 }
 
-/** Types of the standard library that have instances in the runtime, over their last type parameter. */
+/** Types of the standard library that the runtime has functions for, over their last type parameter. */
 const builtins: Record<string, Builtin> = {
   Array: { module: 'instances/Array' },
   ReadonlyArray: { module: 'instances/Array' },
-  Record: { module: 'instances/Record', keyed: true },
+  Record: { module: 'instances/Record' },
   Map: map,
   ReadonlyMap: map,
   Set: set,
@@ -108,6 +93,12 @@ const builtins: Record<string, Builtin> = {
       Traversable: 'What a Promise resolves to is not there to traverse until later; it is Covariant only'
     }
   }
+}
+
+/** A sort of a family: a property of the record that declares it, and the type under it. */
+interface Sort {
+  key: string
+  declared: Declared
 }
 
 /** What a directive asks of {@link Emitter.baseFunctor}. */
@@ -166,66 +157,9 @@ function fresh(base: string, taken: Array<string>): string {
   return name
 }
 
-/**
- * The comments inside a node, each with the white space around it: all that lies between two tokens, where anything
- * but white space is a comment. ts-morph makes a node of a JSDoc comment, and of a comment that has a line of a
- * member list to itself; those are no tokens.
- */
-function comments(node: Node): Array<[from: number, to: number]> {
-  const out: Array<[number, number]> = []
-  const text = node.getSourceFile().getFullText()
-  let end = node.getStart()
-  const visit = (n: Node): void => {
-    if (Node.isJSDoc(n) || Node.isCommentNode(n)) return
-    const children = n.getChildren()
-    for (const child of children) visit(child)
-    if (children.length > 0) return
-    if (/\S/.test(text.slice(end, n.getStart()))) out.push([end, n.getStart()])
-    end = Math.max(end, n.getEnd())
-  }
-  visit(node)
-  return out
-}
-
-/**
- * The source text of `node` on one line, with some of its descendants replaced by other text and without its
- * comments: a `//` comment would otherwise take in whatever follows it on the line.
- */
-function rewrite(node: Node, replace: (node: Node) => string | undefined): string {
-  const start = node.getStart()
-  const edits: Array<[number, number, string]> = []
-  const visit = (n: Node): void => {
-    const replacement = replace(n)
-    if (replacement != null) edits.push([n.getStart() - start, n.getEnd() - start, replacement])
-    else {
-      // The `|` before the first member of a union that is written one member to a line; `layout` puts it back
-      // when the union does not fit on one.
-      if ((Node.isUnionTypeNode(n) || Node.isIntersectionTypeNode(n)) && /^[|&]/.test(n.getText())) {
-        edits.push([n.getStart() - start, n.getTypeNodes()[0].getStart() - start, ''])
-      }
-      n.forEachChild(visit)
-    }
-    // Members separated only by a line break need a separator once the text is on one line.
-    if (Node.isTypeLiteral(n.getParent()) && n.getNextSibling() != null && !/[;,]$/.test(n.getText())) {
-      edits.push([n.getEnd() - start, n.getEnd() - start, ';'])
-    }
-  }
-  visit(node)
-
-  let text = node.getText()
-  if (/\/[/*]/.test(text)) {
-    const replaced = [...edits]
-    for (const [from, to] of comments(node)) {
-      if (!replaced.some(edit => edit[0] <= from - start && to - start <= edit[1])) {
-        // No space where the source would have none: after an opening bracket, before a closing one or a separator.
-        const tight = /[<([]/.test(text[from - start - 1]) || /[>)\],;]/.test(text[to - start])
-        edits.push([from - start, to - start, tight ? '' : ' '])
-      }
-    }
-    edits.sort((a, b) => a[0] - b[0] || a[1] - b[1])
-  }
-  for (const [from, to, replacement] of edits.reverse()) text = text.slice(0, from) + replacement + text.slice(to)
-  return text.replace(/\s*\n\s*/g, ' ')
+/** The names in a type as text, outside its string literals: a name that the generator makes up is none of them. */
+function words(...texts: ReadonlyArray<string>): Array<string> {
+  return texts.flatMap(text => text.replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '').match(/[\w$]+/g) ?? [])
 }
 
 export class Emitter {
@@ -233,10 +167,8 @@ export class Emitter {
   private readonly done = new Set<string>()
   /** Where the chunk of each generated function is, by its name, and the derivation it is of. */
   private readonly functions = new Map<string, { at: number; d: Derivation }>()
-  private virtual = new Set<SourceFile>()
-  private readonly flat = new Map<Decl, TypeAliasDeclaration>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
-  private objects = new Map<string, { owner: Decl; members: Array<Instance> }>()
+  private objects = new Map<string, { owner: Declared; members: Array<Instance> }>()
   /** Functions that have a name and are not written yet; see {@link ensureFunction}. */
   private readonly pending: Array<{ name: string; method: Method; d: Derivation }> = []
   /** While a function is being written, the functions it has asked for, in that order. */
@@ -254,12 +186,6 @@ export class Emitter {
   constructor(analyzer: Analyzer, options: EmitOptions) {
     this.analyzer = analyzer
     this.options = options
-    analyzer.flatten ??= decl => this.flatten(decl)
-  }
-
-  /** Remove the scratch source files that base functors are analysed in. */
-  dispose(project: Project): void {
-    for (const sourceFile of this.virtual) project.removeSourceFile(sourceFile)
   }
 
   // Imports -----------------------------------------------------------------------------------------------------------
@@ -279,14 +205,13 @@ export class Emitter {
   }
 
   private rebase(specifier: string, from: SourceFile): string {
-    if (!specifier.startsWith('.') || this.virtual.has(from)) return specifier
+    if (!specifier.startsWith('.')) return specifier
     return relativeModule(this.options.outDir, path.resolve(from.getDirectoryPath(), specifier))
   }
 
-  private importDecl(decl: Decl): void {
-    const sourceFile = decl.getSourceFile()
-    if (this.virtual.has(sourceFile)) return
-    this.importExported(decl, decl.getName(), this.out)
+  /** Import a type of the user's. A copy that a base functor makes is declared in the generated file itself. */
+  private importDecl(declared: Declared): void {
+    if (declared.origin == null) this.importExported(declared.decl, declared.name, this.out)
   }
 
   /** Import a declaration of the user's under the name it has in its own file: as a type, unless `typeOnly` is off. */
@@ -306,12 +231,12 @@ export class Emitter {
     else out.addNamed(module, exported, name, typeOnly)
   }
 
-  private member(object: string, owner: Decl, member: Instance): void {
+  private member(object: string, owner: Declared, member: Instance): void {
     const entry = this.objects.get(object) ?? { owner, members: [] }
     if (entry.owner !== owner) {
       throw new DeriveError(
-        `The generated file would declare "${object}" for both ${entry.owner.getName()} and ${owner.getName()}; name one of them with "as"`,
-        owner
+        `The generated file would declare "${object}" for both ${entry.owner.name} and ${owner.name}; name one of them with "as"`,
+        owner.decl
       )
     }
     entry.members.push(member)
@@ -333,15 +258,12 @@ export class Emitter {
     this.objects = new Map()
   }
 
-  /** Make every name used by a piece of type syntax available in the generated file. */
-  private importNamesIn(node: Node, out = this.out, except?: Map<Node, unknown>): void {
-    const visit = (n: Node): void => {
-      if (Node.isTypeReference(n)) {
-        if (!except?.has(resolveDeclaration(n.getTypeName())!)) this.importName(leftmost(n.getTypeName()), out)
-      } else if (Node.isTypeQuery(n)) this.importName(leftmost(n.getExprName()), out)
-      n.forEachChild(visit)
-    }
-    visit(node)
+  /** Make every name that a type uses available in the generated file. */
+  private importNamesIn(type: Type, out = this.out): void {
+    cataType<void>(type, layer => {
+      if (layer.kind === 'Ref') this.importName(layer.id, out)
+      else if (Node.isTypeQuery(layer.node)) this.importName(leftmost(layer.node.getExprName()), out)
+    })
   }
 
   private importName(id: Identifier | undefined, out: Out): void {
@@ -360,17 +282,17 @@ export class Emitter {
       out.addDefault(this.rebase(importDecl.getModuleSpecifierValue(), from), id.getText(), true)
     } else if (Node.isExportable(decl) && Node.isSourceFile(decl.getParent())) {
       const sourceFile = decl.getSourceFile()
-      if (this.virtual.has(sourceFile) || isExternal(sourceFile)) return
+      if (isExternal(sourceFile)) return
       this.importExported(decl, id.getText(), out)
     }
   }
 
   // Type text ---------------------------------------------------------------------------------------------------------
 
-  /** The type at `node`, as written. */
-  private inText(node: Node): string {
-    this.importNamesIn(node)
-    return rewrite(node, () => undefined)
+  /** A type as written. */
+  private inText(type: Type): string {
+    this.importNamesIn(type)
+    return typeText(type)
   }
 
   // Instances ---------------------------------------------------------------------------------------------------------
@@ -394,13 +316,19 @@ export class Emitter {
     )
   }
 
+  /** Whether an `@instance` directive of the file is about the type, for any class. */
+  private supplied(target: Target): boolean {
+    this.referred.add(target.typeName)
+    return this.options.instanceTags.some(tag => tag.typeName === target.typeName)
+  }
+
   private builtin(target: Target): Builtin | undefined {
     const entry = builtins[target.typeName]
     return entry != null && target.external && target.isLastParam ? entry : undefined
   }
 
   /** What a referenced type stands for, in the order CONTRIBUTING.md gives. Nothing is imported until asked for. */
-  private resolve(cls: Class, target: Target, node: Node): Resolved {
+  private resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
     const tag = this.tagged(cls, target)
     if (tag != null) {
       const expr = (): string => {
@@ -411,7 +339,7 @@ export class Emitter {
         this.out.addNamed(module, root, local)
         return [local, ...rest].join('.')
       }
-      return { kind: 'instance', builtin: undefined, generic: false, expr }
+      return { kind: 'instance', expr }
     }
 
     // A type of another file of the run is one of the user's like any other (`local`, below): `ensureFunction`
@@ -424,28 +352,20 @@ export class Emitter {
         const error = new Unsupported(
           `No ${cls} instance for ${target.typeName}. ${reason}, or supply an instance of your own with:\n` +
             `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
-          node
+          type.node,
+          origin
         )
         return { kind: 'unknown', error }
       }
-      // A keyed instance is a function of the key type, which is the first type argument or the index signature's.
-      const keyNode = !entry.keyed
-        ? undefined
-        : Node.isTypeReference(node)
-          ? node.getTypeArguments()[0]
-          : node.getFirstDescendantByKind(SyntaxKind.IndexSignature)?.getKeyTypeNode()
-      const generic =
-        keyNode != null &&
-        [keyNode, ...keyNode.getDescendants()].some(
-          n => Node.isTypeReference(n) && Node.isTypeParameterDeclaration(resolveDeclaration(n.getTypeName()))
+      // The function that takes a readonly collection takes either. A traversal gives back the type it is given.
+      const { typeName } = target
+      const fn = (method: Method): string =>
+        this.out.addRuntime(
+          this.runtime(entry.module),
+          method === 'traverse' ? `traverse${typeName}` : `${method}${typeName.replace(/^Readonly/, '')}`,
+          false
         )
-      const expr = (): string => {
-        const name = `${target.typeName}${cls}`
-        this.out.addNamed(this.runtime(entry.module), name)
-        if (!entry.keyed) return name
-        return `${name}<${keyNode == null ? 'string' : this.inText(keyNode)}>()`
-      }
-      return { kind: 'instance', builtin: target.typeName, generic, expr }
+      return { kind: 'builtin', typeName, fn }
     }
 
     if (target.local != null) return { kind: 'local', d: target.local() }
@@ -457,7 +377,8 @@ export class Emitter {
       error: new DeriveError(
         `No ${cls} instance is known for ${target.typeName}${over === '' ? '' : `${over}, its type parameter number ${target.paramIndex + 1}`}. Supply one with:\n` +
           `    // @instance ${cls} ${target.typeName}${over} from "<module>#<export>"`,
-        node
+        type.node,
+        origin
       )
     }
   }
@@ -549,16 +470,10 @@ export class Emitter {
   // Functions ---------------------------------------------------------------------------------------------------------
 
   /** Type parameters as a generated signature declares them: with their constraints, and without their defaults. */
-  private declared(
-    typeParams: Array<TypeParameterDeclaration>,
-    out = this.out,
-    except?: Map<Node, unknown>
-  ): Array<string> {
+  private declared(typeParams: ReadonlyArray<TParam>): Array<string> {
     return typeParams.map(typeParam => {
-      const constraint = typeParam.getConstraint()
-      if (constraint == null) return typeParam.getName()
-      this.importNamesIn(constraint, out, except)
-      return `${typeParam.getName()} extends ${rewrite(constraint, () => undefined)}`
+      if (typeParam.constraint != null) this.importNamesIn(typeParam.constraint)
+      return paramText(typeParam)
     })
   }
 
@@ -568,7 +483,7 @@ export class Emitter {
    */
   private functionName(method: Method, d: Derivation): string {
     if (method !== 'bimap' && method !== 'dimap') return `${method}${d.name}`
-    const name = `${method}${this.analyzer.nameOf(d.decl, d.groups[1].indices)}`
+    const name = `${method}${this.analyzer.nameOf(d.declared, d.groups[1].indices)}`
     const owner = this.pairs.get(name) ?? d
     this.pairs.set(name, owner)
     return owner === d ? name : `${method}${d.name}`
@@ -588,7 +503,7 @@ export class Emitter {
     // No directive asks for a function of two groups that takes a record, so no other file exports one.
     const directive = d.groups.length === 1 || d.groups.every(group => group.kind === 'one')
     const theirs =
-      !directive || d.decl.getSourceFile() === this.options.inputFile
+      !directive || d.declared.origin != null || d.decl.getSourceFile() === this.options.inputFile
         ? undefined
         : this.options.exported?.(d.decl, d.indices, cls)
     if (theirs != null) {
@@ -602,7 +517,7 @@ export class Emitter {
       // Its place is settled when it is written, after the functions that it calls.
       this.functions.set(name, { at: -1, d })
       this.out.declare(name, 'value', false)
-      this.importDecl(d.decl)
+      this.importDecl(d.declared)
       this.pending.push({ name, method, d })
       if (this.asked == null) this.write(name)
     }
@@ -650,12 +565,8 @@ export class Emitter {
 
   /** A printer for the function `name` of `d`. Its type parameters are given names that are not `inUse`. */
   private printer(name: string, d: Derivation, inUse: ReadonlyArray<string> = []): Printer {
-    const constraints = d.typeParams.flatMap(typeParam => typeParam.getConstraint() ?? [])
-    const taken = [
-      ...d.params,
-      ...inUse,
-      ...constraints.flatMap(node => node.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
-    ]
+    const constraints = d.typeParams.flatMap(typeParam => typeParam.constraint ?? [])
+    const taken = [...d.params, ...inUse, ...words(...constraints.map(constraint => typeText(constraint)))]
     let locals = 0
     return new Printer({
       name,
@@ -668,31 +579,31 @@ export class Emitter {
       },
       local: base => `${base}${++locals}`,
       reserve: (base, inUse) => this.out.reserve(base, inUse),
-      inText: node => this.inText(node),
-      outText: (node, replacements) => {
-        this.importNamesIn(node)
-        return rewrite(node, n => replacements[d.over.findIndex(typeParam => isReferenceTo(n, typeParam))])
+      inText: type => this.inText(type),
+      outText: (type, replacements) => {
+        this.importNamesIn(type)
+        return typeText(type, param => {
+          const to = replacements[d.over.indexOf(param)]
+          return to == null ? undefined : { text: to, level: 4 }
+        })
       },
-      nameable: node => {
+      nameable: type => {
         try {
-          this.importNamesIn(node, new Out())
+          this.importNamesIn(type, new Out())
           return true
         } catch (error) {
           if (error instanceof DeriveError) return false
           throw error
         }
       },
-      resolve: (cls, target, node) => this.resolve(cls, target, node),
-      tagged: target => {
-        this.referred.add(target.typeName)
-        return this.options.instanceTags.some(tag => tag.typeName === target.typeName)
-      },
+      resolve: (cls, target, type) => this.resolve(cls, target, type, d.declared.origin),
+      tagged: target => this.supplied(target),
       variance: (shape, index) => this.variance(shape, index),
       varianceOf: other => this.varianceOf(other),
       through: target => this.through(target),
       ensure: (method, other) => this.ensureFunction(method, other),
       import: (module, imported) => this.out.addNamed(module, imported),
-      runtimeType: (module, name) => this.out.addRuntimeType(this.runtime(module), name),
+      runtimeType: (module, name) => this.out.addRuntime(this.runtime(module), name),
       importEnum: decl => this.importEnum(decl),
       runtime: module => this.runtime(module)
     })
@@ -734,49 +645,53 @@ export class Emitter {
     if (declared != null) return declared
     this.out.declare(name, 'type')
     const own = d.typeParams.filter((_, i) => assigned[i] === 'own')
+    const { origin } = d.declared
 
     // A type parameter of the TypeLambda can be any type, so one that stands for a constrained parameter is
     // intersected with the constraint.
     const arg = (write: (member: Member) => string, i: number, within: ReadonlyArray<number> = []): string => {
       const typeParam = d.typeParams[i]
-      const constraint = typeParam.getConstraint()
-      const bare = (j: number): string => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
-      if (constraint == null || within.includes(i) || assigned[i] === 'own') return bare(i)
+      const constraint = typeParam.constraint
+      const plain = (j: number): string => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
+      if (constraint == null || within.includes(i) || assigned[i] === 'own') return plain(i)
       this.importNamesIn(constraint)
-      const text = rewrite(constraint, n => {
-        const index = d.typeParams.findIndex(other => isReferenceTo(n, other))
-        if (index < 0) return undefined
-        if (n.getAncestors().some(ancestor => ancestor !== constraint.getParent() && Node.isTypeLiteral(ancestor))) {
-          throw new DeriveError(
-            `The constraint of ${typeParam.getName()} refers to ${d.params[index]} inside an object type, which a TypeLambda cannot express; give that object type a name: type HasId<${d.params[index]}> = ...`,
-            typeParam
-          )
-        }
-        const other = arg(write, index, [...within, i])
-        return other === bare(index) || Node.isTypeReference(n.getParent()) ? other : `(${other})`
+      cataType<Type>(constraint, layer => {
+        const inside = layer.kind === 'Object' ? d.typeParams.find(other => mentions(layer, [other])) : undefined
+        if (inside == null) return layer
+        throw new DeriveError(
+          `The constraint of ${typeParam.name} refers to ${inside.name} inside an object type, which a TypeLambda cannot express; give that object type a name: type HasId<${inside.name}> = ...`,
+          typeParam.node ?? d.decl,
+          origin
+        )
       })
-      const loose =
-        Node.isUnionTypeNode(constraint) ||
-        Node.isConditionalTypeNode(constraint) ||
-        Node.isFunctionTypeNode(constraint)
+      const text = typeText(constraint, (param): Printed | undefined => {
+        const index = d.typeParams.indexOf(param)
+        if (index < 0) return undefined
+        const other = arg(write, index, [...within, i])
+        return { text: other, level: other === plain(index) ? 4 : 0 }
+      })
       // A string literal is a string already.
-      if (within.length === 0 && text === 'string' && bare(i).startsWith('"')) return bare(i)
-      return `${bare(i)} & ${loose ? `(${text})` : text}`
+      if (within.length === 0 && text === 'string' && plain(i).startsWith('"')) return plain(i)
+      return `${plain(i)} & ${levelOf(constraint) < 2 ? `(${text})` : text}`
     }
     const args: Lambda['args'] = write => d.typeParams.map((_, i) => arg(write, i))
     const type = `${d.typeName}<${args(member => `this["${member}"]`).join(', ')}>`
 
     for (const typeParam of own) {
-      const later = d.typeParams.find(other => !own.includes(other) && mentions(typeParam, other))
+      const { constraint } = typeParam
+      const later = d.typeParams.find(
+        other => !own.includes(other) && constraint != null && mentions(constraint, [other])
+      )
       if (later != null) {
         throw new DeriveError(
-          `The constraint of ${typeParam.getName()} refers to ${later.getName()}, which is the ${assigned[d.typeParams.indexOf(later)]} of the TypeLambda, while ${typeParam.getName()} is one of the type parameters that the TypeLambda carries (${d.typeName} has more type parameters than Effect's TypeLambda has). Put ${typeParam.getName()} after the type parameters its constraint does not need`,
-          typeParam
+          `The constraint of ${typeParam.name} refers to ${later.name}, which is the ${assigned[d.typeParams.indexOf(later)]} of the TypeLambda, while ${typeParam.name} is one of the type parameters that the TypeLambda carries (${d.typeName} has more type parameters than Effect's TypeLambda has). Put ${typeParam.name} after the type parameters its constraint does not need`,
+          typeParam.node ?? d.decl,
+          origin
         )
       }
     }
     const params = this.declared(own)
-    const names = own.map(typeParam => typeParam.getName())
+    const names = own.map(typeParam => typeParam.name)
     const lambda: Lambda = {
       ref: names.length === 0 ? name : `${name}<${names.join(', ')}>`,
       params,
@@ -785,8 +700,8 @@ export class Emitter {
     }
     this.lambdas.set(`${name}:${d.name}`, lambda)
 
-    this.importDecl(d.decl)
-    const base = this.out.addRuntimeType(this.runtime('HKT'), 'TypeLambda')
+    this.importDecl(d.declared)
+    const base = this.out.addRuntime(this.runtime('HKT'), 'TypeLambda')
     this.out.chunks.push(
       `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends ${base} {\n  readonly type: ${type}\n}`
     )
@@ -850,7 +765,7 @@ export class Emitter {
     const fns = methods
       .filter(method => classOf[method] === cls)
       .map((method): [Method, string] => [method, this.ensureFunction(method, d, true)])
-    this.member(`${stem}Instances`, d.decl, this.instance(cls, lambda, d, fns))
+    this.member(`${stem}Instances`, d.declared, this.instance(cls, lambda, d, fns))
     return name
   }
 
@@ -866,7 +781,7 @@ export class Emitter {
     }
     if (keyed[cls] == null) {
       throw new DeriveError(
-        `${cls} cannot be derived for ${d.typeName} over ${d.groups[0].kind === 'recordParam' ? `the properties of ${d.over[0].getName()}` : `${d.names.length} type parameters at once`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
+        `${cls} cannot be derived for ${d.typeName} over ${d.groups[0].kind === 'recordParam' ? `the properties of ${d.over[0].name}` : `${d.names.length} type parameters at once`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
         d.decl
       )
     }
@@ -877,17 +792,20 @@ export class Emitter {
    * Bicovariant or Profunctor, over the type parameters at `first` and `second`: `bimap` or `dimap`, a function of
    * the type over both, and the instance, which is kept with the instances over `second` alone.
    */
-  instanceOfTwo(cls: 'Bicovariant' | 'Profunctor', decl: Decl, [first, second]: [number, number], stem: string): void {
+  instanceOfTwo(
+    cls: 'Bicovariant' | 'Profunctor',
+    declared: Declared,
+    [first, second]: [number, number],
+    stem: string
+  ): void {
     if (this.done.has(`${cls}Instance:${stem}`)) {
-      throw new DeriveError(`${stem}Instances already has a ${cls}; name this one with "as"`, decl)
+      throw new DeriveError(`${stem}Instances already has a ${cls}; name this one with "as"`, declared.decl)
     }
     this.done.add(`${cls}Instance:${stem}`)
 
-    const d = this.analyzer.grouped(decl, [[first], [second]])
+    const d = this.analyzer.grouped(declared, [[first], [second]])
     // Each is alone in its group, where a record parameter would be accepted; these classes take a function for each.
-    for (const { kind, over, indices } of d.groups) {
-      if (kind !== 'one') throw constrained(d.typeName, over[0], decl.getTypeParameters()[indices[0]])
-    }
+    for (const { kind, over } of d.groups) if (kind !== 'one') throw constrained(declared, over[0])
     try {
       this.pair(cls, d, stem)
     } catch (error) {
@@ -901,7 +819,7 @@ export class Emitter {
 
   /** The function and the instance of {@link instanceOfTwo}, for a derivation over two type parameters. */
   private pair(cls: 'Bicovariant' | 'Profunctor', d: Derivation, stem: string): void {
-    const { decl } = d
+    const { declared } = d
     const [first, second] = d.indices
     const profunctor = cls === 'Profunctor'
     const method = profunctor ? 'dimap' : 'bimap'
@@ -917,9 +835,9 @@ export class Emitter {
     // The TypeLambda that the instances over one parameter have, where it happens to have both where the class does.
     const lambda =
       assigned.join() === single.join()
-        ? this.typeLambda(this.analyzer.derivation(decl, [second]), stem)
+        ? this.typeLambda(this.analyzer.derivation(declared, [second]), stem)
         : this.lambda(`${stem}${cls}TypeLambda`, d, assigned)
-    this.member(`${stem}Instances`, decl, this.instance(cls, lambda, d, [[method, fn]]))
+    this.member(`${stem}Instances`, declared, this.instance(cls, lambda, d, [[method, fn]]))
   }
 
   /**
@@ -931,11 +849,8 @@ export class Emitter {
    * The `map` over the first alone is exported with it, under the name that a derivation which is not over the last
    * type parameter has ({@link Analyzer.nameOf}): `mapExprFOverP`. It changes what one layer has of the type's own
    * parameters and leaves the children.
-   *
-   * It throws what a base functor that is not Covariant in `over` throws, so it is for a scratch emitter
-   * ({@link whenSupported}): the caller says which errors mean that there is no `bimap`.
    */
-  private bimapOf(alias: Decl, over: ReadonlyArray<number>, children: number, stem: string): void {
+  private bimapOf(alias: Declared, over: ReadonlyArray<number>, children: number, stem: string): void {
     this.ensureFunction('map', this.analyzer.derivation(alias, over), true)
     const d = this.analyzer.grouped(alias, [over, [children]])
     if (d.groups.every(group => group.kind === 'one')) this.pair('Bicovariant', d, stem)
@@ -943,332 +858,177 @@ export class Emitter {
   }
 
   /**
-   * The type at `node` as text for a scratch source file, with everything written out: `args` in place of the type
-   * parameters `typeParams`, `self` in place of `this`, and the type arguments that a reference leaves to defaults
-   * which depend on the others ({@link leavesOut}).
-   */
-  private complete(
-    node: Node,
-    typeParams: ReadonlyArray<TypeParameterDeclaration>,
-    args: ReadonlyArray<string> | undefined,
-    self: string,
-    imports: Out
-  ): string {
-    this.importNamesIn(node, imports)
-    const write = (n: Node): string => this.complete(n, typeParams, args, self, imports)
-    return rewrite(node, n => {
-      // In `this is T`, the first `this` is a value.
-      const predicate = n.getParent()
-      if (Node.isThisTypeNode(n)) {
-        return Node.isTypePredicate(predicate) && predicate.getParameterNameNode() === n ? undefined : self
-      }
-      const index = args == null ? -1 : typeParams.findIndex(typeParam => isReferenceTo(n, typeParam))
-      if (index >= 0) {
-        const arg = args![index]
-        const parent = n.getParent()
-        const bare = n === node || Node.isPropertySignature(parent) || Node.isTypeReference(parent)
-        return bare || /^[\w$.]+$/.test(arg) ? arg : `(${arg})`
-      }
-      if (!leavesOut(n)) return undefined
-      const target = resolveDeclaration(n.getTypeName()) as Decl
-      return `${n.getTypeName().getText()}<${this.defaults(target, n.getTypeArguments().map(write), n, imports).join(', ')}>`
-    })
-  }
-
-  /** The type arguments `given` to `target` at `at`, followed by the defaults of the type parameters they leave out. */
-  private defaults(target: Decl, given: ReadonlyArray<string>, at: Node, imports: Out): Array<string> {
-    const typeParams = target.getTypeParameters()
-    const all = [...given]
-    for (const typeParam of typeParams.slice(given.length)) {
-      const fallback = typeParam.getDefault()
-      if (fallback == null) throw new DeriveError(`${at.getText()} is missing a type argument`, at)
-      // A default mentions only the type parameters before its own.
-      all.push(this.complete(fallback, typeParams, all, 'this', imports))
-    }
-    return all
-  }
-
-  /**
-   * A declaration that leaves something out, written as a type alias in a scratch source file: an interface as one
-   * object type that has the inherited members too, and either with `this` and type arguments written out
-   * ({@link complete}). What an interface inherits is syntax of another declaration, at other type arguments; as text
-   * with the arguments filled in, it is analysed like any other object type.
-   */
-  private flatten(decl: Decl): TypeAliasDeclaration {
-    const cached = this.flat.get(decl)
-    if (cached != null) return cached
-
-    const imports = new Out()
-    const typeParams = this.declared(decl.getTypeParameters(), imports)
-    const names = decl.getTypeParameters().map(typeParam => typeParam.getName())
-    const self = names.length === 0 ? decl.getName() : `${decl.getName()}<${names.join(', ')}>`
-    const isInterface = Node.isInterfaceDeclaration(decl)
-    const members = isInterface ? this.members(decl, undefined, self, imports, new Set()) : []
-    if (members.some(member => member.self)) this.importExported(decl, decl.getName(), imports)
-    const definition = isInterface
-      ? `{ ${members.map(member => member.text).join('; ')} }`
-      : this.complete(decl.getTypeNodeOrThrow(), [], undefined, self, imports)
-    const name = `__${decl.getName()}`
-    const scratch = decl
-      .getProject()
-      .createSourceFile(
-        path.join(this.options.outDir, `__effect-derive.${decl.getName()}.flat.ts`),
-        `${imports.renderImports()}\n\nexport type ${name}${typeParams.length === 0 ? '' : `<${typeParams.join(', ')}>`} = ${definition}\n`,
-        { overwrite: true }
-      )
-    this.virtual.add(scratch)
-    const alias = scratch.getTypeAliasOrThrow(name)
-    this.flat.set(decl, alias)
-    if (!isInterface) {
-      const copy = alias.getTypeNodeOrThrow()
-      expanded.set(scratch, node =>
-        node === copy || node.getAncestors().includes(copy) ? counterpart(node, copy, decl.getTypeNodeOrThrow()) : decl
-      )
-      return alias
-    }
-    flattened.set(scratch, decl)
-    // Each member of the object type is one of `members`, in that order.
-    const written = alias.getTypeNodeOrThrow().asKindOrThrow(SyntaxKind.TypeLiteral).getMembers()
-    scratchMembers.set(
-      scratch,
-      new Map(written.flatMap((member, i) => (members[i] == null ? [] : [[member.getStart(), members[i]]])))
-    )
-    return alias
-  }
-
-  /**
-   * The members of an interface, or of an alias of an object type, after those it inherits and in place of the
-   * inherited ones of the same name. `args` are what its type parameters stand for, as text, and `self` is what
-   * `this` does. Each comes with where it is declared, with whether the declaration it is in has an
-   * `@allow-unlawful` directive, and with whether `this` was in it.
-   */
-  private members(
-    decl: Decl,
-    args: Array<string> | undefined,
-    self: string,
-    imports: Out,
-    seen: Set<Node>
-  ): Array<ScratchMember & { name: string | undefined; text: string; self: boolean }> {
-    const typeParams = decl.getTypeParameters()
-    const fill = (node: Node): string => this.complete(node, typeParams, args, self, imports)
-
-    const inherited = (Node.isInterfaceDeclaration(decl) ? decl.getExtends() : []).flatMap(base => {
-      const name = base.getExpression()
-      const target = Node.isIdentifier(name) || Node.isPropertyAccessExpression(name) ? declarationOf(name) : undefined
-      const flattenable =
-        target != null &&
-        !isExternal(target.getSourceFile()) &&
-        !seen.has(target) &&
-        (Node.isInterfaceDeclaration(target) ||
-          (Node.isTypeAliasDeclaration(target) && Node.isTypeLiteral(target.getTypeNodeOrThrow())))
-      if (!flattenable) {
-        throw new DeriveError(
-          `${decl.getName()} extends ${base.getText()}, whose members cannot be listed: only an interface, or an alias of an object type, that is declared in your own sources can be inherited from. Write the members out`,
-          base
-        )
-      }
-      const given = this.defaults(target, base.getTypeArguments().map(fill), base, imports)
-      return this.members(target, given, self, imports, new Set(seen).add(decl))
-    })
-
-    const body = Node.isInterfaceDeclaration(decl)
-      ? decl
-      : decl.getTypeNodeOrThrow().asKindOrThrow(SyntaxKind.TypeLiteral)
-    const allowed = readDirectives(decl, 'allow-unlawful').length > 0
-    const own = body.getMembers().map(member => {
-      const name = Node.isPropertySignature(member) || Node.isMethodSignature(member) ? member.getName() : undefined
-      const mentionsSelf = member.getDescendants().some(Node.isThisTypeNode)
-      return { name, text: fill(member).replace(/[;,]$/, ''), declared: member, allowed, self: mentionsSelf }
-    })
-    const overridden = new Set(own.map(member => member.name))
-    const kept = inherited.filter(
-      (member, i) =>
-        member.name == null ||
-        (!overridden.has(member.name) && inherited.findIndex(other => other.name === member.name) === i)
-    )
-    return [...kept, ...own]
-  }
-
-  /**
-   * Cut the recursion of some types. Each of `roots` is written into a scratch source file, next to the output so
-   * that the same front end applies, as a type alias named `as` in which every reference to one of the roots is
-   * replaced. The other types that lie between two roots are written there as well, as copies named after `name`, with
-   * the references in them replaced too. Each has the type parameters of its source and then one more, for what
-   * replaces them: `X` itself for a single root, and for the roots of a family a record `R`, constrained to `record`,
-   * whose property `key` stands for a root.
+   * Cut the recursion of some types. Each of `roots` is copied under the name `as`, with every reference to one of
+   * the roots replaced. The other types that lie between two roots are copied as well, under names made from `name`,
+   * with the references in them replaced too. Each copy has the type parameters of its source and then one more,
+   * for what replaces the references: `X` itself for a single root, and for the roots of a family a record `R`,
+   * whose property `key` stands for a root; `record` is that parameter's constraint and its properties.
    */
   private cut(
-    owner: Decl,
-    project: Project,
+    owner: Declared,
     name: string,
-    roots: ReadonlyArray<{ decl: Decl; as: string; key?: string }>,
-    record: string | undefined,
-    words: {
-      through: (member: Decl, theirs: string, ours: string) => string
-      elsewhere: (reference: TypeReferenceNode, root: boolean) => string
-      origin: Omit<Origin, 'original'>
+    roots: ReadonlyArray<{ declared: Declared; as: string; key?: string }>,
+    record: { constraint: Type; keys: ReadonlyArray<string> } | undefined,
+    say: {
+      through: (member: Declared, theirs: string, ours: string) => string
+      elsewhere: (name: string, reference: string, root: boolean) => string
+      origin: Omit<Origin, 'param'>
     }
-  ): { scratch: SourceFile; imports: Out; param: string; aliases: Array<{ name: string; text: string }> } {
-    const params = owner.getTypeParameters().map(p => p.getName())
-    const body = (member: Decl): Decl => this.analyzer.body(member)
-    const sorts = new Set(roots.map(root => root.decl))
-    const reached = new Set(roots.flatMap(root => [...reachable(root.decl, body)]))
+  ): { param: TParam; copies: Array<Declared>; aliases: Array<{ name: string; text: string }> } {
+    const params = owner.params.map(p => p.name)
+    const sorts = new Set(roots.map(root => root.declared))
+    const reached = new Set(roots.flatMap(root => [...reachable(root.declared)]))
     const between = [...reached].filter(
-      member => !sorts.has(member) && [...reachable(member, body)].some(other => sorts.has(other))
-    )
-    const used = [...sorts, ...between].flatMap(member =>
-      [member, body(member)].flatMap(d => d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText()))
-    )
-    const X = fresh(record == null ? 'X' : 'R', [...params, ...used])
-    const declared = record == null ? X : `${X} extends ${record}`
-
-    const copies = new Map<Node, string>(
-      roots.map(root => [root.decl, root.key == null ? X : `${X}[${JSON.stringify(root.key)}]`])
+      member => !sorts.has(member) && [...reachable(member)].some(other => sorts.has(other))
     )
     for (const member of between) {
-      const theirs = member.getTypeParameters().map(p => p.getName())
+      const theirs = member.params.map(p => p.name)
       if (theirs.join() !== params.join()) {
-        throw new DeriveError(words.through(member, `<${theirs.join(', ')}>`, `<${params.join(', ')}>`), member)
+        throw new DeriveError(say.through(member, `<${theirs.join(', ')}>`, `<${params.join(', ')}>`), member.decl)
       }
-      copies.set(member, `${name}_${member.getName()}<${[...params, X].join(', ')}>`)
     }
+    const sources = [
+      ...roots.map(root => ({ member: root.declared, as: root.as })),
+      ...between.map(member => ({ member, as: `${name}_${member.name}` }))
+    ]
+    const used = sources.flatMap(({ member }) => [member.name, ...words(typeText(member.body))])
+    const X = new TParam(
+      fresh(record == null ? 'X' : 'R', [...params, ...used]),
+      undefined,
+      record?.constraint,
+      record?.keys
+    )
+    const origin: Origin = { ...say.origin, param: X }
 
-    const replace = (n: Node): string | undefined => {
-      const target = Node.isTypeReference(n) ? resolveDeclaration(n.getTypeName()) : undefined
-      const copy = target == null ? undefined : copies.get(target)
-      if (!Node.isTypeReference(n) || copy == null) return undefined
-      const args = n.getTypeArguments().map(arg => arg.getText())
-      if (args.length !== params.length || args.some((arg, i) => arg !== params[i])) {
-        const root = roots.some(candidate => candidate.decl === target)
-        throw new DeriveError(words.elsewhere(n, root), n)
+    /** What stands at `node` for a reference to a root, or to a type between two, given its type arguments. */
+    const replace = new Map<Declared, (node: Node, args: Array<Type>) => Type>()
+    for (const { declared, key } of roots) {
+      replace.set(declared, (node): Type => {
+        const child: Type = { kind: 'Param', node, param: X }
+        if (key == null) return child
+        const index: Type = { kind: 'Literal', node, text: JSON.stringify(key), value: key }
+        return { kind: 'Indexed', node, object: child, index }
+      })
+    }
+    const copies = sources.map(({ member, as }) => {
+      const copy = new Declared(as, member.decl, [...member.params, X], origin, () =>
+        cataType<Type>(member.body, layer => {
+          if (layer.kind !== 'Ref' || layer.target == null) return layer
+          const { target, args, node } = layer
+          const to = replace.get(target)
+          if (to == null) return layer
+          if (
+            args.length !== params.length ||
+            args.some((arg, i) => arg.kind !== 'Param' || arg.param.name !== params[i])
+          ) {
+            throw new DeriveError(say.elsewhere(layer.name, node.getText(), sorts.has(target)), node)
+          }
+          return to(node, args)
+        })
+      )
+      // The directive of the type holds for all that is made from it, and so for every copy; the directive of a type
+      // that is copied holds for its copy.
+      copy.allowUnlawful = owner.allowUnlawful || member.allowUnlawful
+      if (!sorts.has(member)) {
+        replace.set(member, (node, args): Type => {
+          const child: Type = { kind: 'Param', node, param: X }
+          return { kind: 'Ref', node, name: as, id: undefined, decl: undefined, target: copy, args: [...args, child] }
+        })
       }
       return copy
-    }
-
-    const imports = new Out()
-    // The directive of the type holds for all that is made from it, and so for every copy; the directive of a type
-    // that is copied holds for its copy.
-    const allows = (member: Decl): boolean => readDirectives(member, 'allow-unlawful').length > 0
-    const everywhere = allows(owner)
-    const aliases = [
-      ...roots.map(root => ({ member: root.decl, copy: root.as })),
-      ...between.map(member => ({ member, copy: `${name}_${member.getName()}` }))
-    ].map(({ member, copy }) => {
-      const source = body(member)
-      const nodes = Node.isInterfaceDeclaration(source) ? source.getMembers() : [source.getTypeNodeOrThrow()]
-      for (const node of nodes) this.importNamesIn(node, imports, copies)
-      const texts = nodes.map(node => rewrite(node, replace).replace(/[;,]$/, ''))
-      const definition = Node.isInterfaceDeclaration(source) ? `{ ${texts.join('; ')} }` : texts[0]
-      const typeParams = [...this.declared(source.getTypeParameters(), imports, copies), declared]
-      const directives = readDirectives(member, 'discriminator').map(text => `// @discriminator ${text}\n`)
-      return {
-        source,
-        name: copy,
-        directives: (everywhere || allows(member) ? '// @allow-unlawful\n' : '') + directives.join(''),
-        typeParams,
-        definition
-      }
     })
-    const text = (alias: { name: string; typeParams: ReadonlyArray<string>; definition: string }): string =>
-      `export type ${alias.name}<${alias.typeParams.join(', ')}> = ${alias.definition}`
 
-    const scratch = project.createSourceFile(
-      path.join(this.options.outDir, `__effect-derive.${name}.ts`),
-      `${imports.renderImports()}\n\n${aliases.map(alias => `${alias.directives}${text(alias)}\n`).join('')}`,
-      { overwrite: true }
-    )
-    this.virtual.add(scratch)
-    // The copy of a flattened interface has its members, in the same order, and what is known of each goes with it:
-    // a property that is inherited from a declaration with an `@allow-unlawful` directive is accepted in the copy.
-    const known = new Map<number, ScratchMember>()
-    for (const { source, name: copy } of aliases) {
-      const flat = Node.isTypeAliasDeclaration(source) ? scratchMembers.get(source.getSourceFile()) : undefined
-      const from = Node.isTypeAliasDeclaration(source) ? source.getTypeNodeOrThrow() : undefined
-      const to = scratch.getTypeAliasOrThrow(copy).getTypeNodeOrThrow()
-      if (flat == null || !Node.isTypeLiteral(from) || !Node.isTypeLiteral(to)) continue
-      const copied = to.getMembers()
-      for (const [i, member] of from.getMembers().entries()) {
-        const entry = flat.get(member.getStart())
-        if (entry != null && copied[i] != null) known.set(copied[i].getStart(), { ...entry, declared: undefined })
-      }
-    }
-    scratchMembers.set(scratch, known)
-    origins.set(scratch, {
-      ...words.origin,
-      original: node => {
-        const alias = node.getFirstAncestorByKind(SyntaxKind.TypeAliasDeclaration)
-        const source = aliases.find(a => a.name === alias?.getName())?.source ?? owner
-        if (alias == null) return source
-        // The copy has the syntax tree of the source, except below the references that were replaced.
-        const copy = alias.getTypeNodeOrThrow()
-        if (node !== copy && !node.getAncestors().includes(copy)) return source
-        return counterpart(node, copy, Node.isInterfaceDeclaration(source) ? source : source.getTypeNodeOrThrow())
-      }
-    })
-    // In the output, a type parameter that the alias no longer mentions is declared with an underscore, which is what
+    // In the output, a type parameter that a copy no longer mentions is declared with an underscore, which is what
     // a project that compiles with `noUnusedParameters` wants of it. It stays where it is: the functions, the
     // TypeLambda and the user's code give every base functor of a type the same type arguments.
-    const written = aliases.map(alias => {
-      const declaration = scratch.getTypeAliasOrThrow(alias.name)
-      const all = declaration.getTypeParameters()
-      const names = all.map(typeParam => typeParam.getName())
-      const taken = [...names, ...(alias.definition.match(/[\w$]+/g) ?? [])]
-      const typeParams = alias.typeParams.map((declared, i) => {
-        const mentions = (node: Node | undefined): boolean =>
-          node?.getDescendantsOfKind(SyntaxKind.TypeReference).some(ref => ref.getTypeName().getText() === names[i]) ??
-          false
+    const aliases = copies.map(copy => {
+      this.importNamesIn(copy.body)
+      const definition = typeText(copy.body)
+      const names = copy.params.map(p => p.name)
+      const taken = [...names, ...words(definition)]
+      const typeParams = this.declared(copy.params).map((declared, i) => {
+        const param = [copy.params[i]]
         const used =
-          mentions(declaration.getTypeNodeOrThrow()) ||
-          all.some((other, j) => j !== i && (mentions(other.getConstraint()) || mentions(other.getDefault())))
+          mentions(copy.body, param) ||
+          copy.params.some((other, j) => j !== i && other.constraint != null && mentions(other.constraint, param))
         if (used || names[i].startsWith('_')) return declared
         const renamed = fresh(`_${names[i]}`, taken)
         taken.push(renamed)
         return renamed + declared.slice(names[i].length)
       })
-      return { name: alias.name, text: text({ ...alias, typeParams }) }
+      return { name: copy.name, text: `export type ${copy.name}<${typeParams.join(', ')}> = ${definition}` }
     })
-    return { scratch, imports, param: X, aliases: written }
+    return { param: X, copies, aliases }
   }
 
   /**
-   * Generate what `run` asks of a scratch emitter, and keep it unless the shape does not allow it: a function-typed
-   * field rules Foldable and Traversable out, and that is not an error, and neither is what `also` accepts. Returns
-   * whether it was kept.
+   * Whether the functions of a class can be written for `d`, which is decided from its shape and from those of the
+   * types it goes through, before anything is generated. Foldable and Traversable are ruled out by a function that
+   * takes parameters, and by a type of the standard library that has no instance. Covariant is for `map` over
+   * type parameters that no directive names: a type parameter that is consumed rules it out, and with `strict`,
+   * so does a type that no instance is known for.
    */
-  private whenSupported(run: (trial: Emitter) => void, also: (error: unknown) => boolean = () => false): boolean {
-    const trial = new Emitter(this.analyzer, this.options)
-    trial.virtual = this.virtual
-    for (const id of this.done) trial.done.add(id)
-    for (const [id, lambda] of this.lambdas) trial.lambdas.set(id, lambda)
-    for (const [fn, owner] of this.pairs) trial.pairs.set(fn, owner)
-    for (const [fn, { d: of }] of this.functions) trial.functions.set(fn, { at: -1, d: of })
-    try {
-      run(trial)
-    } catch (error) {
-      if (error instanceof Unsupported || also(error)) return false
-      throw error
+  private derivable(cls: 'Covariant' | 'Foldable' | 'Traversable', d: Derivation, strict = false): boolean {
+    if (cls === 'Covariant' && this.varianceOf(d).some(v => (v & consumed) !== 0)) return false
+    const seen = new Set<Derivation>()
+    const all = (shapes: ReadonlyArray<{ shape: Shape }>): boolean => shapes.every(({ shape }) => ok(shape))
+    const visit = (other: Derivation): boolean => {
+      if (seen.has(other)) return true
+      seen.add(other)
+      return ok(other.shape)
     }
-    const offset = this.out.chunks.length
-    this.out.merge(trial.out)
-    for (const id of trial.done) this.done.add(id)
-    for (const name of trial.referred) this.referred.add(name)
-    for (const [id, lambda] of trial.lambdas) this.lambdas.set(id, lambda)
-    for (const [fn, owner] of trial.pairs) this.pairs.set(fn, owner)
-    for (const [fn, { at, d: of }] of trial.functions) {
-      if (!this.functions.has(fn)) this.functions.set(fn, { at: at + offset, d: of })
+    const ok = (shape: Shape): boolean => {
+      switch (shape.kind) {
+        case 'Const':
+        case 'TypeParam':
+          return true
+        case 'Struct':
+          return all(shape.fields)
+        case 'Tuple':
+          return all(shape.elems)
+        case 'Union':
+          return all(shape.cases)
+        case 'Choice':
+          return ok(shape.rest) && all(shape.cases)
+        case 'Fn':
+          return (cls === 'Covariant' ? all(shape.params ?? []) : shape.params?.length === 0) && ok(shape.ret)
+        case 'App': {
+          if (inert(shape)) return true
+          if (!all(shape.args)) return false
+          const supplied = shape.recordParams.length === 0 && shape.args.some(arg => this.supplied(arg.target))
+          const whole = shape.together == null || supplied ? null : shape.together()
+          if (whole != null && cls === 'Covariant' && shape.recordParams.length > 0) {
+            // Next to a record parameter, a type is converted over all of its arguments at once or not at all.
+            const vs = this.varianceOf(whole)
+            if (shape.args.some(arg => (vs[nameIndex(whole, arg.target.paramIndex)] & consumed) !== 0)) return false
+          }
+          if (whole != null && (cls !== 'Covariant' || whole.groups.length <= 2)) return visit(whole)
+          return shape.args.every(({ target }) => {
+            // A type that consumes its argument is converted with its `contramap`, and one that does both with `imap`.
+            const v = cls === 'Covariant' ? this.through(target) : produced
+            const needed = v === consumed ? 'Contravariant' : v === (produced | consumed) ? 'Invariant' : cls
+            const resolved = this.resolve(needed, target, shape.type, d.declared.origin)
+            if (resolved.kind === 'local') return visit(resolved.d)
+            return resolved.kind !== 'unknown' || !(strict || resolved.error instanceof Unsupported)
+          })
+        }
+      }
     }
-    for (const [object, { owner, members }] of trial.objects) {
-      for (const m of members) this.member(object, owner, m)
-    }
-    return true
+    return visit(d)
+  }
+
+  /** Whether {@link bimapOf} can be written for a base functor. */
+  private bimappable(alias: Declared, over: ReadonlyArray<number>, children: number, strict = false): boolean {
+    const both = [this.analyzer.derivation(alias, over), this.analyzer.grouped(alias, [over, [children]])]
+    return both.every(d => this.derivable('Covariant', d, strict))
   }
 
   /**
    * Add Recursive or Corecursive, or the one of a family, to the instances of a type: `value`, which is of `type`,
    * or for a type with type parameters a function of them that returns it.
    */
-  private fixpoint(cls: string, owner: Decl, declared: Array<string>, type: string, value: string): void {
-    const object = `${owner.getName()}Instances`
+  private fixpoint(cls: string, owner: Declared, declared: Array<string>, type: string, value: string): void {
+    const object = `${owner.name}Instances`
     if (declared.length === 0) {
       this.member(object, owner, { cls, value: `${value} satisfies ${type} as ${type}` })
       return
@@ -1284,58 +1044,52 @@ export class Emitter {
    * type parameter. Covariant is always derived for it; Foldable and Traversable whenever its shape allows. A record
    * with a `// @family` directive gets the base functors of its family instead ({@link family}).
    */
-  baseFunctor(decl: Decl, project: Project, wants: Wants): void {
-    const sorts = this.sortsOf(decl)
+  baseFunctor(declared: Declared, wants: Wants): void {
+    const sorts = this.sortsOf(declared)
     if (sorts != null) {
-      this.family(decl, sorts, project, wants)
+      this.family(declared, sorts, wants)
       return
     }
 
-    const typeName = decl.getName()
+    const typeName = declared.name
     const name = `${typeName}F`
     if (this.done.has(`BaseFunctor:${name}`)) return
     this.done.add(`BaseFunctor:${name}`)
 
-    const params = decl.getTypeParameters().map(p => p.getName())
+    const params = declared.params.map(p => p.name)
     const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
-    const { scratch, imports, aliases } = this.cut(decl, project, name, [{ decl, as: name }], undefined, {
+    const { copies, aliases } = this.cut(declared, name, [{ declared, as: name }], undefined, {
       through: (member, theirs, ours) =>
-        `${typeName} recurs through ${member.getName()}, which has different type parameters (${theirs} rather than ${ours}); such a family has no base functor`,
-      elsewhere: (reference, root) =>
-        `${typeName} refers to ${root ? 'itself' : reference.getTypeName().getText()} at different type arguments (${reference.getText()}); such a type has no base functor`,
+        `${typeName} recurs through ${member.name}, which has different type parameters (${theirs} rather than ${ours}); such a family has no base functor`,
+      elsewhere: (other, reference, root) =>
+        `${typeName} refers to ${root ? 'itself' : other} at different type arguments (${reference}); such a type has no base functor`,
       origin: {
         where: () => `the base functor of ${typeName}`,
         recursion: () => self,
-        owner: decl,
+        owner: declared.decl,
         directive: 'the type',
         lacks: 'such a type has no base functor'
       }
     })
-    const used = [decl, this.analyzer.body(decl)].flatMap(d =>
-      d.getDescendantsOfKind(SyntaxKind.Identifier).map(id => id.getText())
-    )
-    const d = this.analyzer.derivation(scratch.getTypeAliasOrThrow(name), [params.length])
+    const used = [typeName, ...words(typeText(declared.body), ...this.declared(declared.params))]
+    const d = this.analyzer.derivation(copies[0], [params.length])
 
-    this.out.merge(imports)
     for (const alias of aliases) {
       this.out.declare(alias.name, 'type')
       this.out.chunks.push(alias.text)
     }
     const covariant = this.instanceOf('Covariant', d, name)
-    for (const cls of ['Foldable', 'Traversable'] as const) this.whenSupported(trial => trial.instanceOf(cls, d, name))
+    for (const cls of ['Foldable', 'Traversable'] as const) if (this.derivable(cls, d)) this.instanceOf(cls, d, name)
     // Over what the `map` under the type's own name is over, and left out when the base functor is not Covariant in it.
     const over = wants.mapped
-    if (over != null) {
-      this.whenSupported(
-        trial => trial.bimapOf(d.decl, over, params.length, name),
-        error => error instanceof Mismatch
-      )
+    if (over != null && this.bimappable(d.declared, over, params.length)) {
+      this.bimapOf(d.declared, over, params.length, name)
     }
 
     if (!wants.recursive && !wants.corecursive) return
 
-    this.importDecl(decl)
-    const declared = this.declared(decl.getTypeParameters())
+    this.importDecl(declared)
+    const typeParams = this.declared(declared.params)
     const lambda = this.typeLambda(d, name)
     // The parameters that the TypeLambda of the base functor has in its `Out2` and `Out1`, after none in its `In`.
     const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
@@ -1343,11 +1097,11 @@ export class Emitter {
     const mapF = this.ensureFunction('map', d, true)
 
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
-      const type = this.out.addRuntimeType(this.runtime(`typeclass/${cls}`), cls)
+      const type = this.out.addRuntime(this.runtime(`typeclass/${cls}`), cls)
       this.fixpoint(
         cls,
-        decl,
         declared,
+        typeParams,
         `${type}<${self}, ${lambda.ref}${fill}>`,
         `{ F: ${covariant}, ${method}: t => t }`
       )
@@ -1359,7 +1113,7 @@ export class Emitter {
       const B = fresh('B', [...params, ...used])
       this.out.declare(`cata${typeName}`, 'value')
       this.out.chunks.push(
-        `export function cata${typeName}<${[...declared, B].join(', ')}>(self: ${self}, alg: (layer: ${functor(B)}) => ${B}): ${B} {\n` +
+        `export function cata${typeName}<${[...typeParams, B].join(', ')}>(self: ${self}, alg: (layer: ${functor(B)}) => ${B}): ${B} {\n` +
           `  return alg(${mapF}<${[...params, self, B].join(', ')}>(self, child => cata${typeName}<${[...params, B].join(', ')}>(child, alg)))\n}`
       )
     }
@@ -1368,7 +1122,7 @@ export class Emitter {
       const S = fresh('S', [...params, ...used])
       this.out.declare(`ana${typeName}`, 'value')
       this.out.chunks.push(
-        `export function ana${typeName}<${[...declared, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${functor(S)}): ${self} {\n` +
+        `export function ana${typeName}<${[...typeParams, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${functor(S)}): ${self} {\n` +
           `  return ${mapF}<${[...params, S, self].join(', ')}>(coalg(seed), next => ana${typeName}<${[...params, S].join(', ')}>(next, coalg))\n}`
       )
     }
@@ -1379,27 +1133,12 @@ export class Emitter {
    * of a type never does. The type is then a record whose every property is a sort, under its name: a type alias or
    * an interface of the user's, written at the type parameters of the family.
    */
-  private sortsOf(decl: Decl): Array<{ key: string; decl: Decl }> | undefined {
+  private sortsOf(declared: Declared): Array<Sort> | undefined {
+    const { decl, name: typeName, raw } = declared
     if (readDirectives(decl, familyTag).length === 0) return undefined
-    const node = Node.isInterfaceDeclaration(decl) ? decl : decl.getTypeNodeOrThrow()
-    const record =
-      Node.isInterfaceDeclaration(node) && node.getExtends().length === 0
-        ? node
-        : Node.isTypeLiteral(node)
-          ? node
-          : undefined
-    const members: Array<Node> = record?.getMembers() ?? []
-    const sortOf = (member: Node): Decl | undefined => {
-      const type = Node.isPropertySignature(member) ? member.getTypeNode() : undefined
-      const target = Node.isTypeReference(type) ? resolveDeclaration(type.getTypeName()) : undefined
-      const own = Node.isTypeAliasDeclaration(target) || Node.isInterfaceDeclaration(target)
-      return own && !isExternal(target.getSourceFile()) ? target : undefined
-    }
-
-    const typeName = decl.getName()
-    const params = decl.getTypeParameters().map(p => p.getName())
-    const at = (sort: Decl): string =>
-      params.length === 0 ? sort.getName() : `${sort.getName()}<${params.join(', ')}>`
+    const members = raw.kind === 'Object' && declared.bases.length === 0 ? raw.members : []
+    const params = declared.params.map(p => p.name)
+    const at = (sort: Declared): string => (params.length === 0 ? sort.name : `${sort.name}<${params.join(', ')}>`)
     const wrong = (what: string, member: Node): DeriveError =>
       new DeriveError(
         `${typeName} has a "// @${familyTag}" directive, which says that it is a family of types: a record whose every property is a sort, under its name. ${what}`,
@@ -1411,48 +1150,42 @@ export class Emitter {
         decl
       )
     }
-    const sorts: Array<{ key: string; decl: Decl }> = []
+    const sorts: Array<Sort> = []
     for (const member of members) {
-      const name = Node.isPropertySignature(member) ? member.getNameNode() : undefined
-      if (!Node.isPropertySignature(member) || !Node.isIdentifier(name) || member.hasQuestionToken()) {
-        throw wrong(`"${member.getText()}" is not a property with a plain name that is always there`, member)
+      const { node } = member
+      if (member.kind !== 'Property' || !/^[A-Za-z_$][\w$]*$/.test(member.key) || member.optional) {
+        throw wrong(`"${node.getText()}" is not a property with a plain name that is always there`, node)
       }
-      const key = name.getText()
-      const type = member.getTypeNodeOrThrow()
-      const sort = sortOf(member)
+      const { key, type } = member
+      const written = type.node.getText()
+      const sort = type.kind === 'Ref' && type.target != null && !type.target.external ? type.target : undefined
       if (sort == null) {
-        throw wrong(
-          `Its property "${key}" is "${type.getText()}", which is not a type alias or an interface of yours`,
-          member
-        )
+        throw wrong(`Its property "${key}" is "${written}", which is not a type alias or an interface of yours`, node)
       }
-      const theirs = sort.getTypeParameters().map(p => p.getName())
+      const theirs = sort.params.map(p => p.name)
       if (theirs.join() !== params.join()) {
         throw wrong(
-          `Its sort ${key} is ${sort.getName()}, which has different type parameters from the family (<${theirs.join(', ')}> rather than <${params.join(', ')}>)`,
-          member
+          `Its sort ${key} is ${sort.name}, which has different type parameters from the family (<${theirs.join(', ')}> rather than <${params.join(', ')}>)`,
+          node
         )
       }
-      if (type.getText().replace(/\s/g, '') !== at(sort).replace(/\s/g, '')) {
+      if (written.replace(/\s/g, '') !== at(sort).replace(/\s/g, '')) {
         throw wrong(
-          `Its property "${key}" is "${type.getText()}"; a sort is written at the type parameters of the family, as ${at(sort)}`,
-          member
+          `Its property "${key}" is "${written}"; a sort is written at the type parameters of the family, as ${at(sort)}`,
+          node
         )
       }
-      const twice = sorts.find(other => other.decl === sort)
+      const twice = sorts.find(other => other.declared === sort)
       if (twice != null) {
-        throw wrong(
-          `Its properties "${twice.key}" and "${key}" are the same type, ${sort.getName()}; list it once`,
-          member
-        )
+        throw wrong(`Its properties "${twice.key}" and "${key}" are the same type, ${sort.name}; list it once`, node)
       }
-      if (reachable(sort, member => this.analyzer.body(member)).has(decl)) {
+      if (reachable(sort).has(declared)) {
         throw wrong(
           `Its sort ${key} refers to ${typeName} itself, which is the record of the sorts and not one of them`,
-          member
+          node
         )
       }
-      sorts.push({ key, decl: sort })
+      sorts.push({ key, declared: sort })
     }
     return sorts
   }
@@ -1460,43 +1193,38 @@ export class Emitter {
   /**
    * Declare the base functors of a family of mutually recursive types, which `decl` lists as a record from the name
    * of each sort to its type. The base functor of a sort is the sort with a reference to any sort replaced by that
-   * sort's property of a new type parameter, the record of carriers. The analyzer takes that parameter for a record parameter:
-   * the same scratch file as for one type, and the functions of a derivation over a record parameter, which take a function
-   * for each sort. The record of base functors is the functor of the family, and has the instances that the schemes
-   * for families in the runtime take.
+   * sort's property of a new type parameter, the record of carriers. The analyzer takes that parameter for a record
+   * parameter, so the functions are those of a derivation over one, which take a function for each sort. The record
+   * of base functors is the functor of the family, and has the instances that the schemes for families in the
+   * runtime take.
    */
-  private family(decl: Decl, sorts: ReadonlyArray<{ key: string; decl: Decl }>, project: Project, wants: Wants): void {
-    const typeName = decl.getName()
+  private family(declared: Declared, sorts: ReadonlyArray<Sort>, wants: Wants): void {
+    const { decl, name: typeName } = declared
     const name = `${typeName}F`
     if (this.done.has(`BaseFunctor:${name}`)) return
     this.done.add(`BaseFunctor:${name}`)
 
-    const params = decl.getTypeParameters().map(p => p.getName())
+    const params = declared.params.map(p => p.name)
     const at = (type: string): string => (params.length === 0 ? type : `${type}<${params.join(', ')}>`)
     const self = at(typeName)
     const record = `${typeName}Sorts`
     const functorOf = (key: string): string => `${typeName}${key}F`
     const recordText = `export type ${record} = { ${sorts.map(sort => `${sort.key}: unknown`).join('; ')} }`
-    const whole = (R: string): string =>
-      `export interface ${name}<${[...this.declared(decl.getTypeParameters()), `${R} extends ${record}`].join(', ')}> {\n` +
-      `${sorts.map(sort => `  ${sort.key}: ${functorOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
+    /** A reference to a type that the generated file declares. */
+    const made = (name: string, target: Declared | undefined, args: Array<Type>): Type => {
+      return { kind: 'Ref', node: decl, name, id: undefined, decl: undefined, target, args }
+    }
 
-    const {
-      scratch,
-      imports,
-      param: R,
-      aliases
-    } = this.cut(
-      decl,
-      project,
+    const { param, copies, aliases } = this.cut(
+      declared,
       name,
-      sorts.map(sort => ({ decl: sort.decl, as: functorOf(sort.key), key: sort.key })),
-      record,
+      sorts.map(sort => ({ declared: sort.declared, as: functorOf(sort.key), key: sort.key })),
+      { constraint: made(record, undefined, []), keys: sorts.map(sort => sort.key) },
       {
         through: (member, theirs, ours) =>
-          `The family ${typeName} goes through ${member.getName()}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no base functors`,
-        elsewhere: reference =>
-          `The family ${typeName} has ${reference.getTypeName().getText()} at its own type parameters, and it is used here at others (${reference.getText()}); such a family has no base functors`,
+          `The family ${typeName} goes through ${member.name}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no base functors`,
+        elsewhere: (other, reference) =>
+          `The family ${typeName} has ${other} at its own type parameters, and it is used here at others (${reference}); such a family has no base functors`,
         origin: {
           where: node => {
             const inside = [node, ...node.getAncestors()].find(
@@ -1504,10 +1232,9 @@ export class Emitter {
             )
             return `the family ${typeName}${inside == null || inside === decl ? '' : `, in ${inside.getName()}`}`
           },
-          recursion: node => {
-            const key = Node.isIndexedAccessTypeNode(node) ? node.getIndexTypeNode().getText() : undefined
-            const sort = sorts.find(candidate => JSON.stringify(candidate.key) === key)
-            return sort == null ? `a sort of ${typeName}` : at(sort.decl.getName())
+          recursion: key => {
+            const sort = sorts.find(candidate => candidate.key === key)
+            return sort == null ? `a sort of ${typeName}` : at(sort.declared.name)
           },
           owner: decl,
           directive: `${typeName}, the family`,
@@ -1515,15 +1242,33 @@ export class Emitter {
         }
       }
     )
-    // The record of sorts and the functor of the family are declared there as well: a base functor is constrained
-    // to the one, and the TypeLambda is of the other.
-    scratch.replaceWithText(`${scratch.getFullText()}${recordText}\n${whole(R)}\n`)
-    const index = [params.length]
-    const functors = sorts.map(sort =>
-      this.analyzer.derivation(scratch.getTypeAliasOrThrow(functorOf(sort.key)), index)
+    const R = param.name
+    // The functor of the family is the record of the base functors: the TypeLambda is of it.
+    const typeArgs = [...declared.params, param].map(
+      (typeParam): Type => ({ kind: 'Param', node: decl, param: typeParam })
     )
+    const whole = new Declared(name, decl, [...declared.params, param], copies[0].origin, () => ({
+      kind: 'Object',
+      node: decl,
+      members: sorts.map((sort, i) => ({
+        kind: 'Property',
+        node: decl,
+        name: sort.key,
+        key: sort.key,
+        readonly: false,
+        optional: false,
+        type: made(functorOf(sort.key), copies[i], typeArgs),
+        allowed: false
+      }))
+    }))
+    whole.allowUnlawful = false
+    whole.discriminator = undefined
+    const wholeText =
+      `export interface ${name}<${this.declared(whole.params).join(', ')}> {\n` +
+      `${sorts.map(sort => `  ${sort.key}: ${functorOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
+    const index = [params.length]
+    const functors = sorts.map((_, i) => this.analyzer.derivation(copies[i], index))
 
-    this.out.merge(imports)
     this.out.declare(record, 'type')
     this.out.chunks.push(recordText)
     for (const alias of aliases) {
@@ -1531,52 +1276,52 @@ export class Emitter {
       this.out.chunks.push(alias.text)
     }
     this.out.declare(name, 'type')
-    this.out.chunks.push(whole(R))
-    const lambda = this.typeLambda(this.analyzer.derivation(scratch.getInterfaceOrThrow(name), index), name)
+    this.out.chunks.push(wholeText)
+    const lambda = this.typeLambda(this.analyzer.derivation(whole, index), name)
 
     const maps = functors.map(d => this.ensureFunction('map', d, true))
-    this.member(`${name}Instances`, decl, this.covariantFamily(lambda, record, sorts, functors, maps))
+    this.member(`${name}Instances`, whole, this.covariantFamily(lambda, record, sorts, functors, maps))
     // Each base functor has the folds and the traversal that its own shape allows.
     for (const d of functors) {
-      this.whenSupported(trial => {
-        for (const method of ['reduce', 'reduceRightLazy'] as const) trial.ensureFunction(method, d, true)
-      })
+      if (!this.derivable('Foldable', d)) continue
+      for (const method of ['reduce', 'reduceRightLazy'] as const) this.ensureFunction(method, d, true)
     }
-    for (const d of functors) this.whenSupported(trial => void trial.ensureFunction('traverse', d, true))
+    for (const d of functors) if (this.derivable('Traversable', d)) this.ensureFunction('traverse', d, true)
     // The family says what its type parameters are, so its base functors are mapped over all of them, whatever the
     // sorts derive for themselves. No directive asks for these functions: when one of them cannot be written, because
     // a type parameter is consumed somewhere or is in a position that no `map` is derived for, the family has none
     // of them, and that is not an error.
     if (params.length > 0) {
       const over = params.map((_, i) => i)
-      this.whenSupported(
-        trial => {
-          for (const d of functors) trial.bimapOf(d.decl, over, params.length, name)
-        },
-        error => error instanceof DeriveError
-      )
+      let mappable: boolean
+      try {
+        mappable = functors.every(d => this.bimappable(d.declared, over, params.length, true))
+      } catch (error) {
+        if (!(error instanceof DeriveError)) throw error
+        mappable = false
+      }
+      if (mappable) for (const d of functors) this.bimapOf(d.declared, over, params.length, name)
     }
 
     if (!wants.recursive && !wants.corecursive) return
 
-    this.importDecl(decl)
-    for (const sort of sorts) this.importDecl(sort.decl)
-    const declared = this.declared(decl.getTypeParameters())
-    const typeParams = [...declared, `${R} extends ${record}`].join(', ')
+    this.importDecl(declared)
+    for (const sort of sorts) this.importDecl(sort.declared)
+    const ownParams = this.declared(declared.params)
+    const typeParams = this.declared(whole.params).join(', ')
     const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
     const carrier = (key: string): string => `${R}[${JSON.stringify(key)}]`
     const functor = (key: string, result: string): string => `${functorOf(key)}<${[...params, result].join(', ')}>`
     /** Something for each sort, under its name, one to a line. */
-    const each = (write: (sort: { key: string; decl: Decl }, i: number) => string, separator = ''): string =>
+    const each = (write: (sort: Sort, i: number) => string, separator = ''): string =>
       sorts.map((sort, i) => `${sort.key}: ${write(sort, i)}`).join(`${separator}\n`)
-    const recordOf = (write: (sort: { key: string; decl: Decl }) => string): string =>
-      `{\n${each(write).replace(/^/gm, '  ')}\n}`
+    const recordOf = (write: (sort: Sort) => string): string => `{\n${each(write).replace(/^/gm, '  ')}\n}`
 
     const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
-      const type = this.out.addRuntimeType(this.runtime(`typeclass/${cls}Family`), `${cls}Family`)
+      const type = this.out.addRuntime(this.runtime(`typeclass/${cls}Family`), `${cls}Family`)
       const identity = sorts.map(sort => `${sort.key}: t => t`).join(', ')
       const value = `{ F: ${name}Instances.Covariant${lambda.apply}, ${method}: { ${identity} } }`
-      this.fixpoint(cls, decl, declared, `${type}<${self}, ${lambda.ref}${fill}>`, value)
+      this.fixpoint(cls, declared, ownParams, `${type}<${self}, ${lambda.ref}${fill}>`, value)
     }
 
     // The fold and the unfold of the family as plain functions, which is `cata` and `ana` of a family at its instances.
@@ -1584,10 +1329,10 @@ export class Emitter {
       declare('Recursive', 'project')
       const K = fresh('K', [...params, R])
       const algs = recordOf(sort => `(layer: ${functor(sort.key, R)}) => ${carrier(sort.key)}`)
-      const folds = recordOf(sort => `(self: ${at(sort.decl.getName())}) => ${carrier(sort.key)}`)
+      const folds = recordOf(sort => `(self: ${at(sort.declared.name)}) => ${carrier(sort.key)}`)
       const fold = each(
         (sort, i) =>
-          `(self: ${at(sort.decl.getName())}): ${carrier(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
+          `(self: ${at(sort.declared.name)}): ${carrier(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
         ','
       )
       this.out.declare(`cata${typeName}`, 'value')
@@ -1603,10 +1348,10 @@ export class Emitter {
     if (wants.corecursive) {
       declare('Corecursive', 'embed')
       const coalgs = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${functor(sort.key, R)}`)
-      const unfolds = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${at(sort.decl.getName())}`)
+      const unfolds = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${at(sort.declared.name)}`)
       const unfold = each(
         (sort, i) =>
-          `(seed: ${carrier(sort.key)}): ${at(sort.decl.getName())} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
+          `(seed: ${carrier(sort.key)}): ${at(sort.declared.name)} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
         ','
       )
       this.out.declare(`ana${typeName}`, 'value')
@@ -1627,7 +1372,7 @@ export class Emitter {
     fns: ReadonlyArray<string>
   ): Instance {
     this.out.addNamed(this.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
-    const Markers = this.out.addRuntimeType(this.runtime('typeclass/CovariantFamily'), 'Markers')
+    const Markers = this.out.addRuntime(this.runtime('typeclass/CovariantFamily'), 'Markers')
     // The carriers at the marker types are a record of them, one for each sort.
     const carriers = { at: `${Markers}<"Target", keyof ${record}>`, out: `${Markers}<"TargetB", keyof ${record}>` }
     const members = sorts.map(
@@ -1637,25 +1382,6 @@ export class Emitter {
     const value = lambda.params.length === 0 ? `/*#__PURE__*/ ${made}` : `<${lambda.params.join(', ')}>() => ${made}`
     return { cls: 'Covariant', value }
   }
-}
-
-/**
- * The type aliases and interfaces in the user's sources that a declaration refers to, directly or through others.
- * `body` is what stands for a declaration when its references are read.
- */
-function reachable(from: Decl, body: (decl: Decl) => Decl): Set<Decl> {
-  const seen = new Set<Decl>()
-  const visit = (decl: Decl): void => {
-    for (const reference of body(decl).getDescendantsOfKind(SyntaxKind.TypeReference)) {
-      const target = resolveDeclaration(reference.getTypeName())
-      if (!Node.isTypeAliasDeclaration(target) && !Node.isInterfaceDeclaration(target)) continue
-      if (seen.has(target) || isExternal(target.getSourceFile())) continue
-      seen.add(target)
-      visit(target)
-    }
-  }
-  visit(from)
-  return seen
 }
 
 export function relativeModule(fromDir: string, file: string): string {
