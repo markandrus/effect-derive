@@ -283,39 +283,59 @@ export function traverseInput<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const FetchedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<FetchedTypeLambda>(mapFetched<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<FetchedTypeLambda>(reduceFetched<"A", "B">, reduceRightLazyFetched<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<FetchedTypeLambda>(F => traverseFetched(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<FetchedTypeLambda>(mapFetched<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<FetchedTypeLambda>(
+    reduceFetched<"Target", "TargetB">,
+    reduceRightLazyFetched<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<FetchedTypeLambda>(
+    F => traverseFetched(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const RemoteInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<RemoteTypeLambda>(mapRemote<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<RemoteTypeLambda>(reduceRemote<"A", "B">, reduceRightLazyRemote<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<RemoteTypeLambda>(F => traverseRemote(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<RemoteTypeLambda>(mapRemote<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<RemoteTypeLambda>(
+    reduceRemote<"Target", "TargetB">,
+    reduceRightLazyRemote<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<RemoteTypeLambda>(
+    F => traverseRemote(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const PagesFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PagesFTypeLambda>(mapPagesF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<PagesFTypeLambda>(mapPagesF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<PagesFTypeLambda>(
-    reducePagesF<"E", "A", "B">,
-    reduceRightLazyPagesF<"E", "A", "B">
+    reducePagesF<"Out1", "Target", "TargetB">,
+    reduceRightLazyPagesF<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<PagesFTypeLambda>(
-    F => traversePagesF(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traversePagesF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<PagesFTypeLambda>(bimapPagesF<"E", "A", "E2", "B">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<PagesFTypeLambda>(bimapPagesF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const InputInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<InputTypeLambda>(mapInput<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<InputTypeLambda>(reduceInput<"A", "B">, reduceRightLazyInput<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<InputTypeLambda>(F => traverseInput(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<InputTypeLambda>(mapInput<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<InputTypeLambda>(
+    reduceInput<"Target", "TargetB">,
+    reduceRightLazyInput<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<InputTypeLambda>(
+    F => traverseInput(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const PagesInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PagesTypeLambda>(mapPages<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<PagesTypeLambda>(reducePages<"A", "B">, reduceRightLazyPages<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<PagesTypeLambda>(F => traversePages(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<PagesTypeLambda>(mapPages<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PagesTypeLambda>(
+    reducePages<"Target", "TargetB">,
+    reduceRightLazyPages<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PagesTypeLambda>(
+    F => traversePages(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <A>(): Recursive<Pages<A>, PagesFTypeLambda, never, never, A> =>
     ({ F: PagesFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Pages<A>, PagesFTypeLambda, never, never, A> =>

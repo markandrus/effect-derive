@@ -1,8 +1,8 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import { OptionApplicative, OptionCovariant, OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
+import { OptionApplicative, OptionCovariant } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Task } from '@markandrus/effect-derive-runtime/instances/Promise'
-import { ana, anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, histo, hoist, para, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as Option from 'effect/Option'
@@ -12,7 +12,6 @@ import type { ExprF } from '../../example/Expr.derived.ts'
 import type { Expr } from '../../example/Expr.ts'
 import type { JsonF } from '../../example/Json.derived.ts'
 import type { Json } from '../../example/Json.ts'
-import type { ListF } from '../../example/List.derived.ts'
 import type { List } from '../../example/List.ts'
 import type { Peano } from '../../example/Peano.ts'
 import type { TermF_Stmt } from '../../example/Stmt.derived.ts'
@@ -25,7 +24,6 @@ const {
   ExprInstances,
   JsonFInstances,
   JsonInstances,
-  ListFInstances,
   ListInstances,
   PeanoInstances,
   StreamInstances,
@@ -52,19 +50,6 @@ describe('List', () => {
       as.length === 0 ? { type: 'Nil' } : { type: 'Cons', head: as[0], tail: as.slice(1) }
     )
     assert.deepStrictEqual(fromArray([1, 2, 3]), list)
-  })
-
-  test('counting down with anaM in Option, which fails on a negative seed', () => {
-    const countdown = anaM(
-      ListInstances.Corecursive<number>(),
-      ListFInstances.Traversable,
-      OptionMonad
-    )(
-      (n: number): Option.Option<ListF<number, number>> =>
-        n < 0 ? Option.none() : Option.some(n === 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 })
-    )
-    assert.deepStrictEqual(Option.map(countdown(3), toArray(ListInstances.Foldable)), Option.some([3, 2, 1]))
-    assert.deepStrictEqual(countdown(-1), Option.none())
   })
 
   // The example of docs/recursion-schemes.md: a fold whose carrier is an effect, so that its algebra orders them.

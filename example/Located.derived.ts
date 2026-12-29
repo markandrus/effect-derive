@@ -44,7 +44,12 @@ export function traverseLocated<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const LocatedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<LocatedTypeLambda>(mapLocated<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<LocatedTypeLambda>(reduceLocated<"A", "B">, reduceRightLazyLocated<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<LocatedTypeLambda>(F => traverseLocated(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<LocatedTypeLambda>(mapLocated<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<LocatedTypeLambda>(
+    reduceLocated<"Target", "TargetB">,
+    reduceRightLazyLocated<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<LocatedTypeLambda>(
+    F => traverseLocated(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

@@ -99,25 +99,27 @@ export function anaRoseTree<A, S>(seed: S, coalg: (seed: S) => RoseTreeF<A, S>):
 }
 
 export const RoseTreeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<RoseTreeFTypeLambda>(mapRoseTreeF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<RoseTreeFTypeLambda>(mapRoseTreeF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<RoseTreeFTypeLambda>(
-    reduceRoseTreeF<"E", "A", "B">,
-    reduceRightLazyRoseTreeF<"E", "A", "B">
+    reduceRoseTreeF<"Out1", "Target", "TargetB">,
+    reduceRightLazyRoseTreeF<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<RoseTreeFTypeLambda>(
-    F => traverseRoseTreeF(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traverseRoseTreeF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<RoseTreeFTypeLambda>(bimapRoseTreeF<"E", "A", "E2", "B">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<RoseTreeFTypeLambda>(
+    bimapRoseTreeF<"Out1", "Target", "Out1B", "TargetB">
+  )
 }
 
 export const RoseTreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<RoseTreeTypeLambda>(mapRoseTree<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<RoseTreeTypeLambda>(mapRoseTree<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<RoseTreeTypeLambda>(
-    reduceRoseTree<"A", "B">,
-    reduceRightLazyRoseTree<"A", "B">
+    reduceRoseTree<"Target", "TargetB">,
+    reduceRightLazyRoseTree<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<RoseTreeTypeLambda>(
-    F => traverseRoseTree(F)<"A", "B", "FR", "FO", "FE">
+    F => traverseRoseTree(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
   Recursive: <A>(): Recursive<RoseTree<A>, RoseTreeFTypeLambda, never, never, A> =>
     ({ F: RoseTreeFInstances.Covariant, project: t => t }),

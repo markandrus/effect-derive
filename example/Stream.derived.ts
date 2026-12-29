@@ -138,31 +138,34 @@ export function traverseLazyList<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const StreamFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<StreamFTypeLambda>(mapStreamF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<StreamFTypeLambda>(mapStreamF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<StreamFTypeLambda>(
-    reduceStreamF<"E", "A", "B">,
-    reduceRightLazyStreamF<"E", "A", "B">
+    reduceStreamF<"Out1", "Target", "TargetB">,
+    reduceRightLazyStreamF<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<StreamFTypeLambda>(
-    F => traverseStreamF(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traverseStreamF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<StreamFTypeLambda>(bimapStreamF<"E", "A", "E2", "B">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<StreamFTypeLambda>(bimapStreamF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const LazyListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<LazyListTypeLambda>(mapLazyList<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<LazyListTypeLambda>(mapLazyList<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<LazyListTypeLambda>(
-    reduceLazyList<"A", "B">,
-    reduceRightLazyLazyList<"A", "B">
+    reduceLazyList<"Target", "TargetB">,
+    reduceRightLazyLazyList<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<LazyListTypeLambda>(
-    F => traverseLazyList(F)<"A", "B", "FR", "FO", "FE">
+    F => traverseLazyList(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const StreamInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<StreamTypeLambda>(mapStream<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<StreamTypeLambda>(reduceStream<"A", "B">, reduceRightLazyStream<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<StreamTypeLambda>(mapStream<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<StreamTypeLambda>(
+    reduceStream<"Target", "TargetB">,
+    reduceRightLazyStream<"Target", "TargetB">
+  ),
   Recursive: <A>(): Recursive<Stream<A>, StreamFTypeLambda, never, never, A> =>
     ({ F: StreamFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Stream<A>, StreamFTypeLambda, never, never, A> =>

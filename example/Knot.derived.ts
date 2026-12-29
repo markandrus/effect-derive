@@ -321,7 +321,12 @@ export function traverseKnot<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const KnotInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(reduceKnot<"A", "B">, reduceRightLazyKnot<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<KnotTypeLambda>(F => traverseKnot(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(
+    reduceKnot<"Target", "TargetB">,
+    reduceRightLazyKnot<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<KnotTypeLambda>(
+    F => traverseKnot(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

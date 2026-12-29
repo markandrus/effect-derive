@@ -24,10 +24,13 @@ export const make = <F extends TypeLambda>(contramap: DataFirst<F>): Contravaria
  * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
  * code writes type arguments out" in CONTRIBUTING.md.
  *
- * `"B"` is what `f` takes.
+ * `"TargetB"` is what `f` takes.
  */
 export const makeAt = <F extends TypeLambda>(
-  contramap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (b: 'B') => 'A') => Kind<F, 'R', 'O', 'E', 'B'>
+  contramap: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    f: (b: 'TargetB') => 'Target'
+  ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Contravariant<F> =>
   // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
   make<F>(contramap as DataFirst<F>)

@@ -1,3 +1,7 @@
+# License
+
+The code of this project is under the BSD 3-Clause License.
+
 Copyright (c) 2024-2026, Mark Roberts
 
 Redistribution and use in source and binary forms, with or without

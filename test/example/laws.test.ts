@@ -121,7 +121,7 @@ describe('laws', () => {
     assert.deepStrictEqual(samples.map(toArray(TheseLeftInstances.Foldable)), [[1], [], [1]])
   })
 
-  test('NonEmptyList goes through the built-in Option instance', () => {
+  test('NonEmptyList goes through the Option instance of the runtime, named by @instance', () => {
     const list: NonEmptyList<number> = {
       type: 'NonEmptyList',
       head: 1,

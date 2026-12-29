@@ -83,29 +83,25 @@ describe('the effect package', () => {
     }
   })
 
-  test('the runtime has no dependencies, and its exports list exactly its public modules', () => {
+  test('the runtime has no dependencies, and exports every module but the internal ones', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, runtime, '../package.json'), 'utf8'))
     assert.strictEqual(manifest.dependencies, undefined)
     // Only `instances/Option` and `instances/Effect` need it, so a project that uses neither installs nothing.
     assert.deepStrictEqual(manifest.peerDependencies, { effect: '>=3.0.0 <5' })
     assert.deepStrictEqual(manifest.peerDependenciesMeta, { effect: { optional: true } })
+    // One pattern for every module: the source for this repository, then an ES module and a CommonJS build with the
+    // types of each. `dual` and `internal` are not exported.
+    const built = (kind: string) => ({ types: `./lib/${kind}/*.d.ts`, default: `./lib/${kind}/*.js` })
+    assert.deepStrictEqual(manifest.exports, {
+      './package.json': './package.json',
+      './dual': null,
+      './internal/*': null,
+      './*': { 'effect-derive-source': './src/*.ts', import: built('esm'), require: built('cjs') }
+    })
     const modules = fs
       .globSync('{HKT,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
       .map(file => `./${file.replace(/\.ts$/, '')}`)
     assert.ok(modules.includes('./HKT') && modules.includes('./typeclass/Covariant'))
-    assert.deepStrictEqual(Object.keys(manifest.exports).sort(), [...modules, './package.json'].sort())
-    // The source for this repository, then an ES module and a CommonJS build with the types of each.
-    for (const module of modules) {
-      const built = (kind: string) => ({
-        types: `./lib/${kind}/${module.slice(2)}.d.ts`,
-        default: `./lib/${kind}/${module.slice(2)}.js`
-      })
-      assert.deepStrictEqual(manifest.exports[module], {
-        'effect-derive-source': `./src/${module.slice(2)}.ts`,
-        import: built('esm'),
-        require: built('cjs')
-      })
-    }
     // For `moduleResolution: node`, which does not read `exports`.
     const patterns = [...new Set(modules.map(module => module.slice(2).replace(/\/.*$/, '/*')))].sort()
     assert.deepStrictEqual(manifest.typesVersions, {

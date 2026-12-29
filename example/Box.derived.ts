@@ -38,13 +38,14 @@ export function reduceRightLazyCrate<A, B>(self: Crate<A>, b: () => B, f: (b: ()
 
 export function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
+  const traverseBox = BoxTraversable.traverse(F)
   return function go<A, B, R, O, E>(self: Crate<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Crate<B>> {
     return F.map(
       F.product(
-        traverseReadonlyArray(self.boxes, x1 => BoxTraversable.traverse(F)(x1, f)),
+        traverseReadonlyArray(self.boxes, x1 => traverseBox(x1, f)),
         (self.spare === null
           ? F.of<Box<B> | null, R, O, E>(null)
-          : (BoxTraversable.traverse(F)(self.spare, f) as Kind<F, R, O, E, Box<B> | null>))
+          : (traverseBox(self.spare, f) as Kind<F, R, O, E, Box<B> | null>))
       ),
       ([v2, v4]): Crate<B> => ({ ...self, boxes: v2, spare: v4 })
     )
@@ -52,7 +53,12 @@ export function traverseCrate<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const CrateInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CrateTypeLambda>(mapCrate<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<CrateTypeLambda>(reduceCrate<"A", "B">, reduceRightLazyCrate<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<CrateTypeLambda>(F => traverseCrate(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<CrateTypeLambda>(mapCrate<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<CrateTypeLambda>(
+    reduceCrate<"Target", "TargetB">,
+    reduceRightLazyCrate<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<CrateTypeLambda>(
+    F => traverseCrate(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

@@ -27,7 +27,7 @@ describe('more type parameters than a TypeLambda has', () => {
     )
     assert.match(
       out,
-      /Covariant: <K extends string, X>\(\) => makeCovariantAt<PTypeLambda<K, X>>\(mapP<K, X, "O", "E", "A", "B">\)/
+      /Covariant: <K extends string, X>\(\) => makeCovariantAt<PTypeLambda<K, X>>\(\s*mapP<K, X, "Out2", "Out1", "Target", "TargetB">\s*\)/
     )
     assert.match(
       out,
@@ -41,7 +41,10 @@ describe('more type parameters than a TypeLambda has', () => {
       out,
       /interface PTypeLambda extends TypeLambda \{\n {2}readonly type: P<this\["Out2"\], this\["Out1"\], this/
     )
-    assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<PTypeLambda>\(mapP<"O", "E", "A", "B">\)/)
+    assert.match(
+      out,
+      /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<PTypeLambda>\(mapP<"Out2", "Out1", "Target", "TargetB">\)/
+    )
   })
 
   test('Profunctor has four of them among the four of the TypeLambda, and Bicovariant three', () => {
@@ -52,7 +55,7 @@ describe('more type parameters than a TypeLambda has', () => {
     )
     assert.match(
       profunctor,
-      /Profunctor: <K extends string>\(\) => makeProfunctorAt<PProfunctorTypeLambda<K>>\(\s*dimapP<K, "O", "E", "R", "A", "R2", "B">\s*\)/
+      /Profunctor: <K extends string>\(\) => makeProfunctorAt<PProfunctorTypeLambda<K>>\(\s*dimapP<K, "Out2", "Out1", "In", "Target", "InB", "TargetB">\s*\)/
     )
 
     const bicovariant = derive('// @derive Bifunctor\nexport type P<X, Y, A, B> = { x: X; y: Y; a: A; b: B }')!
@@ -62,7 +65,7 @@ describe('more type parameters than a TypeLambda has', () => {
     )
     assert.match(
       bicovariant,
-      /Bicovariant: <X>\(\) => makeBicovariantAt<PTypeLambda<X>>\(bimapP<X, "O", "E", "A", "E2", "B">\)/
+      /Bicovariant: <X>\(\) => makeBicovariantAt<PTypeLambda<X>>\(bimapP<X, "Out2", "Out1", "Target", "Out1B", "TargetB">\)/
     )
   })
 
@@ -76,7 +79,7 @@ describe('more type parameters than a TypeLambda has', () => {
     )
     assert.match(
       out,
-      /Covariant: <A extends string>\(\) => makeCovariantAt<TFTypeLambda<A>>\(mapTF<A, "O", "E", "A", "B">\)/
+      /Covariant: <A extends string>\(\) => makeCovariantAt<TFTypeLambda<A>>\(mapTF<A, "Out2", "Out1", "Target", "TargetB">\)/
     )
     assert.match(
       flat(out),

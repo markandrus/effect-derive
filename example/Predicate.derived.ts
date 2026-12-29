@@ -25,9 +25,9 @@ export function contramapRule<A, B>(self: Rule<A>, f: (b: B) => A): Rule<B> {
 }
 
 export const PredicateInstances = {
-  Contravariant: /*#__PURE__*/ makeContravariantAt<PredicateTypeLambda>(contramapPredicate<"A", "B">)
+  Contravariant: /*#__PURE__*/ makeContravariantAt<PredicateTypeLambda>(contramapPredicate<"Target", "TargetB">)
 }
 
 export const RuleInstances = {
-  Contravariant: /*#__PURE__*/ makeContravariantAt<RuleTypeLambda>(contramapRule<"A", "B">)
+  Contravariant: /*#__PURE__*/ makeContravariantAt<RuleTypeLambda>(contramapRule<"Target", "TargetB">)
 }

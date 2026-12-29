@@ -18,14 +18,18 @@ export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => (
 
 /**
  * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type
- * (`makeAt<ListTypeLambda>(mapList<"A", "B">)`), so the compiler compares two types and infers nothing. Use `make` for
- * an instance written by hand. Why: "Why generated code writes type arguments out" in CONTRIBUTING.md.
+ * (`makeAt<ListTypeLambda>(mapList<"Target", "TargetB">)`), so the compiler compares two types and infers nothing.
+ * Use `make` for an instance written by hand. Why: "Why generated code writes type arguments out" in CONTRIBUTING.md.
  *
- * `"R"`, `"O"`, `"E"` and `"A"` stand for the `In`, `Out2`, `Out1` and `Target` of the TypeLambda, and `"B"` for what
- * `f` returns. A function for another type, or over another type parameter, is rejected as `make` rejects it.
+ * The literal types `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names,
+ * and `"TargetB"` for what `f` returns. A function for another type, or over another type parameter, is rejected as
+ * `make` rejects it.
  */
 export const makeAt = <F extends TypeLambda>(
-  map: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (a: 'A') => 'B') => Kind<F, 'R', 'O', 'E', 'B'>
+  map: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    f: (a: 'Target') => 'TargetB'
+  ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Covariant<F> =>
   // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
   make<F>(map as DataFirst<F>)

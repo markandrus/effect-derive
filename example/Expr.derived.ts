@@ -223,19 +223,26 @@ export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Exp
 }
 
 export const ExprFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(
-    reduceExprF<"E", "A", "B">,
-    reduceRightLazyExprF<"E", "A", "B">
+    reduceExprF<"Out1", "Target", "TargetB">,
+    reduceRightLazyExprF<"Out1", "Target", "TargetB">
   ),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(F => traverseExprF(F)<"E", "A", "B", "FR", "FO", "FE">),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ExprFTypeLambda>(bimapExprF<"E", "A", "E2", "B">)
+  Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(
+    F => traverseExprF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ExprFTypeLambda>(bimapExprF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const ExprInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ExprTypeLambda>(mapExpr<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ExprTypeLambda>(reduceExpr<"A", "B">, reduceRightLazyExpr<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ExprTypeLambda>(F => traverseExpr(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ExprTypeLambda>(mapExpr<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ExprTypeLambda>(
+    reduceExpr<"Target", "TargetB">,
+    reduceRightLazyExpr<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ExprTypeLambda>(
+    F => traverseExpr(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> =>
     ({ F: ExprFInstances.Covariant, project: t => t }),
   Corecursive: <Ann>(): Corecursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> =>

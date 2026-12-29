@@ -11,7 +11,6 @@ import {
   type Markers
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 
 export type SqlSorts = { Expr: unknown; Table: unknown; Select: unknown }
 
@@ -543,34 +542,20 @@ export function anaSql<P extends Phase, R extends SqlSorts>(coalgs: {
 
 export const SqlFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
-    Expr: mapSqlExprF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>,
-    Table: mapSqlTableF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>,
-    Select: mapSqlSelectF<"E" & Phase, Markers<"A", keyof SqlSorts> & SqlSorts, Markers<"B", keyof SqlSorts> & SqlSorts>
-  }),
-  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
-    Expr: F => traverseSqlExprF(F)<
-      "E" & Phase,
-      Markers<"A", keyof SqlSorts> & SqlSorts,
-      Markers<"B", keyof SqlSorts> & SqlSorts,
-      "FR",
-      "FO",
-      "FE"
+    Expr: mapSqlExprF<
+      "Out1" & Phase,
+      Markers<"Target", keyof SqlSorts> & SqlSorts,
+      Markers<"TargetB", keyof SqlSorts> & SqlSorts
     >,
-    Table: F => traverseSqlTableF(F)<
-      "E" & Phase,
-      Markers<"A", keyof SqlSorts> & SqlSorts,
-      Markers<"B", keyof SqlSorts> & SqlSorts,
-      "FR",
-      "FO",
-      "FE"
+    Table: mapSqlTableF<
+      "Out1" & Phase,
+      Markers<"Target", keyof SqlSorts> & SqlSorts,
+      Markers<"TargetB", keyof SqlSorts> & SqlSorts
     >,
-    Select: F => traverseSqlSelectF(F)<
-      "E" & Phase,
-      Markers<"A", keyof SqlSorts> & SqlSorts,
-      Markers<"B", keyof SqlSorts> & SqlSorts,
-      "FR",
-      "FO",
-      "FE"
+    Select: mapSqlSelectF<
+      "Out1" & Phase,
+      Markers<"Target", keyof SqlSorts> & SqlSorts,
+      Markers<"TargetB", keyof SqlSorts> & SqlSorts
     >
   })
 }

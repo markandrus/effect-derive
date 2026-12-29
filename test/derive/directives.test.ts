@@ -20,7 +20,7 @@ describe('deriveSourceFile', () => {
     assert.match(out, /export interface FooTypeLambda extends TypeLambda/)
     assert.match(
       out,
-      /export const FooInstances = \{\n {2}Covariant: \/\*#__PURE__\*\/ makeCovariantAt<FooTypeLambda>\(mapFoo<"E", "A", "B">\)\n\}/
+      /export const FooInstances = \{\n {2}Covariant: \/\*#__PURE__\*\/ makeCovariantAt<FooTypeLambda>\(mapFoo<"Out1", "Target", "TargetB">\)\n\}/
     )
     assert.doesNotMatch(out, /export type/)
   })
@@ -118,6 +118,16 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
     })
   })
 
+  test('reads directives in a file with CRLF line endings, where a blank line still separates', () => {
+    const out = derive('// @derive Foldable\r\n// @derive Covariant\r\nexport type Foo<A> = { a: A }\r\n')!
+    assert.match(out, / {2}Foldable: /)
+    assert.match(out, / {2}Covariant: /)
+    assert.throws(
+      () => derive('// @derive Covariant\r\n\r\nexport type Foo<A> = { a: A }\r\n'),
+      /"\/\/ @derive Covariant" is not read: .* with no blank line in between\n {4}at \/Foo\.ts:1:1/
+    )
+  })
+
   describe('names', () => {
     test('the first type parameter derived over takes the name of the type, whichever it is', () => {
       const out = derive(these('// @derive Covariant over A\n// @derive Foldable over A'))!
@@ -171,7 +181,7 @@ export type Foo<A> = { __typename: 'Bar'; ${other}: 1; value: A } | { __typename
       assert.match(out, /export function mapTheseLeft<A, B, B1>\(self: These<A, B>, f: \(a: A\) => B1\): These<B1, B>/)
       assert.match(
         out,
-        /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<TheseLeftTypeLambda>\(mapTheseLeft<"A", "E", "B">\)/
+        /Covariant: \/\*#__PURE__\*\/ makeCovariantAt<TheseLeftTypeLambda>\(mapTheseLeft<"Target", "Out1", "TargetB">\)/
       )
     })
 
@@ -190,7 +200,7 @@ export type Bar<A> = { a: A }`)!
       const out = derive('// @derive Functor, Foldable\nexport type Foo<A> = { a: A }')!
       assert.match(
         out,
-        /export const FooInstances = \{\n {2}Covariant: .*makeCovariantAt<FooTypeLambda>\(mapFoo<"A", "B">\),\n {2}Foldable:/
+        /export const FooInstances = \{\n {2}Covariant: .*makeCovariantAt<FooTypeLambda>\(mapFoo<"Target", "TargetB">\),\n {2}Foldable:/
       )
       assert.doesNotMatch(out, /Functor/)
     })
@@ -198,7 +208,7 @@ export type Bar<A> = { a: A }`)!
     test('a class that does not exist is an error that lists the ones that do', () => {
       assert.throws(
         () => derive('// @derive Covarient\nexport type Foo<A> = { a: A }'),
-        /Unknown class "Covarient" in @derive; did you mean Covariant\? The classes are Covariant \(or Functor\), Contravariant, Invariant, Foldable, Traversable and TypeLambda; Bicovariant \(or Bifunctor\) and Profunctor; and BaseFunctor, Recursive and Corecursive\n {4}at \/Foo\.ts:1:1/
+        /Unknown class "Covarient" in @derive; did you mean Covariant\? The classes are Covariant \(or Functor\), Contravariant, Invariant, Foldable, Traversable, TypeLambda, Bicovariant \(or Bifunctor\), Profunctor, BaseFunctor, Recursive and Corecursive\n {4}at \/Foo\.ts:1:1/
       )
       assert.throws(
         () => derive('// @derive Monad\nexport type Foo<A> = { a: A }'),
@@ -288,16 +298,33 @@ export type Foo<A> = { box: Box<A> }`)!
       assert.match(out, /box: BoxCovariant\.map\(self\.box, f\)/)
     })
 
-    test('takes exactly one class', () => {
-      assert.throws(
-        () =>
-          derive(`\
+    test('takes several classes, when the export is an instance of each', () => {
+      const out = derive(`\
 export class Box<A> { constructor(readonly value: A) {} }
+// @derive Covariant, Foldable
+// @instance Functor, Foldable Box from "./Box.ts#BoxInstance"
+export type Foo<A> = { box: Box<A> }`)!
+      assert.match(out, /import \{ BoxInstance \} from "\.\/Box\.ts"/)
+      assert.match(out, /box: BoxInstance\.map\(self\.box, f\)/)
+      assert.match(out, /BoxInstance\.reduce\(self\.box, b, f\)/)
+    })
+
+    test('is what an Option needs: the generator has no built-in instance for it', () => {
+      const source = (directive: string): string => `\
+import type { Option } from "effect/Option"
 // @derive Covariant
-// @instance Covariant, Foldable Box from "./Box.ts#BoxInstances"
-export type Foo<A> = { box: Box<A> }`),
-        /Cannot parse "\/\/ @instance Covariant, Foldable Box/
+${directive}
+export type Foo<A> = { option: Option<A> }`
+      assert.throws(
+        () => derive(source('// no instance')),
+        /No Covariant instance is known for Option\. Supply one with:\n {4}\/\/ @instance Covariant Option from/
       )
+      const runtime = '@markandrus/effect-derive-runtime/instances/Option'
+      const out = derive(
+        source(`// @instance Covariant, Foldable, Traversable Option from "${runtime}#OptionInstance"`)
+      )!
+      assert.ok(out.includes(`import { OptionInstance } from "${runtime}"`))
+      assert.match(out, /option: OptionInstance\.map\(self\.option, f\)/)
     })
 
     test('without "over" is about the last type parameter', () => {

@@ -77,5 +77,5 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
 }
 
 export const FunctionsInstances = {
-  Invariant: /*#__PURE__*/ makeInvariantAt<FunctionsTypeLambda>(imapFunctions<"A", "B">)
+  Invariant: /*#__PURE__*/ makeInvariantAt<FunctionsTypeLambda>(imapFunctions<"Target", "TargetB">)
 }

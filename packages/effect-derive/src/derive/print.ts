@@ -235,8 +235,8 @@ export class Printer {
   /** The parameters of the function that its body uses. */
   private readonly used = new Set<string>()
   /**
-   * The `traverse` of each built-in instance that the function uses, by the expression for the instance: a constant
-   * declared once, outside the function `go` that calls it at every node.
+   * The `traverse` of each built-in or supplied instance that the function uses, by the expression for the instance:
+   * a constant declared once, outside the function `go` that calls it at every node.
    */
   private readonly hoisted = new Map<string, string>()
   /**
@@ -476,9 +476,9 @@ export class Printer {
       case 'instance': {
         const instance = resolved.expr()
         if (method !== 'traverse') return `${instance}.${method}`
-        if (resolved.builtin == null || resolved.generic) return `${instance}.traverse(F)`
+        if (resolved.generic) return `${instance}.traverse(F)`
         const name =
-          this.hoisted.get(instance) ?? this.ctx.reserve(`traverse${resolved.builtin}`, [...this.hoisted.values()])
+          this.hoisted.get(instance) ?? this.ctx.reserve(`traverse${target.typeName}`, [...this.hoisted.values()])
         this.hoisted.set(instance, name)
         return name
       }

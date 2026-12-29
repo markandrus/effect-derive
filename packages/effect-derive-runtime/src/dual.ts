@@ -5,9 +5,9 @@ type Fn = (...args: Array<any>) => any
  * Give a data-first function of two or three arguments a data-last form as well: called with one argument fewer,
  * the result waits for the first. `map(self, f)` and `map(f)(self)` are then the same function.
  *
- * This is the arity form of `dual` in `effect/Function`, kept here so that nothing of the `effect` package is loaded
- * when generated code runs. The arguments are counted, not collected in a rest parameter, which measured about half
- * the time per call.
+ * Adapted from the arity form of `dual` in `effect/Function`, so that the runtime does not need the `effect` package:
+ * only `instances/Option` and `instances/Effect` import it. The arguments are counted, not collected in a rest
+ * parameter, which measured about half the time per call.
  */
 export function dual<DataLast extends Fn, DataFirst extends Fn>(arity: 2 | 3, body: DataFirst): DataLast & DataFirst
 // Function declarations, not arrows: `arguments` has to be that of the call.

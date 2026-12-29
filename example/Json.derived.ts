@@ -113,15 +113,25 @@ export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const JsonFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"A", "B">, reduceRightLazyJsonF<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(F => traverseJsonF(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(
+    reduceJsonF<"Target", "TargetB">,
+    reduceRightLazyJsonF<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(
+    F => traverseJsonF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const NestedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<NestedTypeLambda>(mapNested<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<NestedTypeLambda>(reduceNested<"A", "B">, reduceRightLazyNested<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<NestedTypeLambda>(F => traverseNested(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<NestedTypeLambda>(mapNested<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<NestedTypeLambda>(
+    reduceNested<"Target", "TargetB">,
+    reduceRightLazyNested<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<NestedTypeLambda>(
+    F => traverseNested(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const JsonInstances = {

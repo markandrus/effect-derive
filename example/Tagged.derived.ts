@@ -144,38 +144,48 @@ export function traverseKeyed<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const TaggedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedFTypeLambda>(mapTaggedF<"O", "E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedFTypeLambda>(mapTaggedF<"Out2", "Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TaggedFTypeLambda>(
-    reduceTaggedF<"O", "E", "A", "B">,
-    reduceRightLazyTaggedF<"O", "E", "A", "B">
+    reduceTaggedF<"Out2", "Out1", "Target", "TargetB">,
+    reduceRightLazyTaggedF<"Out2", "Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<TaggedFTypeLambda>(
-    F => traverseTaggedF(F)<"O", "E", "A", "B", "FR", "FO", "FE">
+    F => traverseTaggedF(F)<"Out2", "Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TaggedFTypeLambda>(bimapTaggedF<"O", "E", "A", "E2", "B">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TaggedFTypeLambda>(
+    bimapTaggedF<"Out2", "Out1", "Target", "Out1B", "TargetB">
+  )
 }
 
 export const KeyedInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<KeyedTypeLambda>(
-    mapKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">
+    mapKeyed<"Out2" & PropertyKey, "Out1" & HasKey<"Out2" & PropertyKey>, "Target", "TargetB">
   ),
   Foldable: /*#__PURE__*/ makeFoldableAt<KeyedTypeLambda>(
-    reduceKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">,
-    reduceRightLazyKeyed<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B">
+    reduceKeyed<"Out2" & PropertyKey, "Out1" & HasKey<"Out2" & PropertyKey>, "Target", "TargetB">,
+    reduceRightLazyKeyed<"Out2" & PropertyKey, "Out1" & HasKey<"Out2" & PropertyKey>, "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<KeyedTypeLambda>(
-    F => traverseKeyed(F)<"O" & PropertyKey, "E" & HasKey<"O" & PropertyKey>, "A", "B", "FR", "FO", "FE">
+    F => traverseKeyed(F)<
+      "Out2" & PropertyKey,
+      "Out1" & HasKey<"Out2" & PropertyKey>,
+      "Target",
+      "TargetB",
+      "FIn",
+      "FOut2",
+      "FOut1"
+    >
   )
 }
 
 export const TaggedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedTypeLambda>(mapTagged<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TaggedTypeLambda>(mapTagged<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TaggedTypeLambda>(
-    reduceTagged<"E", "A", "B">,
-    reduceRightLazyTagged<"E", "A", "B">
+    reduceTagged<"Out1", "Target", "TargetB">,
+    reduceRightLazyTagged<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<TaggedTypeLambda>(
-    F => traverseTagged(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traverseTagged(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
   Recursive: <T extends string, A>(): Recursive<Tagged<T, A>, TaggedFTypeLambda, never, T, A> =>
     ({ F: TaggedFInstances.Covariant, project: t => t }),

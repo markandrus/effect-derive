@@ -1,6 +1,7 @@
 import type * as Option from 'effect/Option'
 
 /** One field for each kind of shape the deriver understands. */
+// @instance Covariant, Foldable, Traversable Option from "@markandrus/effect-derive-runtime/instances/Option#OptionInstance"
 // @derive Covariant, Foldable, Traversable
 export type Complex<A> = {
   plain: A

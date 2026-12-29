@@ -234,37 +234,59 @@ export function anaSplit<S>(seed: S, coalg: (seed: S) => SplitF<S>): Split {
 }
 
 export const SegmentInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<SegmentTypeLambda>(mapSegment<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<SegmentTypeLambda>(reduceSegment<"A", "B">, reduceRightLazySegment<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<SegmentTypeLambda>(F => traverseSegment(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<SegmentTypeLambda>(mapSegment<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<SegmentTypeLambda>(
+    reduceSegment<"Target", "TargetB">,
+    reduceRightLazySegment<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<SegmentTypeLambda>(
+    F => traverseSegment(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const MenuFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<MenuFTypeLambda>(mapMenuF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<MenuFTypeLambda>(mapMenuF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<MenuFTypeLambda>(
-    reduceMenuF<"E", "A", "B">,
-    reduceRightLazyMenuF<"E", "A", "B">
+    reduceMenuF<"Out1", "Target", "TargetB">,
+    reduceRightLazyMenuF<"Out1", "Target", "TargetB">
   ),
-  Traversable: /*#__PURE__*/ makeTraversableAt<MenuFTypeLambda>(F => traverseMenuF(F)<"E", "A", "B", "FR", "FO", "FE">),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<MenuFTypeLambda>(bimapMenuF<"E", "A", "E2", "B">)
+  Traversable: /*#__PURE__*/ makeTraversableAt<MenuFTypeLambda>(
+    F => traverseMenuF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<MenuFTypeLambda>(bimapMenuF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const KindInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<KindTypeLambda>(mapKind<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<KindTypeLambda>(reduceKind<"A", "B">, reduceRightLazyKind<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<KindTypeLambda>(F => traverseKind(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<KindTypeLambda>(mapKind<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KindTypeLambda>(
+    reduceKind<"Target", "TargetB">,
+    reduceRightLazyKind<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<KindTypeLambda>(
+    F => traverseKind(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const SplitFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(reduceSplitF<"A", "B">, reduceRightLazySplitF<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<SplitFTypeLambda>(F => traverseSplitF(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(
+    reduceSplitF<"Target", "TargetB">,
+    reduceRightLazySplitF<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<SplitFTypeLambda>(
+    F => traverseSplitF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const MenuInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<MenuTypeLambda>(mapMenu<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<MenuTypeLambda>(reduceMenu<"A", "B">, reduceRightLazyMenu<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<MenuTypeLambda>(F => traverseMenu(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<MenuTypeLambda>(mapMenu<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<MenuTypeLambda>(
+    reduceMenu<"Target", "TargetB">,
+    reduceRightLazyMenu<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<MenuTypeLambda>(
+    F => traverseMenu(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <X>(): Recursive<Menu<X>, MenuFTypeLambda, never, never, X> =>
     ({ F: MenuFInstances.Covariant, project: t => t }),
   Corecursive: <X>(): Corecursive<Menu<X>, MenuFTypeLambda, never, never, X> =>

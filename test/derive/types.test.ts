@@ -926,7 +926,7 @@ describe('the bimap of a base functor', () => {
       )
       assert.match(
         out,
-        /^ {2}Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<FooFTypeLambda>\(bimapFooF<"E", "A", "E2", "B">\)$/m
+        /^ {2}Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<FooFTypeLambda>\(bimapFooF<"Out1", "Target", "Out1B", "TargetB">\)$/m
       )
     }
     const first = derive(

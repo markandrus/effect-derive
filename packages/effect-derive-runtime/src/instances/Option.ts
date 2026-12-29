@@ -4,7 +4,6 @@ import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
-import { type Monad, make as makeMonad } from '../typeclass/Monad.ts'
 import { make as makeTraversable, type Traversable } from '../typeclass/Traversable.ts'
 
 export const OptionCovariant: Covariant<O.OptionTypeLambda> = makeCovariant<O.OptionTypeLambda>((self, f) =>
@@ -28,6 +27,13 @@ export const OptionApplicative: Applicative<O.OptionTypeLambda> = {
   product: (self, that) => (O.isSome(self) && O.isSome(that) ? O.some([self.value, that.value]) : O.none())
 }
 
-export const OptionMonad: Monad<O.OptionTypeLambda> = makeMonad<O.OptionTypeLambda>(OptionApplicative, (self, f) =>
-  O.isSome(self) ? f(self.value) : O.none()
-)
+/**
+ * Every instance above as one object, for a single `@instance` directive. The generator has no built-in instance for
+ * Option, so a type that holds one names this, from `@markandrus/effect-derive-runtime/instances/Option`:
+ *
+ *     // @instance Covariant, Foldable, Traversable Option from "<this module>#OptionInstance"
+ */
+export const OptionInstance: Covariant<O.OptionTypeLambda> &
+  Foldable<O.OptionTypeLambda> &
+  Traversable<O.OptionTypeLambda> &
+  Applicative<O.OptionTypeLambda> = { ...OptionFoldable, ...OptionTraversable, ...OptionApplicative }

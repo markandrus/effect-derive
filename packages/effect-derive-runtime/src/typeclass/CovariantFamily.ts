@@ -51,15 +51,15 @@ export type Markers<M, S extends PropertyKey> = { readonly [K in S]: readonly [M
  * any type, so the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why:
  * "Why generated code writes type arguments out" in CONTRIBUTING.md.
  *
- * The carriers are {@link Markers}: those of `"A"` for what a function is given and those of `"B"` for what it
- * returns.
+ * The carriers are {@link Markers}: those of `"Target"` for what a function is given and those of `"TargetB"` for
+ * what it returns.
  */
 export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
   map: {
     readonly [K in S]: (
-      self: LayerAt<F, S, 'A', K>,
-      f: Functions<S, Markers<'A', S>, Markers<'B', S>>
-    ) => LayerAt<F, S, 'B', K>
+      self: LayerAt<F, S, 'Target', K>,
+      f: Functions<S, Markers<'Target', S>, Markers<'TargetB', S>>
+    ) => LayerAt<F, S, 'TargetB', K>
   }
 ): CovariantFamily<F, S> =>
   // The functions are generic as they were written; what is passed is those functions, at one choice of type arguments.

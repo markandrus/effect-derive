@@ -86,20 +86,15 @@ describe('a family of types, declared as a record of its sorts', () => {
   })
 
   test('the instances are of the family: a function for each sort, at carriers that are markers', () => {
-    const markers = 'Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts'
-    assert.ok(
-      out.includes(
-        '  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({\n' +
-          `    Expr: mapSyntaxExprF<${markers}>,\n    Stmt: mapSyntaxStmtF<${markers}>\n  }),`
-      )
-    )
+    const markers =
+      'Markers<"Target", keyof SyntaxSorts> & SyntaxSorts, Markers<"TargetB", keyof SyntaxSorts> & SyntaxSorts'
     assert.ok(
       flat(out).includes(
-        'Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({ ' +
-          `Expr: F => traverseSyntaxExprF(F)< ${markers}, "FR", "FO", "FE" >, ` +
-          `Stmt: F => traverseSyntaxStmtF(F)< ${markers}, "FR", "FO", "FE" > })`
+        'Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({ ' +
+          `Expr: mapSyntaxExprF< ${markers} >, Stmt: mapSyntaxStmtF< ${markers} > })`
       )
     )
+    assert.doesNotMatch(out, /Traversable:/)
     assert.ok(
       out.includes(
         '  Recursive: {\n    F: SyntaxFInstances.Covariant,\n    project: { Expr: t => t, Stmt: t => t }\n  } satisfies RecursiveFamily<Syntax, SyntaxFTypeLambda> as RecursiveFamily<Syntax, SyntaxFTypeLambda>,'
@@ -712,10 +707,8 @@ describe('a family with a base functor that cannot be folded or traversed', () =
     ])
   })
 
-  test('the instances of the family have Covariant, and Traversable only when every base functor can be traversed', () => {
+  test('the instances of the family have Covariant', () => {
     const out = derive(family('(n: number) => S'))!
     assert.match(out, /Covariant: \/\*#__PURE__\*\/ makeCovariantFamilyAt</)
-    assert.doesNotMatch(out, /makeTraversableFamily/)
-    assert.match(derive(family('S[]'))!, /Traversable: \/\*#__PURE__\*\/ makeTraversableFamilyAt</)
   })
 })

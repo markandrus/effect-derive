@@ -92,7 +92,7 @@ const set: Builtin = {
   }
 }
 
-/** Types of the standard library and of Effect that have instances in the runtime, over their last type parameter. */
+/** Types of the standard library that have instances in the runtime, over their last type parameter. */
 const builtins: Record<string, Builtin> = {
   Array: { module: 'instances/Array' },
   ReadonlyArray: { module: 'instances/Array' },
@@ -107,8 +107,7 @@ const builtins: Record<string, Builtin> = {
       Foldable: 'What a Promise resolves to is not there to fold until later; it is Covariant only',
       Traversable: 'What a Promise resolves to is not there to traverse until later; it is Covariant only'
     }
-  },
-  Option: { module: 'instances/Option' }
+  }
 }
 
 /** What a directive asks of {@link Emitter.baseFunctor}. */
@@ -149,17 +148,17 @@ type Assigned = Member | 'own'
 /**
  * The literal type that stands for each type parameter of a TypeLambda where a generated function is handed to
  * `makeAt` of the runtime, which has the same ones in its signatures, and the one for what the function puts in its
- * place: `mapThese<"E", "A", "B">`.
+ * place: `mapThese<"Out1", "Target", "TargetB">`.
  */
 const markers: Record<Member, { at: string; out: string }> = {
-  In: { at: '"R"', out: '"R2"' },
-  Out2: { at: '"O"', out: '"O2"' },
-  Out1: { at: '"E"', out: '"E2"' },
-  Target: { at: '"A"', out: '"B"' }
+  In: { at: '"In"', out: '"InB"' },
+  Out2: { at: '"Out2"', out: '"Out2B"' },
+  Out1: { at: '"Out1"', out: '"Out1B"' },
+  Target: { at: '"Target"', out: '"TargetB"' }
 }
 
 /** Those of the applicative in `traverse`. */
-const applied = ['"FR"', '"FO"', '"FE"']
+const applied = ['"FIn"', '"FOut2"', '"FOut1"']
 
 function fresh(base: string, taken: Array<string>): string {
   let name = base
@@ -397,12 +396,7 @@ export class Emitter {
 
   private builtin(target: Target): Builtin | undefined {
     const entry = builtins[target.typeName]
-    const known =
-      entry != null &&
-      target.external &&
-      target.isLastParam &&
-      (target.typeName !== 'Option' || /[\\/]effect[\\/]/.test(target.sourcePath ?? ''))
-    return known ? entry : undefined
+    return entry != null && target.external && target.isLastParam ? entry : undefined
   }
 
   /** What a referenced type stands for, in the order CONTRIBUTING.md gives. Nothing is imported until asked for. */
@@ -800,8 +794,8 @@ export class Emitter {
   }
 
   /**
-   * A function of `d` at the marker types, as `makeAt` of its class takes it: `mapThese<"E", "A", "B">`. Its type
-   * arguments are what the TypeLambda applies the type to, with a marker for each type parameter of the TypeLambda,
+   * A function of `d` at the marker types, as `makeAt` of its class takes it: `mapThese<"Out1", "Target", "TargetB">`.
+   * Its type arguments are what the TypeLambda applies the type to, with a marker for each type parameter of the TypeLambda,
    * and then a marker for what the function puts in place of each type parameter it is over. A type parameter that
    * the TypeLambda carries as its own stays as it is: the instance is a function of it.
    *
@@ -1541,22 +1535,14 @@ export class Emitter {
     const lambda = this.typeLambda(this.analyzer.derivation(scratch.getInterfaceOrThrow(name), index), name)
 
     const maps = functors.map(d => this.ensureFunction('map', d, true))
-    this.member(`${name}Instances`, decl, this.familyInstance('Covariant', lambda, record, sorts, functors, maps))
-    // Each base functor has the folds and the traversal that its own shape allows; the instance needs that of all.
+    this.member(`${name}Instances`, decl, this.covariantFamily(lambda, record, sorts, functors, maps))
+    // Each base functor has the folds and the traversal that its own shape allows.
     for (const d of functors) {
       this.whenSupported(trial => {
         for (const method of ['reduce', 'reduceRightLazy'] as const) trial.ensureFunction(method, d, true)
       })
     }
-    const traversed = functors.map(d => this.whenSupported(trial => void trial.ensureFunction('traverse', d, true)))
-    if (traversed.every(kept => kept)) {
-      const traverses = functors.map(d => this.ensureFunction('traverse', d, true))
-      this.member(
-        `${name}Instances`,
-        decl,
-        this.familyInstance('Traversable', lambda, record, sorts, functors, traverses)
-      )
-    }
+    for (const d of functors) this.whenSupported(trial => void trial.ensureFunction('traverse', d, true))
     // The family says what its type parameters are, so its base functors are mapped over all of them, whatever the
     // sorts derive for themselves. No directive asks for these functions: when one of them cannot be written, because
     // a type parameter is consumed somewhere or is in a position that no `map` is derived for, the family has none
@@ -1632,26 +1618,24 @@ export class Emitter {
     }
   }
 
-  /** Covariant or Traversable for the functor of a family, as a member of its instances: the function of each sort. */
-  private familyInstance(
-    cls: 'Covariant' | 'Traversable',
+  /** Covariant for the functor of a family, as a member of its instances: the `map` of each sort. */
+  private covariantFamily(
     lambda: Lambda,
     record: string,
     sorts: ReadonlyArray<{ key: string }>,
     functors: ReadonlyArray<Derivation>,
     fns: ReadonlyArray<string>
   ): Instance {
-    this.out.addNamed(this.runtime(`typeclass/${cls}Family`), 'makeAt', `make${cls}FamilyAt`)
+    this.out.addNamed(this.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
     const Markers = this.out.addRuntimeType(this.runtime('typeclass/CovariantFamily'), 'Markers')
     // The carriers at the marker types are a record of them, one for each sort.
-    const carriers = { at: `${Markers}<"A", keyof ${record}>`, out: `${Markers}<"B", keyof ${record}>` }
-    const method = cls === 'Covariant' ? 'map' : 'traverse'
+    const carriers = { at: `${Markers}<"Target", keyof ${record}>`, out: `${Markers}<"TargetB", keyof ${record}>` }
     const members = sorts.map(
-      (sort, i) => `    ${sort.key}: ${this.atMarkers(method, functors[i], lambda, fns[i], carriers)}`
+      (sort, i) => `    ${sort.key}: ${this.atMarkers('map', functors[i], lambda, fns[i], carriers)}`
     )
-    const made = `make${cls}FamilyAt<${lambda.ref}, keyof ${record}>({\n${members.join(',\n')}\n  })`
+    const made = `makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({\n${members.join(',\n')}\n  })`
     const value = lambda.params.length === 0 ? `/*#__PURE__*/ ${made}` : `<${lambda.params.join(', ')}>() => ${made}`
-    return { cls, value }
+    return { cls: 'Covariant', value }
   }
 }
 

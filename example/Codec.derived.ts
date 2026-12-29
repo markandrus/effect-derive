@@ -13,5 +13,5 @@ export function imapCodec<A, B>(self: Codec<A>, to: (a: A) => B, from: (b: B) =>
 }
 
 export const CodecInstances = {
-  Invariant: /*#__PURE__*/ makeInvariantAt<CodecTypeLambda>(imapCodec<"A", "B">)
+  Invariant: /*#__PURE__*/ makeInvariantAt<CodecTypeLambda>(imapCodec<"Target", "TargetB">)
 }

@@ -9,7 +9,7 @@ import {
   ReadonlyArrayFoldable,
   ReadonlyArrayTraversable
 } from "@markandrus/effect-derive-runtime/instances/Array"
-import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
+import { OptionInstance } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -47,7 +47,7 @@ export function mapComplex<A, B>(self: Complex<A>, f: (a: A) => B): Complex<B> {
     dictionary: RecordCovariant<string>().map(self.dictionary, f),
     axes: RecordCovariant<'x' | 'y'>().map(self.axes, f),
     index: RecordCovariant<string>().map(self.index, f),
-    option: OptionCovariant.map(self.option, f),
+    option: OptionInstance.map(self.option, f),
     inline: (self.inline.kind === "one"
       ? {
           ...(self.inline as Omit<typeof self.inline, "fallback">),
@@ -99,7 +99,7 @@ export function reduceComplex<A, B>(self: Complex<A>, b: B, f: (b: B, a: A) => B
   b = RecordFoldable<string>().reduce(self.dictionary, b, f)
   b = RecordFoldable<'x' | 'y'>().reduce(self.axes, b, f)
   b = RecordFoldable<string>().reduce(self.index, b, f)
-  b = OptionFoldable.reduce(self.option, b, f)
+  b = OptionInstance.reduce(self.option, b, f)
   switch (self.inline.kind) {
     case "one":
       b = f(b, self.inline.value)
@@ -149,7 +149,7 @@ export function reduceRightLazyComplex<A, B>(self: Complex<A>, b: () => B, f: (b
     : self.inline.kind === "many"
     ? ArrayFoldable.reduceRightLazy(self.inline.values, rest9, f)
     : rest9())
-  const rest15 = () => OptionFoldable.reduceRightLazy(self.option, rest14, f)
+  const rest15 = () => OptionInstance.reduceRightLazy(self.option, rest14, f)
   const rest16 = () => RecordFoldable<string>().reduceRightLazy(self.index, rest15, f)
   const rest17 = () => RecordFoldable<'x' | 'y'>().reduceRightLazy(self.axes, rest16, f)
   const rest18 = () => RecordFoldable<string>().reduceRightLazy(self.dictionary, rest17, f)
@@ -192,7 +192,7 @@ export function traverseComplex<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArray = ReadonlyArrayTraversable.traverse(F)
   const traverseRecord = RecordTraversable<string>().traverse(F)
   const traverseRecord2 = RecordTraversable<'x' | 'y'>().traverse(F)
-  const traverseOption = OptionTraversable.traverse(F)
+  const traverseOption = OptionInstance.traverse(F)
   return function go<A, B, R, O, E>(self: Complex<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Complex<B>> {
     return F.map(
       F.product(
@@ -384,22 +384,27 @@ export interface LabelledTypeLambda extends TypeLambda {
 }
 
 export const ComplexInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ComplexTypeLambda>(mapComplex<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ComplexTypeLambda>(reduceComplex<"A", "B">, reduceRightLazyComplex<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ComplexTypeLambda>(F => traverseComplex(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ComplexTypeLambda>(mapComplex<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ComplexTypeLambda>(
+    reduceComplex<"Target", "TargetB">,
+    reduceRightLazyComplex<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ComplexTypeLambda>(
+    F => traverseComplex(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const ReaderInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ReaderTypeLambda>(mapReader<"E", "A", "B">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ReaderTypeLambda>(mapReader<"Out1", "Target", "TargetB">)
 }
 
 export const LabelledInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<LabelledTypeLambda>(mapLabelled<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<LabelledTypeLambda>(mapLabelled<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<LabelledTypeLambda>(
-    reduceLabelled<"A", "B">,
-    reduceRightLazyLabelled<"A", "B">
+    reduceLabelled<"Target", "TargetB">,
+    reduceRightLazyLabelled<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<LabelledTypeLambda>(
-    F => traverseLabelled(F)<"A", "B", "FR", "FO", "FE">
+    F => traverseLabelled(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }

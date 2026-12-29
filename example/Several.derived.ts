@@ -572,35 +572,35 @@ export function cataEntries<K, V, B>(self: Entries<K, V>, alg: (layer: EntriesF<
 }
 
 export const ScalarInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarTypeLambda>(mapScalar<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarTypeLambda>(mapScalar<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ScalarTypeLambda>(
-    reduceScalar<"E", "A", "B">,
-    reduceRightLazyScalar<"E", "A", "B">
+    reduceScalar<"Out1", "Target", "TargetB">,
+    reduceRightLazyScalar<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<ScalarTypeLambda>(
-    F => traverseScalar(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traverseScalar(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const ScalarColInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarColTypeLambda>(mapScalarCol<"A", "E", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ScalarColTypeLambda>(mapScalarCol<"Target", "Out1", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ScalarColTypeLambda>(
-    reduceScalarCol<"A", "E", "B">,
-    reduceRightLazyScalarCol<"A", "E", "B">
+    reduceScalarCol<"Target", "Out1", "TargetB">,
+    reduceRightLazyScalarCol<"Target", "Out1", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<ScalarColTypeLambda>(
-    F => traverseScalarCol(F)<"A", "E", "B", "FR", "FO", "FE">
+    F => traverseScalarCol(F)<"Target", "Out1", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const EntriesFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"O", "E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"Out2", "Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<EntriesFTypeLambda>(
-    reduceEntriesF<"O", "E", "A", "B">,
-    reduceRightLazyEntriesF<"O", "E", "A", "B">
+    reduceEntriesF<"Out2", "Out1", "Target", "TargetB">,
+    reduceRightLazyEntriesF<"Out2", "Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<EntriesFTypeLambda>(
-    F => traverseEntriesF(F)<"O", "E", "A", "B", "FR", "FO", "FE">
+    F => traverseEntriesF(F)<"Out2", "Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }
 

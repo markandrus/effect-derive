@@ -2,7 +2,7 @@
 
 import type { Chain, Slot } from "./Wrapped.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
+import { OptionInstance } from "@markandrus/effect-derive-runtime/instances/Option"
 import { RecordCovariant, RecordFoldable, RecordTraversable } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
@@ -32,7 +32,7 @@ export function mapChain<A, B>(self: Chain<A>, f: (a: A) => B): Chain<B> {
     value: f(self.value),
     next: mapSlot<Chain<A>, Chain<B>>(self.next, x1 => mapChain<A, B>(x1, f)),
     named: RecordCovariant<string>().map(self.named, x2 => mapChain<A, B>(x2, f)),
-    other: OptionCovariant.map(self.other, x3 => mapChain<A, B>(x3, f))
+    other: OptionInstance.map(self.other, x3 => mapChain<A, B>(x3, f))
   }
 }
 
@@ -49,7 +49,7 @@ export function reduceChain<A, B>(self: Chain<A>, b: B, f: (b: B, a: A) => B): B
   b = f(b, self.value)
   b = reduceSlot<Chain<A>, B>(self.next, b, (b1, x2) => reduceChain<A, B>(x2, b1, f))
   b = RecordFoldable<string>().reduce(self.named, b, (b3, x4) => reduceChain<A, B>(x4, b3, f))
-  return OptionFoldable.reduce(self.other, b, (b5, x6) => reduceChain<A, B>(x6, b5, f))
+  return OptionInstance.reduce(self.other, b, (b5, x6) => reduceChain<A, B>(x6, b5, f))
 }
 
 function reduceRightLazySlot<X, B>(self: Slot<X>, b: () => B, f: (b: () => B, a: X) => B): B {
@@ -62,7 +62,7 @@ function reduceRightLazySlot<X, B>(self: Slot<X>, b: () => B, f: (b: () => B, a:
 }
 
 export function reduceRightLazyChain<A, B>(self: Chain<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  const rest3 = () => OptionFoldable.reduceRightLazy(
+  const rest3 = () => OptionInstance.reduceRightLazy(
     self.other,
     b,
     (rest1, x2) => reduceRightLazyChain<A, B>(x2, rest1, f)
@@ -93,7 +93,7 @@ function traverseSlot<F extends TypeLambda>(F: Applicative<F>) {
 
 export function traverseChain<F extends TypeLambda>(F: Applicative<F>) {
   const traverseRecord = RecordTraversable<string>().traverse(F)
-  const traverseOption = OptionTraversable.traverse(F)
+  const traverseOption = OptionInstance.traverse(F)
   return function go<A, B, R, O, E>(self: Chain<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Chain<B>> {
     return F.map(
       F.product(
@@ -122,14 +122,14 @@ export function mapChainF<A, X, B>(self: ChainF<A, X>, f: (a: X) => B): ChainF<A
     ...self,
     next: mapSlot<X, B>(self.next, f),
     named: RecordCovariant<string>().map(self.named, f),
-    other: OptionCovariant.map(self.other, f)
+    other: OptionInstance.map(self.other, f)
   }
 }
 
 export function reduceChainF<A, X, B>(self: ChainF<A, X>, b: B, f: (b: B, a: X) => B): B {
   b = reduceSlot<X, B>(self.next, b, f)
   b = RecordFoldable<string>().reduce(self.named, b, f)
-  return OptionFoldable.reduce(self.other, b, f)
+  return OptionInstance.reduce(self.other, b, f)
 }
 
 export function reduceRightLazyChainF<A, X, B>(self: ChainF<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
@@ -137,7 +137,7 @@ export function reduceRightLazyChainF<A, X, B>(self: ChainF<A, X>, b: () => B, f
     self.next,
     () => RecordFoldable<string>().reduceRightLazy(
       self.named,
-      () => OptionFoldable.reduceRightLazy(self.other, b, f),
+      () => OptionInstance.reduceRightLazy(self.other, b, f),
       f
     ),
     f
@@ -146,7 +146,7 @@ export function reduceRightLazyChainF<A, X, B>(self: ChainF<A, X>, b: () => B, f
 
 export function traverseChainF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseRecord = RecordTraversable<string>().traverse(F)
-  const traverseOption = OptionTraversable.traverse(F)
+  const traverseOption = OptionInstance.traverse(F)
   return function go<A, X, B, R, O, E>(
     self: ChainF<A, X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -171,7 +171,7 @@ export function bimapChainF<A, X, C, D>(self: ChainF<A, X>, f: (a: A) => C, g: (
     value: f(self.value),
     next: mapSlot<X, D>(self.next, g),
     named: RecordCovariant<string>().map(self.named, g),
-    other: OptionCovariant.map(self.other, g)
+    other: OptionInstance.map(self.other, g)
   }
 }
 
@@ -184,21 +184,26 @@ export function anaChain<A, S>(seed: S, coalg: (seed: S) => ChainF<A, S>): Chain
 }
 
 export const ChainFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ChainFTypeLambda>(mapChainF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ChainFTypeLambda>(mapChainF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ChainFTypeLambda>(
-    reduceChainF<"E", "A", "B">,
-    reduceRightLazyChainF<"E", "A", "B">
+    reduceChainF<"Out1", "Target", "TargetB">,
+    reduceRightLazyChainF<"Out1", "Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<ChainFTypeLambda>(
-    F => traverseChainF(F)<"E", "A", "B", "FR", "FO", "FE">
+    F => traverseChainF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ChainFTypeLambda>(bimapChainF<"E", "A", "E2", "B">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ChainFTypeLambda>(bimapChainF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const ChainInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ChainTypeLambda>(mapChain<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ChainTypeLambda>(reduceChain<"A", "B">, reduceRightLazyChain<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ChainTypeLambda>(F => traverseChain(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ChainTypeLambda>(mapChain<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ChainTypeLambda>(
+    reduceChain<"Target", "TargetB">,
+    reduceRightLazyChain<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ChainTypeLambda>(
+    F => traverseChain(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <A>(): Recursive<Chain<A>, ChainFTypeLambda, never, never, A> =>
     ({ F: ChainFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Chain<A>, ChainFTypeLambda, never, never, A> =>

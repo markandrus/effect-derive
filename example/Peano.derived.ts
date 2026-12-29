@@ -62,9 +62,14 @@ export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
 }
 
 export const PeanoFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<PeanoFTypeLambda>(reducePeanoF<"A", "B">, reduceRightLazyPeanoF<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<PeanoFTypeLambda>(F => traversePeanoF(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PeanoFTypeLambda>(
+    reducePeanoF<"Target", "TargetB">,
+    reduceRightLazyPeanoF<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PeanoFTypeLambda>(
+    F => traversePeanoF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const PeanoInstances = {

@@ -40,12 +40,12 @@ export function traverseNonEmptyArray<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const NonEmptyArrayInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyArrayTypeLambda>(mapNonEmptyArray<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyArrayTypeLambda>(mapNonEmptyArray<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<NonEmptyArrayTypeLambda>(
-    reduceNonEmptyArray<"A", "B">,
-    reduceRightLazyNonEmptyArray<"A", "B">
+    reduceNonEmptyArray<"Target", "TargetB">,
+    reduceRightLazyNonEmptyArray<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<NonEmptyArrayTypeLambda>(
-    F => traverseNonEmptyArray(F)<"A", "B", "FR", "FO", "FE">
+    F => traverseNonEmptyArray(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }

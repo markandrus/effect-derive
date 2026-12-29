@@ -27,10 +27,14 @@ export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> =
  * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
  * code writes type arguments out" in CONTRIBUTING.md.
  *
- * `"R2"` is what `f` takes.
+ * `"InB"` is what `f` takes.
  */
 export const makeAt = <F extends TypeLambda>(
-  dimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (r: 'R2') => 'R', g: (a: 'A') => 'B') => Kind<F, 'R2', 'O', 'E', 'B'>
+  dimap: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    f: (r: 'InB') => 'In',
+    g: (a: 'Target') => 'TargetB'
+  ) => Kind<F, 'InB', 'Out2', 'Out1', 'TargetB'>
 ): Profunctor<F> =>
   // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
   make<F>(dimap as DataFirst<F>)

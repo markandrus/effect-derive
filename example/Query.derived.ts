@@ -222,33 +222,33 @@ export function anaQuery<Tbl extends string, Col, Fn, Lit, Ann, S>(
 
 export const QueryFInstances = {
   Covariant: <Tbl extends string, Col, Fn>() => makeCovariantAt<QueryFTypeLambda<Tbl, Col, Fn>>(
-    mapQueryF<Tbl, Col, Fn, "O", "E", "A", "B">
+    mapQueryF<Tbl, Col, Fn, "Out2", "Out1", "Target", "TargetB">
   ),
   Foldable: <Tbl extends string, Col, Fn>() => makeFoldableAt<QueryFTypeLambda<Tbl, Col, Fn>>(
-    reduceQueryF<Tbl, Col, Fn, "O", "E", "A", "B">,
-    reduceRightLazyQueryF<Tbl, Col, Fn, "O", "E", "A", "B">
+    reduceQueryF<Tbl, Col, Fn, "Out2", "Out1", "Target", "TargetB">,
+    reduceRightLazyQueryF<Tbl, Col, Fn, "Out2", "Out1", "Target", "TargetB">
   ),
   Traversable: <Tbl extends string, Col, Fn>() => makeTraversableAt<QueryFTypeLambda<Tbl, Col, Fn>>(
-    F => traverseQueryF(F)<Tbl, Col, Fn, "O", "E", "A", "B", "FR", "FO", "FE">
+    F => traverseQueryF(F)<Tbl, Col, Fn, "Out2", "Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
   Bicovariant: <Tbl extends string, Col, Fn>() => makeBicovariantAt<QueryFTypeLambda<Tbl, Col, Fn>>(
-    bimapQueryF<Tbl, Col, Fn, "O", "E", "A", "E2", "B">
+    bimapQueryF<Tbl, Col, Fn, "Out2", "Out1", "Target", "Out1B", "TargetB">
   )
 }
 
 export const QueryInstances = {
   Covariant: <Tbl extends string, Col>() => makeCovariantAt<QueryTypeLambda<Tbl, Col>>(
-    mapQuery<Tbl, Col, "O", "E", "A", "B">
+    mapQuery<Tbl, Col, "Out2", "Out1", "Target", "TargetB">
   ),
   Foldable: <Tbl extends string, Col>() => makeFoldableAt<QueryTypeLambda<Tbl, Col>>(
-    reduceQuery<Tbl, Col, "O", "E", "A", "B">,
-    reduceRightLazyQuery<Tbl, Col, "O", "E", "A", "B">
+    reduceQuery<Tbl, Col, "Out2", "Out1", "Target", "TargetB">,
+    reduceRightLazyQuery<Tbl, Col, "Out2", "Out1", "Target", "TargetB">
   ),
   Traversable: <Tbl extends string, Col>() => makeTraversableAt<QueryTypeLambda<Tbl, Col>>(
-    F => traverseQuery(F)<Tbl, Col, "O", "E", "A", "B", "FR", "FO", "FE">
+    F => traverseQuery(F)<Tbl, Col, "Out2", "Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   ),
   Bicovariant: <Tbl extends string, Col>() => makeBicovariantAt<QueryTypeLambda<Tbl, Col>>(
-    bimapQuery<Tbl, Col, "O", "E", "A", "E2", "B">
+    bimapQuery<Tbl, Col, "Out2", "Out1", "Target", "Out1B", "TargetB">
   ),
   Recursive: <Tbl extends string, Col, Fn, Lit, Ann>(): Recursive<
     Query<Tbl, Col, Fn, Lit, Ann>,

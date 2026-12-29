@@ -36,7 +36,12 @@ export function traverseEntity<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const EntityInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EntityTypeLambda>(mapEntity<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EntityTypeLambda>(reduceEntity<"A", "B">, reduceRightLazyEntity<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EntityTypeLambda>(F => traverseEntity(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<EntityTypeLambda>(mapEntity<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EntityTypeLambda>(
+    reduceEntity<"Target", "TargetB">,
+    reduceRightLazyEntity<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<EntityTypeLambda>(
+    F => traverseEntity(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

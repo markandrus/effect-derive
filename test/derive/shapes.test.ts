@@ -64,7 +64,10 @@ export type Foo<A> = Scalar | Box<A> | ReadonlyArray<A>`)!
 
     test('give a base functor its Foldable and Traversable', () => {
       const out = derive('// @derive BaseFunctor\nexport type Stream = { head: number; tail: () => Stream }')!
-      assert.match(out, /export const StreamFInstances = \{\n {2}Covariant: .*,\n {2}Foldable: .*,\n {2}Traversable: /)
+      assert.match(
+        out,
+        /export const StreamFInstances = \{\n {2}Covariant: .*,\n {2}Foldable: [^}]*,\n {2}Traversable: /
+      )
       const reader = derive('// @derive BaseFunctor\nexport type Ask = { next: (answer: string) => Ask }')!
       assert.match(reader, /export const AskFInstances = \{\n {2}Covariant: .*\n\}/)
     })

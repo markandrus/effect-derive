@@ -2,7 +2,6 @@ import * as Effect from 'effect/Effect'
 
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
-import { type Monad, make as makeMonad } from '../typeclass/Monad.ts'
 
 // Like `instances/Option`, this module is about a type of Effect's own, so it loads the `effect` package when it
 // is imported. Nothing else in the runtime imports it.
@@ -20,8 +19,3 @@ export const EffectApplicative: Applicative<Effect.EffectTypeLambda> = {
   of: a => Effect.succeed(a),
   product: (self, that) => Effect.zip(self, that)
 }
-
-export const EffectMonad: Monad<Effect.EffectTypeLambda> = makeMonad<Effect.EffectTypeLambda>(
-  EffectApplicative,
-  (self, f) => Effect.flatMap(self, f)
-)

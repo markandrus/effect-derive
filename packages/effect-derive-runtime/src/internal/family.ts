@@ -7,8 +7,13 @@ import type { Carriers, Markers } from '../typeclass/CovariantFamily.ts'
  * The base functor of the sort `K` at the carriers `Markers<M, S>`, and at the markers of `makeAt` in `Covariant`:
  * what a `makeAt` of a family takes and returns.
  */
-export type LayerAt<F extends TypeLambda, S extends PropertyKey, M, K> = Kind<F, 'R', 'O', 'E', Markers<M, S>>[K &
-  keyof Kind<F, 'R', 'O', 'E', Markers<M, S>>]
+export type LayerAt<F extends TypeLambda, S extends PropertyKey, M, K> = Kind<
+  F,
+  'In',
+  'Out2',
+  'Out1',
+  Markers<M, S>
+>[K & keyof Kind<F, 'In', 'Out2', 'Out1', Markers<M, S>>]
 
 /**
  * A record that has, for each sort, what `at` makes for it. `sorts` is any record of the family, for its keys. The

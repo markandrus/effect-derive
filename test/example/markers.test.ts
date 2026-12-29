@@ -36,45 +36,54 @@ declare function traverseBare<F extends TypeLambda>(
  */
 export const rejected = () => [
   // @ts-expect-error over the other type parameter
-  makeCovariantAt<TheseTypeLambda>(mapTheseLeft<'E', 'A', 'B'>),
+  makeCovariantAt<TheseTypeLambda>(mapTheseLeft<'Out1', 'Target', 'TargetB'>),
   // @ts-expect-error returns the type as it was
-  makeCovariantAt<TheseTypeLambda>(mapSame<'E', 'A', 'B'>),
+  makeCovariantAt<TheseTypeLambda>(mapSame<'Out1', 'Target', 'TargetB'>),
   // @ts-expect-error the markers in another order
-  makeCovariantAt<TheseTypeLambda>(mapThese<'A', 'E', 'B'>),
-  // @ts-expect-error reduce over the other type parameter
-  makeFoldableAt<TheseTypeLambda>(reduceTheseLeft<'E', 'A', 'B'>, reduceRightLazyThese<'E', 'A', 'B'>),
-  // @ts-expect-error reduceRightLazy over the other type parameter
-  makeFoldableAt<TheseTypeLambda>(reduceThese<'E', 'A', 'B'>, reduceRightLazyTheseLeft<'E', 'A', 'B'>),
+  makeCovariantAt<TheseTypeLambda>(mapThese<'Target', 'Out1', 'TargetB'>),
+  makeFoldableAt<TheseTypeLambda>(
+    // @ts-expect-error reduce over the other type parameter
+    reduceTheseLeft<'Out1', 'Target', 'TargetB'>,
+    reduceRightLazyThese<'Out1', 'Target', 'TargetB'>
+  ),
+  makeFoldableAt<TheseTypeLambda>(
+    reduceThese<'Out1', 'Target', 'TargetB'>,
+    // @ts-expect-error reduceRightLazy over the other type parameter
+    reduceRightLazyTheseLeft<'Out1', 'Target', 'TargetB'>
+  ),
   // @ts-expect-error over the other type parameter
-  makeTraversableAt<TheseTypeLambda>(F => traverseTheseLeft(F)<'E', 'A', 'B', 'FR', 'FO', 'FE'>),
+  makeTraversableAt<TheseTypeLambda>(F => traverseTheseLeft(F)<'Out1', 'Target', 'TargetB', 'FIn', 'FOut2', 'FOut1'>),
   // @ts-expect-error returns the type as it was
-  makeTraversableAt<TheseTypeLambda>(F => traverseSame(F)<'E', 'A', 'B', 'FR', 'FO', 'FE'>),
+  makeTraversableAt<TheseTypeLambda>(F => traverseSame(F)<'Out1', 'Target', 'TargetB', 'FIn', 'FOut2', 'FOut1'>),
   // @ts-expect-error the result is not in the applicative
-  makeTraversableAt<TheseTypeLambda>(F => traverseBare(F)<'E', 'A', 'B', 'FR', 'FO', 'FE'>),
+  makeTraversableAt<TheseTypeLambda>(F => traverseBare(F)<'Out1', 'Target', 'TargetB', 'FIn', 'FOut2', 'FOut1'>),
   // @ts-expect-error each function is applied to the other type parameter
-  makeBicovariantAt<TheseTypeLambda>(bimapSwapped<'E', 'A', 'E2', 'B'>),
+  makeBicovariantAt<TheseTypeLambda>(bimapSwapped<'Out1', 'Target', 'Out1B', 'TargetB'>),
   // @ts-expect-error the markers in another order
-  makeBicovariantAt<TheseTypeLambda>(bimapThese<'E', 'A', 'B', 'E2'>)
+  makeBicovariantAt<TheseTypeLambda>(bimapThese<'Out1', 'Target', 'TargetB', 'Out1B'>)
 ]
 
 describe('makeAt: an instance from a generic function at marker types', () => {
   const both: These<string, number> = { type: 'Both', a: 'a', b: 1 }
 
   test('the instance is of the function as it was written, for every type', () => {
-    const covariant = makeCovariantAt<TheseTypeLambda>(mapThese<'E', 'A', 'B'>)
+    const covariant = makeCovariantAt<TheseTypeLambda>(mapThese<'Out1', 'Target', 'TargetB'>)
     assert.deepStrictEqual(
       covariant.map(both, n => n + 1),
       mapThese(both, n => n + 1)
     )
     assert.deepStrictEqual(covariant.map((n: number) => `${n}`)(both), { type: 'Both', a: 'a', b: '1' })
 
-    const foldable = makeFoldableAt<TheseTypeLambda>(reduceThese<'E', 'A', 'B'>, reduceRightLazyThese<'E', 'A', 'B'>)
+    const foldable = makeFoldableAt<TheseTypeLambda>(
+      reduceThese<'Out1', 'Target', 'TargetB'>,
+      reduceRightLazyThese<'Out1', 'Target', 'TargetB'>
+    )
     assert.strictEqual(
       foldable.reduce(both, 10, (sum, n) => sum + n),
       11
     )
 
-    const bicovariant = makeBicovariantAt<TheseTypeLambda>(bimapThese<'E', 'A', 'E2', 'B'>)
+    const bicovariant = makeBicovariantAt<TheseTypeLambda>(bimapThese<'Out1', 'Target', 'Out1B', 'TargetB'>)
     assert.deepStrictEqual(
       bicovariant.bimap(
         both,
@@ -86,7 +95,9 @@ describe('makeAt: an instance from a generic function at marker types', () => {
   })
 
   test('the traverse of the instance takes any applicative', () => {
-    const traversable = makeTraversableAt<TheseTypeLambda>(F => traverseThese(F)<'E', 'A', 'B', 'FR', 'FO', 'FE'>)
+    const traversable = makeTraversableAt<TheseTypeLambda>(
+      F => traverseThese(F)<'Out1', 'Target', 'TargetB', 'FIn', 'FOut2', 'FOut1'>
+    )
     const identity: Applicative<IdentityTypeLambda> = {
       map: makeCovariantAt<IdentityTypeLambda>((self, f) => f(self)).map,
       of: a => a,

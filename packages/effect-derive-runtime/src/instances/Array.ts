@@ -42,9 +42,12 @@ function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
   <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Array<B>> => {
-    // Accumulate into a persistent snoc-list so that applicatives which run effects more than once stay correct.
+    // An applicative may run its continuation more than once (a list or nondeterminism applicative does), so results
+    // cannot be pushed into one shared mutable array. Each run extends its own immutable snoc list instead.
     let acc: Kind<F, R, O, E, Snoc<B>> = F.of<Snoc<B>, R, O, E>(null)
-    // A pair of the list so far and one more is a longer list as it stands.
+    // The pair `[list so far, b]` that `product` gives is a `Snoc<B>` as it stands. The cast says so, and drops the
+    // `R & R`, `O | O` and `E | E` of `product`: `Kind` of a generic `F` is invariant in each, so the compiler does
+    // not widen the one to the other itself.
     for (const a of self) acc = F.product(acc, f(a)) as Kind<F, R, O, E, Snoc<B>>
     return F.map(acc, fromSnoc)
   }
@@ -60,6 +63,8 @@ export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFold
   reduceRightLazy
 )
 export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> = makeTraversable<ReadonlyArrayTypeLambda>(
+  // An `Array<B>` is a `ReadonlyArray<B>`, and an applicative is covariant in its target. The cast is needed because
+  // `Kind` of a generic `F` is invariant in its target, so the compiler does not widen the result itself.
   traverse as <F extends TypeLambda>(
     F: Applicative<F>
   ) => <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>) => Kind<F, R, O, E, ReadonlyArray<B>>

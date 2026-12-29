@@ -9,10 +9,10 @@ export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
   }
   /**
    * A right fold that is lazy in what follows: Haskell's `foldr` and Cats' `foldRight`, with the accumulator first
-   * as in `reduce` and in JavaScript's `reduceRight`. `f` gets a function that folds the rest, and an element;
-   * nothing of the rest is looked at unless `f` calls that function. The `b` given at the start is called at the
-   * end. So a fold can stop early, and can work on a structure without an end. An `f` that always calls its `b`
-   * recurses as deep as the structure is long; use `reduce` for that.
+   * as in `reduce` and in JavaScript's `reduceRight`. `f` gets an element and a function that folds the rest; the
+   * rest is only visited if `f` calls that function. The initial `b` is called once the fold reaches the end. A fold
+   * can therefore stop early, and can run on an infinite structure. An `f` that always calls its `b` recurses as
+   * deep as the structure is long, so it is not stack-safe; use `reduce` for that.
    */
   readonly reduceRightLazy: {
     <A, B>(b: () => B, f: (b: () => B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
@@ -52,11 +52,19 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
  * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
  * code writes type arguments out" in CONTRIBUTING.md.
  *
- * `"B"` is the accumulator.
+ * `"TargetB"` is the accumulator.
  */
 export const makeAt = <F extends TypeLambda>(
-  reduce: (self: Kind<F, 'R', 'O', 'E', 'A'>, b: 'B', f: (b: 'B', a: 'A') => 'B') => 'B',
-  reduceRightLazy: (self: Kind<F, 'R', 'O', 'E', 'A'>, b: () => 'B', f: (b: () => 'B', a: 'A') => 'B') => 'B'
+  reduce: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    b: 'TargetB',
+    f: (b: 'TargetB', a: 'Target') => 'TargetB'
+  ) => 'TargetB',
+  reduceRightLazy: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    b: () => 'TargetB',
+    f: (b: () => 'TargetB', a: 'Target') => 'TargetB'
+  ) => 'TargetB'
 ): Foldable<F> =>
   // The functions are generic as they were written; what is passed is those functions, at one choice of type arguments.
   make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
@@ -90,20 +98,19 @@ export const combineMap =
 
 export const toArray =
   <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>): Array<A> =>
-    F.reduce(self, [] as Array<A>, (as, a) => {
-      as.push(a)
-      return as
-    })
+  <R, O, E, A>(self: Kind<F, R, O, E, A>): Array<A> => {
+    const as: Array<A> = []
+    F.reduce(self, undefined, (_, a) => void as.push(a))
+    return as
+  }
 
-/** What `reduceRightLazy` gives when `f` never calls its `b`: the first element, and a function for the others. */
+/** A lazy list cell: the first element, and a function that computes the cell for the rest. */
 type Cell<A> = { head: A; tail: () => Cell<A> } | null
 
 /**
- * The elements one at a time, each found only when it is asked for, so a loop over it may stop early and the
- * structure may be without an end. The loop calls that function itself, from the top of the stack: going from one element
- * to the next takes stack in proportion to how deeply the structure is nested there, not to how many elements came
- * before.
+ * The elements as a lazy iterable: each element is computed only when the loop asks for it, so a loop may stop early
+ * and the structure may be infinite. Stepping to the next element uses stack in proportion to how deeply the
+ * structure is nested at that point, not to how many elements came before.
  */
 export const toIterable =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -119,7 +126,7 @@ export const toIterable =
     }
   })
 
-/** The first element that `predicate` holds for, or `undefined`. Nothing after it is looked at. */
+/** The first element that `predicate` holds for, or `undefined`. Stops at that element. */
 export const find =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined => {
@@ -127,7 +134,7 @@ export const find =
     return undefined
   }
 
-/** Whether `predicate` holds for any element. Nothing after the first such element is looked at. */
+/** Whether `predicate` holds for any element. Stops at the first element that passes. */
 export const some =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => {
@@ -135,7 +142,7 @@ export const some =
     return false
   }
 
-/** Whether `predicate` holds for every element. Nothing after the first that it fails for is looked at. */
+/** Whether `predicate` holds for every element. Stops at the first element that fails. */
 export const every =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean =>

@@ -10,7 +10,6 @@ import {
   type Markers
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
 
@@ -226,23 +225,13 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 
 export const SyntaxFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
-    Expr: mapSyntaxExprF<Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts>,
-    Stmt: mapSyntaxStmtF<Markers<"A", keyof SyntaxSorts> & SyntaxSorts, Markers<"B", keyof SyntaxSorts> & SyntaxSorts>
-  }),
-  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
-    Expr: F => traverseSyntaxExprF(F)<
-      Markers<"A", keyof SyntaxSorts> & SyntaxSorts,
-      Markers<"B", keyof SyntaxSorts> & SyntaxSorts,
-      "FR",
-      "FO",
-      "FE"
+    Expr: mapSyntaxExprF<
+      Markers<"Target", keyof SyntaxSorts> & SyntaxSorts,
+      Markers<"TargetB", keyof SyntaxSorts> & SyntaxSorts
     >,
-    Stmt: F => traverseSyntaxStmtF(F)<
-      Markers<"A", keyof SyntaxSorts> & SyntaxSorts,
-      Markers<"B", keyof SyntaxSorts> & SyntaxSorts,
-      "FR",
-      "FO",
-      "FE"
+    Stmt: mapSyntaxStmtF<
+      Markers<"Target", keyof SyntaxSorts> & SyntaxSorts,
+      Markers<"TargetB", keyof SyntaxSorts> & SyntaxSorts
     >
   })
 }

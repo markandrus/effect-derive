@@ -2,7 +2,7 @@
 
 import type { NonEmptyList } from "./NonEmptyList.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { OptionCovariant, OptionFoldable, OptionTraversable } from "@markandrus/effect-derive-runtime/instances/Option"
+import { OptionInstance } from "@markandrus/effect-derive-runtime/instances/Option"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -13,23 +13,23 @@ export interface NonEmptyListTypeLambda extends TypeLambda {
 }
 
 export function mapNonEmptyList<A, B>(self: NonEmptyList<A>, f: (a: A) => B): NonEmptyList<B> {
-  return { ...self, head: f(self.head), tail: OptionCovariant.map(self.tail, x1 => mapNonEmptyList<A, B>(x1, f)) }
+  return { ...self, head: f(self.head), tail: OptionInstance.map(self.tail, x1 => mapNonEmptyList<A, B>(x1, f)) }
 }
 
 export function reduceNonEmptyList<A, B>(self: NonEmptyList<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.head)
-  return OptionFoldable.reduce(self.tail, b, (b1, x2) => reduceNonEmptyList<A, B>(x2, b1, f))
+  return OptionInstance.reduce(self.tail, b, (b1, x2) => reduceNonEmptyList<A, B>(x2, b1, f))
 }
 
 export function reduceRightLazyNonEmptyList<A, B>(self: NonEmptyList<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return f(
-    () => OptionFoldable.reduceRightLazy(self.tail, b, (rest1, x2) => reduceRightLazyNonEmptyList<A, B>(x2, rest1, f)),
+    () => OptionInstance.reduceRightLazy(self.tail, b, (rest1, x2) => reduceRightLazyNonEmptyList<A, B>(x2, rest1, f)),
     self.head
   )
 }
 
 export function traverseNonEmptyList<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseOption = OptionTraversable.traverse(F)
+  const traverseOption = OptionInstance.traverse(F)
   return function go<A, B, R, O, E>(
     self: NonEmptyList<A>,
     f: (a: A) => Kind<F, R, O, E, B>
@@ -42,12 +42,12 @@ export function traverseNonEmptyList<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const NonEmptyListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListTypeLambda>(mapNonEmptyList<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListTypeLambda>(mapNonEmptyList<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<NonEmptyListTypeLambda>(
-    reduceNonEmptyList<"A", "B">,
-    reduceRightLazyNonEmptyList<"A", "B">
+    reduceNonEmptyList<"Target", "TargetB">,
+    reduceRightLazyNonEmptyList<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<NonEmptyListTypeLambda>(
-    F => traverseNonEmptyList(F)<"A", "B", "FR", "FO", "FE">
+    F => traverseNonEmptyList(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }

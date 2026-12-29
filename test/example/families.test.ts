@@ -1,17 +1,14 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import {
   type Algebras,
   cata,
-  cataM,
   hoist,
   para,
   type Zipped,
   zip,
   zygo
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
-import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import type { Even, Odd } from '../../example/EvenOdd.ts'
 import type { Parity } from '../../example/Parity.ts'
@@ -36,7 +33,6 @@ import * as derived from './derived.ts'
 const {
   ParityInstances,
   SqlInstances,
-  SyntaxFInstances,
   SyntaxInstances,
   anaParity,
   anaSyntax,
@@ -253,23 +249,6 @@ describe('Syntax, a family of expressions and statements', () => {
     })
     assert.deepStrictEqual(free.Expr(block), ['y'])
     assert.deepStrictEqual(free.Stmt(loop), ['x', 'x'])
-
-    // Evaluate, where a statement gives nothing and a variable has no value.
-    const evaluate = cataM(
-      SyntaxInstances.Recursive,
-      SyntaxFInstances.Traversable,
-      OptionMonad
-    )<{ Expr: number; Stmt: null }, never, never, never>({
-      Expr: layer =>
-        layer.type === 'Lit'
-          ? Option.some(layer.value)
-          : layer.type === 'Var'
-            ? Option.none()
-            : Option.some(layer.type === 'Add' ? layer.left + layer.right : layer.result),
-      Stmt: () => Option.some(null)
-    })
-    assert.deepStrictEqual(evaluate.Expr(add(lit(1), add(lit(2), lit(3)))), Option.some(6))
-    assert.deepStrictEqual(evaluate.Expr(block), Option.none())
   })
 
   // The variables that an expression reads or a statement prints, next to the sizes above.

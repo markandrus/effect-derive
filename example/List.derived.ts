@@ -130,19 +130,26 @@ export function anaList<A, S>(seed: S, coalg: (seed: S) => ListF<A, S>): List<A>
 }
 
 export const ListFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ListFTypeLambda>(mapListF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ListFTypeLambda>(mapListF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ListFTypeLambda>(
-    reduceListF<"E", "A", "B">,
-    reduceRightLazyListF<"E", "A", "B">
+    reduceListF<"Out1", "Target", "TargetB">,
+    reduceRightLazyListF<"Out1", "Target", "TargetB">
   ),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ListFTypeLambda>(F => traverseListF(F)<"E", "A", "B", "FR", "FO", "FE">),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ListFTypeLambda>(bimapListF<"E", "A", "E2", "B">)
+  Traversable: /*#__PURE__*/ makeTraversableAt<ListFTypeLambda>(
+    F => traverseListF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ListFTypeLambda>(bimapListF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const ListInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ListTypeLambda>(mapList<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ListTypeLambda>(reduceList<"A", "B">, reduceRightLazyList<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ListTypeLambda>(F => traverseList(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ListTypeLambda>(mapList<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ListTypeLambda>(
+    reduceList<"Target", "TargetB">,
+    reduceRightLazyList<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ListTypeLambda>(
+    F => traverseList(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> =>
     ({ F: ListFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> =>

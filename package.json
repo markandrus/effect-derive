@@ -9,9 +9,9 @@
     "generate": "node packages/effect-derive/src/cli.ts example/*.ts",
     "generate:check": "node packages/effect-derive/src/cli.ts --check example/*.ts",
     "test": "node -C effect-derive-source --test 'test/**/*.test.ts'",
-    "test:slow": "node -C effect-derive-source --test 'test/**/*.slow.ts'",
+    "smoke": "node scripts/smoke.js",
     "test:effect3": "node -C effect-derive-source --import ./test/effect3.ts --test 'test/**/*.test.ts'",
-    "test:all": "pnpm test && pnpm test:effect3 && pnpm test:slow",
+    "test:all": "pnpm test && pnpm test:effect3 && pnpm smoke",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.exact.json",
     "typecheck:effect3": "tsc -p tsconfig.effect3.json"
   },

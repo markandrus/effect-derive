@@ -29,7 +29,11 @@ export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => 
  * code writes type arguments out" in CONTRIBUTING.md.
  */
 export const makeAt = <F extends TypeLambda>(
-  imap: (self: Kind<F, 'R', 'O', 'E', 'A'>, to: (a: 'A') => 'B', from: (b: 'B') => 'A') => Kind<F, 'R', 'O', 'E', 'B'>
+  imap: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    to: (a: 'Target') => 'TargetB',
+    from: (b: 'TargetB') => 'Target'
+  ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Invariant<F> =>
   // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
   make<F>(imap as DataFirst<F>)

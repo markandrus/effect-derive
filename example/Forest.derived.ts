@@ -92,19 +92,26 @@ export function anaTree<A, S>(seed: S, coalg: (seed: S) => TreeF<A, S>): Tree<A>
 }
 
 export const TreeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TreeFTypeLambda>(mapTreeF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TreeFTypeLambda>(mapTreeF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TreeFTypeLambda>(
-    reduceTreeF<"E", "A", "B">,
-    reduceRightLazyTreeF<"E", "A", "B">
+    reduceTreeF<"Out1", "Target", "TargetB">,
+    reduceRightLazyTreeF<"Out1", "Target", "TargetB">
   ),
-  Traversable: /*#__PURE__*/ makeTraversableAt<TreeFTypeLambda>(F => traverseTreeF(F)<"E", "A", "B", "FR", "FO", "FE">),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TreeFTypeLambda>(bimapTreeF<"E", "A", "E2", "B">)
+  Traversable: /*#__PURE__*/ makeTraversableAt<TreeFTypeLambda>(
+    F => traverseTreeF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TreeFTypeLambda>(bimapTreeF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const TreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TreeTypeLambda>(mapTree<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<TreeTypeLambda>(reduceTree<"A", "B">, reduceRightLazyTree<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<TreeTypeLambda>(F => traverseTree(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TreeTypeLambda>(mapTree<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TreeTypeLambda>(
+    reduceTree<"Target", "TargetB">,
+    reduceRightLazyTree<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TreeTypeLambda>(
+    F => traverseTree(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <A>(): Recursive<Tree<A>, TreeFTypeLambda, never, never, A> =>
     ({ F: TreeFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Tree<A>, TreeFTypeLambda, never, never, A> =>

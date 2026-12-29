@@ -1,9 +1,7 @@
-import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
-import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import type { CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import type { RecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
-import { make as makeTraversableFamily } from '@markandrus/effect-derive-runtime/typeclass/TraversableFamily'
 import type { List, ListF } from './samples.ts'
 
 // Hand-written families and their instances, independent of the code generator.
@@ -37,36 +35,6 @@ export const RoseFCovariant = makeCovariantFamily<RoseFTypeLambda, keyof RoseSor
   }),
   Forest: <A extends RoseSorts, B extends RoseSorts>(self: ForestF<A>, f: Functions<A, B>): ForestF<B> =>
     self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
-})
-
-type Effects<F extends TypeLambda, R, O, E, A extends RoseSorts, B extends RoseSorts> = {
-  [K in keyof B & keyof RoseSorts]: (a: A[K]) => Kind<F, R, O, E, B[K]>
-}
-
-export const RoseFTraversable = makeTraversableFamily<RoseFTypeLambda, keyof RoseSorts>({
-  Tree:
-    <F extends TypeLambda>(F: Applicative<F>) =>
-    <A extends RoseSorts, B extends RoseSorts, R, O, E>(
-      self: TreeF<A>,
-      f: Effects<F, R, O, E, A, B>
-    ): Kind<F, R, O, E, TreeF<B>> =>
-      F.map(f.Forest(self.children), (children): TreeF<B> => ({ label: self.label, children })),
-  Forest:
-    <F extends TypeLambda>(F: Applicative<F>) =>
-    <A extends RoseSorts, B extends RoseSorts, R, O, E>(
-      self: ForestF<A>,
-      f: Effects<F, R, O, E, A, B>
-    ): Kind<F, R, O, E, ForestF<B>> =>
-      self.type === 'Nil'
-        ? F.of<ForestF<B>, R, O, E>(self)
-        : F.map(
-            F.product(f.Tree(self.head), f.Forest(self.tail)),
-            ([head, tail]): ForestF<B> => ({
-              type: 'Cons',
-              head,
-              tail
-            })
-          )
 })
 
 export const RoseRecursive: RecursiveFamily<Rose, RoseFTypeLambda> = {
@@ -103,18 +71,6 @@ export const ListsFCovariant = makeCovariantFamily<ListsFTypeLambda, 'List'>({
     f: { List: (a: A['List']) => B['List'] }
   ): ListF<number, B['List']> =>
     self.type === 'Nil' ? self : { type: 'Cons', head: self.head, tail: f.List(self.tail) }
-})
-
-export const ListsFTraversable = makeTraversableFamily<ListsFTypeLambda, 'List'>({
-  List:
-    <F extends TypeLambda>(F: Applicative<F>) =>
-    <A extends ListsSorts, B extends ListsSorts, R, O, E>(
-      self: ListF<number, A['List']>,
-      f: { List: (a: A['List']) => Kind<F, R, O, E, B['List']> }
-    ): Kind<F, R, O, E, ListF<number, B['List']>> =>
-      self.type === 'Nil'
-        ? F.of<ListF<number, B['List']>, R, O, E>(self)
-        : F.map(f.List(self.tail), (tail): ListF<number, B['List']> => ({ type: 'Cons', head: self.head, tail }))
 })
 
 export const ListsRecursive: RecursiveFamily<Lists, ListsFTypeLambda> = {

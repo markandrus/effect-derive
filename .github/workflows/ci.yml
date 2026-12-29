@@ -21,7 +21,7 @@ jobs:
           - pnpm generate:check
           - pnpm test
           - pnpm test:effect3
-          - pnpm test:slow
+          - pnpm smoke
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

@@ -187,25 +187,37 @@ export interface OddTypeLambda extends TypeLambda {
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"E", "A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(
-    reduceEvenF<"E", "A", "B">,
-    reduceRightLazyEvenF<"E", "A", "B">
+    reduceEvenF<"Out1", "Target", "TargetB">,
+    reduceRightLazyEvenF<"Out1", "Target", "TargetB">
   ),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(F => traverseEvenF(F)<"E", "A", "B", "FR", "FO", "FE">),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<EvenFTypeLambda>(bimapEvenF<"E", "A", "E2", "B">)
+  Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(
+    F => traverseEvenF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<EvenFTypeLambda>(bimapEvenF<"Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const OddInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<OddTypeLambda>(mapOdd<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<OddTypeLambda>(reduceOdd<"A", "B">, reduceRightLazyOdd<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<OddTypeLambda>(F => traverseOdd(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<OddTypeLambda>(mapOdd<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<OddTypeLambda>(
+    reduceOdd<"Target", "TargetB">,
+    reduceRightLazyOdd<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<OddTypeLambda>(
+    F => traverseOdd(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const EvenInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenTypeLambda>(mapEven<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(reduceEven<"A", "B">, reduceRightLazyEven<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EvenTypeLambda>(F => traverseEven(F)<"A", "B", "FR", "FO", "FE">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenTypeLambda>(mapEven<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(
+    reduceEven<"Target", "TargetB">,
+    reduceRightLazyEven<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<EvenTypeLambda>(
+    F => traverseEven(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  ),
   Recursive: <A>(): Recursive<Even<A>, EvenFTypeLambda, never, never, A> =>
     ({ F: EvenFInstances.Covariant, project: t => t }),
   Corecursive: <A>(): Corecursive<Even<A>, EvenFTypeLambda, never, never, A> =>

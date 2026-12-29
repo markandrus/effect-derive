@@ -1,10 +1,8 @@
 import type { CofreeFamily } from '../data/Cofree.ts'
-import type { Kind, TypeLambda } from '../HKT.ts'
+import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
-import type { Monad } from './Monad.ts'
-import type { TraversableFamily } from './TraversableFamily.ts'
 
 /**
  * A family of types `T`, a record from the name of each sort to its type, whose every sort can be unrolled one layer
@@ -186,31 +184,6 @@ export const hoist =
     )
 
 /**
- * Fold every sort bottom-up, with effects in the monad `M`. Each layer's children are folded left to right with the
- * family's Traversable `F`, and the monadic algebra of its sort then runs on the results.
- */
-export const cataM =
-  <T, F extends TypeLambda, R, O, E, M extends TypeLambda>(
-    T: RecursiveFamily<T, F, R, O, E>,
-    F: TraversableFamily<F, keyof T>,
-    M: Monad<M>
-  ) =>
-  <A extends Carriers<keyof T>, MR, MO, ME>(
-    algs: {
-      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => Kind<M, MR, MO, ME, A[K]>
-    }
-  ): { readonly [K in keyof T]: (t: T[K]) => Kind<M, MR, MO, ME, A[K]> } => {
-    const go: { readonly [K in keyof T]: (t: T[K]) => Kind<M, MR, MO, ME, A[K]> } = forEachSort(
-      T.project,
-      <K extends keyof T>(sort: K) => {
-        const traverse = F.traverse[sort](M)
-        return (t: T[K]): Kind<M, MR, MO, ME, A[K]> => M.flatMap(traverse(T.project[sort](t), go), algs[sort])
-      }
-    )
-    return go
-  }
-
-/**
  * Unfold from a seed and fold the result, one layer at a time and without building the structure in between, for
  * every sort: `hylo(F)(algs, coalgs)` is `cata(algs)` after `ana(coalgs)` for any family whose functor is `F`. The
  * functor's remaining type parameters cannot be inferred from `F`; they are `never` unless given.
@@ -226,31 +199,6 @@ export const hylo =
       <K extends S>(sort: K) =>
         (a: A[K]): B[K] =>
           algs[sort](F.map[sort](coalgs[sort](a), go))
-    )
-    return go
-  }
-
-/**
- * {@link hylo} with effects in the monad `M`, in the functions of both kinds. At each seed the coalgebra of its sort
- * runs first, then the whole of each child from left to right (its unfolding and its folding), and then the algebra
- * of the sort: the effects of the two are interleaved, and no structure is built in between.
- */
-export const hyloM =
-  <F extends TypeLambda, S extends PropertyKey, M extends TypeLambda, R = never, O = never, E = never>(
-    F: TraversableFamily<F, S>,
-    M: Monad<M>
-  ) =>
-  <A extends Carriers<S>, B extends Carriers<S>, MR, MO, ME>(
-    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, S, B, K>) => Kind<M, MR, MO, ME, B[K]> },
-    coalgs: { readonly [K in S]: (a: A[K]) => Kind<M, MR, MO, ME, Layer<F, R, O, E, S, A, K>> }
-  ): { readonly [K in S]: (a: A[K]) => Kind<M, MR, MO, ME, B[K]> } => {
-    const go: { readonly [K in S]: (a: A[K]) => Kind<M, MR, MO, ME, B[K]> } = forEachSort(
-      F.traverse,
-      <K extends S>(sort: K) => {
-        const traverse = F.traverse[sort](M)
-        return (a: A[K]): Kind<M, MR, MO, ME, B[K]> =>
-          M.flatMap(coalgs[sort](a), layer => M.flatMap(traverse<R, O, E, A, B, MR, MO, ME>(layer, go), algs[sort]))
-      }
     )
     return go
   }

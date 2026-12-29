@@ -60,7 +60,12 @@ export function traverseSparse<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const SparseInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<SparseTypeLambda>(mapSparse<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<SparseTypeLambda>(reduceSparse<"A", "B">, reduceRightLazySparse<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<SparseTypeLambda>(F => traverseSparse(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<SparseTypeLambda>(mapSparse<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<SparseTypeLambda>(
+    reduceSparse<"Target", "TargetB">,
+    reduceRightLazySparse<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<SparseTypeLambda>(
+    F => traverseSparse(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

@@ -12,7 +12,6 @@ import {
   OptionTraversable
 } from '@markandrus/effect-derive-runtime/instances/Option'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
-import { anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
@@ -47,7 +46,7 @@ import type { PagesF } from '../../example/Xor.derived.ts'
 import type { Fetched, Pages, Remote } from '../../example/Xor.ts'
 import type { Zipper } from '../../example/Zipper.ts'
 import { checkBaseFunctorLaws, checkLawsOn, checkRecursionLaws } from '../laws.ts'
-import { ArbitraryMonad } from '../typeclass/arbitrary.ts'
+import { anaArbitrary } from '../typeclass/arbitrary.ts'
 import * as derived from './derived.ts'
 
 const {
@@ -118,18 +117,17 @@ const withOptional = <T, K extends string, V>(
     .tuple(arbitrary, fc.option(value, { nil: undefined }))
     .map(([object, v]) => (v === undefined ? object : { ...object, [key]: v }) as T & { [P in K]?: V })
 
-/** Generate a seed for an unfold, then the structure: `anaM` in the Arbitrary monad does the recursion. */
+/** Generate a seed for an unfold, then the structure: `anaArbitrary` does the recursion. */
 const unfolded = <T>(unfold: (size: number) => fc.Arbitrary<T>, max: number): fc.Arbitrary<T> =>
   fc.nat({ max }).chain(unfold)
 
-// Recursive types, unfolded with anaM from a size -------------------------------------------------------------------
+// Recursive types, unfolded with anaArbitrary from a size -------------------------------------------------------------------
 
 /** The seed is the length. */
 const list: fc.Arbitrary<List<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     ListInstances.Corecursive<number>(),
-    ListFInstances.Traversable,
-    ArbitraryMonad
+    ListFInstances.Traversable
   )((size: number) =>
     size === 0
       ? fc.constant<ListF<number, number>>({ type: 'Nil' })
@@ -140,10 +138,9 @@ const list: fc.Arbitrary<List<number>> = unfolded(
 
 /** The seed is the number of nodes, which a node splits among its children. */
 const roseTree: fc.Arbitrary<RoseTree<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     RoseTreeInstances.Corecursive<number>(),
-    RoseTreeFInstances.Traversable,
-    ArbitraryMonad
+    RoseTreeFInstances.Traversable
   )((size: number) =>
     fc
       .tuple(int, fc.array(fc.nat({ max: size }), { maxLength: 3 }))
@@ -164,10 +161,9 @@ const roseTree: fc.Arbitrary<RoseTree<number>> = unfolded(
 
 /** The seed is the depth that is left. */
 const expr: fc.Arbitrary<Expr<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     ExprInstances.Corecursive<number>(),
-    ExprFInstances.Traversable,
-    ArbitraryMonad
+    ExprFInstances.Traversable
   )((depth: number) => {
     const leaves = [
       record({ type: fc.constant('Lit' as const), ann: int, value: int }),
@@ -196,10 +192,9 @@ const expr: fc.Arbitrary<Expr<number>> = unfolded(
 
 /** The seed is half the length: one layer of the base functor is an Even with the Odd inside it. */
 const even: fc.Arbitrary<Even<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     EvenInstances.Corecursive<number>(),
-    EvenFInstances.Traversable,
-    ArbitraryMonad
+    EvenFInstances.Traversable
   )((size: number) =>
     size === 0
       ? fc.constant<EvenF<number, number>>({ type: 'Zero' })
@@ -216,10 +211,9 @@ const even: fc.Arbitrary<Even<number>> = unfolded(
 
 /** The seed is the depth that is left. A Chain is in a generic type, in the values of a Record and in an Option. */
 const chain: fc.Arbitrary<Chain<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     ChainInstances.Corecursive<number>(),
-    ChainFInstances.Traversable,
-    ArbitraryMonad
+    ChainFInstances.Traversable
   )((depth: number) => {
     const below = depth - 1
     const more = depth > 0
@@ -237,10 +231,9 @@ const chain: fc.Arbitrary<Chain<number>> = unfolded(
 
 /** The seed is the depth that is left. The children are in the List that List.ts declares. */
 const tree: fc.Arbitrary<Tree<number>> = unfolded(
-  anaM(
+  anaArbitrary(
     TreeInstances.Corecursive<number>(),
-    TreeFInstances.Traversable,
-    ArbitraryMonad
+    TreeFInstances.Traversable
   )((depth: number) =>
     fc.tuple(int, fc.nat({ max: depth === 0 ? 0 : 3 })).map(
       ([label, width]): TreeF<number, number> => ({
@@ -419,10 +412,9 @@ describe('laws, on generated values', () => {
     )
     await checkLawsOn(RemoteInstances, remote)
     const pages: fc.Arbitrary<Pages<number>> = unfolded(
-      anaM(
+      anaArbitrary(
         PagesInstances.Corecursive<number>(),
-        PagesFInstances.Traversable,
-        ArbitraryMonad
+        PagesFInstances.Traversable
       )((size: number) =>
         size === 0
           ? fc.constant<PagesF<number, number>>({ done: true })

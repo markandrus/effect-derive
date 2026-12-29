@@ -26,10 +26,14 @@ export const make = <F extends TypeLambda>(bimap: DataFirst<F>): Bicovariant<F> 
  * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
  * code writes type arguments out" in CONTRIBUTING.md.
  *
- * `"E2"` is what `f` returns.
+ * `"Out1B"` is what `f` returns.
  */
 export const makeAt = <F extends TypeLambda>(
-  bimap: (self: Kind<F, 'R', 'O', 'E', 'A'>, f: (e: 'E') => 'E2', g: (a: 'A') => 'B') => Kind<F, 'R', 'O', 'E2', 'B'>
+  bimap: (
+    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
+    f: (e: 'Out1') => 'Out1B',
+    g: (a: 'Target') => 'TargetB'
+  ) => Kind<F, 'In', 'Out2', 'Out1B', 'TargetB'>
 ): Bicovariant<F> =>
   // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
   make<F>(bimap as DataFirst<F>)

@@ -50,7 +50,12 @@ export function traverseResult<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const ResultInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ResultTypeLambda>(mapResult<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ResultTypeLambda>(reduceResult<"A", "B">, reduceRightLazyResult<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ResultTypeLambda>(F => traverseResult(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ResultTypeLambda>(mapResult<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ResultTypeLambda>(
+    reduceResult<"Target", "TargetB">,
+    reduceRightLazyResult<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ResultTypeLambda>(
+    F => traverseResult(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

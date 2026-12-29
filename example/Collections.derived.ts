@@ -91,15 +91,23 @@ export function mapPending<A, B>(self: Pending<A>, f: (a: A) => B): Pending<B> {
 }
 
 export const IndexInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<IndexTypeLambda>(mapIndex<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<IndexTypeLambda>(reduceIndex<"A", "B">, reduceRightLazyIndex<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<IndexTypeLambda>(F => traverseIndex(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<IndexTypeLambda>(mapIndex<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<IndexTypeLambda>(
+    reduceIndex<"Target", "TargetB">,
+    reduceRightLazyIndex<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<IndexTypeLambda>(
+    F => traverseIndex(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const SeenInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<SeenTypeLambda>(reduceSeen<"A", "B">, reduceRightLazySeen<"A", "B">)
+  Foldable: /*#__PURE__*/ makeFoldableAt<SeenTypeLambda>(
+    reduceSeen<"Target", "TargetB">,
+    reduceRightLazySeen<"Target", "TargetB">
+  )
 }
 
 export const PendingInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PendingTypeLambda>(mapPending<"A", "B">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PendingTypeLambda>(mapPending<"Target", "TargetB">)
 }

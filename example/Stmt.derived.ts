@@ -154,9 +154,14 @@ export function anaTerm<S>(seed: S, coalg: (seed: S) => TermF<S>): Term {
 }
 
 export const TermFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TermFTypeLambda>(mapTermF<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<TermFTypeLambda>(reduceTermF<"A", "B">, reduceRightLazyTermF<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<TermFTypeLambda>(F => traverseTermF(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TermFTypeLambda>(mapTermF<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TermFTypeLambda>(
+    reduceTermF<"Target", "TargetB">,
+    reduceRightLazyTermF<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<TermFTypeLambda>(
+    F => traverseTermF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const TermInstances = {

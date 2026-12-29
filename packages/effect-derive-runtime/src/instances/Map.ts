@@ -33,31 +33,32 @@ const reduce = <K, A, B>(self: ReadonlyMap<K, A>, b: B, f: (b: B, a: A) => B): B
 const reduceRightLazy = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
   ArrayFoldable.reduceRightLazy([...self.values()], b, f)
 
+/** The entries of the result. Each value is paired with its key inside the applicative. */
+const traverseEntries =
+  <F extends TypeLambda>(F: Applicative<F>) =>
+  <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Array<[K, B]>> =>
+    ArrayTraversable.traverse(F)([...self], ([k, a]) => F.map(f(a), (b): [K, B] => [k, b]))
+
+// `Kind` of a generic applicative is invariant in its target, so a traversal that gives a `Map` is not one that gives
+// a `ReadonlyMap`: each builds its result at its own type.
 const traverse =
   <F extends TypeLambda>(F: Applicative<F>) =>
-  <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Map<K, B>> => {
-    // Each result is paired with its key inside the applicative, so that the new Map is built from entries.
-    const entries = ArrayTraversable.traverse(F)([...self], ([k, a]) => F.map(f(a), (b): [K, B] => [k, b]))
-    return F.map(entries, kbs => new Map(kbs))
-  }
+  <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Map<K, B>> =>
+    F.map(traverseEntries(F)(self, f), entries => new Map(entries))
 
-// One instance serves every key type, and the readonly type as well: the functions above never look at either.
-const covariant = makeCovariant<MapTypeLambda>(map)
-const foldable = makeFoldable<MapTypeLambda>(reduce, reduceRightLazy)
-const traversable = makeTraversable<MapTypeLambda>(traverse)
+const traverseReadonly =
+  <F extends TypeLambda>(F: Applicative<F>) =>
+  <K, A, R, O, E, B>(self: ReadonlyMap<K, A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ReadonlyMap<K, B>> =>
+    F.map(traverseEntries(F)(self, f), (entries): ReadonlyMap<K, B> => new Map(entries))
 
-export const MapCovariant = <K>(): Covariant<MapTypeLambda<K>> => covariant as unknown as Covariant<MapTypeLambda<K>>
-
-export const MapFoldable = <K>(): Foldable<MapTypeLambda<K>> => foldable as unknown as Foldable<MapTypeLambda<K>>
-
-export const MapTraversable = <K>(): Traversable<MapTypeLambda<K>> =>
-  traversable as unknown as Traversable<MapTypeLambda<K>>
+// The key type is a parameter of the TypeLambda, so there is an instance for each key type.
+export const MapCovariant = <K>(): Covariant<MapTypeLambda<K>> => makeCovariant<MapTypeLambda<K>>(map)
+export const MapFoldable = <K>(): Foldable<MapTypeLambda<K>> => makeFoldable<MapTypeLambda<K>>(reduce, reduceRightLazy)
+export const MapTraversable = <K>(): Traversable<MapTypeLambda<K>> => makeTraversable<MapTypeLambda<K>>(traverse)
 
 export const ReadonlyMapCovariant = <K>(): Covariant<ReadonlyMapTypeLambda<K>> =>
-  covariant as unknown as Covariant<ReadonlyMapTypeLambda<K>>
-
+  makeCovariant<ReadonlyMapTypeLambda<K>>(map)
 export const ReadonlyMapFoldable = <K>(): Foldable<ReadonlyMapTypeLambda<K>> =>
-  foldable as unknown as Foldable<ReadonlyMapTypeLambda<K>>
-
+  makeFoldable<ReadonlyMapTypeLambda<K>>(reduce, reduceRightLazy)
 export const ReadonlyMapTraversable = <K>(): Traversable<ReadonlyMapTypeLambda<K>> =>
-  traversable as unknown as Traversable<ReadonlyMapTypeLambda<K>>
+  makeTraversable<ReadonlyMapTypeLambda<K>>(traverseReadonly)

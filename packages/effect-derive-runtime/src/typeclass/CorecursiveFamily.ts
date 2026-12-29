@@ -1,9 +1,7 @@
 import type { FreeFamily } from '../data/Free.ts'
-import type { Kind, TypeLambda } from '../HKT.ts'
+import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
-import type { Monad } from './Monad.ts'
-import type { TraversableFamily } from './TraversableFamily.ts'
 
 /**
  * A family of types `T`, a record from the name of each sort to its type, whose every sort can be built one layer at
@@ -82,30 +80,4 @@ export const futu =
         (a: A[K]): T[K] =>
           unfold[sort]({ type: 'Pure', a })
     )
-  }
-
-/**
- * Unfold every sort from a seed, with effects in the monad `M`. A coalgebra produces one layer inside `M`; the
- * layer's seeds are then unfolded left to right with the family's Traversable `F`, and the result embedded.
- */
-export const anaM =
-  <T, F extends TypeLambda, R, O, E, M extends TypeLambda>(
-    T: CorecursiveFamily<T, F, R, O, E>,
-    F: TraversableFamily<F, keyof T>,
-    M: Monad<M>
-  ) =>
-  <A extends Carriers<keyof T>, MR, MO, ME>(
-    coalgs: {
-      readonly [K in keyof T]: (a: A[K]) => Kind<M, MR, MO, ME, Layer<F, R, O, E, keyof T, A, K>>
-    }
-  ): { readonly [K in keyof T]: (a: A[K]) => Kind<M, MR, MO, ME, T[K]> } => {
-    const go: { readonly [K in keyof T]: (a: A[K]) => Kind<M, MR, MO, ME, T[K]> } = forEachSort(
-      T.embed,
-      <K extends keyof T>(sort: K) => {
-        const traverse = F.traverse[sort](M)
-        return (a: A[K]): Kind<M, MR, MO, ME, T[K]> =>
-          M.flatMap(coalgs[sort](a), layer => M.map(traverse(layer, go), T.embed[sort]))
-      }
-    )
-    return go
   }

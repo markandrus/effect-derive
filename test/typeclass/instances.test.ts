@@ -1,6 +1,6 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import { EffectApplicative, EffectMonad } from '@markandrus/effect-derive-runtime/instances/Effect'
+import { EffectApplicative } from '@markandrus/effect-derive-runtime/instances/Effect'
 import {
   MapCovariant,
   MapFoldable,
@@ -9,22 +9,15 @@ import {
   ReadonlyMapFoldable,
   ReadonlyMapTraversable
 } from '@markandrus/effect-derive-runtime/instances/Map'
-import {
-  PromiseApplicative,
-  PromiseMonad,
-  type Task,
-  TaskApplicative,
-  TaskMonad
-} from '@markandrus/effect-derive-runtime/instances/Promise'
+import { PromiseApplicative, type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
-import { anaM } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import * as Effect from 'effect/Effect'
 import type { RoseTree } from '../../example/RoseTree.ts'
 import * as derived from '../example/derived.ts'
 import { checkLaws } from '../laws.ts'
 
-const { RoseTreeInstances, ListInstances, ListFInstances } = derived
+const { RoseTreeInstances } = derived
 
 const tree: RoseTree<number> = {
   rootLabel: 1,
@@ -89,11 +82,10 @@ describe('Promise', () => {
     await assert.rejects(result, /three/)
   })
 
-  test('of, map, product and flatMap', async () => {
+  test('of, map and product', async () => {
     assert.strictEqual(await PromiseApplicative.of(1), 1)
     assert.deepStrictEqual(await PromiseApplicative.product(later('a', 2), later(1, 1)), ['a', 1])
-    assert.strictEqual(await PromiseMonad.flatMap(later(1, 1), n => later(n + 1, 1)), 2)
-    assert.strictEqual(await PromiseMonad.map(later(1, 1), n => n + 1), 2)
+    assert.strictEqual(await PromiseApplicative.map(later(1, 1), n => n + 1), 2)
   })
 })
 
@@ -129,10 +121,9 @@ describe('Task', () => {
     assert.deepStrictEqual(started, [1, 2])
   })
 
-  test('of, map and flatMap', async () => {
+  test('of and map', async () => {
     assert.strictEqual(await TaskApplicative.of(1)(), 1)
-    assert.strictEqual(await TaskMonad.map(TaskMonad.of(1), n => n + 1)(), 2)
-    assert.strictEqual(await TaskMonad.flatMap(TaskMonad.of(1), n => () => later(n + 1, 1))(), 2)
+    assert.strictEqual(await TaskApplicative.map(TaskApplicative.of(1), n => n + 1)(), 2)
   })
 })
 
@@ -153,21 +144,5 @@ describe('Effect', () => {
 
     const ok = await Effect.runPromise(traverse(tree, n => Effect.succeed(n * 2)))
     assert.deepStrictEqual(toArray(RoseTreeInstances.Foldable)(ok), [2, 4, 6, 8])
-  })
-
-  test('is a monad for the schemes with effects', async () => {
-    const countdown = anaM(
-      ListInstances.Corecursive<number>(),
-      ListFInstances.Traversable,
-      EffectMonad
-    )(
-      (n: number): Effect.Effect<derived.ListF<number, number>, string> =>
-        n < 0
-          ? Effect.fail('negative')
-          : Effect.succeed(n === 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 })
-    )
-    assert.deepStrictEqual(toArray(ListInstances.Foldable)(await Effect.runPromise(countdown(3))), [3, 2, 1])
-    await assert.rejects(Effect.runPromise(countdown(-1)))
-    assert.strictEqual(await Effect.runPromise(EffectMonad.flatMap(EffectMonad.of(1), n => Effect.succeed(n + 1))), 2)
   })
 })

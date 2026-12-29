@@ -44,7 +44,12 @@ export function traversePing<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const PingInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PingTypeLambda>(mapPing<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<PingTypeLambda>(reducePing<"A", "B">, reduceRightLazyPing<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<PingTypeLambda>(F => traversePing(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PingTypeLambda>(mapPing<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PingTypeLambda>(
+    reducePing<"Target", "TargetB">,
+    reduceRightLazyPing<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PingTypeLambda>(
+    F => traversePing(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

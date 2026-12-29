@@ -62,12 +62,12 @@ export function traversePerfectTree<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const PerfectTreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PerfectTreeTypeLambda>(mapPerfectTree<"A", "B">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<PerfectTreeTypeLambda>(mapPerfectTree<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<PerfectTreeTypeLambda>(
-    reducePerfectTree<"A", "B">,
-    reduceRightLazyPerfectTree<"A", "B">
+    reducePerfectTree<"Target", "TargetB">,
+    reduceRightLazyPerfectTree<"Target", "TargetB">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<PerfectTreeTypeLambda>(
-    F => traversePerfectTree(F)<"A", "B", "FR", "FO", "FE">
+    F => traversePerfectTree(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }

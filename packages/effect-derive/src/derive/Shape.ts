@@ -168,8 +168,6 @@ export interface Target {
   isLastParam: boolean
   /** Declared outside the user's sources (the standard library or a package). */
   external: boolean
-  /** Path of the declaring file, when known. */
-  sourcePath: string | undefined
   /** The target's declaration, when it is a type alias or interface in the user's sources. */
   decl: Decl | null
   /** Derive a helper for the target, when it has such a declaration. */

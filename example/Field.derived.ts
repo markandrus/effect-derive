@@ -66,7 +66,12 @@ export function traverseField<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const FieldInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<FieldTypeLambda>(mapField<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<FieldTypeLambda>(reduceField<"A", "B">, reduceRightLazyField<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<FieldTypeLambda>(F => traverseField(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<FieldTypeLambda>(mapField<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<FieldTypeLambda>(
+    reduceField<"Target", "TargetB">,
+    reduceRightLazyField<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<FieldTypeLambda>(
+    F => traverseField(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

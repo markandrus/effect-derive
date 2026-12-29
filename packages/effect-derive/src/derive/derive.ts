@@ -233,7 +233,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     const outDir = path.dirname(outputPath(sourceFile.getFilePath(), options.out))
     const files = new Set(options.files)
     const instances = decls.flatMap(decl =>
-      readDirectives(decl, 'instance').map(text => ({ decl, tag: parseInstanceTag(text, decl) }))
+      readDirectives(decl, 'instance').flatMap(text => parseInstanceTag(text, decl).map(tag => ({ decl, tag })))
     )
     const analyzer = new Analyzer(options.allowUnlawful)
     const emitter = new Emitter(analyzer, {

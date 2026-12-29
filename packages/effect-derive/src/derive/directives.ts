@@ -35,6 +35,7 @@ export interface DeriveTag {
   as: string | undefined
 }
 
+/** One class of an `@instance` directive. A directive that names several classes gives one of these for each. */
 export interface InstanceTag {
   cls: string
   typeName: string
@@ -58,36 +59,38 @@ export function parseDeriveTag(text: string, at: Place): DeriveTag {
     if (known.includes(cls)) continue
     const meant = [...known, ...Object.keys(aliases)].find(name => distance(cls.toLowerCase(), name.toLowerCase()) <= 2)
     throw new DeriveError(
-      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Contravariant, Invariant, Foldable, Traversable and TypeLambda; Bicovariant (or Bifunctor) and Profunctor; and BaseFunctor, Recursive and Corecursive`,
+      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Contravariant, Invariant, Foldable, Traversable, TypeLambda, Bicovariant (or Bifunctor), Profunctor, BaseFunctor, Recursive and Corecursive`,
       at
     )
   }
   return { classes, over: match[2]?.split(/\s*,\s*/), as: match[3] }
 }
 
-/** `text` is what follows `@instance`. */
-export function parseInstanceTag(text: string, at: Place): InstanceTag {
-  const match = /^(\w+)\s+([\w$]+)(?:\s+over\s+([\w$]+))?\s+from\s+["']([^"'#]+)#([\w$]+(?:\.[\w$]+)*)["']$/.exec(text)
+/**
+ * `text` is what follows `@instance`. The export is an instance of every class the directive names: an object that
+ * has the methods of each.
+ */
+export function parseInstanceTag(text: string, at: Place): Array<InstanceTag> {
+  const match =
+    /^(\w+(?:\s*,\s*\w+)*)\s+([\w$]+)(?:\s+over\s+([\w$]+))?\s+from\s+["']([^"'#]+)#([\w$]+(?:\.[\w$]+)*)["']$/.exec(
+      text
+    )
   if (match == null) {
     throw new DeriveError(
-      `Cannot parse "${`// @instance ${text}`.trim()}"; expected: // @instance <Class> <Type> [over <Param>] from "<module>#<export>"`,
+      `Cannot parse "${`// @instance ${text}`.trim()}"; expected: // @instance <Class>, ... <Type> [over <Param>] from "<module>#<export>"`,
       at
     )
   }
-  const cls = aliases[match[1]] ?? match[1]
-  if (!instanceClasses.includes(cls)) {
-    throw new DeriveError(
-      `Unknown class "${match[1]}" in @instance. An instance can be supplied of ${instanceClasses.join(', ')}`,
-      at
-    )
-  }
-  return {
-    cls,
-    typeName: match[2],
-    over: match[3],
-    module: match[4],
-    exportName: match[5]
-  }
+  return match[1].split(/\s*,\s*/).map(name => {
+    const cls = aliases[name] ?? name
+    if (!instanceClasses.includes(cls)) {
+      throw new DeriveError(
+        `Unknown class "${name}" in @instance. An instance can be supplied of ${instanceClasses.join(', ')}`,
+        at
+      )
+    }
+    return { cls, typeName: match[2], over: match[3], module: match[4], exportName: match[5] }
+  })
 }
 
 function distance(a: string, b: string): number {

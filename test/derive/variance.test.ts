@@ -8,7 +8,10 @@ describe('the type parameter in function parameters', () => {
     const out = derive('// @derive Contravariant\nexport type Foo<A> = { test: (a: A) => boolean }')!
     assert.match(out, /export function contramapFoo<A, B>\(self: Foo<A>, f: \(b: B\) => A\): Foo<B> \{/)
     assert.match(out, /return \{ \.\.\.self, test: \(a: B\) => self\.test\(f\(a\)\) \}/)
-    assert.match(out, /Contravariant: \/\*#__PURE__\*\/ makeContravariantAt<FooTypeLambda>\(contramapFoo<"A", "B">\)/)
+    assert.match(
+      out,
+      /Contravariant: \/\*#__PURE__\*\/ makeContravariantAt<FooTypeLambda>\(contramapFoo<"Target", "TargetB">\)/
+    )
   })
 
   test('Invariant: a function each way, and one that is not needed is marked as unused', () => {
@@ -196,7 +199,7 @@ describe('classes over two type parameters', () => {
     )
     assert.match(
       out,
-      /Profunctor: \/\*#__PURE__\*\/ makeProfunctorAt<FnProfunctorTypeLambda>\(dimapFn<"R", "A", "R2", "B">\)/
+      /Profunctor: \/\*#__PURE__\*\/ makeProfunctorAt<FnProfunctorTypeLambda>\(dimapFn<"In", "Target", "InB", "TargetB">\)/
     )
     assert.doesNotMatch(out, /function (map|contramap)/)
   })
@@ -208,7 +211,10 @@ describe('classes over two type parameters', () => {
       /export function bimapP<A, B, C, D>\(self: P<A, B>, f: \(a: A\) => C, g: \(b: B\) => D\): P<C, D> \{\n {2}return \{ \.\.\.self, a: f\(self\.a\), b: g\(self\.b\) \}\n\}/
     )
     assert.doesNotMatch(out, /mapPOverA/)
-    assert.match(out, /Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<PTypeLambda>\(bimapP<"E", "A", "E2", "B">\)/)
+    assert.match(
+      out,
+      /Bicovariant: \/\*#__PURE__\*\/ makeBicovariantAt<PTypeLambda>\(bimapP<"Out1", "Target", "Out1B", "TargetB">\)/
+    )
     assert.strictEqual(out.match(/interface \w+TypeLambda/g)?.length, 1)
 
     const apart = derive('// @derive Bicovariant over A, X as Left\nexport type P<A, X, B> = { a: A; x: X; b: B }')!
@@ -279,7 +285,7 @@ describe('reduceRightLazy', () => {
     )
     assert.match(
       out,
-      /Foldable: \/\*#__PURE__\*\/ makeFoldableAt<FooTypeLambda>\(reduceFoo<"A", "B">, reduceRightLazyFoo<"A", "B">\)/
+      /Foldable: \/\*#__PURE__\*\/ makeFoldableAt<FooTypeLambda>\(\s*reduceFoo<"Target", "TargetB">,\s*reduceRightLazyFoo<"Target", "TargetB">\s*\)/
     )
   })
 

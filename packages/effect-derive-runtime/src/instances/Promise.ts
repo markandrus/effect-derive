@@ -2,7 +2,6 @@ import type { TypeLambda } from '../HKT.ts'
 
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
-import { type Monad, make as makeMonad } from '../typeclass/Monad.ts'
 
 export interface PromiseTypeLambda extends TypeLambda {
   readonly type: Promise<this['Target']>
@@ -24,13 +23,10 @@ export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<Prom
 export const PromiseApplicative: Applicative<PromiseTypeLambda> = {
   ...PromiseCovariant,
   of: a => Promise.resolve(a),
+  // `Promise.all` gives `[Awaited<A>, Awaited<B>]`. A value that a Promise resolves to is never itself a thenable,
+  // so `Awaited<A>` is `A` here; the compiler cannot see that for a type parameter.
   product: <A, B>(self: Promise<A>, that: Promise<B>) => Promise.all([self, that]) as Promise<[A, B]>
 }
-
-export const PromiseMonad: Monad<PromiseTypeLambda> = makeMonad<PromiseTypeLambda>(
-  PromiseApplicative,
-  <A, B>(self: Promise<A>, f: (a: A) => Promise<B>) => self.then(f) as Promise<B>
-)
 
 /** A Promise that has not been started: call it to run it. */
 export type Task<A> = () => Promise<A>
@@ -55,10 +51,3 @@ export const TaskApplicative: Applicative<TaskTypeLambda> = {
       return [a, await that()]
     }
 }
-
-export const TaskMonad: Monad<TaskTypeLambda> = makeMonad<TaskTypeLambda>(
-  TaskApplicative,
-  <A, B>(self: Task<A>, f: (a: A) => Task<B>): Task<B> =>
-    () =>
-      self().then(a => f(a)())
-)

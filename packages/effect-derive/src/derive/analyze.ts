@@ -41,8 +41,12 @@ export interface Origin {
   recursion(node: Node): string
   /** The node of the user's source that a node of the scratch file was made from. */
   original(node: Node): Node
-  /** The type that the scratch file was made for, and what its `@allow-unlawful` directive is said to go above: `the type`, or the family by its name. */
+  /** The type of the user's that the scratch file was made for. */
   owner: Decl
+  /**
+   * How an error message names the place of the owner's `@allow-unlawful` directive: `the type`, or the family by its
+   * name.
+   */
   directive: string
   /** What is said of one that is not in a covariant position: `such a type has no base functor`. */
   lacks: string
@@ -132,8 +136,9 @@ export class DeriveError extends Error {
   readonly reason: string
   /** The absolute path of the source file the error is in, when it is about a place in one. */
   readonly file: string | undefined
-  /** Counted from 1, as is `column`. */
+  /** The line the error is at, counted from 1. */
   readonly line: number | undefined
+  /** The column the error is at, counted from 1. */
   readonly column: number | undefined
 
   constructor(reason: string, at?: Place) {
@@ -293,8 +298,9 @@ function flattenUnion(node: TypeNode): Array<TypeNode> {
 }
 
 /**
- * The values a tag can take, by their source text: `"Cons"`, `1`, `Kind.Leaf`, `null`, `undefined`. A member of an
- * enum comes with the enum, which the generated file has to import to compare with it.
+ * The values a tag can take, keyed by their source text. Examples of keys: a string literal `"a"`, a number `1`, an
+ * enum member `Color.Red`, `null`, `undefined`. An enum member maps to its enum, which the generated file has to
+ * import to compare with it.
  */
 type Literals = Map<string, EnumDeclaration | undefined>
 
@@ -342,6 +348,11 @@ function literalsOf(node: TypeNode, seen: Set<Node>): Literals | undefined {
   return undefined
 }
 
+/**
+ * Property names that are tried first, in this order, when a union has several properties that could be its tag.
+ * They are the common conventions: `_tag` is Effect's, `type` and `kind` are usual in TypeScript (`kind` is the
+ * compiler's own), `tag` and `case` come from other languages' sum types, and `__typename` is GraphQL's.
+ */
 const preferredTags = ['_tag', 'type', 'kind', 'tag', 'case', '__typename']
 
 type Tags = Map<string, Literals>
@@ -741,9 +752,13 @@ function carriers(node: TypeNode, children: Array<TypeNode>, others: Array<TypeN
  * becomes an {@link App}, to be resolved to an instance or a derived helper when code is generated.
  */
 export class Analyzer {
+  /** The derivations made so far, by declaration and then by the type parameters they are over. */
   private readonly cache = new Map<Decl, Map<string, Derivation>>()
+  /** Every derivation name in use, so that no two derivations get the same one. */
   private readonly names = new Set<string>()
+  /** The name of each derivation, by declaration and then by the indices of the type parameters it is over. */
   private readonly named = new Map<Decl, Map<string, string>>()
+  /** Whether every type is treated as if it had an `@allow-unlawful` directive. */
   private readonly allowUnlawful: boolean
   /**
    * Writes a declaration as a type alias in a scratch source file, with what it leaves out written into it: the
@@ -969,7 +984,8 @@ export class Analyzer {
 
     const group = recordParamIn(node, ctx)
     const recordParam = group?.over[0].getName()
-    // In a scratch file the type parameter is not the user's, and neither is this advice.
+    // The hint is only for the user's own source. In a scratch file the record parameter is one that the generator
+    // made up, so advice about it would mean nothing to the user.
     const hint =
       group == null || origins.has(node.getSourceFile())
         ? ''
@@ -985,7 +1001,6 @@ export class Analyzer {
       paramName: undefined,
       isLastParam: paramIndex === arity - 1,
       external: true,
-      sourcePath: undefined,
       decl: null,
       local: null
     }
@@ -999,12 +1014,19 @@ export class Analyzer {
   }
 
   /**
-   * An App through a type that is referred to by name. Where several of its parameters are given something of the
-   * derivation, and the type is one of the user's, `together` is its derivation over all of them, in groups that
-   * follow ours: a parameter that is given a record parameter whole is a group; so is each one whose argument has only type
-   * parameters that take a function; and those whose arguments have the type parameters of one record are one group,
-   * for a record. An argument that has those of a record and others besides fits none, and there is no `together`.
-   * In a derivation over one type parameter, all the arguments that have it are one group: `Pair<A, A>`.
+   * An App through a type that is referred to by name.
+   *
+   * When several type arguments mention type parameters of the derivation, and the type is one of the user's,
+   * `together` is that type's derivation over all of those parameters at once. Its parameters are grouped to match
+   * the groups of this derivation:
+   *
+   * - A parameter that is given a record parameter whole is a group by itself.
+   * - A parameter whose argument mentions only type parameters that take a function is a group by itself.
+   * - The parameters whose arguments mention the type parameters of one record form one group, for that record.
+   * - In a derivation over one type parameter, all the arguments that mention it are one group: `Pair<A, A>`.
+   *
+   * An argument that mentions the type parameters of a record together with others fits none of these groups. In
+   * that case `together` is null.
    */
   private reference(node: TypeReferenceNode, ctx: Context): Shape {
     const args = node.getTypeArguments()
@@ -1129,7 +1151,6 @@ export class Analyzer {
       paramName: typeParams[paramIndex]?.getName(),
       isLastParam: isDecl ? paramIndex === typeParams.length - 1 : paramIndex === args.length - 1,
       external,
-      sourcePath: decl?.getSourceFile().getFilePath(),
       decl: own && !nested ? decl : null,
       local: !own ? null : local([[paramIndex]])
     })

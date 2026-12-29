@@ -43,7 +43,12 @@ export function traverseZipper<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const ZipperInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ZipperTypeLambda>(mapZipper<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ZipperTypeLambda>(reduceZipper<"A", "B">, reduceRightLazyZipper<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<ZipperTypeLambda>(F => traverseZipper(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ZipperTypeLambda>(mapZipper<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ZipperTypeLambda>(
+    reduceZipper<"Target", "TargetB">,
+    reduceRightLazyZipper<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<ZipperTypeLambda>(
+    F => traverseZipper(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

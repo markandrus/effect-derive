@@ -3,26 +3,21 @@ import { describe, test } from 'node:test'
 import type { Cofree, CofreeFamily } from '@markandrus/effect-derive-runtime/data/Cofree'
 import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
 import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
-import { IdentityMonad } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { OptionMonad } from '@markandrus/effect-derive-runtime/instances/Option'
 import * as Corecursive from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { ana, anaM, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import * as Recursive from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata,
-  cataM,
   histo,
   hoist,
   hylo,
-  hyloM,
   para,
   type RecursiveFamily,
   type Zipped,
   zip,
   zygo
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
-import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 import { forEachSort } from '../../packages/effect-derive-runtime/src/internal/family.ts'
 import { checkFamilyLaws } from '../laws.ts'
@@ -32,12 +27,10 @@ import {
   forest,
   ListsCorecursive,
   ListsFCovariant,
-  ListsFTraversable,
   type ListsFTypeLambda,
   ListsRecursive,
   RoseCorecursive,
   RoseFCovariant,
-  RoseFTraversable,
   type RoseFTypeLambda,
   RoseRecursive,
   type Tree,
@@ -50,11 +43,9 @@ import {
   ListCorecursive,
   type ListF,
   ListFCovariant,
-  ListFTraversable,
   type ListFTypeLambda,
   ListRecursive
 } from './samples.ts'
-import { LoggedMonad, logged } from './writer.ts'
 
 /** The results of a fold that gives each sort a type of its own: a tree its size, a forest the sizes of its trees. */
 type Sizes = { Tree: number; Forest: ReadonlyArray<number> }
@@ -259,40 +250,6 @@ describe('histo of a family', () => {
     ))
 })
 
-describe('cataM of a family', () => {
-  test('in Identity, is cata', () =>
-    fc.assert(
-      fc.property(trees, t => {
-        const viaCataM = cataM(
-          RoseRecursive,
-          RoseFTraversable,
-          IdentityMonad
-        )<Sizes, never, never, never>({ Tree: sizeOfTree, Forest: sizesOfForest })
-        assert.strictEqual(viaCataM.Tree(t), sizes.Tree(t))
-        assert.deepStrictEqual(viaCataM.Forest(t.children), sizes.Forest(t.children))
-      })
-    ))
-
-  test('in Option, fails when the algebra of either sort fails', () => {
-    // No negative label, and no forest of more than two trees.
-    const checked = cataM(
-      RoseRecursive,
-      RoseFTraversable,
-      OptionMonad
-    )<Sizes, never, never, never>({
-      Tree: layer => (layer.label < 0 ? Option.none() : Option.some(sizeOfTree(layer))),
-      Forest: layer => {
-        const all = sizesOfForest(layer)
-        return all.length > 2 ? Option.none() : Option.some(all)
-      }
-    })
-    assert.deepStrictEqual(checked.Tree(tree(1, tree(2), tree(3, tree(4)))), Option.some(4))
-    assert.deepStrictEqual(checked.Tree(tree(1, tree(2), tree(-3))), Option.none())
-    assert.deepStrictEqual(checked.Tree(sample), Option.none())
-    assert.deepStrictEqual(checked.Forest(forest([tree(1), tree(2)])), Option.some([1, 1]))
-  })
-})
-
 describe('apo of a family', () => {
   type Steps<A extends { Tree: unknown; Forest: unknown }> = {
     Tree: { seed: A['Tree'] } | { done: Tree }
@@ -361,85 +318,6 @@ describe('futu of a family', () => {
   })
 })
 
-describe('anaM of a family', () => {
-  test('in Identity, is ana', () => {
-    const viaAnaM = anaM(RoseCorecursive, RoseFTraversable, IdentityMonad)<Heights, never, never, never>(grow)
-    assert.deepStrictEqual(viaAnaM.Tree(4), ana(RoseCorecursive)<Heights>(grow).Tree(4))
-  })
-
-  test('in Option, fails when the coalgebra of either sort fails', () => {
-    const limited = (limit: number) =>
-      anaM(
-        RoseCorecursive,
-        RoseFTraversable,
-        OptionMonad
-      )<Heights, never, never, never>({
-        Tree: height => Option.some(grow.Tree(height)),
-        Forest: height => (height > limit ? Option.none() : Option.some(grow.Forest(height)))
-      })
-    assert.deepStrictEqual(limited(2).Tree(3), Option.some(ana(RoseCorecursive)<Heights>(grow).Tree(3)))
-    assert.deepStrictEqual(limited(1).Tree(3), Option.none())
-  })
-})
-
-describe('hyloM of a family', () => {
-  const algebras = { Tree: sizeOfTree, Forest: sizesOfForest }
-
-  test('in Identity, is hylo', () =>
-    fc.assert(
-      fc.property(fc.nat({ max: 5 }), height => {
-        assert.deepStrictEqual(
-          hyloM(RoseFTraversable, IdentityMonad)<Heights, Sizes, never, never, never>(algebras, grow).Forest(height),
-          hylo(RoseFCovariant)<Heights, Sizes>(algebras, grow).Forest(height)
-        )
-      })
-    ))
-
-  test('in Option, fails when a step of either sort does', () => {
-    const some = Option.some
-    // No tree of more than four nodes, in the fold; no negative height, in the unfold.
-    const checkedHylo = hyloM(RoseFTraversable, OptionMonad)<Heights, Sizes, never, never, never>(
-      {
-        Tree: layer => (sizeOfTree(layer) > 4 ? Option.none() : some(sizeOfTree(layer))),
-        Forest: layer => some(sizesOfForest(layer))
-      },
-      {
-        Tree: height => some(grow.Tree(height)),
-        Forest: height => (height < 0 ? Option.none() : some(grow.Forest(height)))
-      }
-    )
-    assert.deepStrictEqual(checkedHylo.Tree(3), some(4))
-    assert.deepStrictEqual(checkedHylo.Tree(4), Option.none())
-    assert.deepStrictEqual(checkedHylo.Tree(0), Option.none())
-  })
-
-  test('runs the coalgebra of a seed, then every child to its end, then the algebra', () => {
-    const [log, size] = hyloM(RoseFTraversable, LoggedMonad)<Heights, Sizes, never, never, never>(
-      {
-        Tree: layer => logged(`up tree ${layer.label}`, sizeOfTree(layer)),
-        Forest: layer => logged(`up forest of ${sizesOfForest(layer).length}`, sizesOfForest(layer))
-      },
-      {
-        Tree: height => logged(`down tree ${height}`, grow.Tree(height)),
-        Forest: height => logged(`down forest ${height}`, grow.Forest(height))
-      }
-    ).Tree(2)
-    assert.strictEqual(size, 2)
-    assert.deepStrictEqual(log, [
-      'down tree 2',
-      'down forest 1',
-      'down tree 1',
-      'down forest 0',
-      'up forest of 0',
-      'up tree 1',
-      'down forest 0',
-      'up forest of 0',
-      'up forest of 1',
-      'up tree 2'
-    ])
-  })
-})
-
 // A family with one sort has the schemes of the one type: each of them agrees with its counterpart.
 describe('a family with one sort', () => {
   type N = { List: number }
@@ -462,7 +340,7 @@ describe('a family with one sort', () => {
       )
     ))
 
-  test('cata, para, histo and cataM', () =>
+  test('cata, para and histo', () =>
     fc.assert(
       fc.property(lists, list => {
         assert.strictEqual(
@@ -502,13 +380,6 @@ describe('a family with one sort', () => {
               alternate(layer)
           )(list)
         )
-
-        const small = (layer: ListF<number, number>): Option.Option<number> =>
-          layer.type === 'Cons' && layer.head > 1000 ? Option.none() : Option.some(sum(layer))
-        assert.deepStrictEqual(
-          cataM(ListsRecursive, ListsFTraversable, OptionMonad)<N, never, never, never>({ List: small }).List(list),
-          Recursive.cataM(ListRecursive<number>(), ListFTraversable, OptionMonad)(small)(list)
-        )
       })
     ))
 
@@ -524,7 +395,7 @@ describe('a family with one sort', () => {
       })
     ))
 
-  test('ana, apo, futu, anaM and hylo', () =>
+  test('ana, apo, futu and hylo', () =>
     fc.assert(
       fc.property(fc.nat({ max: 12 }), fc.array(fc.integer(), { maxLength: 6 }), (n, as) => {
         assert.deepStrictEqual(
@@ -563,13 +434,6 @@ describe('a family with one sort', () => {
               fa => ({ type: 'Free', fa })
             )
           )(n)
-        )
-
-        const even = (k: number): Option.Option<ListF<number, number>> =>
-          k % 2 === 1 ? Option.none() : Option.some(k <= 0 ? { type: 'Nil' } : { type: 'Cons', head: k, tail: k - 2 })
-        assert.deepStrictEqual(
-          anaM(ListsCorecursive, ListsFTraversable, OptionMonad)<N, never, never, never>({ List: even }).List(n),
-          Corecursive.anaM(ListCorecursive<number>(), ListFTraversable, OptionMonad)(even)(n)
         )
 
         assert.strictEqual(

@@ -44,7 +44,12 @@ export function traversePong<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export const PongInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PongTypeLambda>(mapPong<"A", "B">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<PongTypeLambda>(reducePong<"A", "B">, reduceRightLazyPong<"A", "B">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<PongTypeLambda>(F => traversePong(F)<"A", "B", "FR", "FO", "FE">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<PongTypeLambda>(mapPong<"Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<PongTypeLambda>(
+    reducePong<"Target", "TargetB">,
+    reduceRightLazyPong<"Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<PongTypeLambda>(
+    F => traversePong(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+  )
 }

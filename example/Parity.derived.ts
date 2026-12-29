@@ -10,7 +10,6 @@ import {
   type Markers
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
-import { makeAt as makeTraversableFamilyAt } from "@markandrus/effect-derive-runtime/typeclass/TraversableFamily"
 
 export type ParitySorts = { Even: unknown; Odd: unknown }
 
@@ -187,32 +186,14 @@ export function anaParity<A, R extends ParitySorts>(coalgs: {
 export const ParityFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<ParityFTypeLambda, keyof ParitySorts>({
     Even: mapParityEvenF<
-      "E",
-      Markers<"A", keyof ParitySorts> & ParitySorts,
-      Markers<"B", keyof ParitySorts> & ParitySorts
+      "Out1",
+      Markers<"Target", keyof ParitySorts> & ParitySorts,
+      Markers<"TargetB", keyof ParitySorts> & ParitySorts
     >,
     Odd: mapParityOddF<
-      "E",
-      Markers<"A", keyof ParitySorts> & ParitySorts,
-      Markers<"B", keyof ParitySorts> & ParitySorts
-    >
-  }),
-  Traversable: /*#__PURE__*/ makeTraversableFamilyAt<ParityFTypeLambda, keyof ParitySorts>({
-    Even: F => traverseParityEvenF(F)<
-      "E",
-      Markers<"A", keyof ParitySorts> & ParitySorts,
-      Markers<"B", keyof ParitySorts> & ParitySorts,
-      "FR",
-      "FO",
-      "FE"
-    >,
-    Odd: F => traverseParityOddF(F)<
-      "E",
-      Markers<"A", keyof ParitySorts> & ParitySorts,
-      Markers<"B", keyof ParitySorts> & ParitySorts,
-      "FR",
-      "FO",
-      "FE"
+      "Out1",
+      Markers<"Target", keyof ParitySorts> & ParitySorts,
+      Markers<"TargetB", keyof ParitySorts> & ParitySorts
     >
   })
 }

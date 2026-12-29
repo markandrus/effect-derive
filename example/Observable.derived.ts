@@ -13,5 +13,5 @@ export function mapObservable<A, B>(self: Observable<A>, f: (a: A) => B): Observ
 }
 
 export const ObservableInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ObservableTypeLambda>(mapObservable<"A", "B">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ObservableTypeLambda>(mapObservable<"Target", "TargetB">)
 }

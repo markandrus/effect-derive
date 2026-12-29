@@ -14,6 +14,8 @@ export interface RecordTypeLambda<K extends PropertyKey = string> extends TypeLa
   readonly type: Record<K, this['Target']>
 }
 
+// `Object.keys` gives strings. Each is a key of `self` and reads the property that `K` names: a number key is stored
+// as its string, and symbol keys are not visited.
 const keys = <K extends PropertyKey>(self: Record<K, unknown>): Array<K> => Object.keys(self) as Array<K>
 
 /** Assigning to a key named `__proto__` would set the prototype and lose the entry, so that one is defined. */
@@ -24,6 +26,7 @@ const set = <K extends PropertyKey, B>(out: Record<K, B>, k: K, b: B): void => {
 }
 
 const map = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a: A) => B): Record<K, B> => {
+  // Empty for now: the loop below sets every key that `self` has.
   const out = {} as Record<K, B>
   for (const k of keys(self)) set(out, k, f(self[k]))
   return out
@@ -48,6 +51,7 @@ const traverse =
     return F.map(
       ArrayTraversable.traverse(F)(ks, k => f(self[k])),
       bs => {
+        // Empty for now: the loop below sets every key that `self` has.
         const out = {} as Record<K, B>
         for (const [i, k] of ks.entries()) set(out, k, bs[i])
         return out
@@ -55,16 +59,10 @@ const traverse =
     )
   }
 
-// One instance serves every key type: the functions above never look at it.
-const covariant = makeCovariant<RecordTypeLambda<PropertyKey>>(map)
-const foldable = makeFoldable<RecordTypeLambda<PropertyKey>>(reduce, reduceRightLazy)
-const traversable = makeTraversable<RecordTypeLambda<PropertyKey>>(traverse)
-
+// The key type is a parameter of the TypeLambda, so there is an instance for each key type.
 export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<RecordTypeLambda<K>> =>
-  covariant as unknown as Covariant<RecordTypeLambda<K>>
-
+  makeCovariant<RecordTypeLambda<K>>(map)
 export const RecordFoldable = <K extends PropertyKey = string>(): Foldable<RecordTypeLambda<K>> =>
-  foldable as unknown as Foldable<RecordTypeLambda<K>>
-
+  makeFoldable<RecordTypeLambda<K>>(reduce, reduceRightLazy)
 export const RecordTraversable = <K extends PropertyKey = string>(): Traversable<RecordTypeLambda<K>> =>
-  traversable as unknown as Traversable<RecordTypeLambda<K>>
+  makeTraversable<RecordTypeLambda<K>>(traverse)

@@ -17,5 +17,7 @@ export interface HandlerProfunctorTypeLambda extends TypeLambda {
 }
 
 export const HandlerInstances = {
-  Profunctor: /*#__PURE__*/ makeProfunctorAt<HandlerProfunctorTypeLambda>(dimapHandler<"R", "A", "R2", "B">)
+  Profunctor: /*#__PURE__*/ makeProfunctorAt<HandlerProfunctorTypeLambda>(
+    dimapHandler<"In", "Target", "InB", "TargetB">
+  )
 }
