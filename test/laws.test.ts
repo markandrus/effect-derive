@@ -1,0 +1,456 @@
+import * as assert from 'node:assert'
+import { describe, test } from 'node:test'
+import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
+import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
+import { ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana as anaFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { cata } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata as cataFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
+
+import { CodecInstances, HandlerInstances, PredicateInstances, RuleInstances } from '../example/Codec.derived.ts'
+import type { Codec, Handler, Predicate, Rule } from '../example/Codec.ts'
+import {
+  anaExpr,
+  cataExpr,
+  type ExprF,
+  ExprFInstances,
+  type ExprFTypeLambda,
+  ExprInstances,
+  type ExprTypeLambda
+} from '../example/Expr.derived.ts'
+import type { Expr } from '../example/Expr.ts'
+import { anaPeano, cataPeano, type PeanoF, PeanoFInstances, PeanoInstances } from '../example/Peano.derived.ts'
+import type { Peano } from '../example/Peano.ts'
+import {
+  anaSyntax,
+  cataSyntax,
+  type SyntaxExprF,
+  type SyntaxFTypeLambda,
+  SyntaxInstances,
+  type SyntaxStmtF
+} from '../example/Syntax.derived.ts'
+import type * as Syntax from '../example/Syntax.ts'
+import { TheseInstances, TheseLeftInstances } from '../example/These.derived.ts'
+import type { These } from '../example/These.ts'
+import * as crossA from './fixtures/crossA.derived.ts'
+import * as crossB from './fixtures/crossB.derived.ts'
+import * as instance from './fixtures/instance.derived.ts'
+import { Cell, Sink } from './fixtures/instance.ts'
+import * as params from './fixtures/params.derived.ts'
+import * as recursion from './fixtures/recursion.derived.ts'
+import * as shapes from './fixtures/shapes.derived.ts'
+import type { Unlawful } from './fixtures/shapes.ts'
+import * as variance from './fixtures/variance.derived.ts'
+import {
+  anaArbitrary,
+  checkBaseFunctorLaws,
+  checkBicovariantLaws,
+  checkContravariantLaws,
+  checkFamilyLaws,
+  checkInvariantLaws,
+  checkLaws,
+  checkLawsOn,
+  checkProfunctorLaws,
+  checkRecursionLaws,
+  type Instances
+} from './laws.ts'
+
+/** Objects with the prototype that an object literal has: fast-check also makes ones without. */
+const record = <T>(model: { [K in keyof T]: fc.Arbitrary<T[K]> }): fc.Arbitrary<T> =>
+  fc.record<T>(model, { noNullPrototype: true })
+
+const these = <A, B>(a: fc.Arbitrary<A>, b: fc.Arbitrary<B>): fc.Arbitrary<These<A, B>> =>
+  fc.oneof(
+    record({ type: fc.constant('This' as const), a }),
+    record({ type: fc.constant('That' as const), b }),
+    record({ type: fc.constant('Both' as const), a, b })
+  )
+
+/** One layer of an Expr of at most the given height, whose children are the heights left for them. */
+const exprLayer = (height: number): fc.Arbitrary<ExprF<number, number>> => {
+  const ann = fc.integer()
+  const leaves = [
+    record({ type: fc.constant('Lit' as const), ann, value: fc.integer() }),
+    record({ type: fc.constant('Var' as const), ann, name: fc.string() })
+  ]
+  const below = fc.constant(height - 1)
+  return height <= 0
+    ? fc.oneof(...leaves)
+    : fc.oneof(
+        ...leaves,
+        record({ type: fc.constant('Neg' as const), ann, arg: below }),
+        record({ type: fc.constant('Add' as const), ann, args: fc.array(below, { maxLength: 3 }) }),
+        record({ type: fc.constant('Let' as const), ann, name: fc.string(), value: below, body: below })
+      )
+}
+
+const exprs: fc.Arbitrary<Expr<number>> = anaArbitrary(
+  ExprInstances.Corecursive<number>(),
+  ExprFInstances.Traversable
+)(exprLayer)(3)
+
+/** The number of nodes. */
+const sizeOfExpr = (layer: ExprF<unknown, number>): number =>
+  layer.type === 'Neg'
+    ? 1 + layer.arg
+    : layer.type === 'Add'
+      ? layer.args.reduce((sum, n) => sum + n, 1)
+      : layer.type === 'Let'
+        ? 1 + layer.value + layer.body
+        : 1
+
+const peano = (n: number): Peano => ana(PeanoInstances.Corecursive)(pred)(n)
+const pred = (n: number): PeanoF<number> => (n <= 0 ? { type: 'Z' } : { type: 'S', succ: n - 1 })
+const succ = (layer: PeanoF<number>): number => (layer.type === 'Z' ? 0 : 1 + layer.succ)
+
+describe('Covariant, Foldable and Traversable', () => {
+  test('These, over each of its type parameters', async () => {
+    await checkLawsOn(TheseInstances, these(fc.string(), fc.integer()))
+    await checkLawsOn(TheseLeftInstances, these(fc.integer(), fc.string()))
+  })
+
+  test('Expr, and the base functors of Expr and Peano', async () => {
+    await checkLawsOn<ExprTypeLambda, never, never, never>(ExprInstances, exprs)
+    await checkLawsOn<ExprFTypeLambda, never, never, number>(ExprFInstances, exprLayer(1))
+    await checkLawsOn(PeanoFInstances, fc.integer().map(pred))
+  })
+
+  test('the elements are visited in the order of the declaration', () => {
+    const expr: Expr<number> = {
+      type: 'Let',
+      ann: 1,
+      name: 'x',
+      value: { type: 'Add', ann: 2, args: [{ type: 'Lit', ann: 3, value: 0 }, { type: 'Var', ann: 4, name: 'y' }] }, // biome-ignore format: short
+      body: { type: 'Neg', ann: 5, arg: { type: 'Var', ann: 6, name: 'x' } }
+    }
+    assert.deepStrictEqual(toArray(ExprInstances.Foldable)(expr), [1, 2, 3, 4, 5, 6])
+    const visited: Array<number> = []
+    ExprInstances.Covariant.map(expr, n => visited.push(n))
+    assert.deepStrictEqual(visited, [1, 2, 3, 4, 5, 6])
+  })
+
+  test('a mapped structure is a plain object: the prototype of a class is not kept', () => {
+    class Lit {
+      readonly type = 'Lit'
+      readonly ann = 1
+      readonly value = 2
+    }
+    const mapped = ExprInstances.Covariant.map(new Lit(), n => n + 1)
+    assert.deepStrictEqual(mapped, { type: 'Lit', ann: 2, value: 2 })
+    assert.strictEqual(Object.getPrototypeOf(mapped), Object.prototype)
+  })
+
+  test('map, reduce and traverse recurse as deep as the structure is', () => {
+    let deep: Expr<number> = { type: 'Lit', ann: 0, value: 0 }
+    for (let i = 0; i < 200_000; i++) deep = { type: 'Neg', ann: i, arg: deep }
+    assert.throws(() => ExprInstances.Covariant.map(deep, n => n + 1), RangeError)
+    assert.throws(() => ExprInstances.Foldable.reduce(deep, 0, (sum, n) => sum + n), RangeError)
+    assert.throws(() => cataExpr(deep, sizeOfExpr), RangeError)
+  })
+})
+
+describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
+  test('These and the base functor of Expr', () =>
+    fc.assert(
+      fc.property(these(fc.integer(), fc.integer()), exprLayer(1), (sample, layer) => {
+        checkBicovariantLaws(TheseInstances.Bicovariant, sample)
+        checkBicovariantLaws(ExprFInstances.Bicovariant, layer)
+      })
+    ))
+
+  test('Predicate, and Rule through it', () =>
+    fc.assert(
+      fc.property(fc.integer(), fc.integer(), (limit, n) => {
+        const under: Predicate<number> = { test: a => a < limit }
+        checkContravariantLaws(PredicateInstances.Contravariant, under, (p, a) => p.test(a), n)
+        const rule: Rule<number> = { name: 'rule', when: under, unless: [{ test: a => a % 2 === 0 }, under] }
+        checkContravariantLaws(
+          RuleInstances.Contravariant,
+          rule,
+          (r, a) => [r.name, r.when.test(a), r.unless.map(p => p.test(a))],
+          n
+        )
+      })
+    ))
+
+  test('Codec', () =>
+    fc.assert(
+      fc.property(fc.integer(), n => {
+        const codec: Codec<number> = { decode: text => text.length, encode: value => `${value}` }
+        checkInvariantLaws(CodecInstances.Invariant, codec, (c, a) => [c.decode('abc'), c.encode(a)], n)
+      })
+    ))
+
+  test('Handler', () =>
+    fc.assert(
+      fc.property(fc.integer(), n => {
+        const handler: Handler<number, number> = { name: 'double', run: input => input * 2 }
+        checkProfunctorLaws(HandlerInstances.Profunctor, handler, (h, a) => [h.name, h.run(a)], n)
+      })
+    ))
+})
+
+describe('Recursive and Corecursive', () => {
+  test('Peano, and its generated cata and ana are those of the runtime', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 50 }), n => {
+        checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
+        assert.deepStrictEqual(anaPeano(n, pred), peano(n))
+        assert.strictEqual(cataPeano(peano(n), succ), n)
+      })
+    ))
+
+  test('Expr, with what ties the bimap of its base functor to its map', () =>
+    fc.assert(
+      fc.property(exprs, fc.nat({ max: 3 }), fc.func(fc.string()), (expr, height, f) => {
+        const grow = (h: number): ExprF<number, number> =>
+          h <= 0 ? { type: 'Lit', ann: h, value: h } : { type: 'Add', ann: h, args: [h - 1, h - 2] }
+        const [Recursive, Corecursive] = [ExprInstances.Recursive<number>(), ExprInstances.Corecursive<number>()]
+        checkRecursionLaws(Recursive, Corecursive, expr, height, grow, sizeOfExpr)
+        checkBaseFunctorLaws<ExprTypeLambda, ExprFTypeLambda, string, number>(
+          { ...ExprInstances, Covariant: ExprInstances.Covariant },
+          ExprFInstances,
+          expr,
+          f,
+          sizeOfExpr
+        )
+        assert.strictEqual(cataExpr(expr, sizeOfExpr), cata(Recursive)(sizeOfExpr)(expr))
+        assert.deepStrictEqual(anaExpr(height, grow), ana(Corecursive)(grow)(height))
+      })
+    ))
+})
+
+describe('the Recursive and Corecursive of a family', () => {
+  type Sizes = { Expr: number; Stmt: number }
+  /** The number of nodes of either sort. */
+  const size = {
+    Expr: (layer: SyntaxExprF<Sizes>): number =>
+      layer.type === 'Add'
+        ? 1 + layer.left + layer.right
+        : layer.type === 'Block'
+          ? layer.body.reduce((sum, n) => sum + n, 1 + layer.result)
+          : 1,
+    Stmt: (layer: SyntaxStmtF<Sizes>): number =>
+      layer.type === 'Let'
+        ? 1 + layer.value
+        : layer.type === 'Print'
+          ? 1 + layer.expr
+          : layer.body.reduce((sum, n) => sum + n, 1 + layer.cond)
+  }
+  /** An expression and a statement of the given height. */
+  const grow = {
+    Expr: (h: number): SyntaxExprF<Sizes> =>
+      h <= 0
+        ? { type: 'Var', name: 'x' }
+        : h % 2 === 0
+          ? { type: 'Add', left: h - 1, right: 0 }
+          : { type: 'Block', body: [h - 1, h - 2], result: h - 1 },
+    Stmt: (h: number): SyntaxStmtF<Sizes> =>
+      h <= 0
+        ? { type: 'Print', expr: 0 }
+        : h % 2 === 0
+          ? { type: 'Let', name: 'x', value: h - 1 }
+          : { type: 'While', cond: h - 1, body: [h - 1] }
+  }
+
+  test('Syntax, and its generated cata and ana are those of the runtime', () =>
+    fc.assert(
+      fc.property(fc.nat({ max: 5 }), height => {
+        const { Recursive, Corecursive } = SyntaxInstances
+        const unfold = anaFamily(Corecursive)<Sizes>(grow)
+        const [expr, stmt] = [unfold.Expr(height), unfold.Stmt(height)]
+        checkFamilyLaws<Syntax.Syntax, SyntaxFTypeLambda, never, never, never, Sizes, Sizes>(
+          Recursive,
+          Corecursive,
+          { Expr: [expr], Stmt: [stmt] },
+          { Expr: [height], Stmt: [height] },
+          grow,
+          size
+        )
+        assert.deepStrictEqual(anaSyntax<Sizes>(grow).Stmt(height), stmt)
+        assert.strictEqual(cataSyntax<Sizes>(size).Expr(expr), cataFamily(Recursive)<Sizes>(size).Expr(expr))
+      })
+    ))
+})
+
+/**
+ * For each sample: the elements that the instances find in it, in order, and the laws. A type with `traverse` alone
+ * is mapped by a traversal in Identity.
+ */
+function checkSamples<F extends TypeLambda, E = never>(
+  { Covariant, Foldable, Traversable }: Partial<Instances<F>>,
+  ...rows: ReadonlyArray<[sample: Kind<F, never, never, E, number>, elements: ReadonlyArray<number>]>
+): void {
+  const mappable =
+    Covariant ?? (Traversable && makeCovariant<F>((self, f) => Traversable.traverse(IdentityApplicative)(self, f)))
+  for (const [sample, elements] of rows) {
+    if (mappable != null) {
+      checkLaws({ Covariant: mappable, Foldable, Traversable }, sample)
+      const visited: Array<number> = []
+      mappable.map(sample, n => visited.push(n))
+      assert.deepStrictEqual(visited, elements)
+    }
+    if (Foldable != null) assert.deepStrictEqual(toArray(Foldable)(sample), elements)
+  }
+}
+
+// The fixtures have a type for each shape that the generator tells apart. Their outputs are type-checked; these are
+// the ones where the generated code decides something at runtime, or takes an order.
+describe('the fixtures', () => {
+  test('properties, tuples and intersections', () => {
+    checkSamples(
+      shapes.FieldsInstances,
+      [
+        {
+          untouched: 'u',
+          'quoted-name': 1,
+          '$&': { $1: 2 },
+          variadic: ['first', 3, 4, 5],
+          inline: { kind: 'one', value: 6, fallback: [7] },
+          intersection: { id: 0, value: 8, extra: 9 }
+        },
+        [1, 2, 3, 4, 5, 6, 7, 8, 9]
+      ],
+      [
+        {
+          untouched: 'u',
+          'quoted-name': 1,
+          variadic: ['first', 2],
+          inline: { kind: 'many', values: [3, 4] },
+          intersection: { id: 0, value: 5, extra: 6 }
+        },
+        [1, 2, 3, 4, 5, 6]
+      ]
+    )
+    checkSamples(shapes.ProtoInstances, [JSON.parse('{ "__proto__": 1, "b": 2 }'), [1, 2]])
+    checkSamples(shapes.MiddleInstances, [[1, 2, 3, 'last'], [1, 2, 3]], [[1, 'last'], [1]]) // biome-ignore format: short
+    checkSamples(params.DefaultsInstances, [{ three: { x: 1, y: [2], z: { y: [3] } } }, [1, 2, 3]])
+    checkSamples(params.InheritingInstances, [{ first: [[1], [2]], label: 'l', name: 'n', own: 3 }, [1, 2, 3]])
+    checkSamples(params.SelfInstances, [{ head: 1, tail: { head: 2, tail: null } }, [1, 2]])
+  })
+
+  test('unions that a tag tells apart', () => {
+    checkSamples(shapes.ManyValuedInstances, [{ type: 'none' }, []], [{ type: 'some', value: 1 }, [1]])
+    checkSamples(shapes.IntersectedInstances, [{ id: 0, type: 'a', a: 1 }, [1]], [{ id: 0, type: 'b' }, []])
+    checkSamples(shapes.EndedInstances, [
+      { typ: 'Cons', head: 1, tail: { typ: 'Cons', head: 2, tail: { typ: 'End' } } },
+      [1, 2]
+    ])
+    checkSamples(recursion.TreeInstances, [
+      { kind: 'node', value: 1, children: [{ kind: 'leaf' }, { kind: 'node', value: 2, children: [] }] },
+      [1, 2]
+    ])
+  })
+
+  test('unions that the presence or the value of a property tells apart', () => {
+    checkSamples(shapes.FetchedInstances, [{ data: 1 }, [1]], [{ error: 'e' }, []])
+    checkSamples(
+      shapes.ByNullInstances,
+      [{ error: 'e', data: null }, []],
+      [{ error: undefined, data: 1 }, [1]],
+      [{ error: null, data: [2, 3] }, [2, 3]]
+    )
+    checkSamples(shapes.ByAbsenceInstances, [{ error: null, data: [1] }, [1]], [{ data: null }, []])
+    checkSamples(shapes.XorInstances, [{ r: { a: [1] } }, [1]], [{ r: { b: 'b' } }, []], [{ r: { c: [2] } }, [2]])
+    checkSamples(shapes.XorOnceInstances, [{ a: [1] }, [1]], [{ b: 'b' }, []], [{ c: 2 }, []])
+    checkSamples(shapes.InheritedInstances, [{ id: 'i', value: [1, 2] }, [1, 2]], [{ id: 'i', error: new Error() }, []])
+  })
+
+  test('unions that what a value is tells apart', () => {
+    checkSamples(
+      shapes.AliasedInstances,
+      ['s', []],
+      [null, []],
+      [{ value: 1 }, [1]],
+      [
+        [2, 3],
+        [2, 3]
+      ]
+    )
+    checkSamples(shapes.LiteralsInstances, ['none', []], [1, []], [true, []], [{ fixed: 'f' }, []], [[2], [2]])
+    checkSamples(shapes.MixedInstances, ['s', []], [{ type: 'a', a: 1 }, [1]], [{ type: 'b' }, []], [null, []])
+    checkSamples(
+      recursion.JsonFInstances,
+      [null, []],
+      [true, []],
+      [1, []],
+      ['s', []],
+      [
+        [1, 2],
+        [1, 2]
+      ],
+      [{ a: 1 }, [1]]
+    )
+  })
+
+  test('types that refer to themselves, to each other, and to types of another file', () => {
+    const leaf = { slot: null, next: null }
+    checkSamples(shapes.NonregularInstances, [
+      { slot: { value: { ...leaf, value: 1 } }, next: { ...leaf, value: [2, 3] }, value: 4 },
+      [1, 2, 3, 4]
+    ])
+    checkSamples(shapes.KnotInstances, [
+      { tuple: [null, 1], sparse: [null], intersection: { tie: 2, back: null, extra: 3 } },
+      [1, 2, 3]
+    ])
+    checkSamples(recursion.EvenInstances, [
+      { type: 'SuccEven', head: 1, tail: { type: 'SuccOdd', head: 2, tail: { type: 'Zero' } } },
+      [1, 2]
+    ])
+    checkSamples(recursion.OddInstances, [{ type: 'SuccOdd', head: 1, tail: { type: 'Zero' } }, [1]])
+    checkSamples(crossA.PingInstances, [
+      { type: 'Ping', value: 1, next: { type: 'Pong', value: 2, next: null } },
+      [1, 2]
+    ])
+    checkSamples(crossB.PongInstances, [
+      { type: 'Pong', value: 1, next: { type: 'Ping', value: 2, next: null } },
+      [1, 2]
+    ])
+    checkSamples<crossA.HolderTypeLambda, string>(crossA.HolderInstances, [
+      { maybe: { type: 'Just', value: 1 }, again: { maybe: { type: 'Nothing', why: 'w' }, again: null } },
+      [1]
+    ])
+    checkSamples<crossA.HolderLeftTypeLambda, string>(crossA.HolderLeftInstances, [
+      { maybe: { type: 'Nothing', why: 1 }, again: { maybe: { type: 'Just', value: 's' }, again: null } },
+      [1]
+    ])
+  })
+
+  test('a function without parameters is called by a fold', () => {
+    const rose = { head: 1, tail: () => [{ head: 2, tail: () => null }, { head: 3, tail: () => [] }] } // biome-ignore format: short
+    checkSamples(variance.LazyRoseInstances, [rose, [1, 2, 3]])
+  })
+
+  test('types that hold a type with an instance from `// @instance`', () => {
+    const { NonEmptyListInstances, NonEmptyListFInstances, SinksInstances, CellsInstances, PairsInstances } = instance
+    checkSamples(NonEmptyListInstances, [{ head: 1, tail: Option.some({ head: 2, tail: Option.none() }) }, [1, 2]])
+    checkSamples<instance.NonEmptyListFTypeLambda, string>(
+      NonEmptyListFInstances,
+      [{ head: 'a', tail: Option.some(1) }, [1]],
+      [{ head: 'a', tail: Option.none() }, []]
+    )
+    checkBicovariantLaws(PairsInstances.Bicovariant, { pair: { x: 1, y: [2, 3] } })
+
+    const put: Array<number> = []
+    const sink = new Sink<number>(n => put.push(n))
+    const sinks = SinksInstances.Contravariant.contramap({ sink, sinks: [sink] }, (s: string) => s.length)
+    for (const each of [sinks.sink, ...sinks.sinks]) each.put('abc')
+    assert.deepStrictEqual(put, [3, 3])
+    assert.deepStrictEqual(CellsInstances.Invariant.imap({ cell: new Cell(1) }, n => `${n}`, Number), { cell: new Cell('1') }) // biome-ignore format: short
+  })
+
+  test('a type with `// @allow-unlawful` breaks the composition law where a function returns what the type has', () => {
+    const map = <A, B>(self: Unlawful<A>, f: (a: A) => B): Unlawful<B> =>
+      shapes.UnlawfulInstances.Traversable.traverse(IdentityApplicative)(self, f)
+    const sample: Unlawful<number> = { value: 1, draft: 2 }
+    const f = (_: number): undefined => undefined
+    const g = (u: undefined | string): string => `${u}`
+    // The first map leaves an `undefined`, which the second takes for the absence of a value.
+    assert.deepStrictEqual(map(map(sample, f), g), { value: undefined, draft: 'undefined' })
+    assert.deepStrictEqual(map(sample, n => g(f(n))), { value: 'undefined', draft: 'undefined' }) // biome-ignore format: short
+  })
+})

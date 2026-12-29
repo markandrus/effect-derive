@@ -1,0 +1,687 @@
+import * as assert from 'node:assert'
+import { describe, test } from 'node:test'
+
+import type { Options } from '../packages/effect-derive/src/derive/derive.ts'
+import { derive } from './helpers.ts'
+
+/** Every error the generator raises: a source that is rejected, and what the message says. */
+const rows: ReadonlyArray<[name: string, source: string, message: RegExp, options?: Options]> = [
+  [
+    '@derive with nothing after it',
+    `// @derive
+export type Foo<A> = { a: A }`,
+    /^Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>,[\s\S]*\n {4}at \/Foo\.ts:1:1$/
+  ],
+  [
+    'a type that is not exported',
+    `// @derive Covariant
+type Foo<A> = { a: A }`,
+    /Foo must be exported so that the generated file can import it/
+  ],
+  [
+    'a class that does not exist',
+    `// @derive Monad
+export type Foo<A> = { a: A }`,
+    /Unknown class "Monad" in @derive\. The classes are Covariant \(or Functor\),/
+  ],
+  [
+    'a directive with a blank line under it',
+    `// @allow-unlawful
+
+export type Foo<A> = { a: A }`,
+    /"\/\/ @allow-unlawful" is not read: a directive goes on the lines directly/
+  ],
+  [
+    'Bicovariant for a type with one type parameter',
+    `// @derive Bicovariant
+export type P<A> = { a: A }`,
+    /P has one type parameter, so Bicovariant cannot be derived/
+  ],
+  [
+    'a misspelt directive',
+    `// @derrive Covariant
+export type Foo<A> = { a: A }`,
+    /Unknown directive "@derrive"; did you mean "@derive"\?/
+  ],
+  [
+    'an optional property that is the type parameter',
+    `// @derive Covariant
+export type Foo<A> = { a?: A }`,
+    /^"a\?: A" is not a lawful functor position: when A is itself undefined, or f[\s\S]*\n {4}at \/Foo\.ts:2:24$/
+  ],
+  [
+    'a directive under its declaration',
+    `export type Foo<A> = { a: A }
+// @discriminator type`,
+    /"\/\/ @discriminator type" is not read: a directive goes on the lines directly/
+  ],
+  [
+    'a directive in a block comment',
+    `/** @derive Covariant */
+export type Foo<A> = { a: A }`,
+    /@derive in a block comment is not read; write the directive as a line/
+  ],
+  [
+    'the type parameter in two type arguments of a type of the library',
+    `// @derive Functor
+export type T<A> = { p: Map<A, A> }`,
+    /A occurs in 2 type arguments of Map<A, A>; only one is supported, except for/
+  ],
+  [
+    'Traversable through a Set',
+    `// @derive Traversable
+export type Foo<A> = { a: Set<A> }`,
+    /No Traversable instance for Set\. A Set cannot be mapped lawfully, so it/
+  ],
+  [
+    'Foldable through a Promise',
+    `// @derive Foldable
+export type Foo<A> = { a: Promise<A> }`,
+    /No Foldable instance for Promise\. What a Promise resolves to is not there to/
+  ],
+  [
+    'a type that no instance is known for',
+    `// @derive Covariant
+export type Foo<A> = { p: WeakSet<A> }`,
+    /No Covariant instance is known for WeakSet\. Supply one with:/
+  ],
+  [
+    'a union with a member that is not an object, a primitive or an array',
+    `// @derive Covariant
+export type Foo<A> = { a: A } | unknown`,
+    /^In Foo: Cannot tell the members of this union apart at runtime: "unknown" is[\s\S]*\n {4}at \/Foo\.ts:2:33$/
+  ],
+  [
+    'a union of object types without a tag',
+    `// @derive Covariant
+export type Foo<A> = { a: A } | { b: A }`,
+    /In Foo: Cannot tell the members of this union apart at runtime: they share no/
+  ],
+  [
+    'a child of a base functor next to null',
+    `// @derive BaseFunctor
+export type Foo = { next: Foo | null }`,
+    /In the base functor of Foo, field "next": "Foo \| null" is not a lawful/
+  ],
+  [
+    'a constrained type parameter',
+    `// @derive Functor
+export type T<P extends string> = { x: P }`,
+    /T: the type parameter P is constrained \(P extends string\), so the type is not/
+  ],
+  [
+    'Covariant over a consumed type parameter',
+    `// @derive Covariant
+export type T<A> = { f: (t: T<A>) => A }`,
+    /Field "f": A occurs in a contravariant position \(a function parameter, or a/
+  ],
+  [
+    'Contravariant over a produced type parameter',
+    `// @derive Contravariant
+export type Foo<A> = { get: () => A }`,
+    /Field "get": A occurs in a covariant position, so Foo has no Contravariant/
+  ],
+  [
+    'a base functor whose child is consumed',
+    `// @derive BaseFunctor
+export type T = { f: (t: T) => number }`,
+    /In the base functor of T, field "f": T occurs in a contravariant position \(a/
+  ],
+  [
+    'Profunctor over one type parameter twice',
+    `// @derive Profunctor over A, A
+export type P<A, B> = { b: B }`,
+    /Profunctor is over two different type parameters/
+  ],
+  [
+    '"over" a type parameter that does not exist',
+    `// @derive Profunctor over A, C
+export type P<A, B> = { b: B }`,
+    /P has no type parameter named C/
+  ],
+  [
+    'an indexed access type',
+    `// @derive Functor
+export interface T<A> { a: A; b: this["a"] }`,
+    /Unsupported type syntax \(IndexedAccessType\): T<A>\["a"\]/
+  ],
+  [
+    'a union with two members that are arrays',
+    `// @derive Covariant
+export type Foo<A> = A[] | readonly [A, A]`,
+    /In Foo: Cannot tell the members of this union apart at runtime: more than one/
+  ],
+  [
+    'a utility type that computes its result',
+    `// @derive Covariant
+export type Foo<A> = { p: NonNullable<A> }`,
+    /Unsupported type: "NonNullable<A>"\. NonNullable computes a type from its/
+  ],
+  [
+    'Covariant through a Set',
+    `// @derive Covariant
+export type Foo<A> = { a: ReadonlySet<A> }`,
+    /No Covariant instance for ReadonlySet\. A Set merges elements that are equal,/
+  ],
+  [
+    'Foldable over a consumed type parameter',
+    `// @derive Foldable
+export type Foo<A> = { set: (a: A) => void }`,
+    /A occurs in a function parameter \(a contravariant position\); Foldable cannot/
+  ],
+  [
+    'Profunctor whose second type parameter is consumed',
+    `// @derive Profunctor
+export type Fn<A, B> = { run: (b: B) => A }`,
+    /Field "run": B occurs in a contravariant position \(a function parameter, or a/
+  ],
+  [
+    'Foldable through a function that takes parameters',
+    `// @derive Foldable
+export type Foo<A> = { run: (n: number) => A }`,
+    /A occurs in the result of a function that takes parameters; Foldable cannot/
+  ],
+  [
+    'Bicovariant over one type parameter',
+    `// @derive Bicovariant over A
+export type P<A, B> = { a: A; b: B }`,
+    /Bicovariant is over two type parameters; write "over <Param>, <Param>", or/
+  ],
+  [
+    'an optional tuple element',
+    `// @derive Covariant
+export type Foo<A> = { as: [string, a?: A[]] }`,
+    /Optional tuple elements are not supported/
+  ],
+  [
+    '@discriminator without a property',
+    `// @derive Covariant
+// @discriminator
+export type Foo<A> = { a: A }`,
+    /Cannot parse "\/\/ @discriminator"; expected: \/\/ @discriminator <property>/
+  ],
+  [
+    'Foldable over several type parameters through a type of the library',
+    `// @derive Foldable over A, B
+export type P<A, B> = { m: Map<A, B> }`,
+    /"Map<A, B>" mentions the type parameters that this derivation is over in 2 of/
+  ],
+  [
+    'a type in itself at other type arguments, for a base functor',
+    `// @derive BaseFunctor
+export type Foo<A> = { next: Foo<A[]> | null }`,
+    /Foo refers to itself at different type arguments \(Foo<A\[\]>\); such a type has/
+  ],
+  [
+    'Contravariant over several type parameters',
+    `// @derive Contravariant over A, B
+export type P<A, B> = { a: A; b: B }`,
+    /Contravariant cannot be derived over several type parameters at once \("over/
+  ],
+  [
+    'an optional function parameter',
+    `// @derive Contravariant
+export type Foo<A> = { set: (a?: A[]) => void }`,
+    /A occurs in an optional parameter; write it as "a: A\[\] \| undefined"/
+  ],
+  [
+    '@allow-unlawful with something after it',
+    `// @derive Covariant
+// @allow-unlawful yes
+export type Foo<A> = { a: A }`,
+    /Cannot parse "\/\/ @allow-unlawful yes"; expected: \/\/ @allow-unlawful, with/
+  ],
+  [
+    'a property in two members of an intersection',
+    `// @derive Covariant
+export type Foo<A> = { value: A } & { value: string }`,
+    /Property "value" is in more than one member of this intersection, and A/
+  ],
+  [
+    'an interface that extends a type of the library',
+    `// @derive Covariant
+export interface Foo<A> extends Array<A> { extra: A }`,
+    /Foo extends Array<A>, whose members cannot be listed: only an interface, or/
+  ],
+  [
+    'Covariant over several type parameters, one of them consumed',
+    `// @derive Functor over A, B
+export type P<A, B> = { a: A; b: (b: B) => void }`,
+    /Field "b": B occurs in a contravariant position \(a function parameter, or a/
+  ],
+  [
+    'a destructured function parameter',
+    `// @derive Contravariant
+export type Foo<A> = { set: ({ a }: { a: A }) => void }`,
+    /A occurs in a parameter of a function whose parameters cannot be written out/
+  ],
+  [
+    '"over" several for a class over one and a class over two',
+    `// @derive Covariant, Bicovariant over A, B
+export type P<A, B> = { a: A; b: B }`,
+    /"over A, B" means two things here: Covariant over all of them at once, with a/
+  ],
+  [
+    'a constraint that refers to a type parameter inside an object type',
+    `// @derive Covariant
+export type Foo<K, T extends { key: K }, A> = { t: T; a: A }`,
+    /The constraint of T refers to K inside an object type, which a TypeLambda/
+  ],
+  [
+    'BaseFunctor with "over"',
+    `// @derive BaseFunctor, Recursive over A
+export type T<A> = { a: A; next: T<A>[] }`,
+    /BaseFunctor, Recursive take no "over": the base functor of T is over its/
+  ],
+  [
+    'a union of two type parameters',
+    `// @derive Functor over A, B
+// @allow-unlawful
+export type P<A, B> = { x: A | B }`,
+    /In P, field "x": Cannot tell the members of this union apart at runtime: "A"/
+  ],
+  [
+    'the type parameter next to an object type',
+    `// @derive Covariant over A
+export type Foo<A, B> = { a: A | { x: number }; b: B }`,
+    /In Foo, field "a": Cannot tell the members of this union apart at runtime: A/,
+    { allowUnlawful: true }
+  ],
+  [
+    'an untagged union that only the type parameter tells apart',
+    `// @derive Covariant
+export type Foo<A> = { a: A; b?: never } | { b: A; a?: never }`,
+    /In Foo, field "a": "a: A" is all that tells this member of the union from the/
+  ],
+  [
+    'a second derivation without "as"',
+    `// @derive Functor
+// @derive Functor over A, B
+export type P<A, B> = { a: A; b: B }`,
+    /P already has instances over B; name the ones over A, B with "as", for/
+  ],
+  [
+    'an interface that is declared twice',
+    `// @derive Covariant
+export interface Foo<A> { a: A }
+export interface Foo<A> { b: A }`,
+    /Foo is declared more than once, and the declarations merge; write it as one/
+  ],
+  [
+    'a family whose sort refers to the family',
+    `export type T = { all: All }
+// @family
+// @derive BaseFunctor
+export type All = { T: T }`,
+    /Its sort T refers to All itself, which is the record of the sorts and not one/
+  ],
+  [
+    'a carried type parameter whose constraint refers to a later one',
+    `// @derive Covariant
+export type P<K extends keyof A, X, Y, A> = { k: K; x: X; y: Y; a: A }`,
+    /The constraint of K refers to A, which is the Target of the TypeLambda, while/
+  ],
+  [
+    'a discriminator that no union has',
+    `// @discriminator id
+// @derive Covariant
+export type Foo<A> = { t: 'a'; a: A } | { t: 'b' }`,
+    /In Foo: "id" does not discriminate the members of this union/
+  ],
+  [
+    'an intersection with a union',
+    `// @derive Covariant
+export type Foo<A> = { id: number } & ({ type: 'a'; a: A } | { type: 'b' })`,
+    /Unsupported member of an intersection: "\(\{ type: 'a'; a: A \} \| \{ type: 'b'/
+  ],
+  [
+    'two names for the same instances',
+    `// @derive Covariant as Right
+// @derive Foldable as Other
+export type These<A, B> = { a: A; b: B }`,
+    /These's instances over B are already named Right; they cannot also be named/
+  ],
+  [
+    'recursion through a type with other type parameters',
+    `// @derive BaseFunctor
+export type Foo<A> = { bar: Bar | null }
+export type Bar = { foo: Foo<string> }`,
+    /Foo recurs through Bar, which has different type parameters \(<> rather than/
+  ],
+  [
+    'a type named as a generated export',
+    `export type FooInstances = string
+// @derive Covariant
+export type Foo<A> = { a: A; b: [FooInstances, A] }`,
+    /The generated file would declare "FooInstances", which clashes with an import/
+  ],
+  [
+    'an intersection of two references',
+    `// @derive Covariant
+export type Foo<A> = P<A> & Q<A>
+export type P<T> = { p: T }
+export type Q<T> = { q: T }`,
+    /More than one member of this intersection is a reference to a type that/
+  ],
+  [
+    'a type named as a generated declaration',
+    `export type FooTypeLambda = string
+// @derive Covariant
+export type Foo<A> = { a: A; b: (c: FooTypeLambda) => A }`,
+    /The generated file would import "FooTypeLambda" from "\.\/Foo\.ts", which/
+  ],
+  [
+    'an inherited optional child of a base functor',
+    `export interface Base { alias?: Expr }
+// @derive BaseFunctor
+export interface Expr extends Base { args: Expr[] }`,
+    /^In the base functor of Expr, field "alias": "alias\?: Expr" is not a lawful[\s\S]*\n {4}at \/Foo\.ts:1:25$/
+  ],
+  [
+    'a class that @instance cannot supply',
+    `export type Box<A> = { a: A }
+// @instance Functr Box from "./x.ts#x"
+// @derive Functor
+export type T<A> = { b: Box<A> }`,
+    /Unknown class "Functr" in @instance\. An instance can be supplied of/
+  ],
+  [
+    'an @instance that nothing refers to',
+    `export type Box<A> = { a: A }
+// @instance Functor Bxo from "./x.ts#x"
+// @derive Functor
+export type T<A> = { b: Box<A> }`,
+    /The @instance directive for Bxo is not used: nothing that is derived in this/
+  ],
+  [
+    'a record parameter in a type operator',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { p: keyof P }`,
+    /Unsupported type syntax \(TypeOperator\): keyof P\. P is a record parameter:/
+  ],
+  [
+    'a record parameter handed to a type of the library',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { ps: Array<P> }`,
+    /P is a record parameter, and "Array<P>" hands it to Array, which is not one/
+  ],
+  [
+    'a property that the record parameter does not have',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { x: P['Colum'] }`,
+    /"P\['Colum'\]" is not one of the properties of P\. They are those of what P is/
+  ],
+  [
+    'a sort next to an object type',
+    `export type E = { t: 'a' } | S
+export type S = { t: 'b'; e: E }
+// @family
+// @derive BaseFunctor
+export type Fam = { E: E; S: S }`,
+    /In the family Fam, in E: This position holds the sort S or the object type "\{/
+  ],
+  [
+    'a type inside a namespace',
+    `export namespace N { export type Inner<T> = { t: T } }
+// @derive Covariant
+export type Foo<A> = { x: N.Inner<A>; n: N.Inner<string> }`,
+    /N\.Inner<A> is declared inside a namespace, where the generated file cannot/
+  ],
+  [
+    'a record parameter as a type of its own',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { x: P['Column']; p: P }`,
+    /P is a record parameter, and it is used here as a type of its own\. Write one/
+  ],
+  [
+    'Contravariant over a record parameter',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor, Contravariant
+export type T<P extends Phase> = { x: P['Column'] }`,
+    /Contravariant cannot be derived for T over the properties of P \(Column,/
+  ],
+  [
+    'a sort with other type parameters than the family',
+    `export type E<A> = { a: A; s: S<A>[] }
+export type S<B> = { e: E<B> }
+// @family
+// @derive BaseFunctor
+export type Fam<A> = { E: E<A>; S: S<A> }`,
+    /Its sort S is S, which has different type parameters from the family \(<B>/
+  ],
+  [
+    'a family whose sort is consumed',
+    `export type E = { t: 'a'; f: (s: S) => void }
+export type S = { t: 'b'; e: E }
+// @family
+// @derive BaseFunctor
+export type Fam = { E: E; S: S }`,
+    /In the family Fam, in E, field "f": S occurs in a contravariant position \(a/
+  ],
+  [
+    'a sort at other type arguments',
+    `export type E<A> = { a: A; s: S<A[]>[] }
+export type S<A> = { e: E<A> }
+// @family
+// @derive BaseFunctor
+export type Fam<A> = { E: E<A>; S: S<A> }`,
+    /The family Fam has S at its own type parameters, and it is used here at/
+  ],
+  [
+    'a sort that is not written at the type parameters of the family',
+    `export type E<A> = { a: A; s: S<A>[] }
+export type S<A> = { e: E<A> }
+// @family
+// @derive BaseFunctor
+export type Fam<A> = { E: E<A>; S: S<string> }`,
+    /Its property "S" is "S<string>"; a sort is written at the type parameters of/
+  ],
+  [
+    'an object type where a record parameter is expected',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { x: T<{ Column: P['Column']; Table: string }> }`,
+    /T takes a record parameter, its type parameter P, which "\{ Column:/
+  ],
+  [
+    'a record parameter handed to a type that takes none',
+    `export type Box<A> = { value: A }
+export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { box: Box<P> }`,
+    /"Box<P>" passes the record parameter P on to Box, whose type parameter A is/
+  ],
+  [
+    'a family through a type with other type parameters',
+    `export type E<A> = { a: A; h: H[] }
+export type H = { s: S<string> }
+export type S<A> = { e: E<A> }
+// @family
+// @derive BaseFunctor
+export type Fam<A> = { E: E<A>; S: S<A> }`,
+    /The family Fam goes through H, which refers to a sort and has different type/
+  ],
+  [
+    '@family without @derive BaseFunctor',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family
+export type Syntax = { Expr: Expr; Stmt: Stmt }`,
+    /"\/\/ @family" above Syntax does nothing by itself: it says that the record is/
+  ],
+  [
+    'a family that is not a record',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family
+// @derive BaseFunctor
+export type Syntax = Expr | Stmt`,
+    /It is not an object type with properties, written out \(and not an interface/
+  ],
+  [
+    'a family with a property that is not a type of the user',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family
+// @derive BaseFunctor
+export type Syntax = { Expr: Expr; n: number }`,
+    /Its property "n" is "number", which is not a type alias or an interface of/
+  ],
+  [
+    'a family with an optional sort',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family
+// @derive BaseFunctor
+export type Syntax = { Expr: Expr; Stmt?: Stmt }`,
+    /"Stmt\?: Stmt" is not a property with a plain name that is always there/
+  ],
+  [
+    'a family with one type as two sorts',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family
+// @derive BaseFunctor
+export type Syntax = { Expr: Expr; Other: Expr }`,
+    /Its properties "Expr" and "Other" are the same type, Expr; list it once/
+  ],
+  [
+    'an inherited optional property of a record parameter',
+    `export interface Phase { Binder: unknown }
+export interface Base<P extends Phase> { alias?: P['Binder'] }
+// @derive Covariant
+export interface Ident<P extends Phase> extends Base<P> { typ: 'Ident' }
+// @derive Covariant
+export interface Call<P extends Phase> extends Base<P> { typ: 'Call'; args: Ident<P>[] }`,
+    /"alias\?: P\['Binder'\]" is not a lawful functor position: when P\['Binder'\] is/
+  ],
+  [
+    'several sorts in one position',
+    `export interface Phase { Column: unknown }
+export interface DataType<P extends Phase> { typ: 'DataType'; name: string; arguments?: (DataType<P> | Expr<P>)[] }
+export interface Expr<P extends Phase> { typ: 'Expr'; ref: P['Column']; cast?: DataType<P> }
+// @family
+// @allow-unlawful
+// @derive BaseFunctor
+export type Sql<P extends Phase> = { DataType: DataType<P>; Expr: Expr<P> }`,
+    /In the family Sql, in DataType, field "arguments": This position holds one of/
+  ],
+  [
+    '@family with something after it',
+    `export type Expr = { type: 'Lit'; value: number } | { type: 'Block'; body: Stmt[]; result: Expr }
+export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
+// @family of sorts
+// @derive BaseFunctor
+export type Syntax = { Expr: Expr; Stmt: Stmt }`,
+    /Cannot parse "\/\/ @family of sorts"; expected: \/\/ @family, with nothing after/
+  ],
+  [
+    'an error inside a type that leaves a type argument out',
+    `export type Pair<X, Y = X> = { x: X; y: Y }
+// @derive Functor
+export type T<A> = {
+  p: Pair<A>
+  q: { r: Partial<A> }
+}`,
+    /^Unsupported type: "Partial<A>"\. Partial computes a type from its arguments,[\s\S]*\n {4}at \/Foo\.ts:5:11$/
+  ],
+  [
+    'no instance over a type parameter that is not the last',
+    `// @derive Covariant
+export type Foo<A> = { p: Map<A, string> }`,
+    /No Covariant instance is known for Map over K, its type parameter number 1\./
+  ],
+  [
+    'an interface that extends a union',
+    `type U<T> = { a: T } | { b: T }
+// @derive Covariant
+export interface Foo<A> extends U<A> { extra: A }`,
+    /Foo extends U<A>, whose members cannot be listed: only an interface, or an/
+  ],
+  [
+    'an optional property that is an alias of the type parameter',
+    `export type Id<T> = T
+export type Id2<T> = Id<T>
+// @derive Covariant
+export type Foo<A> = { w?: Id<A> }`,
+    /"w\?: Id<A>" is not a lawful functor position: when A is itself undefined, or/
+  ],
+  [
+    'a base functor whose members only its children tell apart',
+    `// @derive BaseFunctor
+export type Foo = { tail: Foo; end?: never } | { end: Foo; tail?: never }`,
+    /In the base functor of Foo, field "tail": "tail: Foo" is all that tells this/
+  ],
+  [
+    'the type parameter next to a primitive',
+    `// @derive Covariant
+export type Foo<A> = { a: A | string }`,
+    /"A \| string" is not a lawful functor position: when A is itself a string, or/
+  ],
+  [
+    'a consumed property of a record parameter',
+    `export interface Phase { Column: unknown; Table: unknown }
+// @derive Functor
+export type T<P extends Phase> = { run: (column: P['Column']) => void }`,
+    /Field "run": P\['Column'\] occurs in a contravariant position \(a function/
+  ],
+  [
+    'recursion through a type at other type arguments',
+    `// @derive BaseFunctor
+export type Foo<A> = { bar: Bar<A[]> | null }
+export type Bar<A> = { foo: Foo<A> }`,
+    /Foo refers to Bar at different type arguments \(Bar<A\[\]>\); such a type has no/
+  ],
+  [
+    'a child of a base functor next to an object type',
+    `// @derive BaseFunctor
+export type List<A> = { typ: 'Nil' } | { typ: 'Cons'; head: A; tail: List<A> | End }
+export type End = { typ: 'End' }`,
+    /In the base functor of List, field "tail": This position holds List<A> itself/
+  ],
+  [
+    'a misspelt class',
+    `// @derive Covarient
+export type Foo<A> = { a: A }`,
+    /Unknown class "Covarient" in @derive; did you mean Covariant\? The classes are/
+  ],
+  [
+    'a derivation named as another type',
+    `// @derive Covariant as Bar
+export type Foo<A> = { a: A }
+// @derive Covariant
+export type Bar<A> = { a: A }`,
+    /The generated file would declare "BarTypeLambda", which clashes with another/
+  ],
+  [
+    'Bicovariant whose first type parameter is consumed',
+    `// @derive Bicovariant
+export type Fn<A, B> = { run: (a: A) => B }`,
+    /Field "run": A occurs in a contravariant position \(a function parameter, or a/
+  ],
+  [
+    'an untagged union in an interface that inherits',
+    `export interface Base { id: number }
+// @derive Covariant
+export interface Foo<A> extends Base { u: { a: A } | { b: A } }`,
+    /In Foo, field "u": Cannot tell the members of this union apart at runtime:/
+  ],
+  [
+    'BaseFunctor with "as"',
+    `// @derive BaseFunctor, Recursive as Foo
+export type T<A> = { a: A; next: T<A>[] }`,
+    /BaseFunctor, Recursive take no "as": the base functor of T is over its/
+  ]
+]
+
+describe('rejects', () => {
+  for (const [name, source, message, options] of rows) {
+    test(name, () => {
+      assert.throws(() => derive(source, options), { name: 'DeriveErrors', message })
+    })
+  }
+})

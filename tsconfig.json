@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
   "include": ["packages/*/src/**/*.ts", "example/**/*.ts", "test/**/*.ts"],
-  "exclude": ["test/typeclass/effect-typeclass.ts"],
+  "exclude": ["test/effect-typeclass.ts"],
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,

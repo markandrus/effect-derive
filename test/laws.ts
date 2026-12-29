@@ -391,3 +391,26 @@ export function checkProfunctorLaws<F extends TypeLambda, O, E>(
   )
   assert.deepStrictEqual(probe(dimap(f, g)(sample), 'abc'), probe(dimap(sample, f, g), 'abc'), 'data-last dimap')
 }
+
+interface ArbitraryTypeLambda extends TypeLambda {
+  readonly type: fc.Arbitrary<this['Target']>
+}
+
+const ArbitraryApplicative: Applicative<ArbitraryTypeLambda> = {
+  ...makeCovariant<ArbitraryTypeLambda>((self, f) => self.map(f)),
+  of: a => fc.constant(a),
+  product: (self, that) => fc.tuple(self, that)
+}
+
+/**
+ * A generator of a recursive type from a seed: the coalgebra generates one layer whose children are seeds, and each
+ * of those is unfolded in turn. This is a monadic `ana`, with `chain` of fast-check's `Arbitrary` as its bind.
+ */
+export const anaArbitrary =
+  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>, F: Traversable<F>) =>
+  <A>(coalg: (a: A) => fc.Arbitrary<Kind<F, R, O, E, A>>): ((a: A) => fc.Arbitrary<T>) => {
+    const traverse = F.traverse(ArbitraryApplicative)
+    return function go(a: A): fc.Arbitrary<T> {
+      return coalg(a).chain(layer => traverse(layer, go).map(T.embed))
+    }
+  }

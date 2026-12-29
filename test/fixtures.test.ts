@@ -1,0 +1,52 @@
+import * as assert from 'node:assert'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { describe, test } from 'node:test'
+
+import { deriveFiles } from '../packages/effect-derive/src/derive/derive.ts'
+import { derive } from './helpers.ts'
+
+const root = path.resolve(import.meta.dirname, '..')
+
+describe('the generated files of example and test/fixtures', () => {
+  // What `pnpm generate` is given: every file of the two directories, the generated ones included.
+  const inputs = ['example', 'test/fixtures'].flatMap(dir =>
+    fs
+      .readdirSync(path.join(root, dir))
+      .filter(file => file.endsWith('.ts'))
+      .map(file => path.join(root, dir, file))
+  )
+  const results = deriveFiles(inputs, { tsConfigFilePath: path.join(root, 'tsconfig.json') })
+
+  test('are up to date, and there is one for every source', () => {
+    // But for boxes.ts, which has no directive.
+    assert.strictEqual(results.length, inputs.filter(file => !file.endsWith('.derived.ts')).length - 1)
+    for (const result of results) {
+      assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.relative(root, result.path))
+    }
+  })
+
+  test('have no any and no unknown', () => {
+    // But for the record of sorts of a family, which says that anything may stand for a sort.
+    const sorts = /^export type \w+Sorts = \{ (\w+: unknown(; )?)+ \}$/
+    const offending = results.flatMap(({ path: file, contents }) =>
+      contents
+        .split('\n')
+        .filter(line => /\b(any|unknown)\b/.test(line) && !sorts.test(line))
+        .map(line => `${path.relative(root, file)}: ${line}`)
+    )
+    assert.deepStrictEqual(offending, [])
+  })
+
+  test('a file that is derived alone has the functions of the types it imports, and not an import of them', () => {
+    const [alone] = deriveFiles([path.join(root, 'test/fixtures/crossA.ts')])
+    const together = results.find(result => result.path === alone.path)
+    assert.match(alone.contents, /^function traversePong</m)
+    assert.match(together?.contents ?? '', /^import \{ .*\btraversePong\b.* \} from "\.\/crossB\.derived\.ts"$/m)
+  })
+
+  test('a source file without a directive has no generated file', () => {
+    assert.strictEqual(derive('export type Plain<A> = { a: A }\n'), null)
+    assert.match(derive('// @derive Covariant\nexport type Good<A> = { a: A }\n') ?? '', /^export function mapGood</m)
+  })
+})

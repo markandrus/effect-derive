@@ -1,6 +1,10 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["packages/effect-derive-runtime/src/**/*.ts", "example/**/*.ts"],
+  "include": [
+    "packages/effect-derive-runtime/src/**/*.ts",
+    "example/**/*.ts",
+    "test/fixtures/*.ts"
+  ],
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
