@@ -4,8 +4,10 @@ import type { Type } from "./Type.ts"
 import type { Declared, TParam } from "./lower.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
@@ -353,6 +355,26 @@ export function histoType<B>(self: Type, alg: (layer: TypeF<Cofree<TypeFTypeLamb
   return go(self)[0]
 }
 
+export function anaType<S>(seed: S, coalg: (seed: S) => TypeF<S>): Type {
+  return mapTypeF<S, Type>(coalg(seed), next => anaType<S>(next, coalg))
+}
+
+export function apoType<S>(seed: S, coalg: (seed: S) => TypeF<{ seed: S } | { done: Type }>): Type {
+  return mapTypeF<{ seed: S } | { done: Type }, Type>(
+    coalg(seed),
+    next => ("seed" in next ? apoType<S>(next.seed, coalg) : next.done)
+  )
+}
+
+export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<Free<TypeFTypeLambda, never, never, never, S>>): Type {
+  const layer = (fa: TypeF<Free<TypeFTypeLambda, never, never, never, S>>): Type =>
+    mapTypeF<Free<TypeFTypeLambda, never, never, never, S>, Type>(
+      fa,
+      free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)
+    )
+  return layer(coalg(seed))
+}
+
 export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (seed: S) => TypeF<S>): B {
   return alg(mapTypeF<S, B>(coalg(seed), next => hyloType<S, B>(next, alg, coalg)))
 }
@@ -372,5 +394,9 @@ export const TypeInstances = {
   Recursive: {
     F: TypeFInstances.Covariant,
     project: t => t
-  } satisfies Recursive<Type, TypeFTypeLambda> as Recursive<Type, TypeFTypeLambda>
+  } satisfies Recursive<Type, TypeFTypeLambda> as Recursive<Type, TypeFTypeLambda>,
+  Corecursive: {
+    F: TypeFInstances.Covariant,
+    embed: t => t
+  } satisfies Corecursive<Type, TypeFTypeLambda> as Corecursive<Type, TypeFTypeLambda>
 }

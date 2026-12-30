@@ -7,10 +7,10 @@ import type { Declared, TParam } from './lower.ts'
  * functor, and prints it. Every node keeps the syntax node that it was made from, so that an error about the node is
  * reported at the right place in the source.
  *
- * The generator derives the base functor of this type with itself (see `Type.derived.ts`), and writes its passes over a
- * type as algebras for the generated `cataType`.
+ * The generator derives the base functor of this type with itself (see `Type.derived.ts`). `lower.ts` builds a type
+ * with the generated `anaType`, and the passes over a type are algebras for the generated `cataType`.
  */
-// @derive BaseFunctor, Recursive
+// @derive BaseFunctor, Recursive, Corecursive
 export type Type =
   /** A type parameter, written by its name: `A`. */
   | { kind: 'Param'; node: Node; param: TParam }

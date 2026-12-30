@@ -13,8 +13,16 @@ import {
 import { braces, type Doc, group, indent, join, late, list, sep, text } from './Doc.ts'
 import { readDirectives } from './directives.ts'
 import { DeriveError } from './errors.ts'
-import { cataType, reduceTypeF, type TypeF_Member } from './Type.derived.ts'
-import type { Elem, FnParam, Member, Type } from './Type.ts'
+import {
+  anaType,
+  cataType,
+  reduceTypeF,
+  type TypeF,
+  type TypeF_Elem,
+  type TypeF_FnParam,
+  type TypeF_Member
+} from './Type.derived.ts'
+import type { Member, Type } from './Type.ts'
 
 export type Decl = TypeAliasDeclaration | InterfaceDeclaration
 export type Ref = Extract<Type, { kind: 'Ref' }>
@@ -122,9 +130,7 @@ export class Declared {
   get raw(): Type {
     if (this.#make != null) return this.body
     const { decl } = this
-    this.#raw ??= Node.isInterfaceDeclaration(decl)
-      ? { kind: 'Object', node: decl, members: decl.getMembers().map(lowerMember) }
-      : lower(decl.getTypeNodeOrThrow())
+    this.#raw ??= lower(Node.isInterfaceDeclaration(decl) ? decl : decl.getTypeNodeOrThrow())
     return this.#raw
   }
 
@@ -217,20 +223,46 @@ export function memberName(member: Node): string | undefined {
 
 // Syntax to Type ------------------------------------------------------------------------------------------------------
 
-function ref(node: Node, name: EntityName | Node, decl: Node | undefined, args: Array<Type>): Ref {
+/** One layer of a {@link Type}. Its children are syntax nodes that are still to be converted. */
+type Layer = TypeF<Node>
+
+function ref<X>(
+  node: Node,
+  name: EntityName | Node,
+  decl: Node | undefined,
+  args: Array<X>
+): Extract<TypeF<X>, { kind: 'Ref' }> {
   const target = Node.isTypeAliasDeclaration(decl) || Node.isInterfaceDeclaration(decl) ? declaredOf(decl) : undefined
   return { kind: 'Ref', node, name: name.getText(), id: leftmost(name), decl, target, args }
 }
 
+/** Converts one type that an interface extends, such as `Base<A>` in `interface I<A> extends Base<A>`. */
 function lowerBase(base: ExpressionWithTypeArguments): Ref {
   const name = base.getExpression()
   const decl = Node.isIdentifier(name) || Node.isPropertyAccessExpression(name) ? declarationOf(name) : undefined
   return ref(base, name, decl, base.getTypeArguments().map(lower))
 }
 
-/** Converts the syntax of a type into a {@link Type}. Syntax that has no case of its own becomes `Opaque`. */
+/**
+ * Converts syntax into a {@link Type}. Syntax that has no case of its own becomes `Opaque`.
+ *
+ * The syntax is the node of a type. It can also be an interface declaration, which becomes an object type with the
+ * interface's own members.
+ *
+ * `lower` is an unfold: {@link layerOf} converts one node and returns its children as syntax, and the generated
+ * `anaType` converts the children in the same way.
+ */
 export function lower(node: Node): Type {
-  if (Node.isParenthesizedTypeNode(node)) return { kind: 'Paren', node, type: lower(node.getTypeNode()) }
+  return anaType(node, layerOf)
+}
+
+/**
+ * Converts one syntax node into one layer of a {@link Type}. The children of the layer are the syntax nodes of the
+ * types inside it, which {@link lower} converts next. For `Option<A>[]`, the layer is an `Array` whose `elem` is the
+ * node of `Option<A>`.
+ */
+function layerOf(node: Node): Layer {
+  if (Node.isParenthesizedTypeNode(node)) return { kind: 'Paren', node, type: node.getTypeNode() }
   if (Node.isThisTypeNode(node)) return { kind: 'This', node }
   if (Node.isTypeReference(node)) {
     const decl = declarationOf(node.getTypeName())
@@ -239,26 +271,29 @@ export function lower(node: Node): Type {
     if (decl == null && (leftmost(node.getTypeName())?.getSymbol()?.getDeclarations().length ?? 0) === 0) {
       throw new DeriveError(`Cannot find the type ${node.getTypeName().getText()}`, node)
     }
-    const args = node.getTypeArguments().map(lower)
+    const args = node.getTypeArguments()
     if (Node.isTypeParameterDeclaration(decl) && args.length === 0) return { kind: 'Param', node, param: paramOf(decl) }
     return ref(node, node.getTypeName(), decl, args)
   }
-  if (Node.isTypeLiteral(node)) return { kind: 'Object', node, members: node.getMembers().map(lowerMember) }
-  if (Node.isUnionTypeNode(node)) return { kind: 'Union', node, types: node.getTypeNodes().map(lower) }
-  if (Node.isIntersectionTypeNode(node)) return { kind: 'Intersection', node, types: node.getTypeNodes().map(lower) }
-  if (Node.isArrayTypeNode(node)) {
-    return { kind: 'Array', node, readonly: false, elem: lower(node.getElementTypeNode()) }
+  if (Node.isTypeLiteral(node) || Node.isInterfaceDeclaration(node)) {
+    return { kind: 'Object', node, members: node.getMembers().map(memberLayer) }
   }
-  if (Node.isTupleTypeNode(node)) return { kind: 'Tuple', node, readonly: false, elems: node.getElements().map(elem) }
+  if (Node.isUnionTypeNode(node)) return { kind: 'Union', node, types: node.getTypeNodes() }
+  if (Node.isIntersectionTypeNode(node)) return { kind: 'Intersection', node, types: node.getTypeNodes() }
+  if (Node.isArrayTypeNode(node)) return { kind: 'Array', node, readonly: false, elem: node.getElementTypeNode() }
+  if (Node.isTupleTypeNode(node)) {
+    return { kind: 'Tuple', node, readonly: false, elems: node.getElements().map(elemLayer) }
+  }
   if (Node.isTypeOperatorTypeNode(node) && node.getOperator() === SyntaxKind.ReadonlyKeyword) {
-    const inner = lower(node.getTypeNode())
+    // `readonly A[]` is the layer of `A[]` with `readonly` set. `readonly` before any other type is `Opaque`.
+    const inner = layerOf(node.getTypeNode())
     if (inner.kind === 'Array' || inner.kind === 'Tuple') return { ...inner, node, readonly: true }
   }
   if (Node.isFunctionTypeNode(node) && node.getTypeParameters().length === 0) {
-    return { kind: 'Fn', node, params: node.getParameters().map(fnParam), ret: lower(node.getReturnTypeNodeOrThrow()) }
+    return { kind: 'Fn', node, params: node.getParameters().map(fnParamLayer), ret: node.getReturnTypeNodeOrThrow() }
   }
   if (Node.isIndexedAccessTypeNode(node)) {
-    return { kind: 'Indexed', node, object: lower(node.getObjectTypeNode()), index: lower(node.getIndexTypeNode()) }
+    return { kind: 'Indexed', node, object: node.getObjectTypeNode(), index: node.getIndexTypeNode() }
   }
   if (Node.isLiteralTypeNode(node)) {
     const literal = node.getLiteral()
@@ -267,11 +302,13 @@ export function lower(node: Node): Type {
     const value = isString ? literal.getLiteralValue() : undefined
     return { kind: 'Literal', node, text: node.getText(), value }
   }
+  // A parameter is the child of a function type when it is written without a type (see `fnParamLayer`).
+  if (Node.isParameterDeclaration(node)) return { kind: 'Keyword', node, text: 'any' }
   if (node.getChildCount() === 0) return { kind: 'Keyword', node, text: node.getText() }
   return { kind: 'Opaque', node, ...pieces(node) }
 }
 
-function elem(node: Node): Elem {
+function elemLayer(node: Node): TypeF_Elem<Node> {
   let inner = node
   let label = ''
   let rest = false
@@ -291,10 +328,10 @@ function elem(node: Node): Elem {
     rest = true
     inner = inner.getTypeNode()
   }
-  return { node, label, rest, optional, type: lower(inner) }
+  return { node, label, rest, optional, type: inner }
 }
 
-function fnParam(node: Node): FnParam {
+function fnParamLayer(node: Node): TypeF_FnParam<Node> {
   if (!Node.isParameterDeclaration(node)) throw new Error(`Not a parameter: ${node.getKindName()}`)
   const name = node.getNameNode()
   const type = node.getTypeNode()
@@ -304,12 +341,14 @@ function fnParam(node: Node): FnParam {
     plain: Node.isIdentifier(name) && name.getText() !== 'this' && type != null,
     rest: node.isRestParameter(),
     optional: node.hasQuestionToken(),
-    type: type == null ? { kind: 'Keyword', node, text: 'any' } : lower(type),
+    // A parameter without a type has the type `any`. There is no syntax node for that `any`, so the child is the
+    // parameter itself, which `layerOf` converts to `any`.
+    type: type ?? node,
     typed: type != null
   }
 }
 
-function lowerMember(member: TypeElementTypes): Member {
+function memberLayer(member: TypeElementTypes): TypeF_Member<Node> {
   const name = memberName(member)
   const type = Node.isPropertySignature(member) ? member.getTypeNode() : undefined
   if (Node.isPropertySignature(member) && name != null && type != null) {
@@ -320,7 +359,7 @@ function lowerMember(member: TypeElementTypes): Member {
       key: member.getNameNode().getText(),
       readonly: member.isReadonly(),
       optional: member.hasQuestionToken(),
-      type: lower(type),
+      type,
       allowed: false
     }
   }
@@ -330,8 +369,8 @@ function lowerMember(member: TypeElementTypes): Member {
       node: member,
       readonly: member.isReadonly(),
       param: member.getKeyName(),
-      key: lower(member.getKeyTypeNode()),
-      type: lower(member.getReturnTypeNodeOrThrow())
+      key: member.getKeyTypeNode(),
+      type: member.getReturnTypeNodeOrThrow()
     }
   }
   const { texts, types } = pieces(member)
@@ -356,31 +395,46 @@ export function levelOf(type: Type): number {
     case 'Tuple':
       return type.readonly ? 3 : 4
     case 'Opaque':
-      return opaqueLevel(type.node)
+      return syntaxLevel(type.node)
     default:
       return 4
   }
 }
 
-function opaqueLevel(node: Node): number {
-  const kind = node.getKind()
-  if (kind === SyntaxKind.ConditionalType || kind === SyntaxKind.FunctionType || kind === SyntaxKind.ConstructorType) {
-    return 0
+/**
+ * Returns how tightly the syntax of a type binds. It is the same number that {@link levelOf} returns for the type that
+ * the syntax is converted to.
+ */
+function syntaxLevel(node: Node): number {
+  switch (node.getKind()) {
+    case SyntaxKind.ConditionalType:
+    case SyntaxKind.FunctionType:
+    case SyntaxKind.ConstructorType:
+      return 0
+    case SyntaxKind.UnionType:
+      return 1
+    case SyntaxKind.IntersectionType:
+      return 2
+    case SyntaxKind.TypeOperator:
+    case SyntaxKind.InferType:
+      return 3
+    default:
+      return 4
   }
-  return kind === SyntaxKind.TypeOperator || kind === SyntaxKind.InferType ? 3 : 4
 }
 
 /**
  * Splits the source text of `node` at the types directly inside it. Returns the pieces of text between those types
- * (`texts`), the types themselves as {@link Type}s (`types`), and how tightly each of them binds (`levels`). The text
- * is put on one line, and its comments are removed. For `keyof A`, `texts` is `['keyof ', '']` and `types` is `[A]`.
+ * (`texts`), the syntax nodes of the types themselves (`types`), and how tightly each of them binds (`levels`). The
+ * text is put on one line, and its comments are removed. For `keyof A`, `texts` is `['keyof ', '']` and `types` is the
+ * node of `A`.
  *
  * Parentheses around a type stay in the text, and the type inside them is one of `types`.
  */
-function pieces(node: Node): { texts: Array<string>; types: Array<Type>; levels: Array<number> } {
+function pieces(node: Node): { texts: Array<string>; types: Array<Node>; levels: Array<number> } {
   const source = node.getSourceFile().getFullText()
   const texts = ['']
-  const types: Array<Type> = []
+  const types: Array<Node> = []
   const levels: Array<number> = []
   let end = node.getStart()
   const skip = (start: number): void => {
@@ -397,9 +451,8 @@ function pieces(node: Node): { texts: Array<string>; types: Array<Type>; levels:
     const value = Node.isTypePredicate(parent) && parent.getParameterNameNode() === n
     if (n !== node && Node.isTypeNode(n) && !Node.isParenthesizedTypeNode(n) && !value) {
       skip(n.getStart())
-      const type = lower(n)
-      types.push(type)
-      levels.push(levelOf(type))
+      types.push(n)
+      levels.push(syntaxLevel(n))
       texts.push('')
       end = n.getEnd()
       return
@@ -674,7 +727,7 @@ export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefin
         return atom(layer.text)
       case 'Opaque': {
         const types = layer.types.map((inner, i) => fit(inner, layer.levels[i]))
-        return { doc: weave(layer.texts, types), level: opaqueLevel(layer.node) }
+        return { doc: weave(layer.texts, types), level: syntaxLevel(layer.node) }
       }
     }
   })
