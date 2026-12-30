@@ -46,10 +46,13 @@ const parse = (args: Array<string>) =>
     }
   })
 
-/** A mistake in how the tool was called, reported as one line. */
+/** An error in the command-line arguments. It is reported as one line, without a stack trace. */
 class UsageError extends Error {}
 
-/** The files that the arguments name: each one a file, or a glob pattern that the shell left alone. */
+/**
+ * Returns the files that the arguments name. Each argument is a file, or a glob pattern that the shell did not expand
+ * (because it was quoted, for example). Throws a `UsageError` for a directory and for an argument that matches no file.
+ */
 function expand(patterns: Array<string>): Array<string> {
   return patterns.flatMap(pattern => {
     const stat = fs.statSync(pattern, { throwIfNoEntry: false })
@@ -63,6 +66,9 @@ function expand(patterns: Array<string>): Array<string> {
   })
 }
 
+/**
+ * Returns the path of the `tsconfig.json` in the directory `from`, or in the nearest directory above it that has one.
+ */
 function nearestTsconfig(from: string): string | undefined {
   for (let dir = from; ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, 'tsconfig.json')
@@ -71,6 +77,7 @@ function nearestTsconfig(from: string): string | undefined {
   }
 }
 
+/** Returns whether a file starts with the first line that this tool writes. */
 const isGenerated = (file: string): boolean => fs.readFileSync(file, 'utf8').startsWith(generated)
 
 const relative = (file: string): string => path.relative(process.cwd(), file) || '.'
@@ -81,7 +88,8 @@ function run(argv: Array<string>): number {
     parsed = parse(argv)
   } catch (error) {
     if (!(error instanceof TypeError && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS'))) throw error
-    // Node goes on to say how to pass a file whose name starts with a dash.
+    // Keep only the first sentence of Node's message. The rest explains how to pass a file whose name starts with a
+    // dash.
     throw new UsageError(`${error.message.split('. ')[0]}; --help lists the options`)
   }
   const { positionals, values } = parsed
@@ -113,7 +121,7 @@ function run(argv: Array<string>): number {
     tsConfigFilePath: values.tsconfig ?? nearestTsconfig(process.cwd())
   })
 
-  // What an earlier run wrote for a file that has no directive any more.
+  // Outputs of an earlier run for files that have no directive any more. They are removed, or reported by `--check`.
   const leftOver = files
     .map(file => outputPath(file, values.out))
     .filter(output => !results.some(result => result.path === output))
@@ -165,7 +173,7 @@ export function main(argv = process.argv.slice(2)): void {
     } else if (error instanceof UsageError) {
       process.stderr.write(`effect-derive: ${error.message}\n`)
     } else {
-      // Not one of ours, such as a file that cannot be read or written: the message, without the stack.
+      // Any other error, such as a file that cannot be read or written. Print its message without the stack trace.
       process.stderr.write(`effect-derive: ${error instanceof Error ? error.message : String(error)}\n`)
     }
   }

@@ -1,17 +1,17 @@
 /**
- * Generated code before it is laid out. A `Doc` is text together with the places where a line may end, and
- * {@link render} decides which of those lines do end so that the code fits the width. The design is Wadler's
- * "A prettier printer", in the form that Prettier uses.
+ * Generated code before it is laid out. A `Doc` is text plus the places where a line may end. {@link render} chooses
+ * which of those places become line breaks, so that the code fits the width. The design is Wadler's "A prettier
+ * printer", in the form that Prettier uses.
  *
- * A string is text that is written as it is, and an array is its documents one after the other. The other cases are
- * described on {@link Cell}, {@link Group}, {@link Indent}, {@link Late} and {@link Line}.
+ * A string is written as it is. An array is its documents, one after the other. The other cases are {@link Cell},
+ * {@link Group}, {@link Indent}, {@link Late} and {@link Line}.
  */
 export type Doc = string | ReadonlyArray<Doc> | Cell | Group | Indent | Late | Line
 
 /**
- * Text that is decided after the code around it has been written. Assigning to `doc` changes what is rendered. The
- * generator uses a cell for the local name of an import, and for a variable that turns out to be used only once and
- * is then replaced by its value.
+ * A placeholder whose text can be set after the code around it has been written. Assigning to `doc` changes what is
+ * rendered. The generator uses a cell for the local name of an import, which is only known when the file is complete.
+ * It also uses one for a variable: when the variable turns out to be used only once, its value replaces it.
  */
 export interface Cell {
   kind: 'cell'
@@ -20,25 +20,32 @@ export interface Cell {
 
 /**
  * A part of the code that is written on one line when it fits in the width. When it does not fit, every {@link Line}
- * directly inside the group ends its line. A line inside a nested group is decided by that group.
+ * directly inside the group becomes a line break. A line inside a nested group is decided by that nested group.
+ *
+ * For example, `list('(', ['a', 'b'], ')')` is a group. It is rendered as `(a, b)` when that fits, and otherwise as
+ *
+ *     (
+ *       a,
+ *       b
+ *     )
  */
 interface Group {
   kind: 'group'
   doc: Doc
 }
 
-/** A part of the code whose lines, after the first, start two columns further in. */
+/** Indents the line breaks inside `doc` by two more columns. The text before the first line break stays where it is. */
 interface Indent {
   kind: 'indent'
   doc: Doc
 }
 
 /**
- * A part of the code that breaks its lines only after the code before it has broken its own. When {@link render}
- * checks whether a group fits on one line, it measures the late part that follows the group as if it were on that
- * line too.
+ * A part of the code that breaks its lines only after the code before it has broken its own. When {@link render} checks
+ * whether a group fits on one line, it measures a late part that follows the group as if that part stayed on the same
+ * line.
  *
- * Types are late. In `f(x) as Kind<F, R>`, the lines end between the arguments of `f` before they end between the
+ * Types are late. In `f(x) as Kind<F, R>`, the line breaks go between the arguments of `f` before they go between the
  * arguments of `Kind`.
  */
 interface Late {
@@ -47,9 +54,19 @@ interface Late {
 }
 
 /**
- * A place where a line may end. `flat` is the text that is written when the line does not end there, and it is `null`
- * for a line that always ends. `broken` is the text that is written when the line does end: the line break, with
- * whatever comes before and after it.
+ * A place where a line may end. The {@link Group} around it decides whether the line ends there.
+ *
+ * - `flat` is the text that is written when the line does not end here. It is `null` for a line that always ends (see
+ *   {@link hard}).
+ * - `broken` is the text that is written when the line does end here. It contains the line break, `\n`, and may have
+ *   text before or after it. The text after the line break comes after the indentation of the new line.
+ *
+ * {@link line} is `{ flat: ' ', broken: '\n' }`: a space, or a line break. Between the members of a union the generator
+ * uses `{ flat: ' | ', broken: '\n| ' }`. A union is then `A | B` on one line, and has a `|` at the start of each line
+ * when it does not fit:
+ *
+ *     | A
+ *     | B
  */
 interface Line {
   kind: 'line'
@@ -57,66 +74,84 @@ interface Line {
   broken: string
 }
 
-/** A {@link Cell} that starts out as `doc`. */
+/** Makes a {@link Cell} whose text is `doc` to begin with. */
 export const cell = (doc: Doc): Cell => ({ kind: 'cell', doc })
-/** A {@link Group}: `doc` on one line when it fits. */
+/** Makes a {@link Group}: `doc` is written on one line when it fits. */
 export const group = (doc: Doc): Doc => ({ kind: 'group', doc })
-/** An {@link Indent}: `doc` with its later lines indented by two columns. */
+/** Makes an {@link Indent}: the line breaks inside `doc` are indented by two more columns. */
 export const indent = (doc: Doc): Doc => ({ kind: 'indent', doc })
-/** A {@link Late} part: `doc` breaks its lines after the code before it does. */
+/** Makes a {@link Late} part: `doc` breaks its lines only after the code before it has. */
 export const late = (doc: Doc): Doc => ({ kind: 'late', doc })
-/** A {@link Line} that is written as `flat` when the line does not end, and as `broken` when it does. */
+/** Makes a {@link Line}. It is written as `flat` when the line does not end there, and as `broken` when it does. */
 export const sep = (flat: string | null, broken = '\n'): Doc => ({ kind: 'line', flat, broken })
-/** A space, or a line break. */
+/** A {@link Line} that is a space, or a line break. */
 export const line = sep(' ')
-/** Nothing, or a line break. */
+/** A {@link Line} that is nothing, or a line break. */
 export const soft = sep('')
-/** A line break, always. */
+/** A {@link Line} that is always a line break. */
 export const hard = sep(null)
-/** Between the members of an object type and the statements of a block: a line break separates as well as a `;`. */
+/**
+ * Separates the members of an object type, or the statements of a block, when they are written between braces: `; ` on
+ * one line, or a line break. No `;` is written before a line break, because the line break separates them already.
+ */
 export const semi = sep('; ')
 
+/** Returns `docs` with `separator` between every two of them. */
 export function join(separator: Doc, docs: ReadonlyArray<Doc>): Array<Doc> {
   return docs.flatMap((doc, i) => (i === 0 ? [doc] : [separator, doc]))
 }
 
-/** Items between brackets, separated by commas: on one line, or one to a line. `pad` is the space inside braces. */
+/**
+ * Writes `items` between the brackets `open` and `close`, separated by commas. The items are on one line when they fit,
+ * and otherwise one to a line. `pad` goes just inside each bracket: pass {@link line} to get `{ a, b }` instead of
+ * `{a, b}`.
+ */
 export function list(open: Doc, items: ReadonlyArray<Doc>, close: Doc, pad: Doc = soft): Doc {
   if (items.length === 0) return [open, close]
   return group([open, indent([pad, join([',', line], items)]), pad, close])
 }
 
-/** The members of an object type between braces: on one line, or one to a line. */
+/**
+ * Writes the members of an object type between braces: `{ a: A; b: B }` on one line when they fit, and otherwise one
+ * member to a line.
+ */
 export function braces(members: ReadonlyArray<Doc>): Doc {
   return group(['{', indent([line, join(semi, members)]), line, '}'])
 }
 
-/** A call. Its arguments are one to a line when they do not fit on one, unless one of them is a block already. */
+/**
+ * Writes the call `fn(args)`. Arguments that do not fit on one line are written one to a line. When an argument already
+ * spans several lines (a block, for example), the arguments stay on the line of the call instead.
+ */
 export function call(fn: Doc, args: ReadonlyArray<Doc>): Doc {
   return args.some(breaks) ? [fn, '(', join(', ', args), ')'] : [fn, list('(', args, ')')]
 }
 
-/** `(test ? then : test ? then : otherwise)`, which has one `then` for each test. */
+/**
+ * Writes a chain of conditional expressions in parentheses: `(test ? then : test ? then : otherwise)`. `thens[i]` is
+ * the result for `tests[i]`.
+ */
 export function cond(tests: ReadonlyArray<Doc>, thens: ReadonlyArray<Doc>, otherwise: Doc): Doc {
   const branches = tests.map((_, i) => [line, '? ', indent(thens[i]), line, ': ', indent(tests[i + 1] ?? otherwise)])
   return group(['(', tests[0], indent(branches), ')'])
 }
 
 /**
- * A function from its type parameters to the brace that opens its body. The parameters are one to a line when the
- * whole, with the type of the result, does not fit on one.
+ * Writes the signature of a function, from its type parameters to the `{` that opens its body:
+ * `<A, B>(self: List<A>, f: (a: A) => B): List<B> {`. When the parameters and the result type do not fit on one line,
+ * the parameters are written one to a line.
  */
 export function signature(typeParams: ReadonlyArray<Doc>, params: ReadonlyArray<Doc>, result: Doc): Doc {
   const inside = group(['(', indent([soft, join([',', line], params)]), soft, '): ', result, ' {'])
   return [list('<', typeParams, '>'), inside]
 }
 
-/** Each of `items` followed by a comma, but for the last. */
+/** Adds a comma after each of `items` except the last. */
 export function commas(items: ReadonlyArray<Doc>): Array<Doc> {
   return items.map((item, i) => (i === items.length - 1 ? item : [item, ',']))
 }
 
-/** Lines between braces, each on its own. */
+/** Writes a block: `head`, then each of `lines` on a line of its own, indented, then `close` on its own line. */
 export function block(head: Doc, lines: ReadonlyArray<Doc>, close: Doc = '}'): Doc {
   return [head, indent(lines.map(statement => [hard, statement])), hard, close]
 }
@@ -125,28 +160,35 @@ export function isArray(doc: Doc): doc is ReadonlyArray<Doc> {
   return Array.isArray(doc)
 }
 
-/** The document on one line. A line that always ends is a line break. */
+/** Returns a document as text on one line, whatever its width. A {@link hard} line is still a line break. */
 export function text(doc: Doc): string {
   if (typeof doc === 'string') return doc
   if (isArray(doc)) return doc.map(text).join('')
   return doc.kind === 'line' ? (doc.flat ?? '\n') : text(doc.doc)
 }
 
-/** How often a cell occurs in a document. */
+/** Counts how many times a cell occurs in a document. */
 export function count(doc: Doc, target: Cell): number {
   if (typeof doc === 'string' || (!isArray(doc) && doc.kind === 'line')) return 0
   if (isArray(doc)) return doc.reduce((n: number, inner) => n + count(inner, target), 0)
   return (doc === target ? 1 : 0) + count(doc.doc, target)
 }
 
-/** Whether a document has a line that always ends, and so cannot be written on one line. */
+/** Returns whether a document contains a {@link hard} line. Such a document cannot be written on one line. */
 export function breaks(doc: Doc): boolean {
   return text(doc).includes('\n')
 }
 
+/**
+ * An entry of the stack that {@link render} works through: the indentation in columns, whether the group around the
+ * document is on one line, and the document.
+ */
 type Item = [indent: number, flat: boolean, doc: Doc]
 
-/** Whether `next`, and what follows it up to the next line break, fits in `room` columns. */
+/**
+ * Returns whether `next` fits in `room` columns, together with the text that follows it up to the next place where a
+ * line ends. `rest` is the stack of items that follow `next`, with the nearest one last.
+ */
 function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
   const stack = [next]
   for (let at = rest.length; room >= 0; ) {
@@ -162,7 +204,7 @@ function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
   return false
 }
 
-/** Lays a document out as text. A group is written on one line when that fits in `width` columns. */
+/** Lays a document out as text. A group is written on one line when it fits in `width` columns. */
 export function render(doc: Doc, width = 120): string {
   let out = ''
   let column = 0
@@ -185,7 +227,7 @@ export function render(doc: Doc, width = 120): string {
       column += doc.flat.length
     } else {
       const [before, after] = doc.broken.split('\n')
-      // A space before the line break is left out.
+      // Drop the spaces that would end up at the end of the line.
       let end = out.length
       while (out[end - 1] === ' ') end--
       out = `${out.slice(0, end)}${before}\n${' '.repeat(by)}${after}`

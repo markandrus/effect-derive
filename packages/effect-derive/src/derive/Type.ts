@@ -2,20 +2,30 @@ import type { Identifier, Node } from 'ts-morph'
 import type { Declared, TParam } from './lower.ts'
 
 /**
- * A type as the generator reads it: lowered once from the user's syntax (`lower.ts`), then substituted into, cut and
- * printed as data. Every node keeps the syntax node it was made from, which is where an error about it is reported.
+ * The generator's own representation of a TypeScript type. `lower.ts` builds it from the user's syntax, once. From then
+ * on the generator works on this tree as data: it substitutes type arguments into it, cuts its recursion for a base
+ * functor, and prints it. Every node keeps the syntax node that it was made from, so that an error about the node is
+ * reported at the right place in the source.
  *
- * The generator derives the base functor of this type with itself (`Type.derived.ts`), and writes its passes over a
- * type as algebras for `cataType`.
+ * The generator derives the base functor of this type with itself (see `Type.derived.ts`), and writes its passes over a
+ * type as algebras for the generated `cataType`.
  */
 // @derive BaseFunctor, Recursive
 export type Type =
+  /** A type parameter, written by its name: `A`. */
   | { kind: 'Param'; node: Node; param: TParam }
-  /** `this` in an interface, until the interface is completed for a derivation. */
+  /**
+   * `this` in an interface. It is replaced by the interface itself when the declaration is completed (see
+   * `Declared.body` in `lower.ts`).
+   */
   | { kind: 'This'; node: Node }
   /**
-   * A reference by name. `decl` is what the name resolves to; `target` is set when that is a type alias or an
-   * interface, and for a copy that a base functor makes. `id` is the name to import for it.
+   * A reference to a type by name, with its type arguments: `Option<A>`.
+   *
+   * - `decl` is the declaration that the name resolves to.
+   * - `target` is set when that declaration is a type alias or an interface. It is also set for a reference to a copy
+   *   that a base functor makes.
+   * - `id` is the identifier to import for the name. For a qualified name it is the leftmost one: `O` in `O.Option<A>`.
    */
   | {
       kind: 'Ref'
@@ -33,22 +43,32 @@ export type Type =
   | { kind: 'Intersection'; node: Node; types: Array<Type> }
   /** A function type without type parameters of its own. */
   | { kind: 'Fn'; node: Node; params: Array<FnParam>; ret: Type }
-  /** `P['K']` */
+  /** An indexed access type: `P['Column']`. */
   | { kind: 'Indexed'; node: Node; object: Type; index: Type }
   | { kind: 'Paren'; node: Node; type: Type }
-  /** `null`, `'a'`, `1`, `true`: `value` is what a string literal says. */
+  /**
+   * A literal type: `null`, `'a'`, `1`, `true`. `text` is its source text. `value` is the string that a string literal
+   * stands for, and is undefined for the other literals.
+   */
   | { kind: 'Literal'; node: Node; text: string; value: string | undefined }
-  /** `string`, `undefined`, `never`, `object` and the like. */
+  /** A keyword type: `string`, `undefined`, `never`, `object` and so on. */
   | { kind: 'Keyword'; node: Node; text: string }
   /**
-   * Any other syntax: its text, cut at the types directly inside it, so `texts` has one more entry than `types`.
-   * `levels` is how tightly each of those binds as written, which is what a type put in its place must match to go
-   * without parentheses.
+   * Any other syntax, such as a conditional type or `keyof A`. It is kept as its source text, cut at the types directly
+   * inside it. `texts` are the pieces of text and `types` are the types between them, so `texts` has one more entry
+   * than `types`: for `keyof A` they are `['keyof ', '']` and `[A]`.
+   *
+   * `levels[i]` is how tightly `types[i]` binds as it is written (see `levelOf` in `lower.ts`). A type that is put in
+   * place of `types[i]` needs parentheses when it binds less tightly than that.
    */
   | { kind: 'Opaque'; node: Node; texts: Array<string>; types: Array<Type>; levels: Array<number> }
 
 export type Member =
-  /** `key` is the name as written, with its quotes. `allowed`: an `@allow-unlawful` directive is above its interface. */
+  /**
+   * A property with a plain name. `name` is the name itself, and `key` is the name as it is written in the source, with
+   * its quotes when it has them: `a-b` and `'a-b'`. `allowed` is true when the declaration that declares the property
+   * has an `@allow-unlawful` directive. For an inherited property, that is the declaration it is inherited from.
+   */
   | {
       kind: 'Property'
       node: Node
@@ -60,7 +80,10 @@ export type Member =
       allowed: boolean
     }
   | { kind: 'IndexSignature'; node: Node; readonly: boolean; param: string; key: Type; type: Type }
-  /** A method, a call signature, a property with a computed name: text around types, as for {@link Type} `Opaque`. */
+  /**
+   * Any other member: a method, a call signature, or a property with a computed name. It is kept as text around the
+   * types inside it, like the `Opaque` case of {@link Type}.
+   */
   | { kind: 'Other'; node: Node; name: string | undefined; texts: Array<string>; types: Array<Type> }
 
 export interface Elem {
@@ -74,13 +97,17 @@ export interface Elem {
 
 export interface FnParam {
   node: Node
-  /** The name as written, which is a pattern when the parameter is destructured. */
+  /** The name as written. For a destructured parameter it is the whole pattern, such as `{ a, b }`. */
   name: string
-  /** The name is an identifier other than `this`, and the parameter has a type. */
+  /**
+   * Whether the generated code can write the parameter out again: its name is an identifier other than `this`, and it
+   * has a type.
+   */
   plain: boolean
   rest: boolean
   optional: boolean
-  /** `any` for a parameter that is written without a type. */
+  /** The type of the parameter. It is `any` for a parameter that is written without a type. */
   type: Type
+  /** Whether the parameter is written with a type. */
   typed: boolean
 }

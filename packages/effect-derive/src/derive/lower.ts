@@ -19,27 +19,49 @@ import type { Elem, FnParam, Member, Type } from './Type.ts'
 export type Decl = TypeAliasDeclaration | InterfaceDeclaration
 export type Ref = Extract<Type, { kind: 'Ref' }>
 
-/** What a base functor, or the base functors of a family, say of themselves in an error message. */
+/**
+ * Describes the base functor, or the base functors of a family, that a copy of a declaration is made for. Error
+ * messages use it to describe a place in the copy in terms of what the user wrote.
+ */
 export interface Origin {
-  /** What a node of the user's source is part of: `the base functor of Expr`, or `the family Syntax, in Stmt`. */
+  /**
+   * Returns a description of what a node of the user's source is part of: `the base functor of Expr`, or
+   * `the family Syntax, in Stmt`.
+   */
   where(at: Node): string
-  /** What the new type parameter stands in for, as the user wrote it: `Expr<Ann>`; in a family, the sort under `key`. */
+  /**
+   * Returns the recursive reference that the new type parameter replaces, as the user wrote it: `Expr<Ann>`. In a
+   * family, `key` says which sort is meant.
+   */
   recursion(key: string | undefined): string
-  /** The new type parameter: the children, or the record of carriers. */
+  /**
+   * The new type parameter of the base functor. It stands for the children, or in a family for the record of carriers.
+   */
   param: TParam
-  /** The type of the user's that the base functors are made for. */
+  /** The user's declaration that the base functors are generated for. */
   owner: Decl
-  /** How a message names the place of the owner's `@allow-unlawful` directive: `the type`, or the family by name. */
+  /**
+   * How an error message refers to the place where the owner's `@allow-unlawful` directive goes: `the type`, or the
+   * family by its name.
+   */
   directive: string
-  /** What is said of one that is not in a covariant position: `such a type has no base functor`. */
+  /**
+   * The end of the error message for a child that is not in a covariant position: `such a type has no base functor`.
+   */
   lacks: string
 }
 
-/** A type parameter. Two are the same only when they are the same object. */
+/**
+ * A type parameter. Type parameters are compared by identity: two objects with the same name are two different type
+ * parameters.
+ */
 export class TParam {
   readonly name: string
   readonly node: TypeParameterDeclaration | undefined
-  /** The properties of a record parameter that the generator makes up. One of the user's has those of its constraint. */
+  /**
+   * The property names of a record parameter that the generator creates for a family. It is undefined for a type
+   * parameter of the user's: the properties of a user's record parameter are read from its constraint.
+   */
   readonly keys: ReadonlyArray<string> | undefined
   #constraint: Type | undefined
 
@@ -63,19 +85,22 @@ export class TParam {
 }
 
 /**
- * A type alias or an interface, or a copy of one that a base functor makes (which has an `origin`). `raw` is what it
- * is declared as; `body` is that with nothing left out: the members an interface inherits, what `this` stands for,
- * and the type arguments that a reference leaves to defaults which depend on the others.
+ * A type alias or an interface. It can also be a copy of one that is made for a base functor, and such a copy has an
+ * `origin`.
  */
 export class Declared {
   readonly name: string
-  /** The user's declaration; for a copy, the one it is a copy of. */
+  /** The user's declaration. For a copy, it is the declaration that the copy is made from. */
   readonly decl: Decl
   readonly params: ReadonlyArray<TParam>
+  /** Set for a copy that is made for a base functor. It is undefined for a declaration of the user's. */
   readonly origin: Origin | undefined
   readonly isInterface: boolean
+  /** Whether the declaration is outside the user's sources: in a package or in a declaration file. */
   readonly external: boolean
+  /** Whether the declaration has an `@allow-unlawful` directive. */
   allowUnlawful: boolean
+  /** The property that the declaration's `@discriminator` directive names, when it has one. */
   discriminator: string | undefined
   readonly #make: (() => Type) | undefined
   #body: Type | undefined
@@ -93,6 +118,7 @@ export class Declared {
     this.discriminator = this.external ? undefined : readDirectives(decl, 'discriminator')[0]
   }
 
+  /** The type as it is declared. For an interface, it is an object type with the interface's own members only. */
   get raw(): Type {
     if (this.#make != null) return this.body
     const { decl } = this
@@ -102,11 +128,19 @@ export class Declared {
     return this.#raw
   }
 
-  /** What an interface extends, as written. */
+  /** The types that an interface extends, as written. It is empty for a type alias and for a copy. */
   get bases(): Array<Ref> {
     return Node.isInterfaceDeclaration(this.decl) && this.#make == null ? this.decl.getExtends().map(lowerBase) : []
   }
 
+  /**
+   * The type with everything filled in that the declaration leaves out:
+   *
+   * - the members that an interface inherits
+   * - the interface itself in place of `this`
+   * - the type arguments that a reference leaves to defaults, when those defaults depend on the arguments that it does
+   *   give (see {@link leavesOut})
+   */
   get body(): Type {
     this.#body ??= this.#make == null ? complete(this) : this.#make()
     return this.#body
@@ -116,6 +150,7 @@ export class Declared {
 const params = new WeakMap<TypeParameterDeclaration, TParam>()
 const declared = new WeakMap<Decl, Declared>()
 
+/** Returns the {@link TParam} of a type parameter declaration. The same declaration always gives the same object. */
 export function paramOf(node: TypeParameterDeclaration): TParam {
   let param = params.get(node)
   if (param == null) {
@@ -125,6 +160,7 @@ export function paramOf(node: TypeParameterDeclaration): TParam {
   return param
 }
 
+/** Returns the {@link Declared} of a type alias or an interface. The same declaration always gives the same object. */
 export function declaredOf(decl: Decl): Declared {
   let found = declared.get(decl)
   if (found == null) {
@@ -136,17 +172,22 @@ export function declaredOf(decl: Decl): Declared {
 
 // Names ---------------------------------------------------------------------------------------------------------------
 
+/** Returns whether a source file is outside the user's sources: in a package, or a declaration file. */
 export function isExternal(sourceFile: SourceFile): boolean {
   return sourceFile.isInNodeModules() || sourceFile.isFromExternalLibrary() || sourceFile.isDeclarationFile()
 }
 
+/** Returns the first identifier of a qualified name: `O` in `O.Option`. */
 export function leftmost(name: Node): Identifier | undefined {
   let cur = name
   while (Node.isQualifiedName(cur)) cur = cur.getLeft()
   return Node.isIdentifier(cur) ? cur : undefined
 }
 
-/** The declaration that a name stands for: of a type where there is one, following imports. */
+/**
+ * Returns the declaration that a name refers to, following imports. When the name has several declarations, the
+ * declaration of a type alias, an interface or a type parameter is preferred.
+ */
 export function declarationOf(name: Node): Node | undefined {
   const id = Node.isPropertyAccessExpression(name)
     ? name.getNameNode()
@@ -163,7 +204,10 @@ export function declarationOf(name: Node): Node | undefined {
   )
 }
 
-/** The name of a property or a method, when it is a plain one: an identifier, a number or a string. */
+/**
+ * Returns the name of a property or a method when the name is plain: an identifier, a number or a string. Returns
+ * `undefined` for a computed name, and for any other kind of member.
+ */
 export function memberName(member: Node): string | undefined {
   if (!Node.isPropertySignature(member) && !Node.isMethodSignature(member)) return undefined
   const name = member.getNameNode()
@@ -184,12 +228,14 @@ function lowerBase(base: ExpressionWithTypeArguments): Ref {
   return ref(base, name, decl, base.getTypeArguments().map(lower))
 }
 
+/** Converts the syntax of a type into a {@link Type}. Syntax that has no case of its own becomes `Opaque`. */
 export function lower(node: Node): Type {
   if (Node.isParenthesizedTypeNode(node)) return { kind: 'Paren', node, type: lower(node.getTypeNode()) }
   if (Node.isThisTypeNode(node)) return { kind: 'This', node }
   if (Node.isTypeReference(node)) {
     const decl = declarationOf(node.getTypeName())
-    // The compiler would report it too, but only once the generated file exists and fails to compile.
+    // Report an unknown type here. The compiler would report it too, but only later, when the generated file fails to
+    // compile.
     if (decl == null && (leftmost(node.getTypeName())?.getSymbol()?.getDeclarations().length ?? 0) === 0) {
       throw new DeriveError(`Cannot find the type ${node.getTypeName().getText()}`, node)
     }
@@ -293,7 +339,11 @@ function lowerMember(member: TypeElementTypes): Member {
   return { kind: 'Other', node: member, name, texts, types }
 }
 
-/** How tightly a type binds: 0 for a function or a conditional type, then a union, an intersection, an operator, and 4 for the rest. */
+/**
+ * Returns how tightly a type binds, which decides where it needs parentheses: 0 for a function type or a conditional
+ * type, 1 for a union, 2 for an intersection, 3 for a type with an operator such as `readonly A[]` or `keyof A`, and 4
+ * for everything else.
+ */
 export function levelOf(type: Type): number {
   switch (type.kind) {
     case 'Fn':
@@ -321,8 +371,11 @@ function opaqueLevel(node: Node): number {
 }
 
 /**
- * The text of `node` on one line and without its comments, cut at the types directly inside it, which are lowered.
- * A parenthesised type is left as text around the type inside.
+ * Splits the source text of `node` at the types directly inside it. Returns the pieces of text between those types
+ * (`texts`), the types themselves as {@link Type}s (`types`), and how tightly each of them binds (`levels`). The text
+ * is put on one line, and its comments are removed. For `keyof A`, `texts` is `['keyof ', '']` and `types` is `[A]`.
+ *
+ * Parentheses around a type stay in the text, and the type inside them is one of `types`.
  */
 function pieces(node: Node): { texts: Array<string>; types: Array<Type>; levels: Array<number> } {
   const source = node.getSourceFile().getFullText()
@@ -332,15 +385,15 @@ function pieces(node: Node): { texts: Array<string>; types: Array<Type>; levels:
   let end = node.getStart()
   const skip = (start: number): void => {
     const between = source.slice(end, start)
-    // A comment leaves a space, except where the source would have none: after an opening bracket, or before a
-    // closing one or a separator.
+    // A comment that is removed leaves one space. It leaves nothing after an opening bracket, and nothing before a
+    // closing bracket or a separator, where the source would have no space.
     const tight = /[<([]/.test(source[end - 1]) || /[>)\],;]/.test(source[start])
     texts[texts.length - 1] += /\S/.test(between) ? (tight ? '' : ' ') : between.replace(/\s*\n\s*/g, ' ')
   }
   const visit = (n: Node): void => {
     if (Node.isJSDoc(n) || Node.isCommentNode(n)) return
     const parent = n.getParent()
-    // In `this is T`, the first `this` is a value.
+    // In the type predicate `this is T`, the first `this` is a value and not a type.
     const value = Node.isTypePredicate(parent) && parent.getParameterNameNode() === n
     if (n !== node && Node.isTypeNode(n) && !Node.isParenthesizedTypeNode(n) && !value) {
       skip(n.getStart())
@@ -368,24 +421,34 @@ function pieces(node: Node): { texts: Array<string>; types: Array<Type>; levels:
 
 const or = (a: boolean, b: boolean): boolean => a || b
 
+/** Returns a type without the parentheses around it. */
 export function bare(type: Type): Type {
   while (type.kind === 'Paren') type = type.type
   return type
 }
 
-/** An object type that has one member, for the passes that take a type. */
+/**
+ * Wraps a member in an object type that has only that member, so that a pass over a {@link Type} can be run on a
+ * member.
+ */
 export function holding(member: Member): Type {
   return { kind: 'Object', node: member.node, members: [member] }
 }
 
-/** Whether a type mentions one of the type parameters `among`, or without those, any type parameter. */
+/**
+ * Returns whether a type mentions one of the type parameters in `among`. Without `among`, returns whether it mentions
+ * any type parameter at all.
+ */
 export function mentions(type: Type, among?: ReadonlyArray<TParam>): boolean {
   return cataType<boolean>(type, layer =>
     layer.kind === 'Param' ? among == null || among.includes(layer.param) : reduceTypeF(layer, false, or)
   )
 }
 
-/** Whether a type mentions a type parameter, `this`, or a type of the user's, which a base functor may replace. */
+/**
+ * Returns whether a type mentions something that a base functor may replace: a type parameter, `this`, or a type from
+ * the user's sources.
+ */
 function isOpen(type: Type): boolean {
   return cataType<boolean>(
     type,
@@ -397,7 +460,10 @@ function isOpen(type: Type): boolean {
   )
 }
 
-/** `type` with each type parameter that `env` has replaced. What replaces one is reported where that one was. */
+/**
+ * Returns `type` with every type parameter that is a key of `env` replaced by its value. A replacement gets the syntax
+ * node of the type parameter that it replaces, so an error about it is reported where the type parameter was written.
+ */
 export function substitute(type: Type, env: ReadonlyMap<TParam, Type>): Type {
   return cataType<Type>(type, layer => {
     const to = layer.kind === 'Param' ? env.get(layer.param) : undefined
@@ -406,8 +472,12 @@ export function substitute(type: Type, env: ReadonlyMap<TParam, Type>): Type {
 }
 
 /**
- * Whether a reference leaves out type arguments that hold something of those it has: `Pair<A>`, for a
- * `Pair<X, Y = X>` of the user's. It says less than it means, so it is analysed as `Pair<A, A>`.
+ * Returns whether a reference leaves out a type argument whose default depends on a type argument that it does give. An
+ * example is `Pair<A>` for a `type Pair<X, Y = X>` of the user's: the second argument is `A` as well. The reference is
+ * then analysed as `Pair<A, A>` (see {@link fill}).
+ *
+ * Only arguments that a derivation can be about count: those that mention a type parameter, `this`, or a type from the
+ * user's sources.
  */
 function leavesOut({ target, args }: { target: Declared | undefined; args: ReadonlyArray<Type> }): boolean {
   if (target == null || target.external || args.length === 0 || args.length >= target.params.length) return false
@@ -419,19 +489,26 @@ function leavesOut({ target, args }: { target: Declared | undefined; args: Reado
   return open.slice(args.length).includes(true)
 }
 
-/** The type arguments `given` to `target` at `at`, followed by the defaults of the type parameters they leave out. */
+/**
+ * Returns the type arguments `given` to `target`, followed by the default of every type parameter that they leave out.
+ * `at` is the reference, which the error is reported at when a type parameter has no default.
+ */
 function withDefaults(target: Declared, given: ReadonlyArray<Type>, at: Node): Array<Type> {
   const all = [...given]
   for (const param of target.params.slice(given.length)) {
     const fallback = param.default
     if (fallback == null) throw new DeriveError(`${at.getText()} is missing a type argument`, at)
-    // A default mentions only the type parameters before its own.
+    // A default can only mention the type parameters before its own, so the arguments collected so far are all that it
+    // needs.
     all.push(substitute(fill(fallback), new Map(all.map((arg, i) => [target.params[i], arg]))))
   }
   return all
 }
 
-/** `type` with `self` for `this`, and with the type arguments written out that a reference leaves to its defaults. */
+/**
+ * Returns `type` with `this` replaced by `self`, and with the type arguments written out that a reference leaves to its
+ * defaults, where {@link leavesOut} says that they matter.
+ */
 function fill(type: Type, self?: Type): Type {
   return cataType<Type>(type, layer => {
     if (layer.kind === 'This' && self != null) return { ...self, node: layer.node }
@@ -441,8 +518,9 @@ function fill(type: Type, self?: Type): Type {
 }
 
 /**
- * The members of an interface, or of an alias of an object type, after those it inherits and in place of the
- * inherited ones of the same name. `env` is what its type parameters stand for.
+ * Returns the members of an interface, or of an alias of an object type, with the members that it inherits. The
+ * inherited members come first. A member of the declaration itself replaces an inherited member of the same name. `env`
+ * maps the type parameters of the declaration to the type arguments that it is given.
  */
 function membersOf(d: Declared, env: ReadonlyMap<TParam, Type>, seen: ReadonlySet<Declared>): Array<Member> {
   const inherited = d.bases.flatMap(base => {
@@ -479,6 +557,7 @@ function membersOf(d: Declared, env: ReadonlyMap<TParam, Type>, seen: ReadonlySe
   return [...kept, ...own]
 }
 
+/** Builds the type that {@link Declared.body} returns. */
 function complete(d: Declared): Type {
   const { decl } = d
   const args = d.params.map((param): Type => ({ kind: 'Param', node: decl, param }))
@@ -487,7 +566,10 @@ function complete(d: Declared): Type {
   return fill({ kind: 'Object', node: decl, members: membersOf(d, new Map(), new Set()) }, self)
 }
 
-/** The type aliases and interfaces in the user's sources that a declaration refers to, directly or through others. */
+/**
+ * Returns the type aliases and interfaces of the user's sources that a declaration refers to, directly or through other
+ * declarations.
+ */
 export function reachable(from: Declared): Set<Declared> {
   const seen = new Set<Declared>()
   const visit = (d: Declared): void => {
@@ -507,7 +589,7 @@ export function reachable(from: Declared): Set<Declared> {
 
 // Type to text --------------------------------------------------------------------------------------------------------
 
-/** A type as it is printed, and how tightly it binds ({@link levelOf}). */
+/** A printed type, with how tightly it binds (see {@link levelOf}). */
 export interface Printed {
   doc: Doc
   level: number
@@ -515,9 +597,13 @@ export interface Printed {
 
 const atom = (doc: Doc): Printed => ({ doc, level: 4 })
 
-/** In a position that takes types of `level` or tighter. */
+/**
+ * Returns a printed type for a position that takes types of `level` or tighter. A type that binds less tightly is put
+ * in parentheses.
+ */
 const fit = (printed: Printed, level: number): Doc => (printed.level < level ? ['(', printed.doc, ')'] : printed.doc)
 
+/** Puts each of `types` between two of `texts`: `texts[0]`, `types[0]`, `texts[1]` and so on. */
 function weave(texts: ReadonlyArray<string>, types: ReadonlyArray<Doc>): Doc {
   return texts.flatMap((part, i) => (i === 0 ? [part] : [types[i - 1], part]))
 }
@@ -538,8 +624,9 @@ function printMember(member: TypeF_Member<Printed>): Doc {
 }
 
 /**
- * A type as the user wrote it, but for comments and line breaks. `rename` says what to write for a type parameter in
- * place of its name. A union that does not fit on a line is one member to a line, each after a `|`.
+ * Prints a type as the user wrote it, without its comments and with line breaks of the generator's own. `rename` can
+ * return what to write for a type parameter in place of its name. A union that does not fit on one line is written with
+ * one member to a line, each after a `|`.
  */
 export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): Doc {
   const { doc } = cataType<Printed>(type, layer => {
@@ -594,17 +681,17 @@ export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefin
   return late(doc)
 }
 
-/** A type on one line. */
+/** Prints a type on one line. */
 export function typeText(type: Type, rename?: (param: TParam) => Printed | undefined): string {
   return text(typeDoc(type, rename))
 }
 
-/** A member of an object type as text, without a separator. */
+/** Prints a member of an object type on one line, without a separator after it. */
 export function memberText(member: Member): string {
   return typeText(holding(member)).slice(2, -2)
 }
 
-/** A type parameter as it is declared, without its default: `K extends string`. */
+/** Prints a type parameter as it is declared, without its default: `K extends string`. */
 export function paramText(param: TParam, rename?: (param: TParam) => Printed | undefined): string {
   const constraint = param.constraint
   return constraint == null ? param.name : `${param.name} extends ${typeText(constraint, rename)}`

@@ -3,7 +3,10 @@ import { DeriveError, type Place } from './errors.ts'
 
 type Decl = TypeAliasDeclaration | InterfaceDeclaration
 
-/** The comments directly above a declaration, last first. A blank line ends the block. */
+/**
+ * Returns the comments directly above a declaration, starting with the one nearest to it. A blank line ends the block:
+ * the comments above the blank line are not returned.
+ */
 function commentsAbove(decl: Decl): Array<{ pos: number; text: string }> {
   const out: Array<{ pos: number; text: string }> = []
   const text = decl.getSourceFile().getFullText()
@@ -17,8 +20,9 @@ function commentsAbove(decl: Decl): Array<{ pos: number; text: string }> {
 }
 
 /**
- * What follows `// @tag` in each such line of the comments directly above a declaration, in order. JSDoc and other
- * block comments among them are skipped.
+ * Returns the text after `// @tag` for each line comment with that tag directly above a declaration, in the order
+ * written. For the line `// @derive Covariant over A` and the tag `derive`, the text is `Covariant over A`. Block
+ * comments, JSDoc included, are skipped.
  */
 export function readDirectives(decl: Decl, tag: string): Array<string> {
   const re = new RegExp(`^//\\s*@${tag}\\b(.*)$`)
@@ -27,26 +31,38 @@ export function readDirectives(decl: Decl, tag: string): Array<string> {
     .reverse()
 }
 
-/**
- * The classes over one type parameter, those of them that can also be derived over several at once, the
- * classes over two type parameters, and those of a recursive type.
- */
+/** The classes that are over one type parameter. */
 export const singleClasses = ['TypeLambda', 'Covariant', 'Contravariant', 'Invariant', 'Foldable', 'Traversable']
+/**
+ * The classes that an `@instance` directive can supply an instance for: the classes over one type parameter, except
+ * `TypeLambda`.
+ */
 export const instanceClasses = singleClasses.filter(cls => cls !== 'TypeLambda')
+/** The classes that can also be derived over several type parameters at once: `// @derive Covariant over A, B`. */
 export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
+/** The classes that are over two type parameters. */
 export const pairClasses = ['Bicovariant', 'Profunctor']
+/** The classes of a recursive type: its base functor, and the recursion schemes that fold and unfold it. */
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
-/** The classes that `for` can ask of a base functor: the first three over its children, the last over them and the type's own parameters. */
+/**
+ * The classes that a directive with `for` can derive for a base functor: `// @derive Traversable for SplitF`.
+ * Covariant, Foldable and Traversable are over the children of the base functor. Bicovariant is over the children and
+ * type parameters of the type itself.
+ */
 export const forClasses = ['Covariant', 'Foldable', 'Traversable', 'Bicovariant']
 
-/** Other names a class may be asked for by. */
+/** Other names that a directive may use for a class. */
 const aliases: Record<string, string> = { Functor: 'Covariant', Bifunctor: 'Bicovariant' }
 
-/** The directive that says a record is a family of types: each of its properties is a sort. */
+/** The directive that marks a record type as a family of types. Each property of the record is a sort. */
 export const familyTag = 'family'
 
 const tags = ['derive', 'instance', 'discriminator', 'allow-unlawful', familyTag]
 
+/**
+ * The syntax kinds of string and template literals. A line inside one of them that looks like a directive is text, not
+ * a directive.
+ */
 const literals = new Set<SyntaxKind | undefined>([
   SyntaxKind.StringLiteral,
   SyntaxKind.NoSubstitutionTemplateLiteral,
@@ -55,16 +71,35 @@ const literals = new Set<SyntaxKind | undefined>([
   SyntaxKind.TemplateTail
 ])
 
+/**
+ * A parsed `@derive` directive. For `// @derive Bifunctor for EntriesF over A, B`, `classes` is `['Bicovariant']`,
+ * `for` is `EntriesF`, `over` is `['A', 'B']` and `as` is undefined.
+ */
 export interface DeriveTag {
+  /** The classes, by their own names: `Functor` is listed as `Covariant`. */
   classes: Array<string>
-  /** The generated type that the classes are for, in place of the declaration below: its base functor. */
+  /**
+   * The name after `for`: the generated type that the classes are derived for, which is the base functor of the
+   * declaration. Without `for`, the classes are derived for the declaration itself.
+   */
   for: string | undefined
-  /** One type parameter, two for the classes that are over two, or several to derive over at once. */
+  /**
+   * The names of the type parameters after `over`. There is one name, two names for a class that is over two type
+   * parameters, or several names to derive over all of them at once.
+   */
   over: Array<string> | undefined
+  /**
+   * The name after `as`. It replaces the name of the type in the exported names: with `as TheseLeft`, the instances are
+   * `TheseLeftInstances`.
+   */
   as: string | undefined
 }
 
-/** One class of an `@instance` directive. A directive that names several classes gives one of these for each. */
+/**
+ * One class of an `@instance` directive. A directive that names several classes gives one `InstanceTag` for each. For
+ * `// @instance Covariant Pair over X from "./boxes.ts#First"`, `cls` is `Covariant`, `typeName` is `Pair`, `over` is
+ * `X`, `module` is `./boxes.ts` and `exportName` is `First`.
+ */
 export interface InstanceTag {
   cls: string
   typeName: string
@@ -73,7 +108,10 @@ export interface InstanceTag {
   exportName: string
 }
 
-/** `text` is what follows `@derive`. */
+/**
+ * Parses the text after `// @derive`. Throws when the text does not have the form of a directive, or names a class that
+ * does not exist.
+ */
 export function parseDeriveTag(text: string, at: Place): DeriveTag {
   const match =
     /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+for\s+([\w$]+))?(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)*))?(?:\s+as\s+([\w$]+))?$/.exec(
@@ -99,8 +137,8 @@ export function parseDeriveTag(text: string, at: Place): DeriveTag {
 }
 
 /**
- * `text` is what follows `@instance`. The export is an instance of every class the directive names: an object that
- * has the methods of each.
+ * Parses the text after `// @instance`, and returns one tag for each class that it names. The export that the directive
+ * names has to be an instance of every one of those classes: one object with the methods of each.
  */
 export function parseInstanceTag(text: string, at: Place): Array<InstanceTag> {
   const match =
@@ -125,6 +163,9 @@ export function parseInstanceTag(text: string, at: Place): Array<InstanceTag> {
   })
 }
 
+/**
+ * Returns the edit distance between two strings. It is used to suggest the name that a misspelled one was meant to be.
+ */
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j)
   for (let i = 1; i <= a.length; i++) {
@@ -138,8 +179,13 @@ function distance(a: string, b: string): number {
 }
 
 /**
- * The directives of a file that would otherwise be passed over in silence: one that is not where directives are
- * read, one that cannot be parsed, and a tag that is nearly the name of one.
+ * Returns an error for every directive of a file that would otherwise be ignored without a word:
+ *
+ * - a directive that cannot be parsed
+ * - a tag that is nearly the name of a known one, such as `@dervie`
+ * - `// @family` above a declaration that has no `// @derive BaseFunctor`
+ * - a directive that is not directly above a type alias or an interface at the top level of the file
+ * - a directive in a block comment
  */
 export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Decl>): Array<DeriveError> {
   const errors: Array<DeriveError> = []

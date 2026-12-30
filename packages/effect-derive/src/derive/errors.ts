@@ -1,9 +1,16 @@
 import { Node, type SourceFile } from 'ts-morph'
 
-/** A place in a source file: a node, or a position, for what is not a node, such as a comment. */
+/**
+ * A location in a source file. It is a node, or a file and a character position for something that has no node, such as
+ * a comment.
+ */
 export type Place = Node | { sourceFile: SourceFile; pos: number }
 
-/** `, field "a.b"` for a node that is, or is inside, the field `b` of the field `a`; nothing outside of any field. */
+/**
+ * Returns the part of an error message that names the property a node is in, or the empty string when the node is not
+ * inside any property. The node may be the property itself. Nested properties are joined with dots: for a node inside
+ * `b` in `{ a: { b: string } }`, the result is `, field "a.b"`.
+ */
 export function fieldPath(node: Node): string {
   const names = [node, ...node.getAncestors()].filter(Node.isPropertySignature).map(field => {
     const name = field.getNameNode()
@@ -12,17 +19,27 @@ export function fieldPath(node: Node): string {
   return names.length === 0 ? '' : `, field "${names.reverse().join('.')}"`
 }
 
+/** An error in the user's source. It has the location of the error when the error is about a place in a file. */
 export class DeriveError extends Error {
-  /** The message without the location that `message` ends with. */
+  /**
+   * The message without the location. `message` is `reason`, followed by a line `    at file:line:column` when the
+   * error has a location.
+   */
   readonly reason: string
-  /** The absolute path of the source file the error is in, when it is about a place in one. */
+  /**
+   * The absolute path of the source file that the error is in. `undefined` when the error is not about a place in a
+   * file.
+   */
   readonly file: string | undefined
-  /** The line the error is at, counted from 1. */
+  /** The line of the error, counted from 1. */
   readonly line: number | undefined
-  /** The column the error is at, counted from 1. */
+  /** The column of the error, counted from 1. */
   readonly column: number | undefined
 
-  /** `within` is the base functor that the place is in a copy of, which the message then begins with. */
+  /**
+   * Pass `within` when `at` is in a type that a base functor is generated from. The message then starts by naming the
+   * base functor and the property: `In the base functor of Expr, field "args": ...`.
+   */
   constructor(reason: string, at?: Place, within?: { where(at: Node): string }) {
     let file: string | undefined
     let position: { line: number; column: number } | undefined
@@ -41,7 +58,7 @@ export class DeriveError extends Error {
   }
 }
 
-/** What a run throws: every error found in the files given, which is also what its message lists. */
+/** Thrown by a run. It holds every error found in the files of the run, and its message lists all of them. */
 export class DeriveErrors extends Error {
   readonly errors: ReadonlyArray<DeriveError>
 
@@ -52,5 +69,5 @@ export class DeriveErrors extends Error {
   }
 }
 
-/** The type has a legal shape, but the requested class cannot be derived for it. */
+/** Thrown when a type can be analysed, but the requested class cannot be derived for it. */
 export class Unsupported extends DeriveError {}

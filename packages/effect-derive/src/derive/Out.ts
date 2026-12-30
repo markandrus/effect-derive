@@ -1,6 +1,7 @@
 import { type Cell, cell, type Doc, hard, join, line, list, render } from './Doc.ts'
 import { DeriveError } from './errors.ts'
 
+/** What one local name of the generated file imports. */
 interface Binding {
   module: string
   kind: 'named' | 'namespace' | 'default'
@@ -8,21 +9,30 @@ interface Binding {
   typeOnly: boolean
 }
 
-/** Accumulates the imports and declarations of one generated file. */
+/** Collects the imports and declarations of one generated file, and keeps their names from clashing. */
 export class Out {
   private readonly bindings = new Map<string, Binding>()
   /**
-   * Names the generated file declares itself. Types and values are separate namespaces, as in TypeScript, except
-   * that an exported declaration may not share its name with any import.
+   * The names that the generated file declares. Types and values are separate namespaces, as in TypeScript. An exported
+   * declaration is stricter: it cannot share its name with any import.
    */
   private readonly declared = { type: new Set<string>(), value: new Set<string>(), exported: new Set<string>() }
-  /** Names of constants inside generated functions. Several functions may each have one of the same name. */
+  /**
+   * The names of the constants that are declared inside generated functions. Two functions can each declare a constant
+   * of the same name.
+   */
   private readonly locals = new Set<string>()
-  /** What the file uses of the runtime, by name: its module, whether it is a type only, and where its local name goes. */
+  /**
+   * The types and functions that the file imports from the runtime, by their exported name. `local` is a cell for the
+   * local name of the import, which {@link Out.toString} decides.
+   */
   private readonly runtime = new Map<string, { module: string; typeOnly: boolean; local: Cell }>()
   readonly chunks: Array<Doc> = []
 
-  /** Reserve a name that the generated file declares itself. */
+  /**
+   * Reserves a name for a declaration of the generated file. Throws when an import or another declaration already has
+   * the name.
+   */
   declare(name: string, space: 'type' | 'value', exported = true): void {
     const binding = this.bindings.get(name)
     const imported = binding != null && (exported || space === 'type' || !binding.typeOnly)
@@ -35,7 +45,9 @@ export class Out {
     if (exported) this.declared.exported.add(name)
   }
 
-  /** Export a value that was declared without being exported. */
+  /**
+   * Marks a value as exported that was declared with `exported` set to false. Throws when an import has the same name.
+   */
   export(name: string): void {
     if (this.bindings.has(name)) {
       throw new DeriveError(
@@ -46,8 +58,10 @@ export class Out {
   }
 
   /**
-   * A name for a constant inside a generated function: `base`, or `base` with a number after it when a declaration
-   * or an import of the file has that name, or it is `inUse` in the same function. Nothing declared later may take it.
+   * Returns a name for a constant inside a generated function. The name is `base` when that is free. It is not free
+   * when a value that the file declares or imports has that name, or when it is in `inUse`, the names already taken in
+   * the same function. A number is then added to make it free: `go2`, `go3`. A later declaration of the file cannot
+   * take the returned name.
    */
   reserve(base: string, inUse: ReadonlyArray<string> = []): string {
     const taken = (name: string): boolean =>
@@ -58,13 +72,19 @@ export class Out {
     return name
   }
 
-  /** An import always names a type; unless it is type-only, it names a value too. */
+  /**
+   * Returns whether an import under the name `local` would clash with a declaration of the file. Every import names a
+   * type. An import that is not type-only names a value as well.
+   */
   private clashes(local: string, typeOnly: boolean): boolean {
     const { type, value, exported } = this.declared
     return exported.has(local) || type.has(local) || (!typeOnly && (value.has(local) || this.locals.has(local)))
   }
 
-  /** Whether `name` is free to be the local name of the export `name` of `module`. */
+  /**
+   * Returns whether the export `name` of `module` can be imported under its own name. It can when nothing else in the
+   * file has that name, or when the file already has this very import.
+   */
   canImport(module: string, name: string): boolean {
     const existing = this.bindings.get(name)
     if (this.clashes(name, false)) return false
@@ -84,9 +104,11 @@ export class Out {
   }
 
   /**
-   * Import a type or a function of the runtime. Returns what to write for it: its name, or another when the file turns
-   * out to have something else under that name, such as an enum `Kind` of the user's, or a constant `traverseArray`
-   * inside a generated function. Which one is settled when the file is complete ({@link toString}).
+   * Imports a type or a function of the runtime. Returns a cell to write wherever the import is used. The cell holds
+   * the local name of the import. That is `name`, unless the finished file has something else called `name`: an enum
+   * `Kind` of the user's, for example, or a constant `traverseArray` inside a generated function. The import then gets
+   * a `_` added to its local name, as in `import { type Kind as Kind_ }`. {@link Out.toString} decides this, when the
+   * file is complete.
    */
   addRuntime(module: string, name: string, typeOnly = true): Cell {
     const entry = this.runtime.get(name) ?? { module, typeOnly, local: cell(name) }
@@ -152,8 +174,8 @@ export class Out {
   }
 
   /**
-   * The text of the generated file. `source` is the file it was made from, as the first line names it; `header` is
-   * further lines to put under that one, as given.
+   * Returns the text of the generated file. `source` is the path of the source file, which the first line names:
+   * `// @generated by effect-derive from ./Expr.ts. Do not edit.` The lines of `header` go below that line.
    */
   toString(source: string, header: ReadonlyArray<string> = []): string {
     for (const [name, { module, typeOnly, local }] of this.runtime) {

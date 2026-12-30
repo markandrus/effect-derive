@@ -21,64 +21,100 @@ import { type Decl, declaredOf } from './lower.ts'
 
 export interface Options {
   /**
-   * Extension used when the generated file imports your sources: `.ts`, `.js` or the empty string. By default, the
-   * extension of the source file's first relative import. When it has none, what the compiler options of the
-   * project's tsconfig.json ask for: `.ts` with `allowImportingTsExtensions` or `rewriteRelativeImportExtensions`,
-   * `.js` when modules are resolved as Node.js does (`node16` to `nodenext`), and otherwise none; `.ts` for a
-   * project without a tsconfig.json.
+   * The extension that the generated file uses when it imports your sources: `.ts`, `.js`, or the empty string for no
+   * extension.
+   *
+   * When this option is not set, the first of these rules that applies decides:
+   *
+   * 1. The source file has a relative import: the extension of its first one. `./a.js` gives `.js`, and `./a` gives
+   *    none.
+   * 2. The project has no tsconfig.json: `.ts`.
+   * 3. The tsconfig.json sets `allowImportingTsExtensions` or `rewriteRelativeImportExtensions`: `.ts`.
+   * 4. The tsconfig.json resolves modules as Node.js does (`node16` to `nodenext`): `.js`.
+   * 5. Otherwise: no extension.
    */
   importExtension?: string
   /**
-   * Lines to put under the first line of every generated file, as given: comments that switch a linter or formatter
-   * off for the file, say. The tool knows nothing about any of them.
+   * Lines to add below the first line of every generated file. Use them for comments that switch a linter or a
+   * formatter off for the file, such as `// biome-ignore-all lint: generated`.
    */
   header?: ReadonlyArray<string>
   /**
-   * Where the generated file goes. `{dir}` stands for the directory of the source file and `{name}` for its name
-   * without the extension. The default is `{dir}/{name}.derived.ts`.
+   * The path of the generated file, as a pattern. `{dir}` stands for the directory of the source file, and `{name}` for
+   * the name of the source file without its extension. The default is `{dir}/{name}.derived.ts`.
    */
   out?: string
   /**
-   * Accept a type parameter where it shares a position with values that cannot be told from it at runtime: `A | null`,
-   * `A | undefined`, `value?: A`, and unions with primitives and arrays such as `A | string`. The derived `map` then
-   * breaks the composition law when `A` is, or `f` returns, such a value. The default is false: these are errors,
-   * except for a type that has an `// @allow-unlawful` directive.
+   * Accepts a type parameter in a position that it shares with values that cannot be told apart from it at runtime:
+   * `A | null`, `A | undefined`, `value?: A`, and unions with primitives and arrays such as `A | string`. The derived
+   * `map` then breaks the composition law when `A` is such a value, or when `f` returns one.
+   *
+   * The default is `false`. These positions are then errors, except in a type that has an `// @allow-unlawful`
+   * directive.
    */
   allowUnlawful?: boolean
   /**
-   * The source files derived in the same run, with the same options. When a field refers to a type that one of them
-   * declares, and that type has a `@derive` for the class and type parameter needed, the generated code imports the
-   * instances from that file's output instead of deriving a private helper. {@link deriveFiles} sets this itself.
+   * The source files that are derived in the same run, with the same options. Suppose a property refers to a type that
+   * one of these files declares, and that type has a `@derive` directive for the class and the type parameter that are
+   * needed. The generated code then imports the instance from the output of that file, and derives no private helper
+   * for the type. {@link deriveFiles} sets this option itself.
    */
   files?: ReadonlyArray<SourceFile>
 }
 
+/**
+ * A `@derive` directive, resolved against the declaration that it is above. For example, above `type These<A, B>`:
+ *
+ * - `// @derive Covariant, Foldable` has `over: [1]` (the last type parameter, `B`), no `pair`, and the prefix `These`.
+ * - `// @derive Covariant over A as TheseLeft` has `over: [0]`, no `pair`, and the prefix `TheseLeft`.
+ * - `// @derive Bicovariant` has `pair: [0, 1]`, `over: [1]`, and the prefix `These`.
+ *
+ * A directive that only asks for `BaseFunctor`, `Recursive` or `Corecursive` has none of `over`, `pair` and `prefix`. A
+ * directive with `for` has only `base`.
+ */
 interface Resolved {
+  /** The directive as it was parsed. */
   tag: DeriveTag
   /**
-   * The type parameters that the tag's classes are over, when it asks for any that are over one, or over several at
-   * once. For the classes over two it is the second, whose instances theirs are kept with.
+   * The indices of the type parameters that the instances of this directive are exported for.
+   *
+   * For the classes over one type parameter, these are the type parameters that the classes are derived over. One index
+   * is the usual case. Several indices mean a single derivation over all of them at once, as in `over A, B`.
+   *
+   * For Bicovariant and Profunctor, it is the second type parameter of `pair` alone. The instance of such a class is
+   * exported in the same object as the instances over its second type parameter: `TheseInstances.Bicovariant` is next
+   * to `TheseInstances.Covariant`, which is over `B`.
    */
   over: Array<number> | undefined
-  /** The two type parameters that the tag's Bicovariant and Profunctor are over, when it asks for either. */
+  /**
+   * The indices of the two type parameters that Bicovariant or Profunctor is over. It is undefined when the directive
+   * asks for neither class.
+   */
   pair: [number, number] | undefined
   /**
-   * The prefix of the names that are exported for the instances over them: `List` in `ListInstances` and
-   * `ListTypeLambda`. The functions are named after it too: `mapList`.
+   * The prefix of the names that are exported for the instances over `over`. `These` gives `TheseInstances` and
+   * `TheseTypeLambda`. The generated functions are named with it as well: `mapThese`.
    */
   prefix: string | undefined
   /**
-   * For a tag with "for": the classes it asks of the base functor, and the type's own parameters that its Bicovariant
-   * is over, with the children.
+   * Set for a directive with `for`, such as `// @derive Bifunctor for ExprF`. `classes` are the classes to derive for
+   * the base functor. `over` is for Bicovariant: the indices of the type's own parameters that it maps, next to the
+   * children.
    */
   base: { classes: Array<string>; over: Array<number> | undefined } | undefined
 }
 
-/** Which type parameters each `@derive` directive of a declaration is over, and what its instances are called. */
+/**
+ * Resolves every `@derive` directive of a declaration: which type parameters it is over, and what its exports are
+ * named. Throws for a directive that the declaration cannot satisfy.
+ */
 function resolveTags(decl: Decl): Array<Resolved> {
   const typeParams = decl.getTypeParameters().map(p => p.getName())
   const name = decl.getName()
-  /** The exported name of the instances over each type parameter, or several. The first gets the type's own name. */
+  /**
+   * The prefix of the exported names, by the type parameters that the instances are over. The first directive gets the
+   * name of the type as its prefix. A later directive over other type parameters has to give its prefix with `as`.
+   */
   const prefixes = new Map<string, string>()
   let first: Array<number> | undefined
   const fail = (reason: string): DeriveError => new DeriveError(reason, decl)
@@ -90,7 +126,10 @@ function resolveTags(decl: Decl): Array<Resolved> {
   const based = tags.some(tag => tag.for == null && tag.classes.includes('BaseFunctor'))
   let bicovariant = false
 
-  /** A tag with "for": its classes are for the base functor of the declaration, which has one more type parameter. */
+  /**
+   * Resolves a directive with `for`. Its classes are derived for the base functor of the declaration. The base functor
+   * has the type parameters of the declaration and one more, for the children.
+   */
   const forBase = (tag: DeriveTag): Resolved => {
     const { classes } = tag
     const base = `${name}F`
@@ -135,7 +174,8 @@ function resolveTags(decl: Decl): Array<Resolved> {
     }
     if (bicovariant) throw fail(`${base}Instances already has a Bicovariant`)
     bicovariant = true
-    // The last one unless the directive names others: with the children, the last two of the base functor.
+    // Default to the last type parameter of the type. With the children, that makes the last two type parameters of the
+    // base functor.
     const over = (tag.over ?? typeParams.slice(-1)).map(param => {
       const index = typeParams.indexOf(param)
       if (index < 0) {
@@ -188,7 +228,8 @@ function resolveTags(decl: Decl): Array<Resolved> {
         `${are(double)} over two type parameters; write "over <Param>, <Param>", or leave it out for the last two`
       )
     }
-    // The last one, or two, unless the directive names others, as in Haskell and in Effect's `Kind`.
+    // Default to the last type parameter, or to the last two for a class over two. Haskell and Effect's `Kind` have the
+    // same convention.
     const indices = (tag.over ?? typeParams.slice(-needed)).map(param => {
       const index = typeParams.indexOf(param)
       if (index < 0) throw fail(`${name} has no type parameter named ${param}`)
@@ -220,16 +261,19 @@ function resolveTags(decl: Decl): Array<Resolved> {
 
 const defaultOut = '{dir}/{name}.derived.ts'
 
-/** What the first line of every generated file starts with. */
+/** The start of the first line of every generated file. The command line recognises the files that it wrote by it. */
 export const generated = '// @generated by effect-derive '
 
-/** Where the derived code for a source file is written. */
+/** Returns the path of the generated file for a source file. `pattern` is the `out` option. */
 export function outputPath(inputPath: string, pattern = defaultOut): string {
   const { dir, name } = path.parse(path.resolve(inputPath))
   return path.resolve(pattern.replaceAll('{dir}', dir).replaceAll('{name}', name))
 }
 
-/** Whether a path is one that {@link outputPath} produces, so that generated files are not read as sources. */
+/**
+ * Returns whether a path matches the output pattern, and so is a file that {@link outputPath} produces. Such a file is
+ * generated code, and is not read as a source.
+ */
 function isOutput(filePath: string, pattern = defaultOut): boolean {
   const escaped = (pattern.startsWith('{dir}') ? pattern : path.resolve(pattern)).replace(/[.*+?^$()|[\]\\]/g, '\\$&')
   const re = new RegExp(`^${escaped.replaceAll('{dir}', '.*').replaceAll('{name}', '[^/\\\\]*')}$`)
@@ -237,8 +281,8 @@ function isOutput(filePath: string, pattern = defaultOut): boolean {
 }
 
 /**
- * The extension the source file uses in its own relative imports. A file that has none is given what the compiler
- * options of its tsconfig.json ask of an import, and `.ts` when the project was not made from one.
+ * Chooses the extension for imports of the user's sources when the `importExtension` option is not set. The rules are
+ * listed on {@link Options.importExtension}.
  */
 function importExtensionOf(sourceFile: SourceFile): string {
   const specifiers = sourceFile.getImportDeclarations().map(decl => decl.getModuleSpecifierValue())
@@ -248,7 +292,8 @@ function importExtensionOf(sourceFile: SourceFile): string {
   const options = sourceFile.getProject().getCompilerOptions()
   if (options.configFilePath == null) return '.ts'
   if (options.allowImportingTsExtensions || options.rewriteRelativeImportExtensions) return '.ts'
-  // Node.js resolves an import as it is written, so it names the file that the compiler emits.
+  // Node.js does not add an extension when it resolves an import. The import has to name the file that the compiler
+  // emits, which ends in `.js`.
   const { Node16, NodeNext } = ts.ModuleResolutionKind
   const { module, moduleResolution } = options
   const node =
@@ -259,8 +304,8 @@ function importExtensionOf(sourceFile: SourceFile): string {
 }
 
 /**
- * Generate the contents of the derived file for every `@derive` directive in a source file, or `null` when the file
- * has none. Throws a {@link DeriveErrors} with everything that is wrong in the file.
+ * Generates the contents of the derived file for a source file, from all of its `@derive` directives. Returns `null`
+ * when the file has no such directive. Throws a {@link DeriveErrors} with every error that is found in the file.
  */
 export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}): string | null {
   const errors: Array<DeriveError> = []
@@ -274,7 +319,9 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     (a, b) => a.getStart() - b.getStart()
   )
   const found: Array<DeriveError> = checkDirectives(sourceFile, decls)
-  /** Run one step, and go on to the next when it fails: a run reports everything that is wrong. */
+  /**
+   * Runs one step. A `DeriveError` from it is collected and does not stop the run, so that one run reports every error.
+   */
   const attempt = (decl: Decl, step: () => void): void => {
     try {
       step()
@@ -308,7 +355,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       }
     })
 
-    // The functions of a type are named after its exports, so those names are settled before anything is generated.
+    // Settle the exported names first. The functions of a type are named after its exports (`mapThese` for
+    // `TheseInstances`), so the names have to be known before any function is generated.
     const resolved = new Map<Decl, Array<Resolved>>()
     for (const decl of roots) {
       attempt(decl, () => {
@@ -339,7 +387,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
             }
           }
         }
-        // Once for the type, with what all of its directives ask for: they may be on separate lines.
+        // Generate the base functor once for the type, with the classes of all of its directives together. The classes
+        // can be spread over several `@derive` lines.
         const tags = resolved.get(decl) ?? []
         const classes = tags.flatMap(({ tag }) => (tag.for == null ? tag.classes : []))
         if (classes.some(cls => baseClasses.includes(cls))) {
@@ -353,7 +402,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       })
     }
     attempt(roots[0], () => emitter.finish())
-    // After an error, a type may be missing only because what refers to it was not reached.
+    // Look for unused `@instance` directives only when there are no errors. After an error, an instance may be unused
+    // only because the code that refers to its type was never generated.
     if (found.length === 0) {
       const unused = emitter.unused()
       for (const { decl, tag } of instances) {
@@ -370,14 +420,18 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       return emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()), options.header)
   }
 
-  // A type that two declarations refer to fails for both of them.
+  // Report every error once. An error in a type that two declarations refer to is found twice.
   for (const error of found) {
     if (!errors.some(earlier => earlier.message === error.message)) errors.push(error)
   }
   return null
 }
 
-/** A project that resolves the imports of the files added to it. */
+/**
+ * Creates the ts-morph project that the source files are added to. The project resolves their imports. With a
+ * tsconfig.json it uses the compiler options of that file, and does not add the files that the tsconfig.json lists.
+ * Without one it uses default options for ES modules.
+ */
 export function createProject(tsConfigFilePath?: string): Project {
   if (tsConfigFilePath != null) {
     return new Project({ tsConfigFilePath, skipAddingFilesFromTsConfig: true })
@@ -395,8 +449,9 @@ export function createProject(tsConfigFilePath?: string): Project {
 }
 
 /**
- * Derive for files on disk. Returns the path and contents of each file to write. Throws a {@link DeriveErrors} with
- * everything that is wrong in any of the files.
+ * Derives for files on disk. Returns the path and the contents of each file to write, and writes nothing itself. A path
+ * that matches the output pattern is skipped, so generated files can be among `filePaths`. Throws a
+ * {@link DeriveErrors} with every error that is found in any of the files.
  */
 export function deriveFiles(
   filePaths: Array<string>,
@@ -408,7 +463,9 @@ export function deriveFiles(
   project.resolveSourceFileDependencies()
 
   const errors: Array<DeriveError> = []
-  /** The source file that each output is made from. */
+  /**
+   * The source file of each output path. It is used to find two source files that would be written to the same output.
+   */
   const sources = new Map<string, string>()
   const outputs = sourceFiles.flatMap(sourceFile => {
     const contents = deriveOne(sourceFile, { ...options, files: sourceFiles }, errors)

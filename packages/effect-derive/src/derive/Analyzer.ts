@@ -33,50 +33,59 @@ import type { Member, Type } from './Type.ts'
 
 type Property = Extract<Member, { kind: 'Property' }>
 
-/** The type alias or interface that a node is declared in. */
+/** Returns the type alias or the interface that a node is written in, or `undefined` when it is in neither. */
 function ownerOf(node: Node): Decl | undefined {
   return [node, ...node.getAncestors()].find(n => Node.isTypeAliasDeclaration(n) || Node.isInterfaceDeclaration(n))
 }
 
 /**
- * A type or a member of an object type as text, for a message. In a base functor that is what the user wrote: the copy
- * has the new type parameter where the user's type refers to itself.
+ * Returns a type, or a member of an object type, as text for an error message.
+ *
+ * For a base functor (`origin` is set), the text is the user's own source text. The type that is analysed is then a
+ * copy, in which the new type parameter replaces every recursive reference. Printing the copy would show the new type
+ * parameter where the user wrote `Expr<Ann>`.
  */
 function written(of: Type | Member, origin: Origin | undefined): string {
   if (origin != null) return of.node.getText().replace(/[;,]$/, '')
   return of.kind === 'Property' || of.kind === 'IndexSignature' || of.kind === 'Other' ? memberText(of) : typeText(of)
 }
 
+/** Returns the name of a member, or `undefined` for an index signature and for a member without a plain name. */
 function propertyName(member: Member): string | undefined {
   return member.kind === 'IndexSignature' ? undefined : member.name
 }
 
+/** Returns which of `null` and `undefined` a type is, or `undefined` when it is neither. */
 function nullish(type: Type): 'null' | 'undefined' | undefined {
   if (type.kind === 'Keyword' && type.text === 'undefined') return 'undefined'
   return type.kind === 'Literal' && type.text === 'null' ? 'null' : undefined
 }
 
-/** The members of a union, and of the unions among them; a type that is not a union is its own one member. */
+/**
+ * Returns the members of a union, with the unions among them flattened: `A | (B | C)` gives `A`, `B` and `C`. A type
+ * that is not a union is returned as its own single member.
+ */
 function flattenUnion(type: Type): Array<Type> {
   type = bare(type)
   return type.kind === 'Union' ? type.types.flatMap(flattenUnion) : [type]
 }
 
 /**
- * The values a tag can take, keyed by their source text. Examples of keys: a string literal `"a"`, a number `1`, an
- * enum member `Color.Red`, `null`, `undefined`. An enum member maps to its enum, which the generated file has to
- * import to compare with it.
+ * The values that a tag can have, keyed by their source text. Examples of keys are a string literal `"a"`, a number
+ * `1`, an enum member `Color.Red`, `null` and `undefined`. An enum member maps to its enum, because the generated file
+ * has to import the enum to compare with the member. Every other key maps to `undefined`.
  */
 type Literals = Map<string, EnumDeclaration | undefined>
 
 /**
- * The literal values of a type that is nothing but literals: one, a union of them, a member of an enum or a whole
- * enum, looking through aliases. `undefined` for any other type.
+ * Returns the literal values of a type that consists of literals only: a literal, a union of literals, a member of an
+ * enum, or a whole enum. Type aliases are followed. Returns `undefined` for any other type.
  */
 function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefined {
   type = bare(type)
   if (type.kind === 'Keyword') return type.text === 'undefined' ? new Map([['undefined', undefined]]) : undefined
-  // `null`, a number (`-1` too), a bigint and a boolean are compared as they are written.
+  // A string is keyed by its JSON form. `null`, a number (also `-1`), a bigint and a boolean are keyed by their source
+  // text, which is also how the generated code compares with them.
   if (type.kind === 'Literal')
     return new Map([[type.value == null ? type.text : JSON.stringify(type.value), undefined]])
 
@@ -108,15 +117,22 @@ function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefin
 }
 
 /**
- * Property names that are tried first, in this order, when a union has several properties that could be its tag.
- * They are the common conventions: `_tag` is Effect's, `type` and `kind` are usual in TypeScript (`kind` is the
- * compiler's own), `tag` and `case` come from other languages' sum types, and `__typename` is GraphQL's.
+ * Property names that are tried first, in this order, when several properties of a union could be its tag. They are the
+ * common conventions: `_tag` is Effect's, `type` and `kind` are usual in TypeScript (`kind` is the compiler's own),
+ * `tag` and `case` come from the sum types of other languages, and `__typename` is GraphQL's.
  */
 const preferredTags = ['_tag', 'type', 'kind', 'tag', 'case', '__typename']
 
+/** The properties of a type that have a literal type, by name, with the literal values of each. */
 type Tags = Map<string, Literals>
 
-/** The literal-typed properties of an object type, or of every member of a union, looking through type aliases. */
+/**
+ * Returns the properties of an object type that have a literal type. Type aliases, interfaces and intersections are
+ * followed. Returns `undefined` for a type that is not an object type.
+ *
+ * For a union, returns the properties that can tell its members apart: every member has the property, and no two
+ * members share a value of it.
+ */
 function tagsOf(type: Type, seen: ReadonlySet<Declared>): Tags | undefined {
   type = bare(type)
   if (type.kind === 'Object') return tagsOfMembers(type.members)
@@ -149,7 +165,10 @@ function tagsOf(type: Type, seen: ReadonlySet<Declared>): Tags | undefined {
   return undefined
 }
 
-/** A tag is a literal whatever an interface is applied to, so the inherited ones are read as they are declared. */
+/**
+ * Returns the tags of a declaration, with the ones that an interface inherits. An inherited property is read as it is
+ * declared, without the type arguments that the interface passes on: a literal type does not depend on them.
+ */
 function tagsOfDeclared(d: Declared, seen: ReadonlySet<Declared>): Tags | undefined {
   if (seen.has(d)) return undefined
   const next = new Set(seen).add(d)
@@ -162,21 +181,23 @@ function tagsOfDeclared(d: Declared, seen: ReadonlySet<Declared>): Tags | undefi
   return out
 }
 
+/** Returns the properties among `members` that have a literal type. */
 function tagsOfMembers(members: ReadonlyArray<Member>): Tags {
   const out: Tags = new Map()
   for (const member of members) {
     if (member.kind !== 'Property') continue
     const literals = literalsOf(member.type, new Set())
-    // An optional property is read as `undefined` when it is absent.
+    // An optional property can be absent, and is then read as `undefined`.
     if (member.optional) literals?.set('undefined', undefined)
     if (literals != null) out.set(member.name, literals)
   }
   return out
 }
 
-/** Types of the standard library whose values are objects that are not arrays. */
+/** The types of the standard library whose values are objects, but not arrays. */
 const objects = new Set(['Record', 'Map', 'ReadonlyMap', 'Set', 'ReadonlySet', 'Promise'])
 
+/** The runtime kind of each keyword type that has one. */
 const keywordKinds: Partial<Record<string, RuntimeKind>> = {
   undefined: 'undefined',
   string: 'string',
@@ -187,8 +208,9 @@ const keywordKinds: Partial<Record<string, RuntimeKind>> = {
 }
 
 /**
- * What the values of a type are at runtime, looking through type aliases: some {@link RuntimeKind}s, or `object` for
- * an object that is not an array. `undefined` when the syntax does not say, as for a type parameter.
+ * Returns the kinds of value that a type has at runtime: one or more {@link RuntimeKind}s, or `object` for objects that
+ * are not arrays. Type aliases are followed. Returns `undefined` when the syntax does not show the kind, as for a type
+ * parameter.
  */
 function kindsOf(type: Type, seen: ReadonlySet<Declared>): Array<RuntimeKind | 'object'> | undefined {
   type = bare(type)
@@ -216,7 +238,8 @@ function kindsOf(type: Type, seen: ReadonlySet<Declared>): Array<RuntimeKind | '
         if (more == null) return undefined
         for (const kind of more) kinds.add(kind)
       }
-      // An object has no test of its own: it is what is left, so it cannot share a member with anything else.
+      // There is no test for an object: the objects are the values that every other test rejects. So a type that can be
+      // an object and also something else cannot be recognised, and its kind is unknown.
       return kinds.has('object') && kinds.size > 1 ? undefined : [...kinds]
     }
     case 'Ref': {
@@ -234,7 +257,10 @@ function kindsOf(type: Type, seen: ReadonlySet<Declared>): Array<RuntimeKind | '
   }
 }
 
-/** The members of an object type written out, or named by an interface or an alias; `undefined` for anything else. */
+/**
+ * Returns the members of an object type, whether it is written out or named through an alias or an interface. Returns
+ * `undefined` for any other type, and for an interface that extends another.
+ */
 function membersOf(type: Type): ReadonlyArray<Member> | undefined {
   type = bare(type)
   if (type.kind === 'Object') return type.members
@@ -243,27 +269,42 @@ function membersOf(type: Type): ReadonlyArray<Member> | undefined {
   return target.isInterface && target.bases.length > 0 ? undefined : membersOf(target.raw)
 }
 
-/** What a declaration is analysed for: the type parameters and the keys of a {@link Derivation}, and its directives. */
+/**
+ * The state of the analysis of one declaration: the declaration, the groups of type parameters that the derivation is
+ * over, and what the directives of the declaration say.
+ */
 interface Context {
   declared: Declared
+  /** Set when the declaration is a copy that is made for a base functor. */
   origin: Origin | undefined
   groups: Array<Group>
-  /** The type parameters of every group. */
+  /** The type parameters of all the groups. */
   over: Array<TParam>
+  /** The property that the `@discriminator` directive of the declaration names, when it has one. */
   discriminator: string | undefined
-  /** The unions that the discriminator tells the members of apart, and those that it does not. */
+  /**
+   * How the `@discriminator` property has been used so far. `some` is true once the property tells the members of at
+   * least one union apart. `not` is the first union whose members it does not tell apart. The error for a discriminator
+   * that is never used is reported there.
+   */
   discriminated: { some: boolean; not: Type | undefined }
-  /** A type parameter may share a position with null, undefined, primitives and arrays. */
+  /**
+   * Whether a type parameter may share a position with `null`, `undefined`, primitives and arrays, as in `A | null`.
+   */
   allowUnlawful: boolean
 }
 
+/** Returns whether a type mentions a type parameter that the derivation is over. */
 function has(type: Type, ctx: Context): boolean {
   return mentions(type, ctx.over)
 }
 
 /**
- * The properties of the object type that a type parameter is constrained to, when that is an object type of the
- * user's: `P extends Phase`. The parameter is then a record parameter, and they are its properties.
+ * Returns the property names of a record parameter, or `null` when `param` is not a record parameter.
+ *
+ * A type parameter is a record parameter when it is constrained to an object type of the user's, as in
+ * `P extends Phase`. Its properties are the properties of that constraint. A record parameter that the generator
+ * creates for a family has its property names in `keys`.
  */
 function propertyKeys(param: TParam): Array<string> | null {
   if (param.keys != null) return [...param.keys]
@@ -279,6 +320,10 @@ function propertyKeys(param: TParam): Array<string> | null {
   return keys.length === 0 ? null : keys
 }
 
+/**
+ * The kinds of syntax that compute a type from their arguments. An alias from a library that is declared as one of
+ * these, such as `Partial` or `Pick`, is rejected. `Record` is the one exception.
+ */
 const computedKinds = new Set([
   SyntaxKind.MappedType,
   SyntaxKind.ConditionalType,
@@ -289,6 +334,7 @@ const computedKinds = new Set([
   SyntaxKind.IntersectionType
 ])
 
+/** How an error message names each kind of value. */
 const kindNames: Record<RuntimeKind | 'object', string> = {
   null: 'null',
   undefined: 'undefined',
@@ -302,9 +348,11 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
 }
 
 /**
- * What a derivation is over, as the user wrote it: a type parameter by its name and a property by its text,
- * or for the new type parameter of a base functor the recursive reference that it stands in for. A base functor
- * keeps the type's own parameters, which are named as they are.
+ * Returns the names of the things that a derivation is over, for an error message, joined by "or".
+ *
+ * A type parameter is named by its name, and a property of a record parameter by its text: `P['Column']`. The new type
+ * parameter of a base functor is something that the user never wrote, so it is named by the recursive reference that it
+ * replaces: `Expr<Ann>`. The type's own parameters keep their names in a base functor.
  */
 export function overNames(origin: Origin | undefined, ...over: ReadonlyArray<TParam | Type>): string {
   const names = over.map(item => {
@@ -321,9 +369,12 @@ export function overNames(origin: Origin | undefined, ...over: ReadonlyArray<TPa
 }
 
 /**
- * What an `@allow-unlawful` directive goes above to accept the position at `node`: the declaration that the position
- * is written in. For a property that an interface inherits that is the one that declares it, and the property is
- * accepted wherever it is inherited; a directive above an interface also accepts what that interface inherits.
+ * Returns the name of the declaration that an `@allow-unlawful` directive has to be above to accept the position at
+ * `node`, for an error message. It is the declaration that the position is written in.
+ *
+ * For a property that an interface inherits, it is the declaration that declares the property. The directive there
+ * accepts the property wherever it is inherited. A directive above the inheriting interface works as well, because it
+ * also accepts what the interface inherits.
  */
 function directivePlace(node: Node, { origin, declared }: Context): string {
   const owner = ownerOf(node)
@@ -338,18 +389,22 @@ function directivePlace(node: Node, { origin, declared }: Context): string {
     : `${owner.getName()}, which declares the property, or above a type that inherits it`
 }
 
-/** The group of the record parameter that a type mentions, when it mentions one. */
+/** Returns the group of the record parameter that a type mentions, or `undefined` when it mentions none. */
 function recordParamIn(type: Type, ctx: Context): Group | undefined {
   return ctx.groups.find(group => group.kind === 'recordParam' && mentions(type, group.over))
 }
 
-/** A record parameter is somewhere that neither one of its properties nor a type that takes it whole is. */
+/**
+ * Returns the error message for a record parameter that is used in a way that is not supported. There are two supported
+ * ways: one of its properties, `P['Column']`, and the record parameter alone as a type argument of another type that
+ * takes a record parameter. `how` describes the use that was found.
+ */
 function wholeRecord(group: Group, how: string): string {
   const name = group.over[0].name
   return `${name} is a record parameter, and ${how}. Write one of its properties (${name}[${JSON.stringify(group.names[0])}]), or pass ${name} on, alone, to another of your types that takes a record parameter with the same properties`
 }
 
-/** A type parameter that is derived over has a constraint, and is no record parameter. */
+/** Returns the error for a type parameter that is derived over and has a constraint, but is not a record parameter. */
 export function constrained(d: Declared, typeParam: TParam): DeriveError {
   return new DeriveError(
     `${d.name}: the type parameter ${typeParam.name} is constrained (${typeParam.node?.getText() ?? paramText(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter may be constrained to an object type of yours when the derivation is over that type parameter alone: it is then a record parameter, and the derivation is over its properties, written ${typeParam.name}["..."])`,
@@ -358,7 +413,11 @@ export function constrained(d: Declared, typeParam: TParam): DeriveError {
   )
 }
 
-/** The type parameter at `at` shares the position `text` with values of `kinds`, which only `allowUnlawful` accepts. */
+/**
+ * Returns the error for a type parameter that shares a position with other values, as in `A | null`, when
+ * `allowUnlawful` is off. `text` is the position as written, `kinds` are the kinds of the other values, and `at` is the
+ * type parameter.
+ */
 function unlawful(text: string, node: Node, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
   const value = isChild(at.type, ctx.origin) ? `the value that replaces ${name}` : name
@@ -371,8 +430,8 @@ function unlawful(text: string, node: Node, kinds: Array<RuntimeKind>, at: TypeP
 }
 
 /**
- * Types that {@link kindsOf} has no test for, and whose values are never `null` or `undefined`: a function, `object`,
- * a template literal, an enum or a member of one.
+ * Returns whether a type is one that {@link kindsOf} does not classify, but whose values are never `null` or
+ * `undefined`: a function, `object`, a template literal type, an enum, or a member of an enum.
  */
 function isValue(type: Type): boolean {
   if (type.kind === 'Fn' || (type.kind === 'Keyword' && type.text === 'object')) return true
@@ -387,9 +446,9 @@ function isValue(type: Type): boolean {
 }
 
 /**
- * The properties of an object type, looking through aliases and intersections, with those that an interface inherits
- * after its own, so that the first of a name is the one that counts. `undefined` when some part of it is not such a
- * type.
+ * Returns the properties of an object type. Aliases and intersections are followed. The properties that an interface
+ * inherits come after its own, so the first property of a given name is the one that applies. Returns `undefined` when
+ * some part of the type is not an object type.
  */
 function propertiesOf(type: Type, seen: ReadonlySet<Declared>): Array<Property> | undefined {
   type = bare(type)
@@ -410,26 +469,34 @@ function propertiesOf(type: Type, seen: ReadonlySet<Declared>): Array<Property> 
   return out
 }
 
-/** What a property is in one member of a union without a tag; see {@link Analyzer.held}. */
+/** What a property holds in one member of a union without a tag. See {@link Analyzer.held}. */
 type Held =
+  /** A value that is never `null` or `undefined`. */
   | { kind: 'value' }
+  /** A type parameter, which could be `null` or `undefined` for all that the analysis knows. */
   | { kind: 'typeParam'; typeParam: TypeParam }
+  /** Nothing but `null`, `undefined`, or both: `kinds` says which. */
   | { kind: 'absent'; kinds: Array<'null' | 'undefined'> }
 
 /**
- * The members of the union at `node`, or the one member that is, cannot be told apart. The message names the type and
- * the field the union is in, as one about a base functor does (which {@link DeriveError} sees to itself).
+ * Returns the error for a union whose members cannot be told apart. `node` is the union, or the one member that is the
+ * problem.
+ *
+ * The message starts with the type and the property that the union is in: `In Result, field "value": ...`. For a base
+ * functor, {@link DeriveError} adds that start itself.
  */
 function indistinct(reason: string, node: Node, ctx: Context): DeriveError {
   if (ctx.origin != null) return new DeriveError(reason, node, ctx.origin)
-  // The declaration that the union is written in: for an inherited property, the one it is inherited from.
+  // Name the declaration that the union is written in. For an inherited property, that is the declaration that it is
+  // inherited from.
   const decl = ownerOf(node)
   return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
 }
 
 /**
- * The property `prop` is all that tells its member of a union from the others, which have `kinds` there, and it
- * is a type parameter, which only the `allowUnlawful` option accepts.
+ * Returns the error for a union without a tag in which only a type parameter tells one member from the others, when
+ * `allowUnlawful` is off. `prop` is the property that holds the type parameter in that member, `kinds` is what the
+ * other members have there (`null`, `undefined`), and `at` is the type parameter.
  */
 function ambiguous(prop: Property, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
@@ -442,7 +509,10 @@ function ambiguous(prop: Property, kinds: Array<RuntimeKind>, at: TypeParam, ctx
   )
 }
 
-/** Whether a type is what stands in a base functor for a recursive reference: its new type parameter, or a property of it. */
+/**
+ * Returns whether a type is a child of a base functor: the type that replaces a recursive reference. That is the new
+ * type parameter of the base functor, or in a family, a property of it.
+ */
 function isChild(type: Type, origin: Origin | undefined): boolean {
   type = bare(type)
   const param = type.kind === 'Indexed' ? bare(type.object) : type
@@ -450,9 +520,12 @@ function isChild(type: Type, origin: Origin | undefined): boolean {
 }
 
 /**
- * A union in a base functor that has children in it, directly, next to each other or next to object types. As the
- * user wrote it, its members are types of theirs, which a tag may well tell apart; in a fold the children are
- * carriers, which nothing does. The error is at the property that the union is in, and shows the members wrapped.
+ * Returns the error for a union in a base functor that has a child as one of its members, next to another child or next
+ * to an object type: `left: Expr | { type: 'Hole' }`.
+ *
+ * In the user's type, the members of such a union are types of the user's, which a tag may well tell apart. In a fold,
+ * every child is replaced by a carrier, which can be any type, so nothing tells the members apart at runtime. The error
+ * is reported at the property that the union is in, and its message shows each child wrapped in an object with a tag.
  */
 function carriers(type: Type, children: Array<Type>, others: Array<Type>, ctx: Context): DeriveError {
   const names = children.map(child => overNames(ctx.origin, child))
@@ -468,8 +541,8 @@ function carriers(type: Type, children: Array<Type>, others: Array<Type>, ctx: C
     ? 'each sort is replaced by its carrier, and the carriers can be any types (all of them could be numbers)'
     : `${names[0]} is replaced by ${family ? 'its' : 'the'} carrier, which can be any type (a number, or another object)`
 
-  // The example has a tag under the name that the user's types have theirs: of the other members, or of the object
-  // type that the union is a property of.
+  // The example in the message uses the tag name of the user's own types. It is looked for in the other members of the
+  // union first, and then in the object type that the union is a property of. Without either, it is `type`.
   const at = [type.node, ...type.node.getAncestors()].find(Node.isPropertySignature) ?? type.node
   const parent = at.getParent()
   const around = Node.isTypeLiteral(parent)
@@ -497,13 +570,15 @@ function carriers(type: Type, children: Array<Type>, others: Array<Type>, ctx: C
 }
 
 /**
- * Turns declarations into {@link Shape}s. Nothing is inlined: a reference to another generic type becomes an
- * {@link App}, to be resolved to an instance or a derived helper when code is generated.
+ * Analyses declarations into {@link Shape}s. It does not inline other types: a reference to another generic type
+ * becomes an `App`. The emitter later resolves an `App` to an instance or to a derived helper.
  */
 export class Analyzer {
-  /** The derivations made so far, by declaration and then by the type parameters they are over. */
+  /**
+   * The derivations made so far, by declaration and then by the indices of the type parameters in each of their groups.
+   */
   private readonly cache = new Map<Declared, Map<string, Derivation>>()
-  /** Every derivation name in use, so that no two derivations get the same one. */
+  /** Every derivation name that is in use. No two derivations get the same name. */
   private readonly names = new Set<string>()
   /** The name of each derivation, by declaration and then by the indices of the type parameters it is over. */
   private readonly named = new Map<Declared, Map<string, string>>()
@@ -514,14 +589,24 @@ export class Analyzer {
     this.allowUnlawful = allowUnlawful
   }
 
-  /** Give the derivation of a type over some of its type parameters a name, before anything asks for it. */
+  /**
+   * Names the derivation of a type over the type parameters at `indices`, before anything asks for it. Does nothing
+   * when the name is taken already.
+   */
   name(declared: Declared, indices: ReadonlyArray<number>, name: string): void {
     if (this.names.has(name)) return
     this.names.add(name)
     this.named.set(declared, (this.named.get(declared) ?? new Map()).set(indices.join(), name))
   }
 
-  /** The name of the derivation of a type over some of its type parameters. It is settled when first asked for. */
+  /**
+   * Returns the name of the derivation of a type over the type parameters at `indices`. The name is settled the first
+   * time it is asked for.
+   *
+   * A derivation over the last type parameter alone has the name of the type. Any other has the name of the type,
+   * `Over` and the names of the type parameters: `EitherOverL`, `BothOverAB`. A name that is taken already gets a
+   * number after it: `List_2`.
+   */
   nameOf(declared: Declared, indices: ReadonlyArray<number>): string {
     const given = this.named.get(declared)?.get(indices.join())
     if (given != null) return given
@@ -534,14 +619,17 @@ export class Analyzer {
     return name
   }
 
-  /** The derivation of a type over the type parameters at `indices`, as one group. */
+  /** Returns the derivation of a type over the type parameters at `indices`, as one group. */
   derivation(declared: Declared, indices: ReadonlyArray<number>): Derivation {
     return this.grouped(declared, [indices])
   }
 
   /**
-   * The derivation of a type over groups of its type parameters, each given by where they are. The function that is
-   * generated from it takes an argument for each group.
+   * Returns the derivation of a type over groups of its type parameters. Each group is a list of indices of type
+   * parameters. The function that is generated from the derivation takes one argument for each group.
+   *
+   * There is one derivation for a declaration and its groups: a second call with the same arguments returns the same
+   * object.
    */
   grouped(declared: Declared, groups: ReadonlyArray<ReadonlyArray<number>>): Derivation {
     let byIndices = this.cache.get(declared)
@@ -580,7 +668,7 @@ export class Analyzer {
     const over = made.flatMap(group => group.over)
 
     const derivation = new Derivation(declared, made, this.nameOf(declared, groups.flat()))
-    // Register before analysing the body, so that recursive references find this entry.
+    // Register the derivation before analysing the body, so that a recursive reference finds it.
     byIndices.set(id, derivation)
 
     const ctx: Context = {
@@ -599,7 +687,8 @@ export class Analyzer {
         throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, not.node, ctx)
       }
     } catch (error) {
-      // One that failed is not kept: a caller that goes on after the error would be handed it without a shape.
+      // Remove a derivation that failed. A caller that goes on after the error would otherwise get it back without a
+      // shape.
       byIndices.delete(id)
       throw error
     }
@@ -607,8 +696,11 @@ export class Analyzer {
   }
 
   /**
-   * Which of the things that the derivation is over a type is, when it is one: a type parameter, or a property of
-   * the record parameter, `P['Column']`.
+   * Returns the index in {@link Derivation.names} of the type parameter that `type` is. For a record parameter, that is
+   * one of its properties, written `P['Column']`. Returns `undefined` when `type` is not exactly one of the things that
+   * the derivation is over.
+   *
+   * Throws when `type` indexes a record parameter with something that is not one of its properties.
    */
   private typeParamAt(type: Type, ctx: Context): number | undefined {
     type = bare(type)
@@ -635,6 +727,7 @@ export class Analyzer {
     return undefined
   }
 
+  /** Returns the shape of a type. Throws a `DeriveError` for a type that cannot be derived over. */
   private shape(type: Type, ctx: Context): Shape {
     if (!has(type, ctx)) return { kind: 'Const' }
     if (type.kind === 'Paren') return this.shape(type.type, ctx)
@@ -644,7 +737,8 @@ export class Analyzer {
 
     switch (type.kind) {
       case 'Param': {
-        // It is mentioned by the derivation and is not one of the type parameters it is over.
+        // The type parameter is derived over, and `typeParamAt` did not find it. So it is a record parameter that is
+        // used by itself, and not through one of its properties.
         const group = recordParamIn(type, ctx)
         if (group == null) throw new Error(`${type.param.name} is derived over, and has no place among the groups`)
         throw new DeriveError(wholeRecord(group, 'it is used here as a type of its own'), type.node, ctx.origin)
@@ -701,8 +795,8 @@ export class Analyzer {
     }
     const group = recordParamIn(type, ctx)
     const recordParam = group?.over[0].name
-    // The record parameter of a base functor is one that the generator made up, so advice about it would mean
-    // nothing to the user.
+    // No hint for a base functor: its record parameter is one that the generator made up, and the user has never seen
+    // it.
     const hint =
       group == null || ctx.origin != null
         ? ''
@@ -714,7 +808,10 @@ export class Analyzer {
     )
   }
 
-  /** An App through a type of the standard library that has syntax of its own: `A[]`, `{ [key: string]: A }`. */
+  /**
+   * Returns the `App` for a type of the standard library that is written with syntax of its own: `A[]` is `Array<A>`,
+   * and `{ [key: string]: A }` is `Record<string, A>`.
+   */
   private builtin(type: Type, typeName: string, arg: Type, ctx: Context, paramIndex = 0, arity = 1): Shape {
     const target: Target = {
       typeName,
@@ -735,19 +832,26 @@ export class Analyzer {
   }
 
   /**
-   * An App through a type that is referred to by name.
+   * Returns the `App` for a type that is referred to by name, such as `Option<A>` or `Both<A, B>`.
    *
-   * When several type arguments mention type parameters of the derivation, and the type is one of the user's,
-   * `together` is that type's derivation over all of those parameters at once. Its parameters are grouped to match
-   * the groups of this derivation:
+   * `together` is set when the type is one of the user's, and either several of its type arguments mention type
+   * parameters of the derivation, or one of them is a record parameter. It is the derivation of that type over all of
+   * those parameters at once. The parameters of the type are put in groups that match the groups of this derivation.
+   * Below, a "record" is a group whose argument is a record of functions: several type parameters that are derived over
+   * at once, or the properties of a record parameter.
    *
-   * - A parameter that is given a record parameter whole is a group by itself.
-   * - A parameter whose argument mentions only type parameters that take a function is a group by itself.
-   * - The parameters whose arguments mention the type parameters of one record form one group, for that record.
-   * - In a derivation over one type parameter, all the arguments that mention it are one group: `Pair<A, A>`.
+   * - A parameter that receives a record parameter whole is a group by itself. In a derivation over the record
+   *   parameter `P`, `Stmt<P>` gives the groups `[[0]]`.
+   * - A parameter is a group by itself when its argument mentions only type parameters that each take a function. In a
+   *   `bimap` over `A` and `B`, `Both<B, A[]>` gives `[[0], [1]]`.
+   * - The parameters whose arguments mention type parameters of the same record form one group, for that record. In a
+   *   derivation over `A, B` at once, `Both<A, B[]>` gives `[[0, 1]]`.
+   * - In a derivation over a single type parameter, all the arguments that mention it form one group. `Pair<A, A>`
+   *   gives `[[0, 1]]`.
    *
-   * An argument that mentions the type parameters of a record together with others fits none of these groups. In
-   * that case `together` is null.
+   * An argument that mentions type parameters of a record together with type parameters of another group fits none of
+   * these. An example is `[A, X]` in `Both<[A, X], B>`, in a derivation over the record `A, B` and over `X`. `together`
+   * is then `null`.
    */
   private reference(type: Ref, ctx: Context): Shape {
     const { args, decl, target } = type
@@ -760,7 +864,8 @@ export class Analyzer {
       )
       return group == null ? [] : [{ group, paramIndex }]
     })
-    // A record parameter that is handed on whole is in no other type argument.
+    // A record parameter that is passed on whole must not be mentioned in another type argument as well:
+    // `Stmt<P, P['Column']>`.
     const again = recordParams.find(({ group, paramIndex }) =>
       indices.some(i => i !== paramIndex && mentions(args[i], group.over))
     )
@@ -784,7 +889,8 @@ export class Analyzer {
     const typeParams = target?.params ?? []
     const typeName = target?.name ?? type.name.split('.').pop()!
 
-    // Partial, Pick, NonNullable and the like: where a type parameter ends up depends on what they are applied to.
+    // `Partial`, `Pick`, `NonNullable` and the like compute their result. Where a type parameter ends up in it depends
+    // on what they are applied to, so the syntax does not show it.
     const computed =
       Node.isTypeAliasDeclaration(decl) && external && computedKinds.has(decl.getTypeNodeOrThrow().getKind())
     if (computed && typeName !== 'Record') {
@@ -802,7 +908,11 @@ export class Analyzer {
         `${recordParam} is a record parameter, and "${written(type, ctx.origin)}" hands it to ${typeName}, which is not one of your types that takes a record parameter with the same properties. Write one of its properties (${recordParam}[${JSON.stringify(names[0])}])`
       )
     }
-    /** What is wrong with a parameter of the type being a record parameter, or not being one, given what it is handed. */
+    /**
+     * Checks that record parameters match. A parameter of the type that is a record parameter has to receive a record
+     * parameter with the same properties, and no other parameter may receive one. Returns the message of the error, or
+     * `undefined` when they match.
+     */
     const check = (d: Derivation): string | undefined => {
       for (const group of d.groups) {
         const handed = recordParams.find(recordParam => recordParam.paramIndex === group.indices[0])
@@ -816,7 +926,10 @@ export class Analyzer {
       }
       return undefined
     }
-    /** Derive for the type, when it is one of the user's. */
+    /**
+     * Returns a function that derives for the type over `groups`. That function throws when the type is not one of the
+     * user's, and when it is declared inside a namespace.
+     */
     const local = (groups: ReadonlyArray<ReadonlyArray<number>>) => (): Derivation => {
       if (!own) throw fail(`${typeName} is not declared in your sources`)
       if (nested) {
@@ -872,7 +985,10 @@ export class Analyzer {
     }
   }
 
-  /** The type parameter that a shape is, also when it is written through an alias such as `type Id<A> = A`. */
+  /**
+   * Returns the type parameter that a shape stands for, or `undefined` when it stands for none. A shape stands for a
+   * type parameter when it is one, and also when it is one behind an alias such as `type Id<A> = A`: `Id<A>`.
+   */
   private typeParamIn(shape: Shape, seen = new Set<Shape>()): TypeParam | undefined {
     if (shape.kind === 'TypeParam') return shape
     if (shape.kind !== 'App' || shape.args.length !== 1 || seen.has(shape)) return undefined
@@ -881,14 +997,19 @@ export class Analyzer {
     seen.add(shape)
     const inner = this.typeParamIn(arg, seen)
     if (inner == null) return undefined
-    // Only an alias of a reference can be its type parameter. The shape of any other type is not asked for here:
-    // that would analyse a chain of types that refer to one another in unions one inside the other.
+    // Only an alias that is declared as a type parameter, a reference or an indexed access can stand for a type
+    // parameter. Return here for any other type, before its shape is asked for. Asking would analyse that type in the
+    // middle of this one, and for types that refer to one another inside unions, each analysis would start the next.
     const { declared } = target
     const body = declared == null || declared.isInterface ? undefined : bare(declared.raw).kind
     if (declared != null && body !== 'Param' && body !== 'Ref' && body !== 'Indexed') return undefined
     return this.typeParamIn(target.local().shape, seen) != null ? inner : undefined
   }
 
+  /**
+   * Returns the `Struct` of an object type. An object type that is nothing but an index signature is a `Record`
+   * instead.
+   */
   private struct(type: Extract<Type, { kind: 'Object' }>, ctx: Context): Shape {
     const fields: Array<Field> = []
     for (const member of type.members) {
@@ -903,7 +1024,8 @@ export class Analyzer {
           ctx.origin
         )
       }
-      // A directive above the declaration that a property is inherited from accepts what is in the property.
+      // An `@allow-unlawful` directive above the declaration that a property is inherited from also applies inside the
+      // property.
       const allowUnlawful = ctx.allowUnlawful || member.allowed
       const shape = this.shape(member.type, allowUnlawful === ctx.allowUnlawful ? ctx : { ...ctx, allowUnlawful })
       const lone = member.optional && !allowUnlawful ? this.typeParamIn(shape) : undefined
@@ -914,9 +1036,18 @@ export class Analyzer {
   }
 
   /**
-   * An intersection of object types is one Struct with the fields of them all. A member that is a reference to
-   * another type that mentions a type parameter is not looked into: it becomes a field without a name, rebuilt as
-   * a whole. It is the first field wherever it is written, because the rebuilt object has to be spread before the others.
+   * Returns one `Struct` for an intersection of object types, with the fields of all its members.
+   *
+   * A member that is a reference to another type, and mentions a type parameter, is not looked into: `Tied<A>` in
+   * `intersection: Tied<A> & { extra: A }`. It becomes a field without a name, which the generated code rebuilds as a
+   * whole. That field is always the first one, wherever the member is written, because the rebuilt object has to be
+   * spread before the other fields are written:
+   *
+   *     intersection: {
+   *       ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),
+   *       ...mapTied<A, B>(self.intersection, f),
+   *       extra: f(self.intersection.extra)
+   *     }
    */
   private intersection(type: Extract<Type, { kind: 'Intersection' }>, ctx: Context): Shape {
     const fields: Array<Field> = []
@@ -961,6 +1092,10 @@ export class Analyzer {
     return { kind: 'Struct', type, fields }
   }
 
+  /**
+   * Returns the shape of a union. `null` and `undefined` are taken out first, as the one case of a `Choice`. The other
+   * members are told apart by {@link Analyzer.discriminate}.
+   */
   private union(type: Type, ctx: Context): Shape {
     const members = flattenUnion(type)
     const rest = members.filter(member => nullish(member) == null)
@@ -973,9 +1108,12 @@ export class Analyzer {
   }
 
   /**
-   * Tell the members of a union apart: by a literal-typed property when they are all objects, and otherwise by what
-   * they are at runtime, with the objects among them as what is left. With `allowUnlawful` a type
-   * parameter itself may be what is left.
+   * Returns the shape of a union, after finding a way to tell its members apart at runtime.
+   *
+   * When all the members are object types, a property tells them apart (see {@link Analyzer.taggedUnion}). Otherwise
+   * they are told apart by what they are at runtime, as in `string | A[] | { value: A }`. Each member that is a
+   * primitive or an array gets a test, and the object types are the `rest` that fails every test. With `allowUnlawful`,
+   * the `rest` can be a type parameter instead, as in `A | string`.
    */
   private discriminate(type: Type, all: Array<Type>, ctx: Context): Shape {
     const apart = 'Cannot tell the members of this union apart at runtime'
@@ -1043,11 +1181,18 @@ export class Analyzer {
     else if (objects.some(member => has(member, ctx))) {
       rest = objects.length === 1 ? this.shape(objects[0], ctx) : this.taggedUnion(type, objects, ctx)
     }
-    // What is left is rebuilt, so the members that stay as they are must be kept out of it.
+    // The generated code rebuilds the `rest`. The members that mention no type parameter must not get there, so they
+    // get a case of their own that returns them as they are.
     if (rest.kind !== 'Const' && unchanged.size > 0) cases.unshift({ kinds: [...unchanged], shape: { kind: 'Const' } })
     return { kind: 'Choice', type, cases, rest }
   }
 
+  /**
+   * Returns the `Union` of a union of object types. Its tag is a property that every member has with a literal type,
+   * and with different values in every member. When several properties qualify, the one that `@discriminator` names is
+   * chosen, then the first of {@link preferredTags}, then the first that was found. When none qualifies,
+   * {@link Analyzer.untagged} is tried.
+   */
   private taggedUnion(type: Type, members: Array<Type>, ctx: Context): Shape {
     const apart = 'Cannot tell the members of this union apart at runtime'
     const tags = members.map(member => {
@@ -1069,7 +1214,8 @@ export class Analyzer {
 
     let tag = preferredTags.find(prop => candidates.includes(prop)) ?? candidates[0]
     if (ctx.discriminator != null) {
-      // A type may have several unions. The directive is about those that have the property, and one at least has to.
+      // A type can have several unions. The `@discriminator` directive applies to the unions that have the property,
+      // and at least one union has to have it.
       if (candidates.includes(ctx.discriminator)) {
         tag = ctx.discriminator
         ctx.discriminated.some = true
@@ -1097,9 +1243,14 @@ export class Analyzer {
   }
 
   /**
-   * What a property is in one member of a union without a tag: a value that is never `null` or `undefined`, a type
-   * parameter (which may be either, for all that is known), or nothing but some of those two. `undefined` for a property that
-   * is none of these, such as `string | null`, or that is not declared.
+   * Classifies what a property holds in one member of a union without a tag:
+   *
+   * - a value that is never `null` or `undefined`
+   * - a type parameter, which could be either for all that is known
+   * - nothing but `null`, `undefined`, or both. A property that is declared `prop?: never` holds `undefined`.
+   *
+   * Returns `undefined` for a property that is none of these, such as `string | null`, and for a property that the
+   * member does not declare.
    */
   private held(prop: Property | undefined, ctx: Context): Held | undefined {
     if (prop == null) return undefined
@@ -1122,6 +1273,7 @@ export class Analyzer {
     return all.every(kind => kind === 'null' || kind === 'undefined') ? { kind: 'absent', kinds: absent } : undefined
   }
 
+  /** Returns the type parameter that `type` is, directly or behind an alias, or `undefined` when it is none. */
   private asTypeParam(type: Type, ctx: Context): TypeParam | undefined {
     const index = this.typeParamAt(type, ctx)
     if (index != null) return { kind: 'TypeParam', type, index }
@@ -1129,15 +1281,22 @@ export class Analyzer {
   }
 
   /**
-   * Members without a tag, told apart by the properties that have a value in one of them and are `null`,
-   * `undefined` or `never` in the others: `{ data: A; error?: never } | { error: string; data?: never }`. One member
-   * is found at a time, among those not found yet: the first, in the order written, that has a property, the first
-   * of its own in the order written, which either has a value in it and none in the others, or is `null` or
-   * `undefined` in it and cannot be that in the others. A property that is a type parameter in its member is
-   * the last resort, and needs `allowUnlawful`: it can be `undefined` too.
+   * Returns the `Union` of object types that have no tag, or `undefined` when nothing tells them apart. Such members
+   * are told apart by properties that have a value in one member, and are `null`, `undefined` or `never` in the others:
    *
-   * When one property finds every member, it is the tag of a `switch`, as a literal one is, with the member that
-   * has the value as the last case, without values.
+   *     { data: A; error?: never } | { error: string; data?: never }
+   *
+   * The members are found one at a time. Each round looks at the members that are not found yet, in the order written,
+   * and at the properties of each in the order written. It takes the first property that does one of these:
+   *
+   * - It has a value in its member, and is `null` or `undefined` in every other member.
+   * - It is `null` in its member and never `null` in the others, or the same with `undefined`.
+   *
+   * A property that is a type parameter in its member is the last resort, taken only when no other property works. It
+   * needs `allowUnlawful`, because the type parameter can be `undefined` as well.
+   *
+   * When one property finds every member, it is the `tag` of the result, and the generated code switches on it as on a
+   * literal tag. The member in which the property has a value is the last case, and has no values.
    */
   private untagged(type: Type, members: Array<Type>, ctx: Context): Shape | undefined {
     const props = members.map(member => propertiesOf(member, new Set()) ?? [])
@@ -1188,7 +1347,13 @@ export class Analyzer {
       left = left.filter(member => member !== step.member)
     }
 
-    // TypeScript does not narrow by a property whose type is a type parameter, so from such a test on it is told.
+    // TypeScript does not narrow a union by a test of a property whose type is a type parameter: `A` could be
+    // `undefined` itself. So the case with such a test, and every case after it, keeps the type of its member in
+    // `cast`, and the generated code casts the value to that type. For `{ x1: A; b?: never } | { b: A; x1?: never }`:
+    //
+    //     self.v.x1 === undefined
+    //       ? (x1 => ({ ...x1, b: f(x1.b) }))(self.v as { b: A; x1?: never })
+    //       : (x2 => ({ ...x2, x1: f(x2.x1) }))(self.v as { x1: A; b?: never })
     const unsure = steps.findIndex(step => step.typeParam != null)
     const found = [...steps.map(step => step.member), left[0]].map((member, at) => {
       const c: Case = { values: [], shape: this.shape(members[member], ctx) }

@@ -3,35 +3,41 @@ import type { Declared, TParam } from './lower.ts'
 import type { FnParam, Type } from './Type.ts'
 
 /**
- * The shape of a type with respect to what a derivation is over: one type parameter, or several, or the extension
- * fields of a record parameter (see {@link Derivation}). This is the only thing the code generators look at: `map`, `reduce` and
- * `traverse` are folds over a Shape.
+ * A `Shape` describes where the type parameters of a derivation occur in a type. A derivation is over one type
+ * parameter, over several, or over the properties of a record parameter (see {@link Derivation}). The printers read
+ * nothing but the shape: `map`, `reduce` and `traverse` are folds over a `Shape`.
  *
- * The generator derives the base functor of this type with itself (`Shape.derived.ts`), as it does for `Type`, and
- * writes those folds as algebras for it. The base functor has the shapes directly inside a shape as its children,
- * and nothing that is behind a {@link Derivation}.
+ * The generator derives the base functor of this type with itself (see `Shape.derived.ts`), as it does for `Type`, and
+ * writes those folds as algebras for it. In the base functor, the children of a shape are the shapes directly inside
+ * it. A shape that is behind a {@link Derivation} is not one of them.
  *
- * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A Shape does not
- * say whether a type parameter is produced or consumed: that follows from how many function parameters it is
- * inside, which the generators count as they go (see "Polarity" in CONTRIBUTING.md).
+ * The cases mirror the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A `Shape` does
+ * not record whether a type parameter is produced or consumed. That depends on the function parameters that the type
+ * parameter is inside: it is consumed inside one, and produced again inside a parameter of that parameter. The printers
+ * keep track of this as they go into function types.
  */
 // @derive BaseFunctor, Recursive
 export type Shape = Const | TypeParam | Struct | Tuple | Union | Choice | App | Fn
 
-/** None of the type parameters occurs. */
+/** A type that mentions none of the type parameters. The generated code leaves its values as they are. */
 export interface Const {
   kind: 'Const'
 }
 
-/** One of the type parameters that the derivation is over, itself; or, for a record parameter, one of its properties. */
+/**
+ * A position that is exactly one of the type parameters that the derivation is over: `A`. For a record parameter it is
+ * one of its properties: `P['Column']`.
+ */
 export interface TypeParam {
   kind: 'TypeParam'
   type: Type
-  /** Which one, counted as {@link Derivation.names} lists them. */
+  /** The index of the type parameter, or of the property, in {@link Derivation.names}. */
   index: number
 }
 
-/** An object type, or an intersection of object types; only fields that mention a type parameter are listed. */
+/**
+ * An object type, or an intersection of object types. `fields` lists only the properties that mention a type parameter.
+ */
 export interface Struct {
   kind: 'Struct'
   type: Type
@@ -39,14 +45,20 @@ export interface Struct {
 }
 
 export interface Field {
-  /** `null` for a member of an intersection that is a reference to another type: it is rebuilt whole and spread. */
+  /**
+   * The name of the property. It is `null` for a member of an intersection that is a reference to another type, such as
+   * `Box<A>` in `Box<A> & { extra: A }`. The generated code rebuilds such a member as a whole and spreads the result.
+   */
   name: string | null
   optional: boolean
   type: Type
   shape: Shape
 }
 
-/** A tuple; every element is listed. At most one is a rest element, whose shape is that of its array type. */
+/**
+ * A tuple type. `elems` lists every element, also the ones that mention no type parameter. At most one element is a
+ * rest element, and its shape is the shape of its array type.
+ */
 export interface Tuple {
   kind: 'Tuple'
   type: Type
@@ -60,37 +72,53 @@ export interface Elem {
 }
 
 /**
- * A union of object types; every member is listed. They are told apart by one property, the `tag`, that is switched
- * on, or, without one, by a test of each case but the last (`when`), tried in order.
+ * A union of object types. `cases` lists every member. The members are usually told apart by one property, the `tag`,
+ * and the generated code switches on it. When `tag` is `null`, no single property does that: every case except the last
+ * has a test (`when`), and the generated code tries the tests in order.
  */
 export interface Union {
   kind: 'Union'
   type: Type
   tag: string | null
-  /** The enums whose members are among the values of the tag; the generated code compares with them. */
+  /**
+   * The enums that have a member among the values of the tag. The generated code compares the tag with those enum
+   * members, so the generated file imports the enums.
+   */
   enums: Array<EnumDeclaration>
   cases: Array<Case>
 }
 
 export interface Case {
   /**
-   * Source text of each value the tag can take for this member: `"Cons"`, `Kind.Leaf`, `null`. The last case may
-   * have none, when it is the member whose tag is whatever the others' are not.
+   * The source text of each value that the tag has in this member: `"Cons"`, `Kind.Leaf`, `null`. The last case may
+   * have no values. It is then the `default` case, for the member whose tag is none of the values of the other cases.
    */
   values: Array<string>
-  /** In a union without a tag, the test that finds this member among those that the tests before it left. */
+  /**
+   * In a union without a tag, the test that recognises this member among the members that the earlier tests did not
+   * match.
+   */
   when?: Presence
   /**
-   * The member, where TypeScript does not narrow to it: its test, or an earlier one, is of a property that is the
-   * type parameter in its member (only with `allowUnlawful`), and the compiler does not narrow by a type parameter.
+   * The type of this member, set when the generated code has to cast a value to it: `self.v as { b: A; x1?: never }`.
+   * The cast is needed when the test of this case, or of an earlier case, is on a property whose type is the type
+   * parameter in its member. TypeScript does not narrow a union by such a property. This only happens with
+   * `allowUnlawful`.
    */
   cast?: Type
   shape: Shape
 }
 
 /**
- * A test of a property that has a value in one member and is `null` or `undefined` (`kinds`) in the others:
- * `present` finds the member that has the value, and otherwise the test finds the one that has the one of `kinds`.
+ * A test of the property `prop`, which has a value in one member of a union and is `null` or `undefined` in the others.
+ *
+ * - With `present` true, the test recognises the member in which the property has a value: the property is none of
+ *   `kinds`.
+ * - With `present` false, the test recognises the member in which the property is the one kind in `kinds`.
+ *
+ * For `{ data: A; error?: never } | { error: string; data?: never }`, the test of the first member is
+ * `{ prop: 'data', kinds: ['undefined'], present: true }`, which the generated code writes as
+ * `self.data !== undefined`.
  */
 export interface Presence {
   prop: string
@@ -98,12 +126,16 @@ export interface Presence {
   present: boolean
 }
 
-/** What a value can be recognised as at runtime without looking inside it. */
+/**
+ * The kinds of value that a test at runtime can recognise without looking inside the value. The generated code tests
+ * for them with `=== null`, `typeof` and `isArray`.
+ */
 export type RuntimeKind = 'null' | 'undefined' | 'string' | 'number' | 'boolean' | 'bigint' | 'symbol' | 'array'
 
 /**
- * A union told apart by what its members are at runtime, for example `T | null` or `string | A[] | { value: A }`.
- * Each case is recognised by a test; `rest` is the one member that is whatever fails them all.
+ * A union whose members are told apart by what they are at runtime, such as `A[] | null` or
+ * `string | A[] | { value: A }`. A test recognises each of `cases`. `rest` is the one member that is left when every
+ * test fails.
  */
 export interface Choice {
   kind: 'Choice'
@@ -112,125 +144,181 @@ export interface Choice {
   rest: Shape
 }
 
-/** A member of a {@link Choice} that a test recognises: a value of any of `kinds` is of it. */
+/** A member of a {@link Choice} that a test recognises. A value whose kind is one of `kinds` belongs to this member. */
 export interface Alternative {
   kinds: Array<RuntimeKind>
   shape: Shape
 }
 
-/** Another type constructor applied to something that mentions one, for example `ReadonlyArray<Foo<A>>`. */
+/**
+ * A generic type applied to type arguments that mention a type parameter of the derivation, such as
+ * `ReadonlyArray<Foo<A>>`. The generated code goes through the generic type with an instance for it, or with a helper
+ * that is derived for it.
+ */
 export interface App {
   kind: 'App'
   type: Type
-  /** The type arguments that mention one. A derivation over one type parameter has one. */
+  /**
+   * The type arguments that mention a type parameter of the derivation, except the ones in `recordParams`. There is
+   * usually one. There can be several, as in `Both<A, B>`, and for a type of the user's also in a derivation over one
+   * type parameter: `Pair<A, A>`.
+   */
   args: Array<Arg>
   /**
-   * The record parameters of the derivation that the type is given whole, `Stmt<P>`: the {@link Group} of the derivation that
-   * each is, and which parameter of the type it is the argument for. They are not among `args`.
+   * The record parameters of the derivation that are passed to the type whole, as in `Stmt<P>`. Each entry has the
+   * {@link Group} of the record parameter in the derivation, and the index of the parameter of the type that receives
+   * it. These type arguments are not in `args`.
    */
   recordParams: Array<{ group: Group; paramIndex: number }>
   /**
-   * The type's own derivation over all of its parameters that `args` and `recordParams` are for, at once, when they are
-   * several or one is a record parameter, and the type is one of the user's: `Both<A, B>`, `Stmt<P>`. Its groups follow those
-   * of the derivation at hand (see {@link Analyzer.reference}), so that its function takes what this one has.
+   * Returns the derivation of the type over all of its parameters that `args` and `recordParams` are for, at once. It
+   * is set when the type is one of the user's, and either there are several such parameters or one of them receives a
+   * record parameter: `Both<A, B>`, `Stmt<P>`. Otherwise it is `null`.
+   *
+   * The groups of that derivation follow the groups of the derivation that this shape is part of (see `reference` in
+   * `Analyzer.ts`). The function that is generated for the type then takes the same arguments as the function that
+   * calls it.
    */
   together: (() => Derivation) | null
 }
 
 export interface Arg {
   type: Type
-  /** The type constructor, and the parameter that this is the argument for. */
+  /** The generic type, and which of its parameters this is the argument for. */
   target: Target
   shape: Shape
 }
 
-/** A function with a type parameter in its parameters, its result, or both. */
+/** A function type that has a type parameter in its parameters, in its result, or in both. */
 export interface Fn {
   kind: 'Fn'
   type: Type
   /**
-   * The parameters, or `null` when they cannot be written out again one by one (a destructured one, say). None of
-   * them mentions a type parameter then, and the generated function passes its arguments on as they come. A
-   * function without any can be called to fold or traverse its result.
+   * The parameters. It is `null` when the generated code cannot write the parameters out again one by one, because one
+   * of them is destructured, for example. None of the parameters mentions a type parameter in that case, and the
+   * generated function passes its arguments on as they come.
+   *
+   * A function that has no parameters at all can be called by the generated code, so its result can be folded and
+   * traversed.
    */
   params: Array<Param> | null
   ret: Shape
 }
 
 export interface Param {
-  /** The parameter as declared; its `type` is what `shape` is of. */
+  /** The parameter as declared. `shape` is the shape of its `type`. */
   param: FnParam
   shape: Shape
 }
 
-/** The type constructor an {@link App} goes through, and one of its parameters whose argument mentions one. */
+/**
+ * The generic type that an {@link App} applies, and one of its parameters whose argument mentions a type parameter of
+ * the derivation.
+ */
 export interface Target {
-  /** The name as declared, for example `Option` for a reference written `O.Option<A>`. */
+  /** The name of the type as declared, without a qualifier: `Option` for a reference written `O.Option<A>`. */
   typeName: string
+  /** The index of the parameter among the parameters of the type. */
   paramIndex: number
+  /** The name of the parameter. It is undefined when the declaration of the type is not known. */
   paramName: string | undefined
+  /** Whether the parameter is the last parameter of the type. */
   isLastParam: boolean
-  /** Declared outside the user's sources (the standard library or a package). */
+  /** Whether the type is declared outside the user's sources: in the standard library or in a package. */
   external: boolean
-  /** The target, when it is a type alias or an interface at the top level of the user's sources, or a copy of one. */
+  /**
+   * The declaration of the type, when it is a type alias or an interface at the top level of one of the user's files,
+   * or a copy of one. Otherwise `null`.
+   */
   declared: Declared | null
-  /** Derive a helper for the target, when it has such a declaration. */
+  /**
+   * Returns the derivation of the type over this parameter, which a helper function is generated from. It is `null`
+   * when the type is not one of the user's. It throws when the type is declared inside a namespace, where the generated
+   * file cannot reach it.
+   */
   local: (() => Derivation) | null
 }
 
 /**
- * The type parameters that one argument of a generated function is for. One type parameter takes a function. Several
- * take a record with a function for each, under its name. One that is constrained to an object type,
- * `P extends Phase`, is a record parameter, and is always a group of its own: the argument is a record with a function for each
- * of its properties, written `P['Column']`. Those are analysed as if they were type parameters named by their
- * keys, so "a type parameter" in the comments of the generator is also a property.
+ * The type parameters that one argument of a generated function is for. There are three kinds of group:
+ *
+ * - `one`: a single type parameter. The argument is a function: `f: (a: A) => B`.
+ * - `several`: several type parameters that are derived over at once. The argument is a record with a function for
+ *   each, under the name of the type parameter: `f: { A: (a: A) => A1; B: (a: B) => B2 }`.
+ * - `recordParam`: a type parameter that is constrained to an object type, as in `P extends Phase`. A record parameter
+ *   is always a group of its own. The argument is a record with a function for each property of the constraint. In the
+ *   type, a property is written `P['Column']`.
+ *
+ * The properties of a record parameter are analysed as if they were type parameters named by their keys. So where a
+ * comment in the generator says "a type parameter", it means such a property as well.
  */
 export interface Group {
-  /** Only `one` has a function as its argument; that of the others is a record of functions, one under each of `names`. */
+  /**
+   * Which kind of group this is. The argument for `one` is a function. For the other two it is a record of functions,
+   * with one under each of `names`.
+   */
   kind: 'one' | 'several' | 'recordParam'
-  /** The type parameters, and where each is among those of the type. */
+  /** The type parameters of the group. */
   over: Array<TParam>
+  /** The index of each of `over` among the parameters of the type. */
   indices: Array<number>
-  /** A name for each thing it is over: the properties of a record parameter, or the type parameters in `over`. */
+  /**
+   * A name for each thing that the group is over. For a record parameter these are the properties of its constraint.
+   * Otherwise they are the names of the type parameters in `over`.
+   */
   names: Array<string>
-  /** Where `names` begin in {@link Derivation.names}. */
+  /** The index in {@link Derivation.names} where the names of this group begin. */
   start: number
 }
 
-/** The group that the name at `index` of {@link Derivation.names} is in. */
+/** Returns the group that the name at `index` of {@link Derivation.names} belongs to. */
 export function groupAt(d: Derivation, index: number): Group {
   return d.groups.findLast(group => group.start <= index)!
 }
 
-/** Where in {@link Derivation.names} the type parameter at `paramIndex` of the type is, when it is not a record parameter. */
+/**
+ * Returns the index in {@link Derivation.names} of the type's parameter at `paramIndex`. The parameter has to be one
+ * that the derivation is over, and not a record parameter.
+ */
 export function nameIndex(d: Derivation, paramIndex: number): number {
   const group = d.groups.find(candidate => candidate.indices.includes(paramIndex))!
   return group.start + group.indices.indexOf(paramIndex)
 }
 
 /**
- * A declaration analysed with respect to the type parameters that a derivation is over, in groups: one group for
- * `map`, with one type parameter or several; two for `bimap` and `dimap`, each with an argument of its own.
+ * A declaration, analysed for the type parameters that a derivation is over. The type parameters are in groups, and the
+ * generated function takes one argument for each group. `map` has one group, of one type parameter or of several.
+ * `bimap` and `dimap` have two groups.
  *
- * It is a class because it has an identity: there is one for a declaration and its groups, and the functions
- * generated from it are found by it. That is also what keeps the base functor of {@link Shape} to one shape: an
- * {@link App} refers to the derivation of another type, which has a shape of its own, and a fold of the one does not
- * go into the other.
+ * `Derivation` is a class because it has an identity. There is exactly one for a declaration and its groups, and the
+ * functions that are generated from it are looked up by it. The identity is also what limits the base functor of
+ * {@link Shape} to one shape. An {@link App} refers to the derivation of another type, and that derivation has a shape
+ * of its own, so a fold over one shape does not go on into the other.
  */
 export class Derivation {
   readonly declared: Declared
   readonly groups: Array<Group>
-  /** The type parameters of every group, in that order, and where each is among those of the type. */
+  /** The type parameters of all the groups, in the order of the groups. */
   readonly over: Array<TParam>
+  /** The index of each of `over` among the parameters of the type. */
   readonly indices: Array<number>
-  /** The names of every group, in that order. A {@link TypeParam} is one of them. */
+  /**
+   * The names of all the groups, in the order of the groups. The `index` of a {@link TypeParam} is an index into this
+   * array.
+   */
   readonly names: Array<string>
-  /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
+  /**
+   * A unique suffix for the identifiers that are generated from this derivation: `List` in `mapList`, or `EitherOverL`,
+   * or `BothOverAB`.
+   */
   readonly name: string
   readonly typeName: string
-  /** The names of the type parameters of the type. */
+  /** The names of all the type parameters of the type. */
   readonly params: Array<string>
-  /** `Const` until the declaration is analysed, which is after a reference from inside it can find the derivation. */
+  /**
+   * The shape of the declaration. It is `Const` while the declaration is being analysed. The derivation exists before
+   * its shape does, so that a recursive reference inside the declaration can find it.
+   */
   shape: Shape = { kind: 'Const' }
 
   constructor(declared: Declared, groups: Array<Group>, name: string) {
