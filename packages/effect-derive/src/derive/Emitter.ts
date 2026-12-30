@@ -18,7 +18,6 @@ import { generic, words } from './Emitter/common.ts'
 import { family, sortsOf } from './Emitter/family.ts'
 import { DeriveError, Unsupported } from './errors.ts'
 import {
-  bare,
   type Decl,
   type Declared,
   isExternal,
@@ -30,7 +29,8 @@ import {
   paramText,
   type TParam,
   typeDoc,
-  typeText
+  typeText,
+  withoutParens
 } from './lower.ts'
 import { Out } from './Out.ts'
 import {
@@ -594,7 +594,7 @@ export class Emitter {
    * example for a reference that leaves the type argument to its default.
    */
   iterates(type: Type, paramIndex: number): boolean {
-    const { node } = bare(type)
+    const { node } = withoutParens(type)
     if (!Node.isTypeReference(node)) return false
     const element = node.getTypeArguments()[paramIndex]?.getType()
     // An iterable has a method under the well-known symbol `Symbol.iterator`, which returns an iterator. The `next`

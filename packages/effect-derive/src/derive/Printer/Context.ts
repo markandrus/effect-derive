@@ -15,7 +15,7 @@ import { overNames } from '../Analyzer.ts'
 import { block, breaks, call, cell, cond, count, type Doc, join, late, list, text } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError, Unsupported } from '../errors.ts'
-import { bare, type Origin, typeDoc, typeText } from '../lower.ts'
+import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
 import type { ShapeF_App, ShapeF_Arg, ShapeF_Case, ShapeF_Tuple, ShapeF_Union } from '../Shape.derived.ts'
 import { type Derivation, groupAt, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
@@ -631,7 +631,7 @@ export class Context {
    *                                              compile: TS2589, "Type instantiation is excessively deep"
    */
   typeArgs(method: Method, type: Type, d: Derivation, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
-    type = bare(type)
+    type = withoutParens(type)
     const args = type.kind === 'Ref' ? type.args : []
     // When the reference leaves a type argument to its default, there is no written type argument to convert. The call
     // is then written without type arguments, and TypeScript infers them.

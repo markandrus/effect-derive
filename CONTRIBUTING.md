@@ -50,7 +50,8 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 3. `Analyzer.ts` classifies how the type parameters of a derivation occur in
    a `Type`. The result is a `Shape`, which is declared in `Shape.ts`. The
    classification follows GHC's `DeriveFunctor`. Every error that rejects a
-   type is raised here or in `lower.ts`.
+   type is raised here or in `lower.ts`. The analysis is a fold over the
+   `Type`. The comment above the class `Analyzer` explains the fold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
    the function itself, and one of four modules in `Printer/` writes the
    body. Each module is named after the method that it writes: `map.ts`
@@ -69,6 +70,9 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 6. `derive.ts` runs these steps for one file, or for several files whose
    generated files may import from each other.
 
+In short, the pipeline is an unfold into a `Type`, a fold of the `Type` into
+a `Shape`, and folds of the `Shape` into code.
+
 The generator derives parts of itself. `Type.ts`, `Shape.ts` and `Doc.ts`
 have a `// @derive` directive, and their generated files (`Type.derived.ts`,
 `Shape.derived.ts` and `Doc.derived.ts`) are committed. The generator uses
@@ -76,8 +80,12 @@ them like this:
 
 - `lower.ts` builds a `Type` with the generated `anaType`: it is an unfold
   from a syntax node.
-- A pass over a `Type` (substitution, printing, checking whether a type
-  mentions a parameter) is an algebra for `cataType`.
+- `Analyzer.ts` folds a `Type` into a `Shape` with the generated `histoType`.
+  The algebra gets every child with its result and with the nodes below it,
+  because the analysis of a union reads the members of a nested union and
+  the properties of its members.
+- Any other pass over a `Type` (substitution, printing, checking whether a
+  type mentions a parameter) is an algebra for `cataType`.
 - The four printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
   folds a `Shape` with them.
 - `text` and `count` in `Doc.ts` are algebras for `cataDoc` and `paraDoc`.

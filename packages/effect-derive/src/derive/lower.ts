@@ -481,7 +481,7 @@ function pieces(node: Node): { texts: Array<string>; types: Array<Node>; levels:
 const or = (a: boolean, b: boolean): boolean => a || b
 
 /** Returns a type without the parentheses around it. */
-export function bare(type: Type): Type {
+export function withoutParens(type: Type): Type {
   while (type.kind === 'Paren') type = type.type
   return type
 }
