@@ -20,6 +20,7 @@ import {
   para as paraFamily,
   zygo as zygoFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
@@ -78,6 +79,7 @@ import * as instance from './fixtures/instance.derived.ts'
 import { Cell, Sink } from './fixtures/instance.ts'
 import * as params from './fixtures/params.derived.ts'
 import * as recursion from './fixtures/recursion.derived.ts'
+import type { DeferredTypeLambda } from './fixtures/shapes.derived.ts'
 import * as shapes from './fixtures/shapes.derived.ts'
 import type { Unlawful } from './fixtures/shapes.ts'
 import * as variance from './fixtures/variance.derived.ts'
@@ -237,7 +239,7 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
 })
 
 describe('Recursive and Corecursive', () => {
-  test('Peano, and its generated schemes are those of the runtime', () =>
+  test("Peano, and its generated schemes agree with the runtime's", () =>
     fc.assert(
       fc.property(fc.nat({ max: 50 }), n => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
@@ -283,7 +285,7 @@ describe('Recursive and Corecursive', () => {
       })
     ))
 
-  test('Expr, with what ties the bimap of its base functor to its map', () =>
+  test('Expr, and the laws that relate the bimap of its base functor to its map', () =>
     fc.assert(
       fc.property(exprs, fc.nat({ max: 3 }), fc.func(fc.string()), (expr, height, f) => {
         const grow = (h: number): ExprF<number, number> =>
@@ -336,7 +338,7 @@ describe('the Recursive and Corecursive of a family', () => {
           : { type: 'While', cond: h - 1, body: [h - 1] }
   }
 
-  test('Syntax, and its generated schemes are those of the runtime', () =>
+  test("Syntax, and its generated schemes agree with the runtime's", () =>
     fc.assert(
       fc.property(fc.nat({ max: 5 }), height => {
         const { Recursive, Corecursive } = SyntaxInstances
@@ -464,7 +466,7 @@ describe('the fixtures', () => {
     checkSamples(params.SelfInstances, [{ head: 1, tail: { head: 2, tail: null } }, [1, 2]])
   })
 
-  test('unions that a tag tells apart', () => {
+  test('unions whose members are told apart by a tag', () => {
     checkSamples(shapes.ManyValuedInstances, [{ type: 'none' }, []], [{ type: 'some', value: 1 }, [1]])
     checkSamples(shapes.IntersectedInstances, [{ id: 0, type: 'a', a: 1 }, [1]], [{ id: 0, type: 'b' }, []])
     checkSamples(shapes.EndedInstances, [
@@ -477,7 +479,7 @@ describe('the fixtures', () => {
     ])
   })
 
-  test('unions that the presence or the value of a property tells apart', () => {
+  test('unions whose members are told apart by the presence or the value of a property', () => {
     checkSamples(shapes.FetchedInstances, [{ data: 1 }, [1]], [{ error: 'e' }, []])
     checkSamples(
       shapes.ByNullInstances,
@@ -491,7 +493,7 @@ describe('the fixtures', () => {
     checkSamples(shapes.InheritedInstances, [{ id: 'i', value: [1, 2] }, [1, 2]], [{ id: 'i', error: new Error() }, []])
   })
 
-  test('unions that what a value is tells apart', () => {
+  test('unions whose members are told apart by the kind of value at runtime', () => {
     checkSamples(
       shapes.AliasedInstances,
       ['s', []],
@@ -556,6 +558,20 @@ describe('the fixtures', () => {
     checkSamples(variance.LazyRoseInstances, [rose, [1, 2, 3]])
   })
 
+  test('types that hold an Option or an Effect of the effect package, which are built in', () => {
+    checkSamples(
+      shapes.MaybeInstances,
+      [{ one: Option.some(1), many: Option.some([2, 3]), last: ['s', Option.some(4)] }, [1, 2, 3, 4]],
+      [{ one: Option.none(), many: Option.none(), last: [Option.none()] }, []]
+    )
+    // Two effects can only be compared by their results, so the view runs them.
+    checkLaws<DeferredTypeLambda, never, never, never>(
+      shapes.DeferredInstances,
+      { run: Effect.succeed(1), all: Effect.succeed([2, 3]) },
+      deferred => [Effect.runSync(deferred.run), Effect.runSync(deferred.all)]
+    )
+  })
+
   test('types that hold a type with an instance from `// @instance`', () => {
     const { NonEmptyListInstances, NonEmptyListFInstances, SinksInstances, CellsInstances, PairsInstances } = instance
     checkSamples(NonEmptyListInstances, [{ head: 1, tail: Option.some({ head: 2, tail: Option.none() }) }, [1, 2]])
@@ -574,7 +590,7 @@ describe('the fixtures', () => {
     assert.deepStrictEqual(CellsInstances.Invariant.imap({ cell: new Cell(1) }, n => `${n}`, Number), { cell: new Cell('1') }) // biome-ignore format: short
   })
 
-  test('a type with `// @allow-unlawful` breaks the composition law where a function returns what the type has', () => {
+  test('a type with `// @allow-unlawful` breaks the composition law when a function returns undefined', () => {
     const map = <A, B>(self: Unlawful<A>, f: (a: A) => B): Unlawful<B> =>
       shapes.UnlawfulInstances.Traversable.traverse(IdentityApplicative)(self, f)
     const sample: Unlawful<number> = { value: 1, draft: 2 }

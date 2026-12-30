@@ -48,26 +48,26 @@ export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> =
 /**
  * Builds a {@link Profunctor} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `dimap` whose type arguments are already filled in with marker types. A marker type is a string
- * literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `dimap` whose type arguments are already filled in with placeholder types. A placeholder type is a
+ * string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<HandlerProfunctorTypeLambda>(dimapHandler<"In", "Target", "InB", "TargetB">)
+ *     makeAt<HandlerProfunctorTypeLambda>(dimapHandler<"In", "Target", "NewIn", "NewTarget">)
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"InB"` stands for the type that `f` takes, and `"TargetB"` for the type that `g` returns.
+ * `"NewIn"` stands for the type that `f` takes, and `"NewTarget"` for the type that `g` returns.
  *
  * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   dimap: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    f: (r: 'InB') => 'In',
-    g: (a: 'Target') => 'TargetB'
-  ) => Kind<F, 'InB', 'Out2', 'Out1', 'TargetB'>
+    f: (r: 'NewIn') => 'In',
+    g: (a: 'Target') => 'NewTarget'
+  ) => Kind<F, 'NewIn', 'Out2', 'Out1', 'NewTarget'>
 ): Profunctor<F> =>
-  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(dimap as DataFirst<F>)

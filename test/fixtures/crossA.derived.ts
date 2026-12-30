@@ -100,17 +100,17 @@ export function mapExpr<P extends Phase, P1 extends Phase>(
 
 export const PingInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<PingTypeLambda>(
-    F => traversePing(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traversePing(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const HolderInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<HolderTypeLambda>(
-    reduceHolder<"Out1", "Target", "TargetB">,
-    reduceRightLazyHolder<"Out1", "Target", "TargetB">
+    reduceHolder<"Out1", "Target", "NewTarget">,
+    reduceRightLazyHolder<"Out1", "Target", "NewTarget">
   )
 }
 
 export const HolderLeftInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<HolderLeftTypeLambda>(mapHolderLeft<"Target", "Out1", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<HolderLeftTypeLambda>(mapHolderLeft<"Target", "Out1", "NewTarget">)
 }

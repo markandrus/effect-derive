@@ -16,7 +16,6 @@ import {
   ReadonlyArrayFoldable,
   ReadonlyArrayTraversable
 } from '@markandrus/effect-derive-runtime/instances/Array'
-import { EffectApplicative } from '@markandrus/effect-derive-runtime/instances/Effect'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import {
   MapCovariant,
@@ -26,13 +25,6 @@ import {
   ReadonlyMapFoldable,
   ReadonlyMapTraversable
 } from '@markandrus/effect-derive-runtime/instances/Map'
-import {
-  OptionApplicative,
-  OptionCovariant,
-  OptionFoldable,
-  OptionInstance,
-  OptionTraversable
-} from '@markandrus/effect-derive-runtime/instances/Option'
 import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
 import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
@@ -69,7 +61,7 @@ import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
 import { dual } from '../packages/effect-derive-runtime/src/dual.ts'
-import { checkLawsOn } from './laws.ts'
+import { checkLawsOn, EffectApplicative, OptionApplicative } from './laws.ts'
 
 // These tests do not use the generator. The two types below have instances that are written by hand: `List`, for
 // the schemes of one type, and the family `Rose`, for the schemes of a family.
@@ -209,7 +201,7 @@ describe('the schemes of one type', () => {
     assert.deepStrictEqual(ana(corecursive)(countdown)(3), fromArray([3, 2, 1]))
   })
 
-  test('apo stops unfolding where a step gives the rest as it is', () => {
+  test('apo stops unfolding where a step returns a finished child', () => {
     let steps = 0
     const insert = (n: number) =>
       apo(corecursive)((rest: List<number>): ListF<number, { seed: List<number> } | { done: List<number> }> => {
@@ -300,7 +292,7 @@ describe('the schemes of a family', () => {
     ])
   })
 
-  test('zygo: a step sees what the helper gives for each child, at the sort of the child', () => {
+  test('zygo: a step sees the result of the helper for each child, at the sort of the child', () => {
     // `branches` returns the labels of the trees that have at least one child. The helper `size` gives the sizes
     // of the children.
     type Labels = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
@@ -384,7 +376,7 @@ describe('the schemes of a family', () => {
     assert.deepStrictEqual(chain.Tree(3), tree(3, tree(2, tree(1))))
   })
 
-  test('hylo folds what the coalgebras make, with no tree in between', () => {
+  test('hylo folds the layers that the coalgebras make, with no tree in between', () => {
     const sizes = hylo(RoseFCovariant)<Heights, Sizes>(size, grow)
     assert.deepStrictEqual([1, 2, 3, 4].map(sizes.Tree), [1, 2, 4, 8])
     assert.deepStrictEqual(sizes.Forest(3), [4, 2, 1])
@@ -521,17 +513,16 @@ describe('the built-in instances', () => {
     assert.strictEqual(events.at(-1), 'start 0')
   })
 
-  test('Option: a traversal is none where any call gives none', async () => {
-    const options = fc.option(fc.integer().map(Option.some), { nil: Option.none<number>() })
-    await checkLawsOn({ Covariant: OptionCovariant, Foldable: OptionFoldable, Traversable: OptionTraversable }, options)
-    await checkLawsOn({ Covariant: OptionInstance, Foldable: OptionInstance, Traversable: OptionInstance }, options)
+  // The runtime has no Applicative for Effect's types. The two that are used below are written in laws.ts from
+  // Effect's own functions, as the README shows.
+  test('Option: a traversal is none where any call gives none', () => {
     const halve = (n: number): Option.Option<number> => (n % 2 === 0 ? Option.some(n / 2) : Option.none())
     const traverse = ArrayTraversable.traverse(OptionApplicative)
     assert.deepStrictEqual(traverse([2, 4], halve), Option.some([1, 2]))
     assert.deepStrictEqual(traverse([2, 3], halve), Option.none())
   })
 
-  test('Effect: a traversal runs in order, and can fail with what any of its effects can', async () => {
+  test('Effect: a traversal runs in order, and can fail with any error that its effects can fail with', async () => {
     const events: Array<number> = []
     const visit = (n: number): Effect.Effect<string, 'big'> =>
       Effect.suspend(() => {
@@ -603,11 +594,11 @@ describe('Foldable', () => {
       }
     const F = ArrayFoldable
     assert.strictEqual(find(F)([0, 1, 2, 3], visit(n => n === 1)), 1) // biome-ignore format: short
-    assert.strictEqual(find(F)([0, 1], visit(n => n === 9)), undefined) // biome-ignore format: short
+    assert.strictEqual(find(F)(visit(n => n === 9))([0, 1]), undefined) // biome-ignore format: short
     assert.strictEqual(some(F)([0, 1, 2, 3], visit(n => n === 1)), true) // biome-ignore format: short
-    assert.strictEqual(some(F)([0, 1], visit(n => n === 9)), false) // biome-ignore format: short
+    assert.strictEqual(some(F)(visit(n => n === 9))([0, 1]), false) // biome-ignore format: short
     assert.strictEqual(every(F)([0, 1, 2, 3], visit(n => n < 1)), false) // biome-ignore format: short
-    assert.strictEqual(every(F)([0, 1], visit(n => n < 9)), true) // biome-ignore format: short
+    assert.strictEqual(every(F)(visit(n => n < 9))([0, 1]), true) // biome-ignore format: short
     assert.deepStrictEqual(visited, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
     assert.strictEqual(head(F)([5, 6]), 5)
     assert.strictEqual(head(F)([]), undefined)
@@ -654,20 +645,19 @@ describe('dual', () => {
 
 describe('the packages', () => {
   const runtime = 'packages/effect-derive-runtime/src'
-  // These two modules have the instances for Effect's `Option` and `Effect` types. They need the `effect` package,
-  // because they have to construct its values.
-  const allowed = [`${runtime}/instances/Effect.ts`, `${runtime}/instances/Option.ts`]
-  const anyImport = /\bfrom\s*['"]effect(?:\/[^'"]*)?['"]/
+  // An import statement of `effect`, or the last line of one that spans several lines. A comment that shows such an
+  // import does not match.
+  const anyImport = /^(?:import\b.*|\})\s*from\s*['"]effect(?:\/[^'"]*)?['"]/m
 
-  // The runtime declares the encoding of higher-kinded types in its own `HKT` module, so no other module needs the
+  // The runtime declares the encoding of higher-kinded types in its own `HKT` module, so neither package needs the
   // `effect` package, not even for types. A generated file imports `effect` only when its source names one of
   // Effect's types.
-  test('import effect in the two instance modules only, and generated code where the source names its types', () => {
+  test('do not import effect, and generated code imports it only where the source names its types', () => {
     const files = [
       ...fs.globSync('packages/*/src/**/*.ts', { cwd: root }),
       ...fs.globSync('{example,test/fixtures}/*.derived.ts', { cwd: root })
     ].filter(file => anyImport.test(fs.readFileSync(path.join(root, file), 'utf8')))
-    assert.deepStrictEqual(files.sort(), [...allowed, 'test/fixtures/instance.derived.ts'])
+    assert.deepStrictEqual(files.sort(), ['test/fixtures/instance.derived.ts', 'test/fixtures/shapes.derived.ts'])
     assert.match(
       fs.readFileSync(path.join(root, 'test/fixtures/instance.derived.ts'), 'utf8'),
       /^import type \* as O from "effect\/Option"$/m
@@ -677,10 +667,7 @@ describe('the packages', () => {
   test('the runtime has no dependencies, and exports every module but the internal ones', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, runtime, '../package.json'), 'utf8'))
     assert.strictEqual(manifest.dependencies, undefined)
-    // `effect` is an optional peer dependency. Only `instances/Option` and `instances/Effect` need it, so a project
-    // that uses neither does not have to install it.
-    assert.deepStrictEqual(manifest.peerDependencies, { effect: '>=3.0.0 <5' })
-    assert.deepStrictEqual(manifest.peerDependenciesMeta, { effect: { optional: true } })
+    assert.strictEqual(manifest.peerDependencies, undefined)
     // One pattern covers every module. It has three conditions: the TypeScript source, which this repository uses,
     // then the ES module build and the CommonJS build, each with its own type declarations. `dual` and `internal/*`
     // are not exported.

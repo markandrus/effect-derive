@@ -759,95 +759,95 @@ export function hyloE<S, B>(seed: S, alg: (layer: EF<B>) => B, coalg: (seed: S) 
 }
 
 export const JsonFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(
-    reduceJsonF<"Target", "TargetB">,
-    reduceRightLazyJsonF<"Target", "TargetB">
+    reduceJsonF<"Target", "NewTarget">,
+    reduceRightLazyJsonF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(
-    F => traverseJsonF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseJsonF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const SplitFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(
-    reduceSplitF<"Target", "TargetB">,
-    reduceRightLazySplitF<"Target", "TargetB">
+    reduceSplitF<"Target", "NewTarget">,
+    reduceRightLazySplitF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<SplitFTypeLambda>(
-    F => traverseSplitF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseSplitF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const EvenInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(
-    reduceEven<"Target", "TargetB">,
-    reduceRightLazyEven<"Target", "TargetB">
+    reduceEven<"Target", "NewTarget">,
+    reduceRightLazyEven<"Target", "NewTarget">
   )
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(
-    reduceEvenF<"Out1", "Target", "TargetB">,
-    reduceRightLazyEvenF<"Out1", "Target", "TargetB">
+    reduceEvenF<"Out1", "Target", "NewTarget">,
+    reduceRightLazyEvenF<"Out1", "Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(
-    F => traverseEvenF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseEvenF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const OddInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<OddTypeLambda>(
-    F => traverseOdd(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseOdd(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const EntriesFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"Out2", "Out1", "Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"Out2", "Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<EntriesFTypeLambda>(
-    reduceEntriesF<"Out2", "Out1", "Target", "TargetB">,
-    reduceRightLazyEntriesF<"Out2", "Out1", "Target", "TargetB">
+    reduceEntriesF<"Out2", "Out1", "Target", "NewTarget">,
+    reduceRightLazyEntriesF<"Out2", "Out1", "Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<EntriesFTypeLambda>(
-    F => traverseEntriesF(F)<"Out2", "Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseEntriesF(F)<"Out2", "Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const DiscriminatedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<DiscriminatedFTypeLambda>(
-    reduceDiscriminatedF<"Out1", "Target", "TargetB">,
-    reduceRightLazyDiscriminatedF<"Out1", "Target", "TargetB">
+    reduceDiscriminatedF<"Out1", "Target", "NewTarget">,
+    reduceRightLazyDiscriminatedF<"Out1", "Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<DiscriminatedFTypeLambda>(
-    F => traverseDiscriminatedF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseDiscriminatedF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const TreeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TreeTypeLambda>(mapTree<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<TreeTypeLambda>(mapTree<"Target", "NewTarget">)
 }
 
 export const CallFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<CallFTypeLambda>(
-    reduceCallF<"Target", "TargetB">,
-    reduceRightLazyCallF<"Target", "TargetB">
+    reduceCallF<"Target", "NewTarget">,
+    reduceRightLazyCallF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<CallFTypeLambda>(
-    F => traverseCallF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseCallF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const EFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EFTypeLambda>(mapEF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<EFTypeLambda>(mapEF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<EFTypeLambda>(
-    reduceEF<"Target", "TargetB">,
-    reduceRightLazyEF<"Target", "TargetB">
+    reduceEF<"Target", "NewTarget">,
+    reduceRightLazyEF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<EFTypeLambda>(
-    F => traverseEF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseEF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }

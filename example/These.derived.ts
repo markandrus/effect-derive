@@ -208,24 +208,24 @@ export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b:
 }
 
 export const TheseInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TheseTypeLambda>(
-    reduceThese<"Out1", "Target", "TargetB">,
-    reduceRightLazyThese<"Out1", "Target", "TargetB">
+    reduceThese<"Out1", "Target", "NewTarget">,
+    reduceRightLazyThese<"Out1", "Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<TheseTypeLambda>(
-    F => traverseThese(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseThese(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "Out1B", "TargetB">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "NewOut1", "NewTarget">)
 }
 
 export const TheseLeftInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TheseLeftTypeLambda>(mapTheseLeft<"Target", "Out1", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TheseLeftTypeLambda>(mapTheseLeft<"Target", "Out1", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TheseLeftTypeLambda>(
-    reduceTheseLeft<"Target", "Out1", "TargetB">,
-    reduceRightLazyTheseLeft<"Target", "Out1", "TargetB">
+    reduceTheseLeft<"Target", "Out1", "NewTarget">,
+    reduceRightLazyTheseLeft<"Target", "Out1", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<TheseLeftTypeLambda>(
-    F => traverseTheseLeft(F)<"Target", "Out1", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseTheseLeft(F)<"Target", "Out1", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }

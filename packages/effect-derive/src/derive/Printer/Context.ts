@@ -19,8 +19,19 @@ import { bare, type Origin, typeDoc, typeText } from '../lower.ts'
 import type { ShapeF_App, ShapeF_Arg, ShapeF_Case, ShapeF_Tuple, ShapeF_Union } from '../Shape.derived.ts'
 import { type Derivation, groupAt, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
-import { access, arrowBody, bind, type Dir, isName, key, type Layer, objectLiteral, type Part } from './common.ts'
-import { type Class, classOf, fresh, type Method } from './vocabulary.ts'
+import {
+  access,
+  arrowBody,
+  bind,
+  type Dir,
+  isName,
+  isPath,
+  key,
+  type Layer,
+  objectLiteral,
+  type Part
+} from './common.ts'
+import { type Class, classOf, fresh, type Method, type OptionFn } from './vocabulary.ts'
 
 /** Returns whether an expression contains an arrow function. */
 function closes(expr: Doc): boolean {
@@ -414,8 +425,36 @@ export class Context {
   }
 
   /**
+   * Returns the functions of `effect/Option` when `shape` is Effect's `Option` and no `@instance` directive supplies
+   * `cls` for it. Returns `undefined` for any other type. `reduce`, `reduceRightLazy` and `traverse` write the code
+   * for an `Option` themselves, and call no function for it:
+   *
+   *     if (Option.isSome(self.maybe)) b = f(b, self.maybe.value)
+   */
+  option(cls: Class, shape: ShapeF_App<unknown>): OptionFn | undefined {
+    if (shape.args.length !== 1 || shape.together != null) return undefined
+    const resolved = this.emitter.resolve(cls, shape.args[0].target, shape.type, this.origin)
+    return resolved.kind === 'option' ? resolved.fn : undefined
+  }
+
+  /**
+   * Writes code that reads the value of an `Option` after testing it with `Option.isSome`. `write` is given the
+   * expression to test and to read `.value` from.
+   *
+   * TypeScript narrows a variable or a property path such as `self.a.b`, so `x` is passed to `write` as it is when it
+   * is one. Any other expression is given a name first, and so is a property path when the code that `write` returns
+   * contains a closure, because TypeScript does not carry the narrowing into a closure:
+   *
+   *     (x1 => (Option.isSome(x1) ? ... x1.value ... : ...))(self.t[self.t.length - 1] as Option<A>)
+   */
+  narrowedOption(x: Doc, write: (x: Doc) => Doc | null): Doc | null {
+    return this.nameOrInline(x, write, doc => !isPath(x) || closes(doc))
+  }
+
+  /**
    * Writes the function to call for `method` on a value of the referenced type `type`: a generated function such as
-   * `mapTree<A, B>`, a function of the runtime such as `mapRecord`, or the method of a supplied instance.
+   * `mapTree<A, B>`, a function of the runtime such as `mapRecord`, a function of Effect such as `Option.map`, or the
+   * method of a supplied instance.
    *
    * A generated function is written with its type arguments (see {@link Context.typeArgs}). `dir` is the direction of
    * the conversion, and `done` lists the indices of the type arguments that earlier calls have converted already.
@@ -437,6 +476,11 @@ export class Context {
         this.hoisted.set(id, { name, traversal: [fn, '(F)'] })
         return name
       }
+      case 'option':
+        // `Option.map` is the only function of an `Option` that is called like the function of any other type. The
+        // other printers ask {@link Context.option} first, and write their own code.
+        if (method !== 'map') throw new Error(`effect-derive: no function is called for ${method} of an Option`)
+        return resolved.fn('map')
       case 'local':
         return this.generatedFunction(method, resolved.d, type, dir, done)
       case 'unknown':
@@ -568,9 +612,15 @@ export class Context {
    * `dir` is the direction of the conversion. The type arguments of `type` are written as they are before the
    * conversion, except those at the indices in `done`, which earlier calls have converted already.
    *
-   * The type arguments are not needed for correctness: TypeScript would infer them. They are written because the cost
-   * of inferring them grows with the number of types that refer to one another. In a group of 150 such types, checking
-   * the calls takes most of a minute without the type arguments, and a fifth of a second with them.
+   * The type arguments are written so that TypeScript does not have to infer them. Inference is cheap for most types.
+   * It gets expensive when the types of a group are applied to one another, as in `nest: T5<T1<A>> | null`, and from
+   * some size on it fails. These are the check times that `tsc --extendedDiagnostics` reports with TypeScript 7.1.2,
+   * for types that derive Covariant, Foldable and Traversable and refer to one another:
+   *
+   *     153 types, none applied to another       0.11 s with the type arguments, 0.13 s without
+   *     10 types, each with a field like `nest`  0.02 s with the type arguments, 1.4 s without
+   *     20 types, each with a field like `nest`  0.03 s with the type arguments; without them, the file does not
+   *                                              compile: TS2589, "Type instantiation is excessively deep"
    */
   typeArgs(method: Method, type: Type, d: Derivation, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
     type = bare(type)

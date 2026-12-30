@@ -35,15 +35,15 @@ export interface HandlerProfunctorTypeLambda extends TypeLambda {
 }
 
 export const PredicateInstances = {
-  Contravariant: /*#__PURE__*/ makeContravariantAt<PredicateTypeLambda>(contramapPredicate<"Target", "TargetB">)
+  Contravariant: /*#__PURE__*/ makeContravariantAt<PredicateTypeLambda>(contramapPredicate<"Target", "NewTarget">)
 }
 
 export const CodecInstances = {
-  Invariant: /*#__PURE__*/ makeInvariantAt<CodecTypeLambda>(imapCodec<"Target", "TargetB">)
+  Invariant: /*#__PURE__*/ makeInvariantAt<CodecTypeLambda>(imapCodec<"Target", "NewTarget">)
 }
 
 export const HandlerInstances = {
   Profunctor: /*#__PURE__*/ makeProfunctorAt<HandlerProfunctorTypeLambda>(
-    dimapHandler<"In", "Target", "InB", "TargetB">
+    dimapHandler<"In", "Target", "NewIn", "NewTarget">
   )
 }

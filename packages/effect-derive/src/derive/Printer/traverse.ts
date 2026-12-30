@@ -138,9 +138,25 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
         )
       }
 
-      case 'App':
+      case 'App': {
         if (nothingToVisit(shapeOf(layer))) return null
+        const option = ctx.option('Traversable', layer)
+        if (option != null) {
+          // An `Option` is traversed without a call. The value of a `Some` is traversed and wrapped in a `Some` again,
+          // and a `None` is lifted into the applicative as it is:
+          //
+          //     Option.isSome(x) ? F.map(f(x.value), Option.some) : F.of<Option<B>, R, O, E>(Option.none())
+          const [{ type: inner, shape: [, traverse] }] = layer.args // biome-ignore format: short
+          const e = ctx.narrowedOption(x, y => {
+            const value = access(y, 'value')
+            const some = traverse(value, null) ?? applicativeOf(ctx, ctx.outputType(inner), value)
+            const none = applicativeOf(ctx, ctx.outputType(layer.type), [option('none'), '()'])
+            return cond([[option('isSome'), '(', y, ')']], [call('F.map', [some, option('some')])], none)
+          })
+          return e == null ? null : exact(e)
+        }
         return exact(ctx.delegate('traverse', layer, x, [], arg => traverseCallback(ctx, arg)))
+      }
 
       case 'Fn': {
         if (layer.params?.length !== 0) throw ctx.needsArguments('Traversable', layer)

@@ -8,24 +8,18 @@ import { DeriveErrors } from './derive/errors.ts'
 const usage = `\
 Usage: effect-derive [options] <file.ts>...
 
-Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive. The output for one file
-imports the instances that the other files given derive, so give the same files every time.
+Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive. A generated file imports
+the functions that the other files of the run derive, so give the same files on every run.
 
 Options:
-  --allow-unlawful           Treat every type as if it had a "// @allow-unlawful" directive: accept the type
-                             parameter where it cannot be told from the rest of a union at runtime ("A | null",
-                             "a?: A", "A | string"). The derived map then breaks the composition law
-  --check                    Do not write; exit with status 1 if any output is missing, stale or left over
-  --header <line>            A line to put under the first line of every output, as given; may be repeated.
-                             For comments that switch your linter or formatter off for the file
-  --import-extension <ext>   Extension for imports of your sources: .ts, .js or none (default: what the source
-                             file's own first relative import uses; without one, what the tsconfig.json asks
-                             for: .ts with allowImportingTsExtensions or rewriteRelativeImportExtensions, .js
-                             with node16 to nodenext module resolution, otherwise none)
-  --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
-                             (default "{dir}/{name}.derived.ts")
-  --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one
-                             in the working directory or above it)
+  --allow-unlawful           Treat every type as if it had a "// @allow-unlawful" directive
+  --check                    Write nothing; exit with status 1 if a generated file is missing, stale or left over
+  --header <line>            Add a line below the first line of every generated file; may be repeated
+  --import-extension <ext>   The extension for imports of your sources: .ts, .js or none (default: the extension
+                             of the source file's own relative imports, or else the one your tsconfig.json needs)
+  --out <pattern>            The path of the generated file, with {dir} and {name} for the directory and the name
+                             of the source file (default "{dir}/{name}.derived.ts")
+  --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one)
   --help                     Print this
   --version                  Print the version
 `

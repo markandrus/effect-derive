@@ -2,8 +2,8 @@
  * The Applicative type class: a Covariant type whose values can be created from a plain value (`of`) and combined in
  * pairs (`product`). `traverse` takes an Applicative to combine the effects of the function it is given.
  *
- * The runtime has instances in `instances/Promise`, `instances/Task`, `instances/Effect`, `instances/Option` and
- * `instances/Identity`.
+ * The runtime has instances in `instances/Promise`, `instances/Task` and `instances/Identity`. An Applicative for one of
+ * Effect's types is written from Effect's own functions: `{ map: Effect.map, of: Effect.succeed, product: Effect.zip }`.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Covariant } from './Covariant.ts'

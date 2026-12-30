@@ -10,7 +10,7 @@
  *     export function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<Ann, B> { ... }
  *
  *     export const ExprFInstances = {
- *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "TargetB">),
+ *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
  *       ...
  *     }
  *

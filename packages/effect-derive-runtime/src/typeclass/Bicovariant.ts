@@ -46,26 +46,26 @@ export const make = <F extends TypeLambda>(bimap: DataFirst<F>): Bicovariant<F> 
 /**
  * Builds a {@link Bicovariant} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `bimap` whose type arguments are already filled in with marker types. A marker type is a string
- * literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `bimap` whose type arguments are already filled in with placeholder types. A placeholder type is a
+ * string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "Out1B", "TargetB">)
+ *     makeAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "NewOut1", "NewTarget">)
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"Out1B"` stands for the type that `f` returns, and `"TargetB"` for the type that `g` returns.
+ * `"NewOut1"` stands for the type that `f` returns, and `"NewTarget"` for the type that `g` returns.
  *
  * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   bimap: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    f: (e: 'Out1') => 'Out1B',
-    g: (a: 'Target') => 'TargetB'
-  ) => Kind<F, 'In', 'Out2', 'Out1B', 'TargetB'>
+    f: (e: 'Out1') => 'NewOut1',
+    g: (a: 'Target') => 'NewTarget'
+  ) => Kind<F, 'In', 'Out2', 'NewOut1', 'NewTarget'>
 ): Bicovariant<F> =>
-  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(bimap as DataFirst<F>)

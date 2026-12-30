@@ -3,8 +3,11 @@
 
 import type * as O from 'effect/Option'
 
-/** `Option` comes from Effect. The directive names the instance that the runtime has for it. */
-// @instance Covariant, Foldable, Traversable Option from "@markandrus/effect-derive-runtime/instances/Option#OptionInstance"
+/**
+ * Effect's `Option` is built in, and an `@instance` directive comes before a built-in type. The generated code
+ * therefore calls the hand-written instance in boxes.ts: `OptionInstance.map(self.tail, ...)`.
+ */
+// @instance Covariant, Foldable, Traversable Option from "./boxes.ts#OptionInstance"
 // @derive Foldable
 // @derive BaseFunctor
 export type NonEmptyList<A> = { head: A; tail: O.Option<NonEmptyList<A>> }

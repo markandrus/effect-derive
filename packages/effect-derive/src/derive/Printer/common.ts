@@ -103,6 +103,17 @@ export function isName(expr: Doc): boolean {
   return typeof expr === 'string' ? identifier.test(expr) : !isArray(expr) && expr.kind === 'cell'
 }
 
+const path = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[(?:\d+|"[^"]*")\])*$/
+
+/**
+ * Returns whether an expression is a variable, or a path of properties from one: `x1`, `self.a.b`, `self.t[0]` or
+ * `self["my-field"]`. After a test of such an expression, TypeScript narrows its type. It does not narrow any other
+ * expression, such as a call or a cast.
+ */
+export function isPath(expr: Doc): boolean {
+  return isName(expr) || path.test(text(expr))
+}
+
 /** Writes a property access: `self.a`, or `self["my-field"]` when the name is not an identifier. */
 export function access(x: Doc, name: string): Doc {
   return identifier.test(name) ? [x, '.', name] : [x, '[', JSON.stringify(name), ']']

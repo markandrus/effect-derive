@@ -97,9 +97,21 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
           )
         )
 
-      case 'App':
+      case 'App': {
         if (nothingToVisit(shapeOf(layer))) return null
+        const option = ctx.option('Foldable', layer)
+        if (option != null) {
+          // An `Option` is folded without a call: `Option.isSome(x) ? f(rest, x.value) : rest()`.
+          const [, reduceRightLazy] = layer.args[0].shape
+          return shareRest(ctx, rest, k =>
+            ctx.narrowedOption(x, y => {
+              const e = reduceRightLazy(access(y, 'value'), k)
+              return e == null ? null : cond([[option('isSome'), '(', y, ')']], [e], k.value)
+            })
+          )
+        }
         return ctx.delegate('reduceRightLazy', layer, x, [rest.fn], arg => reduceRightLazyCallback(ctx, arg.shape))
+      }
 
       case 'Fn': {
         if (layer.params?.length !== 0) throw ctx.needsArguments('Foldable', layer)
@@ -121,8 +133,9 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
  *
  * The fold of the remaining fields gets a name (`rest1`, `rest2`, ...) in two cases. The first is an object or a tuple
  * with more than three fields. The second is a field, other than the last, that needs the fold of the remaining fields
- * twice. A field needs it twice when the field is optional, when it is a union, or when its function may be missing
- * from a record of functions: the conditional that is written for the field mentions the rest in both branches. The
+ * twice. A field needs it twice when the field is optional, when it is a union or an Effect `Option`, or when its
+ * function may be missing from a record of functions: the conditional that is written for the field mentions the rest
+ * in both branches. The
  * named folds are declared from the last field backwards, as in the example at the top of this file.
  */
 export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<Doc> {
@@ -145,6 +158,7 @@ export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<D
       ('optional' in part && part.optional) ||
       partShape.kind === 'Choice' ||
       partShape.kind === 'Union' ||
+      (partShape.kind === 'App' && ctx.option('Foldable', partShape) != null) ||
       (partShape.kind === 'TypeParam' && ctx.keyed(partShape.index))
     )
   })

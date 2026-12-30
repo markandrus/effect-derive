@@ -57,16 +57,5 @@
     "recursion-schemes"
   ],
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
-  "license": "MIT",
-  "peerDependencies": {
-    "effect": ">=3.0.0 <5"
-  },
-  "peerDependenciesMeta": {
-    "effect": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "effect": "^4.2.2"
-  }
+  "license": "MIT"
 }

@@ -51,27 +51,27 @@ export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => 
 /**
  * Builds an {@link Invariant} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes an `imap` whose type arguments are already filled in with marker types. A marker type is a string
- * literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes an `imap` whose type arguments are already filled in with placeholder types. A placeholder type is a
+ * string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<CodecTypeLambda>(imapCodec<"Target", "TargetB">)
+ *     makeAt<CodecTypeLambda>(imapCodec<"Target", "NewTarget">)
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"TargetB"` stands for the type that `to` returns and `from` takes.
+ * `"NewTarget"` stands for the type that `to` returns and `from` takes.
  *
  * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   imap: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    to: (a: 'Target') => 'TargetB',
-    from: (b: 'TargetB') => 'Target'
-  ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
+    to: (a: 'Target') => 'NewTarget',
+    from: (b: 'NewTarget') => 'Target'
+  ) => Kind<F, 'In', 'Out2', 'Out1', 'NewTarget'>
 ): Invariant<F> =>
-  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(imap as DataFirst<F>)
 

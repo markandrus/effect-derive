@@ -84,8 +84,8 @@ export const inferred = () => [
   takesTheirs(ExprInstances.Covariant)
 ]
 
-// `makeAt` only accepts a function that really maps the elements. The marker types make a function that returns its
-// argument unchanged a type error.
+// `makeAt` only accepts a function that really maps the elements. The placeholder types make a function that returns
+// its argument unchanged a type error.
 export const notAMap = () => [
   makeAt<ReadonlyArrayTypeLambda>((self, f) => self.map(a => f(a))),
   // @ts-expect-error the elements are not mapped

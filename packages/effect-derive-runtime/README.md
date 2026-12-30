@@ -7,13 +7,11 @@ these modules, and you can use them directly too:
 - `typeclass/*`: the type classes Covariant, Foldable, Traversable, Applicative, Contravariant, Invariant,
   Bicovariant and Profunctor; Recursive and Corecursive, with the recursion schemes; and versions of those for
   families of mutually recursive types.
-- `instances/*`: instances for arrays, records, Map, Set, Promise, Task and Identity, and for Effect's Option and
-  Effect.
+- `instances/*`: instances for arrays, records, Map, Set, Promise, Task and Identity.
 - `data/Cofree` and `data/Free`: the types that `histo` and `futu` use.
 - `HKT`: `TypeLambda` and `Kind`, which have the same structure as the ones in `effect/HKT`.
 
-It has no required dependencies. Effect is an optional peer dependency, only used by `instances/Option` and
-`instances/Effect`. The package ships both ES modules and CommonJS.
+It has no dependencies. The package ships both ES modules and CommonJS.
 
 See effect-derive's [README.md][effect-derive] for more information.
 

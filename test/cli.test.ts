@@ -60,7 +60,7 @@ describe('the command line', () => {
     assert.strictEqual(cli(root, '--version').stdout, `${version}\n`)
   })
 
-  describe('a mistake in how it is called is one line, without a stack trace, and nothing is written', () => {
+  describe('a usage error is reported in one line, without a stack trace, and nothing is written', () => {
     const cases: Array<[args: Array<string>, message: string]> = [
       [['Missing.ts'], 'effect-derive: No such file: Missing.ts\n'],
       [['sub'], "effect-derive: sub is a directory; give files, or a pattern such as 'sub/**/*.ts'\n"],
@@ -81,14 +81,14 @@ describe('the command line', () => {
     }
   })
 
-  test('a pattern in quotes is expanded, a file given twice is read once, and outputs are not read as sources', () => {
+  test('a pattern in quotes is expanded, a file given twice is read once, and generated files are not read as sources', () => {
     const dir = directory({ 'src/A.ts': good, 'src/deep/B.ts': good, 'src/Plain.ts': 'export const x = 1\n' })
     const first = cli(dir, 'src/**/*.ts', 'src/A.ts')
     assert.deepStrictEqual([first.stdout, first.status], ['wrote src/A.derived.ts\nwrote src/deep/B.derived.ts\n', 0])
     assert.strictEqual(cli(dir, 'src/**/*.ts').stdout, first.stdout)
   })
 
-  test('--check writes nothing, and fails for an output that is stale, missing or left over', () => {
+  test('--check writes nothing, and fails for a generated file that is out of date, missing or left over', () => {
     const dir = directory({ 'A.ts': good, 'B.ts': good, 'C.ts': good })
     cli(dir, '*.ts')
     assert.deepStrictEqual([cli(dir, '--check', '*.ts').errors, cli(dir, '--check', '*.ts').status], ['', 0])
@@ -104,7 +104,7 @@ describe('the command line', () => {
     assert.ok(!run.list().includes('B.derived.ts') && run.list().includes('C.derived.ts'))
   })
 
-  test('an output whose source has no directive any more is removed, if the tool wrote it', () => {
+  test('a generated file whose source no longer has a directive is removed, if the tool wrote it', () => {
     const dir = directory({ 'Good.ts': good, 'Other.ts': plain, 'Other.derived.ts': 'export const mine = 1\n' })
     cli(dir, 'Good.ts')
     fs.writeFileSync(path.join(dir, 'Good.ts'), plain)
@@ -121,7 +121,7 @@ describe('the command line', () => {
     assert.strictEqual(run.read('Good.derived.ts'), 'export const mine = 1\n')
   })
 
-  test('every error of a run is reported, with the place relative to where it runs, and nothing is written', () => {
+  test('every error of a run is reported, with a path relative to the working directory, and nothing is written', () => {
     const dir = directory({
       'Good.ts': good,
       'src/Bad.ts': '// @derive Covariant\nexport type One<A> = { s: WeakSet<A> }\n',
@@ -142,7 +142,7 @@ describe('the command line', () => {
     assert.deepStrictEqual(run.list(), ['Good.ts', 'src', 'src/Bad.ts', 'src/Worse.ts'])
   })
 
-  test('--allow-unlawful accepts for every type what the directive accepts for one', () => {
+  test('--allow-unlawful applies to every type, as the directive does to one', () => {
     const dir = directory({ 'Field.ts': '// @derive Covariant\nexport type Field<A> = { value: A | null }\n' })
     const without = cli(dir, 'Field.ts')
     assert.strictEqual(without.status, 1)
@@ -152,7 +152,7 @@ describe('the command line', () => {
     assert.match(run.read('Field.derived.ts'), /self\.value === null \? null : f\(self\.value\)/)
   })
 
-  test('--header puts each line under the first, as given', () => {
+  test('--header adds each line below the first line of the generated file', () => {
     const run = cli(directory({ 'Good.ts': good }), '--header', '// biome-ignore-all lint: generated', '--header', '/* eslint-disable */', 'Good.ts') // biome-ignore format: one call
     assert.deepStrictEqual(run.read('Good.derived.ts').split('\n').slice(1, 3), [
       '// biome-ignore-all lint: generated',
@@ -161,7 +161,7 @@ describe('the command line', () => {
   })
 
   describe('--out', () => {
-    test('writes where the pattern says, and imports the source and the other outputs from there', () => {
+    test('writes where the pattern says, and imports the source and the other generated files from there', () => {
       const dir = directory({
         'src/Good.ts': good,
         'src/User.ts':
@@ -176,7 +176,7 @@ describe('the command line', () => {
       assert.strictEqual(cli(dir, '--out', '{dir}/gen/{name}.ts', '--check', 'src/**/*.ts').status, 0)
     })
 
-    test('two sources with one output are an error, and nothing is written', () => {
+    test('two sources with the same generated file are an error, and nothing is written', () => {
       const run = cli(directory({ 'a/X.ts': good, 'b/X.ts': good }), '--out', 'gen/{name}.ts', 'a/X.ts', 'b/X.ts')
       assert.strictEqual(run.status, 1)
       assert.match(run.errors, /a\/X\.ts and b\/X\.ts would both be written to gen\/X\.ts/)

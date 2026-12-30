@@ -42,8 +42,14 @@ export type Item<A extends string, B> = { a: A; b: B; lists: List<A, B>[] }
 export type List<A extends string, B> = { item: Item<A, B> }
 
 /**
- * A family whose type parameters have constraints. The base functors and their functions keep the type parameters
- * with their constraints: `ListsItemF<A extends string, B, R extends ListsSorts>`.
+ * A family whose type parameters have constraints.
+ *
+ * - The base functors and their functions keep the type parameters with their constraints:
+ *   `ListsItemF<A extends string, B, R extends ListsSorts>`.
+ * - `List` mentions `A` and `B` only in its reference to `Item`. Its base functor has `R["Item"]` there, so it
+ *   declares the two type parameters with an underscore: `ListsListF<_A extends string, _B, R extends ListsSorts>`.
+ * - The TypeLambda of the family intersects its member for `A` with the constraint:
+ *   `ListsF<this["Out2"] & string, this["Out1"], this["Target"] & ListsSorts>`.
  */
 // @family
 // @derive BaseFunctor

@@ -205,11 +205,14 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
 
   const maps = functors.map(d => emitter.ensureFunction('map', d, true))
   emitter.out.addNamed(emitter.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
-  const Markers = emitter.runtimeType('typeclass/CovariantFamily', 'Markers')
-  // At marker types, the record of carriers is `Markers<"Target", keyof SyntaxSorts>` of the runtime: a record with one
-  // marker for each sort.
-  const carriers = { at: [Markers, `<"Target", keyof ${record}>`], out: [Markers, `<"TargetB", keyof ${record}>`] }
-  const members = each((_, i) => emitter.atMarkers('map', functors[i], lambda, maps[i], carriers))
+  const Placeholders = emitter.runtimeType('typeclass/CovariantFamily', 'Placeholders')
+  // At placeholder types, the record of carriers is `Placeholders<"Target", keyof SyntaxSorts>` of the runtime: a
+  // record with one placeholder for each sort.
+  const carriers = {
+    at: [Placeholders, `<"Target", keyof ${record}>`],
+    out: [Placeholders, `<"NewTarget", keyof ${record}>`]
+  }
+  const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
   const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
   emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
   // Each base functor gets `reduce` and `reduceRightLazy`, and `traverse`, when its own shape allows them.

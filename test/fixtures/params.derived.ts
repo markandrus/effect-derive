@@ -268,7 +268,7 @@ export const ConstrainedInstances = {
       "Out2" & (string | number),
       "Out1" & HasKey<"Out2" & (string | number)>,
       "Target",
-      "TargetB",
+      "NewTarget",
       "FIn",
       "FOut2",
       "FOut1"
@@ -278,44 +278,44 @@ export const ConstrainedInstances = {
 
 export const DefaultsInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<DefaultsTypeLambda>(
-    reduceDefaults<"Target", "TargetB">,
-    reduceRightLazyDefaults<"Target", "TargetB">
+    reduceDefaults<"Target", "NewTarget">,
+    reduceRightLazyDefaults<"Target", "NewTarget">
   )
 }
 
 export const DefaultFnsInstances = {
-  Invariant: /*#__PURE__*/ makeInvariantAt<DefaultFnsTypeLambda>(imapDefaultFns<"Target", "TargetB">)
+  Invariant: /*#__PURE__*/ makeInvariantAt<DefaultFnsTypeLambda>(imapDefaultFns<"Target", "NewTarget">)
 }
 
 export const InheritingInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<InheritingTypeLambda>(
-    reduceInheriting<"Target", "TargetB">,
-    reduceRightLazyInheriting<"Target", "TargetB">
+    reduceInheriting<"Target", "NewTarget">,
+    reduceRightLazyInheriting<"Target", "NewTarget">
   )
 }
 
 export const SelfInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<SelfTypeLambda>(
-    F => traverseSelf(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseSelf(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const GuardInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<GuardTypeLambda>(mapGuard<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<GuardTypeLambda>(mapGuard<"Target", "NewTarget">)
 }
 
 export const DefaultInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DefaultTypeLambda>(mapDefault<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<DefaultTypeLambda>(mapDefault<"Target", "NewTarget">)
 }
 
 export const ReadonlyArrayInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ReadonlyArrayTypeLambda>(
-    F => traverseReadonlyArray(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseReadonlyArray(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const KindInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<KindTypeLambda>(
-    F => traverseKind(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseKind(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }

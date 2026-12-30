@@ -1,7 +1,6 @@
 import * as assert from 'node:assert'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { OptionApplicative } from '@markandrus/effect-derive-runtime/instances/Option'
 import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
 import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
@@ -19,8 +18,29 @@ import {
   type RecursiveFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
+
+/**
+ * The Applicative of Effect's `Option`, written with Effect's own functions. The `product` of two Options is a `Some`
+ * only when both are. A traversal with this applicative therefore returns `None` when any call of its function does.
+ */
+export const OptionApplicative: Applicative<Option.OptionTypeLambda> = {
+  map: Option.map,
+  of: Option.some,
+  product: Option.product
+}
+
+/**
+ * The Applicative of Effect's `Effect`, written with Effect's own functions. `Effect.zip` runs two effects one after
+ * the other, so a traversal with this applicative runs its effects in order and stops at the first failure.
+ */
+export const EffectApplicative: Applicative<Effect.EffectTypeLambda> = {
+  map: Effect.map,
+  of: Effect.succeed,
+  product: Effect.zip
+}
 
 /**
  * An applicative that only collects values in an array and computes no result. A traversal with it returns the

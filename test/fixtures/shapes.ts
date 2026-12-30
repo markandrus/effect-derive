@@ -1,5 +1,7 @@
 // Each type or field in this file covers one shape of data that the generator handles in its own way.
 
+import type { Effect, Option } from 'effect'
+
 export type Box<T> = { value: T }
 
 export type Meta = { id: number }
@@ -127,8 +129,13 @@ export type UnlawfulXor<A> =
   { a: A; b?: never; c?: never } | { b: A; a?: never; c?: never } | { c: A[]; a?: never; b?: never }
 
 /**
- * The property `x1` has a name that the generated code also uses for a local variable. The generated code always
- * reads the property from an object, as in `x2 => ({ ...x2, x1: f(x2.x1) })`, so the two do not clash.
+ * The two members are told apart by `x1`, which holds an `A` in the first member. TypeScript does not narrow a union
+ * by such a property, so the generated code casts the value to the type of the member:
+ * `self.v as { x1: A; b?: never }`. The type derives all three classes, so that every printer writes the cast.
+ *
+ * The property is named `x1`, which is also the name of the first local variable in a generated function. The
+ * generated code always reads the property from an object, as in `x2 => ({ ...x2, x1: f(x2.x1) })`, so the two do
+ * not clash.
  */
 // @allow-unlawful
 // @derive Covariant, Foldable, Traversable
@@ -153,3 +160,21 @@ export type Knot<A> = {
 
 /** `Knot` refers to `Tied`, and `Tied` refers back to `Knot`. */
 export type Tied<A> = { tie: A; back: Knot<A> | null }
+
+// Types of the `effect` package ---------------------------------------------------------------------------------------
+
+/**
+ * Effect's `Option` is built in. The generated code calls the functions of Effect for it, and needs no directive:
+ *
+ *     Option.map(self.one, f)
+ *     if (Option.isSome(self.one)) b = f(b, self.one.value)
+ *
+ * The `Option` in `last` is read with an expression that TypeScript does not narrow, so the generated code gives it a
+ * name before it tests it.
+ */
+// @derive Covariant, Foldable, Traversable
+export type Maybe<A> = { one: Option.Option<A>; many: Option.Option<A[]>; last: [...string[], Option.Option<A>] }
+
+/** Effect's `Effect` is built in too. It is Covariant only, over the value that it succeeds with: `Effect.map`. */
+// @derive Covariant
+export type Deferred<A> = { run: Effect.Effect<A, Error>; all: Effect.Effect<A[]> }

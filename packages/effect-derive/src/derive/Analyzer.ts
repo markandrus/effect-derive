@@ -1,4 +1,4 @@
-import { type EnumDeclaration, Node, SyntaxKind } from 'ts-morph'
+import { type EnumDeclaration, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { DeriveError, fieldPath } from './errors.ts'
 import {
   bare,
@@ -318,6 +318,22 @@ function propertyKeys(param: TParam): Array<string> | null {
     .getProperties()
     .map(property => property.getName())
   return keys.length === 0 ? null : keys
+}
+
+/**
+ * Returns the name of the package that a source file belongs to, or `undefined` when the file is not in a
+ * `node_modules` directory. The name is read from the path of the file, after the last `node_modules`:
+ *
+ *     /app/node_modules/effect/dist/Option.d.ts                                    effect
+ *     /app/node_modules/.pnpm/effect@4.2.2/node_modules/effect/dist/Option.d.ts    effect
+ *     /app/node_modules/@effect/typeclass/dist/dts/Covariant.d.ts                  @effect/typeclass
+ */
+function packageOf(sourceFile: SourceFile): string | undefined {
+  // ts-morph writes every path with forward slashes, on Windows too.
+  const [, inside] = sourceFile.getFilePath().split(/.*\/node_modules\//)
+  if (inside == null) return undefined
+  const [first, second] = inside.split('/')
+  return first.startsWith('@') ? `${first}/${second}` : first
 }
 
 /**
@@ -819,6 +835,7 @@ export class Analyzer {
       paramName: undefined,
       isLastParam: paramIndex === arity - 1,
       external: true,
+      package: undefined,
       declared: null,
       local: null
     }
@@ -973,6 +990,7 @@ export class Analyzer {
       paramName: typeParams[paramIndex]?.name,
       isLastParam: paramIndex === (target == null ? args : typeParams).length - 1,
       external,
+      package: decl == null ? undefined : packageOf(decl.getSourceFile()),
       declared: own && !nested ? target : null,
       local: !own ? null : local([[paramIndex]])
     })

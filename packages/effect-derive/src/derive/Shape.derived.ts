@@ -498,13 +498,13 @@ export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (s
 }
 
 export const ShapeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(mapShapeF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(mapShapeF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ShapeFTypeLambda>(
-    reduceShapeF<"Target", "TargetB">,
-    reduceRightLazyShapeF<"Target", "TargetB">
+    reduceShapeF<"Target", "NewTarget">,
+    reduceRightLazyShapeF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<ShapeFTypeLambda>(
-    F => traverseShapeF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseShapeF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 

@@ -5,6 +5,7 @@ import type {
   Box,
   ByAbsence,
   ByNull,
+  Deferred,
   Ended,
   Fetched,
   Fields,
@@ -13,6 +14,7 @@ import type {
   Knot,
   Literals,
   ManyValued,
+  Maybe,
   Meta,
   Middle,
   Mixed,
@@ -33,6 +35,8 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 
 export interface FieldsTypeLambda extends TypeLambda {
   readonly type: Fields<this["Target"]>
@@ -586,122 +590,204 @@ export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () =
   ))
 }
 
+export interface MaybeTypeLambda extends TypeLambda {
+  readonly type: Maybe<this["Target"]>
+}
+
+export function mapMaybe<A, B>(self: Maybe<A>, f: (a: A) => B): Maybe<B> {
+  return {
+    ...self,
+    one: Option.map(self.one, f),
+    many: Option.map(self.many, x1 => x1.map<B>(a => f(a))),
+    last: ([
+      ...(self.last.slice(0, -1) as string[]),
+      Option.map((self.last[self.last.length - 1] as Option.Option<A>), f)
+    ] satisfies [...string[], Option.Option<B>])
+  }
+}
+
+export function reduceMaybe<A, B>(self: Maybe<A>, b: B, f: (b: B, a: A) => B): B {
+  if (Option.isSome(self.one)) b = f(b, self.one.value)
+  if (Option.isSome(self.many)) for (const a of self.many.value) b = f(b, a)
+  {
+    const x1 = (self.last[self.last.length - 1] as Option.Option<A>)
+    if (Option.isSome(x1)) b = f(b, x1.value)
+  }
+  return b
+}
+
+export function reduceRightLazyMaybe<A, B>(self: Maybe<A>, b: () => B, f: (b: () => B, a: A) => B): B {
+  const rest2 = () => (x1 => (Option.isSome(x1)
+    ? f(b, x1.value)
+    : b()))((self.last[self.last.length - 1] as Option.Option<A>))
+  const rest4 = () => (Option.isSome(self.many) ? reduceRightLazyArray(self.many.value, rest2, f) : rest2())
+  return (Option.isSome(self.one) ? f(rest4, self.one.value) : rest4())
+}
+
+export function traverseMaybe<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseArrayF = traverseArray(F)
+  return function go<A, B, R, O, E>(self: Maybe<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Maybe<B>> {
+    return F.map(
+      F.product(
+        F.product(
+          (Option.isSome(self.one)
+            ? F.map(f(self.one.value), Option.some)
+            : F.of<Option.Option<B>, R, O, E>(Option.none())),
+          (Option.isSome(self.many)
+            ? F.map(traverseArrayF(self.many.value, f), Option.some)
+            : F.of<Option.Option<B[]>, R, O, E>(Option.none()))
+        ),
+        F.map(
+          (x5 => (Option.isSome(x5)
+            ? F.map(f(x5.value), Option.some)
+            : F.of<Option.Option<B>, R, O, E>(Option.none())))((self.last[self.last.length - 1] as Option.Option<A>)),
+          (v6): [...string[], Option.Option<B>] => [...(self.last.slice(0, -1) as string[]), v6]
+        )
+      ),
+      ([[v2, v4], v7]): Maybe<B> => ({ ...self, one: v2, many: v4, last: v7 })
+    )
+  }
+}
+
+export interface DeferredTypeLambda extends TypeLambda {
+  readonly type: Deferred<this["Target"]>
+}
+
+export function mapDeferred<A, B>(self: Deferred<A>, f: (a: A) => B): Deferred<B> {
+  return { ...self, run: Effect.map(self.run, f), all: Effect.map(self.all, x1 => x1.map<B>(a => f(a))) }
+}
+
 export const FieldsInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<FieldsTypeLambda>(
-    reduceFields<"Target", "TargetB">,
-    reduceRightLazyFields<"Target", "TargetB">
+    reduceFields<"Target", "NewTarget">,
+    reduceRightLazyFields<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<FieldsTypeLambda>(
-    F => traverseFields(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseFields(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const UnnameableInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<UnnameableTypeLambda>(mapUnnameable<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<UnnameableTypeLambda>(mapUnnameable<"Target", "NewTarget">)
 }
 
 export const ProtoInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ProtoTypeLambda>(
-    F => traverseProto(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseProto(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const MiddleInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<MiddleTypeLambda>(
-    reduceMiddle<"Target", "TargetB">,
-    reduceRightLazyMiddle<"Target", "TargetB">
+    reduceMiddle<"Target", "NewTarget">,
+    reduceRightLazyMiddle<"Target", "NewTarget">
   )
 }
 
 export const ManyValuedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ManyValuedTypeLambda>(mapManyValued<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ManyValuedTypeLambda>(mapManyValued<"Target", "NewTarget">)
 }
 
 export const IntersectedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<IntersectedTypeLambda>(mapIntersected<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<IntersectedTypeLambda>(mapIntersected<"Target", "NewTarget">)
 }
 
 export const EndedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EndedTypeLambda>(mapEnded<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<EndedTypeLambda>(mapEnded<"Target", "NewTarget">)
 }
 
 export const FetchedInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<FetchedTypeLambda>(
-    F => traverseFetched(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseFetched(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const ByNullInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ByNullTypeLambda>(mapByNull<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ByNullTypeLambda>(mapByNull<"Target", "NewTarget">)
 }
 
 export const ByAbsenceInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ByAbsenceTypeLambda>(mapByAbsence<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ByAbsenceTypeLambda>(mapByAbsence<"Target", "NewTarget">)
 }
 
 export const XorInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<XorTypeLambda>(
-    reduceXor<"Target", "TargetB">,
-    reduceRightLazyXor<"Target", "TargetB">
+    reduceXor<"Target", "NewTarget">,
+    reduceRightLazyXor<"Target", "NewTarget">
   )
 }
 
 export const XorOnceInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<XorOnceTypeLambda>(
-    reduceXorOnce<"Target", "TargetB">,
-    reduceRightLazyXorOnce<"Target", "TargetB">
+    reduceXorOnce<"Target", "NewTarget">,
+    reduceRightLazyXorOnce<"Target", "NewTarget">
   )
 }
 
 export const InheritedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<InheritedTypeLambda>(mapInherited<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<InheritedTypeLambda>(mapInherited<"Target", "NewTarget">)
 }
 
 export const AliasedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<AliasedTypeLambda>(mapAliased<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<AliasedTypeLambda>(mapAliased<"Target", "NewTarget">)
 }
 
 export const LiteralsInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<LiteralsTypeLambda>(mapLiterals<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<LiteralsTypeLambda>(mapLiterals<"Target", "NewTarget">)
 }
 
 export const MixedInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<MixedTypeLambda>(mapMixed<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<MixedTypeLambda>(mapMixed<"Target", "NewTarget">)
 }
 
 export const UnlawfulInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<UnlawfulTypeLambda>(
-    F => traverseUnlawful(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseUnlawful(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const UnlawfulXorInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<UnlawfulXorTypeLambda>(
-    F => traverseUnlawfulXor(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseUnlawfulXor(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const UnlawfulNamesInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<UnlawfulNamesTypeLambda>(mapUnlawfulNames<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<UnlawfulNamesTypeLambda>(mapUnlawfulNames<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<UnlawfulNamesTypeLambda>(
-    reduceUnlawfulNames<"Target", "TargetB">,
-    reduceRightLazyUnlawfulNames<"Target", "TargetB">
+    reduceUnlawfulNames<"Target", "NewTarget">,
+    reduceRightLazyUnlawfulNames<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<UnlawfulNamesTypeLambda>(
-    F => traverseUnlawfulNames(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseUnlawfulNames(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const NonregularInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<NonregularTypeLambda>(
-    F => traverseNonregular(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseNonregular(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const KnotInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(
-    reduceKnot<"Target", "TargetB">,
-    reduceRightLazyKnot<"Target", "TargetB">
+    reduceKnot<"Target", "NewTarget">,
+    reduceRightLazyKnot<"Target", "NewTarget">
   )
+}
+
+export const MaybeInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<MaybeTypeLambda>(mapMaybe<"Target", "NewTarget">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<MaybeTypeLambda>(
+    reduceMaybe<"Target", "NewTarget">,
+    reduceRightLazyMaybe<"Target", "NewTarget">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<MaybeTypeLambda>(
+    F => traverseMaybe(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const DeferredInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<DeferredTypeLambda>(mapDeferred<"Target", "NewTarget">)
 }

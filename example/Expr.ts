@@ -1,5 +1,5 @@
 /** An expression tree in which every node carries an annotation, such as a source span or an inferred type. */
-// @derive Covariant, Foldable, Traversable
+// @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive
 // @derive Bifunctor for ExprF
 export type Expr<Ann> =

@@ -1,9 +1,11 @@
 /**
  * Writes the body of `reduce`: statements that fold every value of a type parameter into the accumulator `b`, left
- * to right. An array is looped over, and another type is folded by its own `reduce`.
+ * to right. An array is looped over, the value of an Effect `Option` is read after a test, and another type is folded by
+ * its own `reduce`.
  *
  *     b = f(b, self.ann)
  *     for (const x1 of self.args) b = reduceExpr<Ann, B>(x1, b, f)
+ *     if (Option.isSome(self.note)) b = f(b, self.note.value)
  *     return b
  *
  * This is the one printer that writes statements. The others write one expression.
@@ -13,7 +15,7 @@ import { block, breaks, cond, type Doc, isArray } from '../Doc.ts'
 import type { ShapeF_Case } from '../Shape.derived.ts'
 import type { Shape } from '../Shape.ts'
 import type { Context } from './Context.ts'
-import { access, foldShape, ifStatement, nothingToVisit, type Part, shapeOf, switchOn } from './common.ts'
+import { access, foldShape, ifStatement, isPath, nothingToVisit, type Part, shapeOf, switchOn } from './common.ts'
 
 /**
  * The result of folding a shape for `reduce`: a function that writes the statements which fold a value into the
@@ -119,6 +121,18 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
           const head = ['for (const ', v, ' of ', x, ')']
           if (lines.length === 1 && !breaks(lines[0])) return [[head, ' ', lines[0]]]
           return lines.length === 0 ? [] : [block([head, ' {'], lines)]
+        }
+        const option = ctx.option('Foldable', layer)
+        if (option != null) {
+          // TypeScript narrows `x` after the test only when `x` is a variable or a property path. Any other expression
+          // is stored in a constant first.
+          const y = isPath(x) ? x : ctx.freshLocal('x')
+          const lines = layer.args[0].shape[1](access(y, 'value'), b)
+          if (lines.length === 0) return []
+          const test = [option('isSome'), '(', y, ')']
+          const guarded =
+            lines.length === 1 && !breaks(lines[0]) ? [['if (', test, ') ', lines[0]]] : [ifStatement(test, lines)]
+          return y === x ? guarded : [block('{', [['const ', y, ' = ', x], ...guarded])]
         }
         return [[b, ' = ', ctx.delegate('reduce', layer, x, [b], arg => reduceCallback(ctx, arg.shape))]]
       }

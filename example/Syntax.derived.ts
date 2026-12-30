@@ -9,7 +9,7 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
 import {
   makeAt as makeCovariantFamilyAt,
-  type Markers
+  type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
@@ -379,12 +379,12 @@ export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: 
 export const SyntaxFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
     Expr: mapSyntaxExprF<
-      Markers<"Target", keyof SyntaxSorts> & SyntaxSorts,
-      Markers<"TargetB", keyof SyntaxSorts> & SyntaxSorts
+      Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
+      Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
     >,
     Stmt: mapSyntaxStmtF<
-      Markers<"Target", keyof SyntaxSorts> & SyntaxSorts,
-      Markers<"TargetB", keyof SyntaxSorts> & SyntaxSorts
+      Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
+      Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
     >
   })
 }

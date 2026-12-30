@@ -358,13 +358,13 @@ export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (see
 }
 
 export const TypeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TypeFTypeLambda>(mapTypeF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TypeFTypeLambda>(mapTypeF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TypeFTypeLambda>(
-    reduceTypeF<"Target", "TargetB">,
-    reduceRightLazyTypeF<"Target", "TargetB">
+    reduceTypeF<"Target", "NewTarget">,
+    reduceRightLazyTypeF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<TypeFTypeLambda>(
-    F => traverseTypeF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseTypeF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 

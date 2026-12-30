@@ -51,11 +51,7 @@ importers:
         specifier: ^29.1.1
         version: 29.1.1
 
-  packages/effect-derive-runtime:
-    devDependencies:
-      effect:
-        specifier: ^4.2.2
-        version: 4.2.2
+  packages/effect-derive-runtime: {}
 
 packages:
 

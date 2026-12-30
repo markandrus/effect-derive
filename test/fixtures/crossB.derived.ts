@@ -48,10 +48,10 @@ export function mapStmt<P extends Phase, P1 extends Phase>(
 
 export const PongInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<PongTypeLambda>(
-    F => traversePong(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traversePong(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const MaybeInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<MaybeTypeLambda>(mapMaybe<"Out1", "Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<MaybeTypeLambda>(mapMaybe<"Out1", "Target", "NewTarget">)
 }

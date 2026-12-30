@@ -86,35 +86,35 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
 /**
  * Builds a {@link Foldable} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `reduce` and a `reduceRightLazy` whose type arguments are already filled in with marker types. A
- * marker type is a string literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `reduce` and a `reduceRightLazy` whose type arguments are already filled in with placeholder types.
+ * A placeholder type is a string literal type that stands for any type. Generated code fills them in like this:
  *
  *     makeAt<ListTypeLambda>(
- *       reduceList<"Target", "TargetB">,
- *       reduceRightLazyList<"Target", "TargetB">
+ *       reduceList<"Target", "NewTarget">,
+ *       reduceRightLazyList<"Target", "NewTarget">
  *     )
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"TargetB"` stands for the type of the accumulator.
+ * `"NewTarget"` stands for the type of the accumulator.
  *
  * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   reduce: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    b: 'TargetB',
-    f: (b: 'TargetB', a: 'Target') => 'TargetB'
-  ) => 'TargetB',
+    b: 'NewTarget',
+    f: (b: 'NewTarget', a: 'Target') => 'NewTarget'
+  ) => 'NewTarget',
   reduceRightLazy: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    b: () => 'TargetB',
-    f: (b: () => 'TargetB', a: 'Target') => 'TargetB'
-  ) => 'TargetB'
+    b: () => 'NewTarget',
+    f: (b: () => 'NewTarget', a: 'Target') => 'NewTarget'
+  ) => 'NewTarget'
 ): Foldable<F> =>
-  // The casts are safe. Generated code passes generic functions with the marker types filled in, and a generic
+  // The casts are safe. Generated code passes generic functions with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
 
@@ -133,6 +133,7 @@ export interface Monoid<M> {
  *
  *     const Sum = { empty: 0, combine: (a: number, b: number) => a + b }
  *     combineMap(ArrayFoldable)(Sum)(['a', 'bcd'], s => s.length) // 4
+ *     combineMap(ArrayFoldable)(Sum)((s: string) => s.length)(['a', 'bcd']) // 4
  */
 export const combineMap =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -186,27 +187,47 @@ export const toIterable =
 /**
  * Returns the first element that satisfies `predicate`, or `undefined` when there is none. The elements after it are
  * not visited.
+ *
+ * Like the methods of an instance, `find`, {@link some} and {@link every} take the structure first, or the predicate
+ * first and the structure in a second call:
+ *
+ *     find(ArrayFoldable)([1, 2, 3], n => n > 1) // 2
+ *     find(ArrayFoldable)((n: number) => n > 1)([1, 2, 3]) // 2
  */
-export const find =
-  <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined => {
+export const find = <F extends TypeLambda>(
+  F: Foldable<F>
+): {
+  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => A | undefined
+  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined
+} =>
+  dual(2, <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined => {
     for (const a of toIterable(F)(self)) if (predicate(a)) return a
     return undefined
-  }
+  })
 
 /** Returns whether any element satisfies `predicate`. The elements after the first one that does are not visited. */
-export const some =
-  <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => {
+export const some = <F extends TypeLambda>(
+  F: Foldable<F>
+): {
+  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => boolean
+  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean
+} =>
+  dual(2, <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => {
     for (const a of toIterable(F)(self)) if (predicate(a)) return true
     return false
-  }
+  })
 
 /** Returns whether every element satisfies `predicate`. The elements after the first one that fails are not visited. */
-export const every =
-  <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean =>
-    !some(F)(self, a => !predicate(a))
+export const every = <F extends TypeLambda>(
+  F: Foldable<F>
+): {
+  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => boolean
+  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean
+} =>
+  dual(
+    2,
+    <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => !some(F)(self, a => !predicate(a))
+  )
 
 /** Returns the first element, or `undefined` when there is none. The other elements are not visited. */
 export const head =

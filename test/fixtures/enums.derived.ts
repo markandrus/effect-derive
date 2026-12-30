@@ -44,11 +44,11 @@ export function contramapHandler<A, B>(self: Handler<A>, f: (b: B) => A): Handle
 
 export const ByEnumInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<ByEnumTypeLambda>(
-    reduceByEnum<"Target", "TargetB">,
-    reduceRightLazyByEnum<"Target", "TargetB">
+    reduceByEnum<"Target", "NewTarget">,
+    reduceRightLazyByEnum<"Target", "NewTarget">
   )
 }
 
 export const HandlerInstances = {
-  Contravariant: /*#__PURE__*/ makeContravariantAt<HandlerTypeLambda>(contramapHandler<"Target", "TargetB">)
+  Contravariant: /*#__PURE__*/ makeContravariantAt<HandlerTypeLambda>(contramapHandler<"Target", "NewTarget">)
 }

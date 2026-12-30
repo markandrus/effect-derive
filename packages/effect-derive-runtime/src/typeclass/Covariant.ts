@@ -44,16 +44,16 @@ export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => (
 /**
  * Builds a {@link Covariant} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `map` whose type arguments are already filled in with marker types. A marker type is a string
- * literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `map` whose type arguments are already filled in with placeholder types. A placeholder type is a
+ * string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<ListTypeLambda>(mapList<"Target", "TargetB">)
+ *     makeAt<ListTypeLambda>(mapList<"Target", "NewTarget">)
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"TargetB"` stands for the type that `f` returns. A function for a different type, or over a different type
+ * `"NewTarget"` stands for the type that `f` returns. A function for a different type, or over a different type
  * parameter, is a type error, as it is with `make`.
  *
  * @internal
@@ -61,9 +61,9 @@ export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => (
 export const makeAt = <F extends TypeLambda>(
   map: (
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    f: (a: 'Target') => 'TargetB'
-  ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
+    f: (a: 'Target') => 'NewTarget'
+  ) => Kind<F, 'In', 'Out2', 'Out1', 'NewTarget'>
 ): Covariant<F> =>
-  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(map as DataFirst<F>)

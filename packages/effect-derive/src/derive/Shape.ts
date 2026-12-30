@@ -222,10 +222,19 @@ export interface Target {
   paramIndex: number
   /** The name of the parameter. It is undefined when the declaration of the type is not known. */
   paramName: string | undefined
-  /** Whether the parameter is the last parameter of the type. */
+  /**
+   * Whether the parameter is the last parameter of the type. The emitter needs to know this in two places. An
+   * `@instance` directive without `over` is about the last type parameter of its type. And the runtime's functions for
+   * a type of the standard library are over the last type parameter: the values of a `Map<K, V>`, and not its keys.
+   */
   isLastParam: boolean
   /** Whether the type is declared outside the user's sources: in the standard library or in a package. */
   external: boolean
+  /**
+   * The name of the package that declares the type, when it is declared in a package: `effect` for Effect's `Option`.
+   * It is undefined for one of the user's types, and for a type that is written with syntax of its own, such as `A[]`.
+   */
+  package: string | undefined
   /**
    * The declaration of the type, when it is a type alias or an interface at the top level of one of the user's files,
    * or a copy of one. Otherwise `null`.

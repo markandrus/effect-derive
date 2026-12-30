@@ -6,9 +6,17 @@ import { derive } from './helpers.ts'
 
 /**
  * One row for every error that the generator raises: the name of the test, a source that the generator rejects, and
- * a pattern that the error message must match. A row can also have options for the generator.
+ * a pattern that the error message must match. A row can also have options for the generator, and other files that
+ * the source imports.
  */
-const rows: ReadonlyArray<[name: string, source: string, message: RegExp, options?: Options]> = [
+type Row = [name: string, source: string, message: RegExp, options?: Options, files?: Record<string, string>]
+
+/** A stand-in for the `effect` package, which the in-memory file system does not have. */
+const effect = {
+  '/node_modules/effect/index.d.ts': 'export interface Effect<A, E = never, R = never> { a: A; e: E; r: R }'
+}
+
+const rows: ReadonlyArray<Row> = [
   [
     '@derive with nothing after it',
     `// @derive
@@ -87,6 +95,40 @@ export type Foo<A> = { a: Set<A> }`,
     `// @derive Foldable
 export type Foo<A> = { a: Promise<A> }`,
     /Foldable cannot be derived for a Promise, because the value that the Promise resolves to is only available asynchronously\. A Promise is Covariant only\./
+  ],
+  [
+    'Foldable through an Effect',
+    `import type { Effect } from 'effect'
+// @derive Foldable
+export type Foo<A> = { a: Effect<A> }`,
+    /Foldable cannot be derived for an Effect, because the value that the Effect succeeds with is only available when it runs\. An Effect is Covariant only\. To use an instance of your own, supply it with:\n {4}\/\/ @instance Foldable Effect from/,
+    undefined,
+    effect
+  ],
+  [
+    'Traversable through an Effect',
+    `import type { Effect } from 'effect'
+// @derive Traversable
+export type Foo<A> = { a: Effect<A> }`,
+    /Traversable cannot be derived for an Effect, because the value that the Effect succeeds with is only available when it runs\. An Effect is Covariant only\./,
+    undefined,
+    effect
+  ],
+  [
+    'Covariant over the error of an Effect',
+    `import type { Effect } from 'effect'
+// @derive Covariant
+export type Foo<A> = { a: Effect<string, A> }`,
+    /No Covariant instance is known for Effect over E, its type parameter number 2\./,
+    undefined,
+    effect
+  ],
+  [
+    'a type that is named Option and is not the Option of the effect package',
+    `export class Option<A> { constructor(readonly value: A) {} }
+// @derive Covariant
+export type Foo<A> = { a: Option<A> }`,
+    /No Covariant instance is known for Option\. Supply one with:/
   ],
   [
     'a type that no instance is known for',
@@ -775,9 +817,9 @@ export type T<A> = { a: A; next: T<A>[] }`,
 ]
 
 describe('rejects', () => {
-  for (const [name, source, message, options] of rows) {
+  for (const [name, source, message, options, files] of rows) {
     test(name, () => {
-      assert.throws(() => derive(source, options), { name: 'DeriveErrors', message })
+      assert.throws(() => derive(source, options, files), { name: 'DeriveErrors', message })
     })
   }
 })

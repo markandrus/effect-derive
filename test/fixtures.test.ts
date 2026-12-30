@@ -53,7 +53,7 @@ describe('the generated files of example and test/fixtures', () => {
     assert.match(out ?? '', /^export function cataN</m)
   })
 
-  test('a template literal without substitutions is a string, where union members are told apart', () => {
+  test('a template literal without substitutions counts as a string when union members are told apart', () => {
     const out = derive('// @derive Covariant\nexport type T<A> = `a` | { a: A }\n')
     assert.match(out ?? '', /typeof self === "string"/)
   })

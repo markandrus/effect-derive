@@ -67,7 +67,7 @@ export function mapThese<A, B, B1>(self: These<A, B>, f: (a: B) => B1): These<A,
 // reduceThese, reduceRightLazyThese, traverseThese, TheseTypeLambda ...
 
 export const TheseInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
   // Foldable, Traversable
 }
 ```
@@ -82,9 +82,11 @@ reduceThese(these, 0, (sum, n) => sum + n)
 TheseInstances.Covariant.map(these, n => n + 1) // or .map(n => n + 1)(these)
 ```
 
-The plain functions take the value first. The methods of an instance are the
-same functions in [`dual`][dual] form, as in Effect: they take the value
-first, or the other arguments first and the value in a second call.
+The plain functions take the value first, both the generated ones and the
+runtime's (`mapArray`). The methods of an instance are in [`dual`][dual]
+form, as in Effect: they take the value first, or the other arguments first
+and the value in a second call. So are the runtime's functions that take an
+instance, such as `find` and `combineMap`.
 
 The generated file is plain TypeScript, and the compiler checks it like any
 other file. Commit it, and run the tool with `--check` in CI to catch a
@@ -95,18 +97,17 @@ generated file that is out of date (see [Generated files](#generated-files)).
 - `@markandrus/effect-derive` is the tool. Install it as a development
   dependency. It needs Node.js 22 or later.
 - `@markandrus/effect-derive-runtime` is the library that generated code
-  imports. It has the type classes, the recursion schemes, and instances for
-  arrays, records, Map, Set, Promise and Task. It has no dependencies, and
-  ships both ES modules and CommonJS. Keep the two packages at the same
-  version.
+  imports: the type classes, the recursion schemes, and instances for arrays,
+  records, Map, Set, Promise and Task. It has no dependencies, and ships ES
+  modules and CommonJS. Keep the two packages at the same version.
 
-Effect is an optional peer dependency of the runtime (`>=3.0.0 <5`). The
-runtime declares its own `TypeLambda` and `Kind`, with the same structure as
-the ones in `effect/HKT`. A TypeLambda or an instance from either library
-therefore works with the other. When you pass an instance from one library to
-a function from the other, write the type argument out, because the compiler
-does not infer it: `traverseFoo<OptionTypeLambda>(Applicative)`. Only
-`instances/Option` and `instances/Effect` import `effect`.
+The runtime does not import `effect`. It declares its own `TypeLambda` and
+`Kind`, with the same structure as the ones in `effect/HKT`, so a TypeLambda
+or an instance from either library works with the other. When you pass an
+instance from one library to a function from the other, write the type
+argument out, because the compiler does not infer it:
+`traverseFoo<OptionTypeLambda>(Applicative)`. A generated file imports
+`effect` only when your type holds an `Option` or an `Effect`.
 
 ### Examples
 
@@ -225,8 +226,6 @@ from `@effect/typeclass` works too. The runtime has these:
 |:------ |:----------- |:-------- |:----- |
 | `instances/Promise` | `PromiseApplicative` | on every `A` at once, without a limit | never; the first rejection rejects the result |
 | `instances/Task` | `TaskApplicative` | one at a time, in order | at the first rejection |
-| `instances/Effect` | `EffectApplicative` | one at a time, in order | at the first failure |
-| `instances/Option` | `OptionApplicative` | in order | never; the result is `none` if any is |
 | `instances/Identity` | `IdentityApplicative` | in order | never |
 
 ```ts
@@ -239,7 +238,15 @@ const inOrder: Promise<Foo<User>> = traverseFoo(TaskApplicative)(ids, id => () =
 ```
 
 For anything else, such as a limit on concurrency, pass an Applicative of
-your own.
+your own. For one of Effect's types, write it from Effect's own functions.
+With `Effect.zip`, the effects run in order and stop at the first failure:
+
+```ts
+const OptionApplicative: Applicative<Option.OptionTypeLambda> =
+  { map: Option.map, of: Option.some, product: Option.product }
+const EffectApplicative: Applicative<Effect.EffectTypeLambda> =
+  { map: Effect.map, of: Effect.succeed, product: Effect.zip }
+```
 
 ### Contravariant
 
@@ -353,9 +360,9 @@ The names follow Edward Kmett's [recursion-schemes][recursion_schemes].
 
 ```ts
 // example/Expr.ts
-
 // @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive
+// @derive Bifunctor for ExprF
 export type Expr<Ann> =
   | { type: 'Lit'; ann: Ann; value: number }
   | { type: 'Var'; ann: Ann; name: string }
@@ -562,12 +569,9 @@ cataExpr(expr, (layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child))
 There is no `cataM`. Fold to an effect instead. The algebra then receives
 its children as effects that have not run yet, and it decides when to run
 them.[^cataA] To run the children in order before the algebra, as `cataM`
-would, traverse the layer:
+would, traverse the layer with [`EffectApplicative`](#traversable):
 
 ```ts
-import * as Effect from 'effect/Effect'
-import { EffectApplicative } from '@markandrus/effect-derive-runtime/instances/Effect'
-
 const evaluate = <Ann>(expr: Expr<Ann>): Effect.Effect<number, UnboundVariable> =>
   cataExpr(expr, (layer: ExprF<Ann, Effect.Effect<number, UnboundVariable>>) =>
     Effect.flatMap(traverseExprF(EffectApplicative)(layer, child => child), step)
@@ -683,6 +687,8 @@ one of the places below. The places can be nested in any combination.
 | the values of a Map | `Map<string, A>`, `ReadonlyMap<K, A>` | ✓ | ✓ | ✓ |
 | a Set | `Set<A>`, `ReadonlySet<A>` | | ✓ | |
 | a Promise | `Promise<A>` | ✓ | | |
+| Effect's Option | `Option<A>` | ✓ | ✓ | ✓ |
+| what an Effect succeeds with | `Effect<A, E, R>` | ✓ | | |
 | a member of a tagged union | `{ kind: 'one'; value: A } \| { kind: 'none' }` | ✓ | ✓ | ✓ |
 | a member of an untagged union | `{ data: A; error?: never } \| { error: string; data?: never }` | ✓ | ✓ | ✓ |
 | an intersection of object types | `Meta & { value: A }` | ✓ | ✓ | ✓ |
@@ -690,10 +696,15 @@ one of the places below. The places can be nested in any combination.
 | a nullable or optional property of the above | `Tree<A> \| null`, `values?: A[]` | ✓ | ✓ | ✓ |
 | the result of a function without parameters | `() => Stream<A>` | ✓ | ✓ | ✓ |
 | the result of any other function | `(key: string) => A` | ✓ | | |
-| any other type | `Option<A>`, a class | with [`@instance`](#instance) | | |
+| any other type | `Chunk<A>`, a class | with [`@instance`](#instance) | | |
 
 When `A` occurs in a function parameter, derive Contravariant, Invariant or
 Profunctor.
+
+`Option` and `Effect` are the types of those names that the `effect` package
+declares. The generated code calls Effect's own functions for them, such as
+`Option.map`. Effect's other types, such as `Chunk`, `HashMap` and `Either`
+or `Result`, need an [`@instance`](#instance) directive for now.
 
 The type can be recursive or mutually recursive, and it can refer to itself
 with a different type argument (`Perfect<[A, A]>`). An interface can extend
@@ -824,16 +835,17 @@ for, such as a class or a type from a package. The classes can be Covariant,
 Contravariant, Invariant, Foldable and Traversable.
 
 ```ts
-// @derive Functor, Foldable, Traversable
-// @instance Functor, Foldable, Traversable Option from "@markandrus/effect-derive-runtime/instances/Option#OptionInstance"
-export type Entry<A> = { key: string; value: Option<A> }
+// @derive Functor, Foldable
+// @instance Functor, Foldable Chunk from "./instances.ts#ChunkInstance"
+export type Entry<A> = { key: string; values: Chunk.Chunk<A> }
 ```
 
 The export must be an object with the methods of every class that the
 directive names. A dotted path into an exported object also works:
 `"./Box.ts#Box.instance"`. A relative module path is resolved from the file
 that has the directive. The directive applies to every derivation in its
-file. An `@instance` directive that no derivation uses is an error.
+file, and it comes before a built-in type such as `Option`. An `@instance`
+directive that no derivation uses is an error.
 
 ### `@discriminator`
 
@@ -875,14 +887,18 @@ Command line
 ```
 Usage: effect-derive [options] <file.ts>...
 
+Writes <file>.derived.ts next to every file that has a type with a "// @derive" directive. A generated file imports
+the functions that the other files of the run derive, so give the same files on every run.
+
 Options:
   --allow-unlawful           Treat every type as if it had a "// @allow-unlawful" directive
-  --check                    Do not write; exit with status 1 if any output is missing, stale or left over
-  --header <line>            A line to put under the first line of every output; may be repeated
-  --import-extension <ext>   Extension for imports of your sources: .ts, .js or none
-  --out <pattern>            Where to write, with {dir} and {name} for the source file's directory and name
-                             (default "{dir}/{name}.derived.ts")
-  --tsconfig <path>          The tsconfig.json whose compiler options resolve imports
+  --check                    Write nothing; exit with status 1 if a generated file is missing, stale or left over
+  --header <line>            Add a line below the first line of every generated file; may be repeated
+  --import-extension <ext>   The extension for imports of your sources: .ts, .js or none (default: the extension
+                             of the source file's own relative imports, or else the one your tsconfig.json needs)
+  --out <pattern>            The path of the generated file, with {dir} and {name} for the directory and the name
+                             of the source file (default "{dir}/{name}.derived.ts")
+  --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one)
   --help                     Print this
   --version                  Print the version
 ```
@@ -891,14 +907,8 @@ A file argument can be a glob pattern. Put the pattern in quotes, and the
 tool expands it itself. The tool never reads its own generated files as
 sources, so a pattern can match them.
 
-Give the tool the same files on every run. When a type refers to a type in
-another file of the same run, the generated file imports the functions that
-the other file derives. Otherwise, the generated file has private copies of
-those functions.
-
-Without `--import-extension`, a generated file imports your sources with the
-extension that the source file uses in its own relative imports. If the
-source file has none, the extension follows your `tsconfig.json`.
+When a type refers to a type in a file that is not part of the run, the
+generated file has private copies of that type's functions.
 
 The package also exports the tool as functions. `deriveFiles(paths, options)`
 returns the `path` and `contents` of every generated file. When there are
@@ -919,8 +929,8 @@ Generated files
   `--check` deletes a generated file whose source no longer has a directive.
 - Generated functions call each other with their type arguments written out
   (`mapThat<B, B1>(self, f)`), and instances are built from functions whose
-  type arguments are fixed marker types
-  (`mapThese<"Out1", "Target", "TargetB">`). The compiler can then check a
+  type arguments are fixed placeholder types
+  (`mapThese<"Out1", "Target", "NewTarget">`). The compiler can then check a
   generated file without inferring anything, which keeps large groups of
   types quick to type-check.
 
@@ -954,15 +964,7 @@ Limitations
 Developing
 ----------
 
-```
-pnpm install
-pnpm generate   # regenerate example/ and test/fixtures/
-pnpm typecheck
-pnpm test
-pnpm check      # lint and check formatting
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands and the code layout.
 
 Related work
 ------------

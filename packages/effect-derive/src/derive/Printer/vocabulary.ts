@@ -86,15 +86,24 @@ export class Mismatch extends DeriveError {
 /** The result of resolving a type that a field refers to: where the functions for that type come from. */
 export type Resolved =
   /**
-   * The type has an instance: one that an `@instance` directive supplies, or the functions of the runtime for a type of
-   * the standard library. `fn` returns an expression for a method of the instance, and adds the import that the
-   * expression needs. `array` is true for a built-in array.
+   * The type has an instance: one that an `@instance` directive supplies, the functions of the runtime for a type of
+   * the standard library, or the functions of Effect for its `Effect` type. `fn` returns an expression for a method of
+   * the instance, and adds the import that the expression needs. `array` is true for a built-in array.
    */
   | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean }
+  /**
+   * The type is Effect's `Option`, and no `@instance` directive is about it. The printers write the code for an
+   * `Option` themselves, with the functions of `effect/Option`. `fn` returns an expression for one of those functions,
+   * such as `Option.isSome`, and adds the import that the expression needs.
+   */
+  | { kind: 'option'; fn: OptionFn }
   /** The type is one of the user's own. Its function is generated from the derivation `d`, as a helper of the file. */
   | { kind: 'local'; d: Derivation }
   /** No instance is known for the type. `error` says why, and how to supply one. */
   | { kind: 'unknown'; error: DeriveError }
+
+/** Writes one of the functions of `effect/Option` that generated code calls: `Option.map`. */
+export type OptionFn = (name: 'map' | 'isSome' | 'some' | 'none') => Doc
 
 /**
  * Returns `base`, or when `taken` has that name, `base` with the first number after it that gives a free name: `B`,

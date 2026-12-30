@@ -150,42 +150,44 @@ export interface WrapperProfunctorTypeLambda extends TypeLambda {
 }
 
 export const FunctionsInstances = {
-  Invariant: /*#__PURE__*/ makeInvariantAt<FunctionsTypeLambda>(imapFunctions<"Target", "TargetB">)
+  Invariant: /*#__PURE__*/ makeInvariantAt<FunctionsTypeLambda>(imapFunctions<"Target", "NewTarget">)
 }
 
 export const DestructuredInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DestructuredTypeLambda>(mapDestructured<"Target", "TargetB">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<DestructuredTypeLambda>(mapDestructured<"Target", "NewTarget">)
 }
 
 export const WithPhantomInstances = {
-  Contravariant: /*#__PURE__*/ makeContravariantAt<WithPhantomTypeLambda>(contramapWithPhantom<"Target", "TargetB">)
+  Contravariant: /*#__PURE__*/ makeContravariantAt<WithPhantomTypeLambda>(contramapWithPhantom<"Target", "NewTarget">)
 }
 
 export const LazyRoseInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<LazyRoseTypeLambda>(
-    reduceLazyRose<"Target", "TargetB">,
-    reduceRightLazyLazyRose<"Target", "TargetB">
+    reduceLazyRose<"Target", "NewTarget">,
+    reduceRightLazyLazyRose<"Target", "NewTarget">
   )
 }
 
 export const FourInstances = {
-  Bicovariant: <X>() => makeBicovariantAt<FourTypeLambda<X>>(bimapFour<X, "Out2", "Out1", "Target", "Out1B", "TargetB">)
+  Bicovariant: <X>() => makeBicovariantAt<FourTypeLambda<X>>(
+    bimapFour<X, "Out2", "Out1", "Target", "NewOut1", "NewTarget">
+  )
 }
 
 export const ThroughTripleInstances = {
   Bicovariant: /*#__PURE__*/ makeBicovariantAt<ThroughTripleTypeLambda>(
-    bimapThroughTriple<"Out1", "Target", "Out1B", "TargetB">
+    bimapThroughTriple<"Out1", "Target", "NewOut1", "NewTarget">
   )
 }
 
 export const ThroughSinkInstances = {
   Bicovariant: /*#__PURE__*/ makeBicovariantAt<ThroughSinkTypeLambda>(
-    bimapThroughSink<"Out1", "Target", "Out1B", "TargetB">
+    bimapThroughSink<"Out1", "Target", "NewOut1", "NewTarget">
   )
 }
 
 export const WrapperInstances = {
   Profunctor: /*#__PURE__*/ makeProfunctorAt<WrapperProfunctorTypeLambda>(
-    dimapWrapper<"In", "Target", "InB", "TargetB">
+    dimapWrapper<"In", "Target", "NewIn", "NewTarget">
   )
 }

@@ -5,8 +5,8 @@
  * `{ Expr: Expr; Stmt: Stmt }`. Each property of the record is called a sort. Every sort has a base functor, and
  * the base functors share one type parameter: a record that says which type each sort's children have.
  *
- * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`),
- * the class `CovariantFamily`, and `make` to write an instance by hand. Generated code uses `makeAt` and `Markers`.
+ * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`), the
+ * class `CovariantFamily`, and `make` to write an instance by hand. Generated code uses `makeAt` and `Placeholders`.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { LayerAt } from '../internal/family.ts'
@@ -62,26 +62,27 @@ export const make = <F extends TypeLambda, S extends PropertyKey>(
 ): CovariantFamily<F, S> => ({ map })
 
 /**
- * A record of carriers that are marker types. The marker for the sort `K` is the tuple type `readonly [M, K]`, and
- * it stands for any type:
+ * A record of carriers that are placeholder types. The placeholder for the sort `K` is the tuple type
+ * `readonly [M, K]`, and it stands for any type:
  *
- *     Markers<'Target', 'Expr' | 'Stmt'> // { Expr: readonly ['Target', 'Expr']; Stmt: readonly ['Target', 'Stmt'] }
+ *     Placeholders<'Target', 'Expr' | 'Stmt'>
+ *     // { Expr: readonly ['Target', 'Expr']; Stmt: readonly ['Target', 'Stmt'] }
  *
  * Generated code uses it as the type argument of the functions that it passes to {@link makeAt}.
  *
  * @internal
  */
-export type Markers<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
+export type Placeholders<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
 
 /**
  * Builds a {@link CovariantFamily} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes the `map` of each sort with its type arguments already filled in with marker types, which stand
- * for any type. With the markers in place, the compiler compares two concrete function types and has nothing to
+ * `makeAt` takes the `map` of each sort with its type arguments already filled in with placeholder types, which stand
+ * for any type. With the placeholders in place, the compiler compares two concrete function types and has nothing to
  * infer. That keeps large generated files quick to type-check. See "Generated files" in the README.
  *
- * The marker types are records made with {@link Markers}. `Markers<'Target', S>` stands for the children that a
- * layer has before `map`, and `Markers<'TargetB', S>` for the children that it has afterwards.
+ * The placeholder types are records made with {@link Placeholders}. `Placeholders<'Target', S>` stands for the children
+ * that a layer has before `map`, and `Placeholders<'NewTarget', S>` for the children that it has afterwards.
  *
  * @internal
  */
@@ -89,10 +90,10 @@ export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
   map: {
     readonly [K in S]: (
       self: LayerAt<F, S, 'Target', K>,
-      f: Functions<S, Markers<'Target', S>, Markers<'TargetB', S>>
-    ) => LayerAt<F, S, 'TargetB', K>
+      f: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
+    ) => LayerAt<F, S, 'NewTarget', K>
   }
 ): CovariantFamily<F, S> =>
-  // The cast is safe. Generated code passes generic functions with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes generic functions with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F, S>(map as CovariantFamily<F, S>['map'])

@@ -7,7 +7,7 @@ import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-r
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import {
   makeAt as makeCovariantFamilyAt,
-  type Markers
+  type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
@@ -997,13 +997,13 @@ export const SqlFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
     DataType: mapSqlDataTypeF<
       "Out1" & Phase,
-      Markers<"Target", keyof SqlSorts> & SqlSorts,
-      Markers<"TargetB", keyof SqlSorts> & SqlSorts
+      Placeholders<"Target", keyof SqlSorts> & SqlSorts,
+      Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
     >,
     Expr: mapSqlExprF<
       "Out1" & Phase,
-      Markers<"Target", keyof SqlSorts> & SqlSorts,
-      Markers<"TargetB", keyof SqlSorts> & SqlSorts
+      Placeholders<"Target", keyof SqlSorts> & SqlSorts,
+      Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
     >
   })
 }
@@ -1012,18 +1012,18 @@ export const QueriesFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<QueriesFTypeLambda, keyof QueriesSorts>({
     Col: mapQueriesColF<
       "Out1" & Phase,
-      Markers<"Target", keyof QueriesSorts> & QueriesSorts,
-      Markers<"TargetB", keyof QueriesSorts> & QueriesSorts
+      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
     >,
     Query: mapQueriesQueryF<
       "Out1" & Phase,
-      Markers<"Target", keyof QueriesSorts> & QueriesSorts,
-      Markers<"TargetB", keyof QueriesSorts> & QueriesSorts
+      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
     >,
     Limit: mapQueriesLimitF<
       "Out1" & Phase,
-      Markers<"Target", keyof QueriesSorts> & QueriesSorts,
-      Markers<"TargetB", keyof QueriesSorts> & QueriesSorts
+      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
     >
   })
 }
@@ -1033,14 +1033,14 @@ export const ListsFInstances = {
     Item: mapListsItemF<
       "Out2",
       "Out1",
-      Markers<"Target", keyof ListsSorts> & ListsSorts,
-      Markers<"TargetB", keyof ListsSorts> & ListsSorts
+      Placeholders<"Target", keyof ListsSorts> & ListsSorts,
+      Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
     >,
     List: mapListsListF<
       "Out2",
       "Out1",
-      Markers<"Target", keyof ListsSorts> & ListsSorts,
-      Markers<"TargetB", keyof ListsSorts> & ListsSorts
+      Placeholders<"Target", keyof ListsSorts> & ListsSorts,
+      Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
     >
   })
 }
@@ -1049,13 +1049,13 @@ export const HoldersFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<HoldersFTypeLambda, keyof HoldersSorts>({
     Opaque: mapHoldersOpaqueF<
       "Out1",
-      Markers<"Target", keyof HoldersSorts> & HoldersSorts,
-      Markers<"TargetB", keyof HoldersSorts> & HoldersSorts
+      Placeholders<"Target", keyof HoldersSorts> & HoldersSorts,
+      Placeholders<"NewTarget", keyof HoldersSorts> & HoldersSorts
     >,
     Holder: mapHoldersHolderF<
       "Out1",
-      Markers<"Target", keyof HoldersSorts> & HoldersSorts,
-      Markers<"TargetB", keyof HoldersSorts> & HoldersSorts
+      Placeholders<"Target", keyof HoldersSorts> & HoldersSorts,
+      Placeholders<"NewTarget", keyof HoldersSorts> & HoldersSorts
     >
   })
 }
@@ -1063,12 +1063,12 @@ export const HoldersFInstances = {
 export const ThunksFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<ThunksFTypeLambda, keyof ThunksSorts>({
     Thunk: mapThunksThunkF<
-      Markers<"Target", keyof ThunksSorts> & ThunksSorts,
-      Markers<"TargetB", keyof ThunksSorts> & ThunksSorts
+      Placeholders<"Target", keyof ThunksSorts> & ThunksSorts,
+      Placeholders<"NewTarget", keyof ThunksSorts> & ThunksSorts
     >,
     Chain: mapThunksChainF<
-      Markers<"Target", keyof ThunksSorts> & ThunksSorts,
-      Markers<"TargetB", keyof ThunksSorts> & ThunksSorts
+      Placeholders<"Target", keyof ThunksSorts> & ThunksSorts,
+      Placeholders<"NewTarget", keyof ThunksSorts> & ThunksSorts
     >
   })
 }
@@ -1076,8 +1076,8 @@ export const ThunksFInstances = {
 export const RoseFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<RoseFTypeLambda, keyof RoseSorts>({
     Forest: mapRoseForestF<
-      Markers<"Target", keyof RoseSorts> & RoseSorts,
-      Markers<"TargetB", keyof RoseSorts> & RoseSorts
+      Placeholders<"Target", keyof RoseSorts> & RoseSorts,
+      Placeholders<"NewTarget", keyof RoseSorts> & RoseSorts
     >
   })
 }

@@ -67,13 +67,34 @@ export interface EmitOptions {
   exported?: (decl: Decl, indices: ReadonlyArray<number>, cls: string) => { path: string; prefix: string } | undefined
 }
 
-/** The package that generated code imports the type classes and the functions for built-in types from. */
+/**
+ * The package that generated code imports the type classes from, and the functions for the built-in types of the
+ * standard library.
+ */
 const runtime = '@markandrus/effect-derive-runtime'
 
-/** A type of the standard library that the runtime has functions for. */
+/**
+ * A built-in type: a type that the generator knows how to map, fold and traverse without looking at its declaration.
+ * It is either a type of the standard library, which the runtime has functions for, or a type of the `effect` package,
+ * which Effect has functions for.
+ */
 interface Builtin {
-  /** The module of the runtime that has the type's functions, which are named after it: `mapRecord`. */
+  /**
+   * The package that declares the type. A reference is to the built-in type only when the type that it names is
+   * declared in this package. It is left out for a type of the standard library.
+   */
+  package?: 'effect'
+  /**
+   * The module that has the type's functions. For a type of the standard library, it is a module of the runtime, and
+   * the functions are named after the type: `mapRecord` in `instances/Record`. For a type of a package, it is a module
+   * of that package, which is imported as a namespace: `Option.map` in `effect/Option`.
+   */
   module: string
+  /**
+   * The type parameter that the functions are over. It is the last one, unless this says `'first'`: the values of a
+   * `Map<K, V>`, but the value that an `Effect<A, E, R>` succeeds with.
+   */
+  over?: 'first'
   /**
    * The classes that the type has no instance of. Each one has a message that says why, and what to use instead. The
    * message has no full stop at the end, because the emitter adds a sentence about how to supply an instance.
@@ -96,10 +117,7 @@ const set: Builtin = {
   }
 }
 
-/**
- * The types of the standard library that the runtime has functions for. The functions are over the last type parameter
- * of each type: the values of a `Map<K, V>`, and not its keys.
- */
+/** The built-in types, by name. */
 const builtins: Record<string, Builtin> = {
   Array: array,
   ReadonlyArray: array,
@@ -115,6 +133,18 @@ const builtins: Record<string, Builtin> = {
         'Foldable cannot be derived for a Promise, because the value that the Promise resolves to is only available asynchronously. A Promise is Covariant only',
       Traversable:
         'Traversable cannot be derived for a Promise, because the value that the Promise resolves to is only available asynchronously. A Promise is Covariant only'
+    }
+  },
+  Option: { package: 'effect', module: 'effect/Option' },
+  Effect: {
+    package: 'effect',
+    module: 'effect/Effect',
+    over: 'first',
+    missing: {
+      Foldable:
+        'Foldable cannot be derived for an Effect, because the value that the Effect succeeds with is only available when it runs. An Effect is Covariant only',
+      Traversable:
+        'Traversable cannot be derived for an Effect, because the value that the Effect succeeds with is only available when it runs. An Effect is Covariant only'
     }
   }
 }
@@ -139,9 +169,9 @@ export interface Lambda {
    * parameter of that type. In `readonly type: These<this["Out1"], this["Target"]>` they are `this["Out1"]` and
    * `this["Target"]`.
    *
-   * `write` decides how a member of the TypeLambda is written: `this["Out1"]` in the declaration, or a marker such as
-   * `"Out1"` in {@link Emitter.atMarkers}. A type parameter of the TypeLambda itself is written by name (`K`). A type
-   * argument for a type parameter with a constraint is intersected with the constraint: `this["Out1"] & string`.
+   * `write` decides how a member of the TypeLambda is written: `this["Out1"]` in the declaration, or a placeholder such
+   * as `"Out1"` in {@link Emitter.atPlaceholders}. A type parameter of the TypeLambda itself is written by name (`K`).
+   * A type argument for a type parameter with a constraint is intersected with the constraint: `this["Out1"] & string`.
    */
   args: (write: (member: Member) => Doc) => Array<Doc>
 }
@@ -168,20 +198,20 @@ type Member = 'In' | 'Out2' | 'Out1' | 'Target'
 type Assigned = Member | 'own'
 
 /**
- * Returns the two marker types for one member of a TypeLambda. A marker is a string literal type that stands for any
- * type, in the type arguments of a generated function that is passed to `makeAt` of the runtime (see
- * {@link Emitter.atMarkers}):
+ * Returns the two placeholder types for one member of a TypeLambda. A placeholder is a string literal type that stands
+ * for any type, in the type arguments of a generated function that is passed to `makeAt` of the runtime (see {@link
+ * Emitter.atPlaceholders}):
  *
- *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">)
+ *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">)
  *
- * `at` is the marker for the member itself (`"Target"`). `out` is the marker for the type that the function puts in its
- * place (`"TargetB"`). The signatures of `makeAt` in the runtime are written with the same literal types.
+ * `at` is the placeholder for the member itself (`"Target"`). `out` is the placeholder for the type that the function
+ * puts in its place (`"NewTarget"`). The signatures of `makeAt` in the runtime are written with the same literal types.
  */
-const marker = (member: Member): { at: Doc; out: Doc } => ({ at: `"${member}"`, out: `"${member}B"` })
+const placeholder = (member: Member): { at: Doc; out: Doc } => ({ at: `"${member}"`, out: `"New${member}"` })
 
 /**
- * The markers for the three type parameters that `traverse` passes through to the applicative: the `R`, `O` and `E` of
- * `Kind<F, R, O, E, B>`.
+ * The placeholders for the three type parameters that `traverse` passes through to the applicative: the `R`, `O` and
+ * `E` of `Kind<F, R, O, E, B>`.
  */
 const applied = ['"FIn"', '"FOut2"', '"FOut1"']
 
@@ -195,7 +225,7 @@ const applied = ['"FIn"', '"FOut2"', '"FOut1"']
  *
  * - It imports what the generated code names: the user's types, the runtime, and the output of other files.
  * - It finds where the function for a type that a field refers to comes from ({@link Emitter.resolve}): an `@instance`
- *   directive, a built-in type of the runtime, or another of the user's types. For another of the user's types, it
+ *   directive, a built-in type, or another of the user's types. For another of the user's types, it
  *   writes that type's function as well.
  * - It writes each function once, and puts every function after the functions that it calls
  *   ({@link Emitter.ensureFunction}).
@@ -437,12 +467,18 @@ export class Emitter {
   }
 
   /**
-   * Returns the entry of {@link builtins} for a referenced type. There is one when the reference is to the type of that
-   * name in the standard library, and is about its last type parameter.
+   * Returns the entry of {@link builtins} for a referenced type. There is one when the reference is to the built-in
+   * type of that name, and is about the type parameter that the built-in functions are over.
+   *
+   * A type of the standard library is recognised by its name. A type of a package must also be declared in that
+   * package. A type that is only named `Option`, and is declared in the user's sources or in another package, is not
+   * the built-in `Option`.
    */
   private builtin(target: Target): Builtin | undefined {
     const entry = builtins[target.typeName]
-    return entry != null && target.external && target.isLastParam ? entry : undefined
+    if (entry == null || !target.external) return undefined
+    if (entry.package != null && entry.package !== target.package) return undefined
+    return (entry.over === 'first' ? target.paramIndex === 0 : target.isLastParam) ? entry : undefined
   }
 
   /**
@@ -450,8 +486,9 @@ export class Emitter {
    * used:
    *
    * 1. An `@instance` directive of the file that supplies `cls` for the type.
-   * 2. A built-in type of the standard library that the runtime has functions for (see {@link builtins}). When that
-   *    type has no lawful instance of `cls`, the result is an error that says why.
+   * 2. A built-in type: a type of the standard library that the runtime has functions for, or Effect's `Option` or
+   *    `Effect` (see {@link builtins}). When that type has no lawful instance of `cls`, the result is an error that
+   *    says why.
    * 3. One of the user's own types. Its function is generated from the shape of the type, or imported from the output
    *    of another file of the run when that file derives it (see {@link Emitter.ensureFunction}).
    *
@@ -491,9 +528,17 @@ export class Emitter {
         )
         return { kind: 'unknown', error }
       }
+      const { typeName } = target
+      const { package: root } = entry
+      if (root != null) {
+        // The functions of a package are not imported one by one. The module is imported as a namespace, as Effect's
+        // own documentation does, and a function is written as a member of it: `Option.map`.
+        const member = (name: string): Doc => [this.out.addModule(entry.module, typeName, root), '.', name]
+        // An `Option` has code of its own in each printer. An `Effect` is Covariant only, so `map` is its one method.
+        return typeName === 'Option' ? { kind: 'option', fn: member } : { kind: 'instance', fn: member, array: false }
+      }
       // `mapArray` also takes a readonly array, so `Readonly` is left out of the name of the function. A traversal
       // returns the type that it is given, so `traverseReadonlyArray` is a function of its own.
-      const { typeName } = target
       const fn = (method: Method): Doc =>
         this.out.addRuntime(
           this.runtime(entry.module),
@@ -687,8 +732,11 @@ export class Emitter {
     try {
       for (let next = this.pending.pop(); next != null; next = this.pending.pop()) {
         const { name, method, d } = next
-        const constraints = d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])
-        const taken = [...d.params, ...words(...constraints.map(constraint => typeText(constraint)))]
+        // A type parameter that the function declares must not hide a name that the function writes in a type. Those
+        // names are the type parameters of the type, and every name in their constraints and in the type itself: a
+        // field of type `O.Option<A>` means that `traverse` cannot name a type parameter `O`.
+        const mentioned = [d.declared.body, ...d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])]
+        const taken = [...d.params, ...words(...mentioned.map(type => typeText(type)))]
         this.asked = []
         written.set(name, { doc: new Printer(this, name, d, taken).print(method), calls: this.asked })
       }
@@ -795,7 +843,7 @@ export class Emitter {
         const other = arg(write, index, [...within, i])
         return { doc: other, level: text(other) === text(plain(index)) ? 4 : 0 }
       })
-      // A marker such as `"Target"` is a string already, so it needs no `& string`.
+      // A placeholder such as `"Target"` is a string already, so it needs no `& string`.
       if (within.length === 0 && text(written) === 'string' && text(plain(i)).startsWith('"')) return plain(i)
       return [plain(i), ' & ', levelOf(constraint) < 2 ? ['(', written, ')'] : written]
     }
@@ -839,29 +887,29 @@ export class Emitter {
   }
 
   /**
-   * Writes a generated function at marker types, which is how `makeAt` of the function's class takes it:
+   * Writes a generated function at placeholder types, which is how `makeAt` of the function's class takes it:
    *
-   *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">)
+   *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">)
    *
-   * The type arguments are the ones that the TypeLambda applies the type to, with a marker in place of each member of
-   * the TypeLambda (`"Out1"`, `"Target"`). After them comes a marker for the output of each type parameter that the
-   * function is over (`"TargetB"`). A type parameter that the TypeLambda declares itself is written by name, because
-   * the instance is a function of it.
+   * The type arguments are the ones that the TypeLambda applies the type to, with a placeholder in place of each member
+   * of the TypeLambda (`"Out1"`, `"Target"`). After them comes a placeholder for the output of each type parameter that
+   * the function is over (`"NewTarget"`). A type parameter that the TypeLambda declares itself is written by name,
+   * because the instance is a function of it.
    *
-   * The markers are there to keep the generated file quick to check. Passing the generic function as it is,
+   * The placeholders are there to keep the generated file quick to check. Passing the generic function as it is,
    * `make<TheseTypeLambda>(mapThese)`, is also correct, but TypeScript then has to infer one generic signature from the
    * other. For a type alias, that means working out how the alias varies in its type parameters, which visits every
    * type that the alias refers to, once for each instance. In a file with many types that refer to one another this is
    * slow, and on a chain of 150 types with two type parameters each, TypeScript 5.9 and 6.0 fail with "Excessive stack
-   * depth comparing types". At marker types, the function and the parameter of `makeAt` have the same type, and nothing
-   * is inferred. A function of another type, or over another type parameter, is still a type error.
+   * depth comparing types". At placeholder types, the function and the parameter of `makeAt` have the same type, and
+   * nothing is inferred. A function of another type, or over another type parameter, is still a type error.
    *
-   * The markers must be written exactly as the TypeLambda applies the type, including the intersection with a
+   * The placeholders must be written exactly as the TypeLambda applies the type, including the intersection with a
    * constraint (`"Target" & string`). A type that is only equivalent would be compared member by member, which is the
    * slow path again.
    */
-  atMarkers(method: Method, d: Derivation, lambda: Lambda, fn: string, target = marker('Target')): Doc {
-    const of = (member: Member): { at: Doc; out: Doc } => (member === 'Target' ? target : marker(member))
+  atPlaceholders(method: Method, d: Derivation, lambda: Lambda, fn: string, target = placeholder('Target')): Doc {
+    const of = (member: Member): { at: Doc; out: Doc } => (member === 'Target' ? target : placeholder(member))
     const at = lambda.args(member => of(member).at)
     const filled = lambda.args(member => of(member).out)
     const outs = d.indices.map(index => filled[index])
@@ -889,11 +937,11 @@ export class Emitter {
 
   /**
    * Returns the instance of the class `cls` that is made from the generated functions `fns` of `d`. Each function is
-   * passed to `makeAt` of the runtime at marker types (see {@link Emitter.atMarkers}).
+   * passed to `makeAt` of the runtime at placeholder types (see {@link Emitter.atPlaceholders}).
    */
   private instance(cls: string, lambda: Lambda, d: Derivation, fns: ReadonlyArray<[Method, string]>): Instance {
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
-    const args = fns.map(([method, fn]) => this.atMarkers(method, d, lambda, fn))
+    const args = fns.map(([method, fn]) => this.atPlaceholders(method, d, lambda, fn))
     return this.instanceFrom(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', args, ')')])
   }
 

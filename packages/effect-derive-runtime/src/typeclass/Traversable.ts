@@ -56,16 +56,16 @@ export const make = <T extends TypeLambda>(traverse: DataFirst<T>): Traversable<
 /**
  * Builds a {@link Traversable} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `traverse` whose type arguments are already filled in with marker types. A marker type is a string
- * literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `traverse` whose type arguments are already filled in with placeholder types. A placeholder type is
+ * a string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<ListTypeLambda>(F => traverseList(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">)
+ *     makeAt<ListTypeLambda>(F => traverseList(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">)
  *
- * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
- * large generated files quick to type-check. See "Generated files" in the README.
+ * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
+ * keeps large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
- * `"TargetB"` stands for the type of the new elements. The applicative `F` stays generic, and `"FIn"`, `"FOut2"` and
+ * `"NewTarget"` stands for the type of the new elements. The applicative `F` stays generic, and `"FIn"`, `"FOut2"` and
  * `"FOut1"` stand for its other three parameters.
  *
  * @internal
@@ -75,9 +75,9 @@ export const makeAt = <T extends TypeLambda>(
     F: Applicative<F>
   ) => (
     self: Kind<T, 'In', 'Out2', 'Out1', 'Target'>,
-    f: (a: 'Target') => Kind<F, 'FIn', 'FOut2', 'FOut1', 'TargetB'>
-  ) => Kind<F, 'FIn', 'FOut2', 'FOut1', Kind<T, 'In', 'Out2', 'Out1', 'TargetB'>>
+    f: (a: 'Target') => Kind<F, 'FIn', 'FOut2', 'FOut1', 'NewTarget'>
+  ) => Kind<F, 'FIn', 'FOut2', 'FOut1', Kind<T, 'In', 'Out2', 'Out1', 'NewTarget'>>
 ): Traversable<T> =>
-  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<T>(traverse as DataFirst<T>)

@@ -113,13 +113,13 @@ export function hyloPeano<S, B>(seed: S, alg: (layer: PeanoF<B>) => B, coalg: (s
 }
 
 export const PeanoFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"Target", "TargetB">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<PeanoFTypeLambda>(
-    reducePeanoF<"Target", "TargetB">,
-    reduceRightLazyPeanoF<"Target", "TargetB">
+    reducePeanoF<"Target", "NewTarget">,
+    reduceRightLazyPeanoF<"Target", "NewTarget">
   ),
   Traversable: /*#__PURE__*/ makeTraversableAt<PeanoFTypeLambda>(
-    F => traversePeanoF(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traversePeanoF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
