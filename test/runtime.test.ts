@@ -13,8 +13,7 @@ import {
   isArray,
   ReadonlyArrayCovariant,
   ReadonlyArrayFoldable,
-  ReadonlyArrayTraversable,
-  reduceRightLazyArray
+  ReadonlyArrayTraversable
 } from '@markandrus/effect-derive-runtime/instances/Array'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import {
@@ -23,12 +22,11 @@ import {
   MapTraversable,
   ReadonlyMapCovariant,
   ReadonlyMapFoldable,
-  ReadonlyMapTraversable,
-  reduceRightLazyMap
+  ReadonlyMapTraversable
 } from '@markandrus/effect-derive-runtime/instances/Map'
 import { PromiseApplicative, type PromiseTypeLambda } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
-import { ReadonlySetFoldable, reduceRightLazySet, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
+import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
 import { type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
 import { make as makeApplicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
@@ -36,12 +34,7 @@ import { ana, apo, type Corecursive, futu } from '@markandrus/effect-derive-runt
 import * as CorecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
-import {
-  combineMap,
-  lazyIterable,
-  reduceRightLazyFromReduce,
-  toArray
-} from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import { combineMap, toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import {
   cata,
   histo,
@@ -427,56 +420,6 @@ describe('the built-in instances', () => {
     assert.deepStrictEqual(toArray(ReadonlySetFoldable)(new Set([2, 1])), [2, 1])
   })
 
-  test('reduceRightLazySet and reduceRightLazyMap take no more elements than f asks for', () => {
-    // `taken` counts the elements that a fold takes from the iterator of the Set or the Map below.
-    let taken = 0
-    const counted = <I extends Iterator<number, unknown, undefined>>(iterator: I): I => {
-      const next = iterator.next.bind(iterator)
-      iterator.next = () => {
-        const result = next()
-        if (!result.done) taken++
-        return result
-      }
-      return iterator
-    }
-    class CountedSet extends Set<number> {
-      override [Symbol.iterator]() {
-        return counted(super[Symbol.iterator]())
-      }
-    }
-    class CountedMap extends Map<string, number> {
-      override values() {
-        return counted(super.values())
-      }
-    }
-    const set = new CountedSet([1, 2, 3, 4, 5])
-    const map = new CountedMap(Array.from(set, n => [`key ${n}`, n]))
-    taken = 0
-
-    // The fold stops at 3, and calls `rest` twice at 1 and at 2. Both calls give the same result.
-    const firstOverTwo = (rest: () => ReadonlyArray<number>, n: number): ReadonlyArray<number> => {
-      if (n > 2) return [n]
-      assert.deepStrictEqual(rest(), rest())
-      return [n, ...rest()]
-    }
-    assert.deepStrictEqual(
-      reduceRightLazySet(set, () => [], firstOverTwo),
-      [1, 2, 3]
-    )
-    assert.strictEqual(taken, 3)
-    taken = 0
-    assert.deepStrictEqual(
-      reduceRightLazyMap(map, () => [], firstOverTwo),
-      [1, 2, 3]
-    )
-    assert.strictEqual(taken, 3)
-    // A fold that never calls `rest` takes one element, and a fold to the end reaches the initial value.
-    taken = 0
-    assert.strictEqual(reduceRightLazySet(set, () => 0, (_, n) => n), 1) // biome-ignore format: short
-    assert.strictEqual(taken, 1)
-    assert.strictEqual(reduceRightLazySet(set, () => 0, (rest, n) => n + rest()), 15) // biome-ignore format: short
-  })
-
   test('Promise: a traversal starts every call before any has finished, and the first rejection rejects it', async () => {
     const events: Array<string> = []
     const result = ArrayTraversable.traverse(PromiseApplicative)([1, 2, 3], async n => {
@@ -541,54 +484,6 @@ describe('the built-in instances', () => {
   test('Identity: a traversal is a map', () => {
     assert.deepStrictEqual(ArrayTraversable.traverse(IdentityApplicative)([1, 2], n => n + 1), [2, 3]) // biome-ignore format: short
     assert.deepStrictEqual(IdentityApplicative.product(IdentityApplicative.of(1), 'a'), [1, 'a'])
-  })
-})
-
-// A generated `toIterableFoo` is built from these functions. `test/laws.test.ts` tests the generated functions.
-describe('the lazy folds behind toIterable', () => {
-  /**
-   * A step function for a lazy right fold that records each element in `seen`. It stops at the first element over
-   * `limit`, and calls `rest` twice at every element before that one.
-   */
-  const firstOver =
-    (limit: number, seen: Array<number>) =>
-    (rest: () => number | undefined, a: number): number | undefined => {
-      seen.push(a)
-      if (a > limit) return a
-      rest()
-      return rest()
-    }
-
-  test('reduceRightLazyArray stops where f does not call rest, and folds the rest again each time it does', () => {
-    const seen: Array<number> = []
-    assert.strictEqual(
-      reduceRightLazyArray([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
-      3
-    )
-    assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3])
-  })
-
-  test('reduceRightLazyFromReduce collects the elements with a strict reduce, then folds them lazily', () => {
-    const seen: Array<number> = []
-    assert.strictEqual(
-      reduceRightLazyFromReduce<number, number | undefined>(
-        (b, f) => ArrayFoldable.reduce([1, 2, 3, 4], b, f),
-        () => undefined,
-        firstOver(2, seen)
-      ),
-      3
-    )
-    assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3])
-  })
-
-  test('lazyIterable can be walked more than once, and is stack-safe on a long structure', () => {
-    const iterate = (xs: ReadonlyArray<number>): Iterable<number> =>
-      lazyIterable((b, f) => reduceRightLazyArray(xs, b, f))
-    const xs = iterate([0, 1, 2])
-    assert.deepStrictEqual([[...xs], [...xs]], [[0, 1, 2], [0, 1, 2]]) // biome-ignore format: short
-    let count = 0
-    for (const _ of iterate(Array.from({ length: 200_000 }, (_, i) => i))) count++
-    assert.strictEqual(count, 200_000)
   })
 })
 

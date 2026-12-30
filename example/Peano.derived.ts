@@ -7,11 +7,7 @@ import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -37,19 +33,6 @@ export function reducePeanoF<X, B>(self: PeanoF<X>, b: B, f: (b: B, a: X) => B):
     case "S":
       return f(b, self.succ)
   }
-}
-
-export function reduceRightLazyPeanoF<X, B>(self: PeanoF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.type) {
-    case "Z":
-      return b()
-    case "S":
-      return f(b, self.succ)
-  }
-}
-
-export function toIterablePeanoF<X>(self: PeanoF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyPeanoF<X, LazyList<X>>(self, b, f))
 }
 
 export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {

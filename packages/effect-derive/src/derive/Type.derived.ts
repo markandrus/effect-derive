@@ -5,15 +5,11 @@ import type { Declared, TParam } from "./lower.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
-import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Identifier, Node } from "ts-morph"
@@ -188,66 +184,6 @@ export function reduceTypeF<X, B>(self: TypeF<X>, b: B, f: (b: B, a: X) => B): B
       for (const a of self.types) b = f(b, a)
       return b
   }
-}
-
-export function reduceRightLazyTypeF_Member<X, B>(self: TypeF_Member<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.kind) {
-    case "Property":
-      return f(b, self.type)
-    case "IndexSignature":
-      return f(() => f(b, self.type), self.key)
-    case "Other":
-      return reduceRightLazyArray(self.types, b, f)
-  }
-}
-
-export function reduceRightLazyTypeF_Elem<X, B>(self: TypeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.type)
-}
-
-export function reduceRightLazyTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.type)
-}
-
-export function reduceRightLazyTypeF<X, B>(self: TypeF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.kind) {
-    case "Param":
-      return b()
-    case "This":
-      return b()
-    case "Ref":
-      return reduceRightLazyArray(self.args, b, f)
-    case "Object":
-      return reduceRightLazyArray(self.members, b, (rest1, x2) => reduceRightLazyTypeF_Member<X, B>(x2, rest1, f))
-    case "Tuple":
-      return reduceRightLazyArray(self.elems, b, (rest3, x4) => reduceRightLazyTypeF_Elem<X, B>(x4, rest3, f))
-    case "Array":
-      return f(b, self.elem)
-    case "Union":
-      return reduceRightLazyArray(self.types, b, f)
-    case "Intersection":
-      return reduceRightLazyArray(self.types, b, f)
-    case "Fn":
-      return reduceRightLazyArray(
-        self.params,
-        () => f(b, self.ret),
-        (rest5, x6) => reduceRightLazyTypeF_FnParam<X, B>(x6, rest5, f)
-      )
-    case "Indexed":
-      return f(() => f(b, self.index), self.object)
-    case "Paren":
-      return f(b, self.type)
-    case "Literal":
-      return b()
-    case "Keyword":
-      return b()
-    case "Opaque":
-      return reduceRightLazyArray(self.types, b, f)
-  }
-}
-
-export function toIterableTypeF<X>(self: TypeF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyTypeF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseTypeF_Member<F extends TypeLambda>(F: Applicative<F>) {

@@ -20,19 +20,14 @@ import type {
 } from "./params.ts"
 import type { Kind as Kind_, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import {
-  reduceRightLazyArray,
   traverseArray,
   traverseReadonlyArray as traverseReadonlyArray_
 } from "@markandrus/effect-derive-runtime/instances/Array"
-import { mapMap, reduceMap, reduceRightLazyMap } from "@markandrus/effect-derive-runtime/instances/Map"
+import { mapMap, reduceMap } from "@markandrus/effect-derive-runtime/instances/Map"
 import { traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -83,32 +78,6 @@ export function reduceDefaults<A, B>(self: Defaults<A>, b: B, f: (b: B, a: A) =>
   })
 }
 
-function reduceRightLazyThreeOverXYZ<X, Y, Z, B>(
-  self: Three<X, Y, Z>,
-  b: () => B,
-  f: { X?: (b: () => B, a: X) => B; Y?: (b: () => B, a: Y) => B; Z?: (b: () => B, a: Z) => B }
-): B {
-  const rest1 = () => (f.Z === undefined ? b() : f.Z(b, self.z))
-  const rest2 = () => (f.Y === undefined ? rest1() : f.Y(rest1, self.y))
-  return (f.X === undefined ? rest2() : f.X(rest2, self.x))
-}
-
-export function reduceRightLazyDefaults<A, B>(self: Defaults<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return reduceRightLazyThreeOverXYZ<A, A[], { y: A[] }, B>(
-    self.three,
-    b,
-    {
-      X: f,
-      Y: (rest1, x2) => reduceRightLazyArray(x2, rest1, f),
-      Z: (rest3, x4) => reduceRightLazyArray(x4.y, rest3, f)
-    }
-  )
-}
-
-export function toIterableDefaults<A>(self: Defaults<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyDefaults<A, LazyList<A>>(self, b, f))
-}
-
 export interface DefaultFnsTypeLambda extends TypeLambda {
   readonly type: DefaultFns<this["Target"]>
 }
@@ -132,14 +101,6 @@ export interface InheritingTypeLambda extends TypeLambda {
 export function reduceInheriting<A, B>(self: Inheriting<A>, b: B, f: (b: B, a: A) => B): B {
   for (const x1 of self.first) for (const a of x1) b = f(b, a)
   return f(b, self.own)
-}
-
-export function reduceRightLazyInheriting<A, B>(self: Inheriting<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return reduceRightLazyArray(self.first, () => f(b, self.own), (rest1, x2) => reduceRightLazyArray(x2, rest1, f))
-}
-
-export function toIterableInheriting<A>(self: Inheriting<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyInheriting<A, LazyList<A>>(self, b, f))
 }
 
 export interface SelfTypeLambda extends TypeLambda {
@@ -260,26 +221,6 @@ export function reduceIndexed<A, P extends { X: object; 'a-b': object }, B>(
     if (f["a-b"] !== undefined) b = f["a-b"](b, self.y)
   }
   return b
-}
-
-export function reduceRightLazyIndexed<A, P extends { X: object; 'a-b': object }, B>(
-  self: Indexed<A, P>,
-  b: () => B,
-  f: { [K in keyof { X: object; 'a-b': object }]?: (b: () => B, a: P[K]) => B }
-): B {
-  return reduceRightLazyMap(
-    self.x,
-    () => (self.y === null ? b() : (f["a-b"] === undefined ? b() : f["a-b"](b, self.y))),
-    (rest3, x4) => (f.X === undefined ? rest3() : f.X(rest3, x4))
-  )
-}
-
-export function toIterableIndexed<A, P extends { X: object; 'a-b': object }>(
-  self: Indexed<A, P>
-): Iterable<P[keyof { X: object; 'a-b': object }]> {
-  return lazyIterable<P[keyof { X: object; 'a-b': object }]>(
-    (b, f) => reduceRightLazyIndexed<A, P, LazyList<P[keyof { X: object; 'a-b': object }]>>(self, b, { X: f, "a-b": f })
-  )
 }
 
 export const ConstrainedInstances = {

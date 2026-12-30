@@ -11,7 +11,7 @@ The type classes are the ones you may know from Haskell, Scala or
 | Type class | Functions | Haskell type class | Haskell functions |
 |:---------- |:--------- |:------------------ |:----------------- |
 | <ul><li>[Covariant](#covariant)</li><li>Functor</li></ul> | `mapFoo` | [Functor][h_functor] | `fmap` |
-| [Foldable](#foldable) | <ul><li>`reduceFoo`</li><li>`toIterableFoo`</li></ul> | [Foldable][h_foldable] | <ul><li>`foldl'`</li><li>`foldr`</li></ul> |
+| [Foldable](#foldable) | `reduceFoo` | [Foldable][h_foldable] | `foldl'` |
 | [Traversable](#traversable) | `traverseFoo` | [Traversable][h_traversable] | `traverse` |
 | [Contravariant](#contravariant) | `contramapFoo` | [Contravariant][h_contravariant] | `contramap` |
 | [Invariant](#invariant) | `imapFoo` | [Invariant][h_invariant] | `invmap` |
@@ -64,7 +64,7 @@ export function mapThese<A, B, B1>(self: These<A, B>, f: (a: B) => B1): These<A,
   }
 }
 
-// reduceThese, toIterableThese, traverseThese, TheseTypeLambda ...
+// reduceThese, traverseThese, TheseTypeLambda ...
 
 export const TheseInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
@@ -168,31 +168,16 @@ A type whose `A`s can be combined into one value.
 function reduceFoo<A, B>(self: Foo<A>, b: B, f: (b: B, a: A) => B): B
 ```
 
-A strict fold from the left over every `A`. It is the instance's only method.
+A strict fold from the left over every `A`, in the order of `traverse`. It
+is the instance's only method, as in Effect.
 
-#### `toIterableFoo`
+| Library | Class | Function |
+|:------- |:----- |:-------- |
+| Effect | [`Foldable`][e_typeclass] | `reduce` |
+| Haskell | [`Foldable`][h_foldable] | `foldl'` |
 
-```ts
-function toIterableFoo<A>(self: Foo<A>): Iterable<A>
-```
-
-The `A`s as a lazy iterable, in the order of `reduce` and `traverse`. An `A`
-is only reached when the loop asks for it, so a loop can stop early, and the
-structure can be infinite:
-
-```ts
-const firstNegative = Iterator.from(toIterableFoo(foo)).find(n => n < 0)
-```
-
-| Library | Class | `reduce` | `toIterable` |
-|:------- |:----- |:-------- |:------------ |
-| Effect | [`Foldable`][e_typeclass] | `reduce` | none; Effect's collections are `Iterable` |
-| Haskell | [`Foldable`][h_foldable] | `foldl'` | the lazy `foldr`, `toList` |
-| Cats | `Foldable` | `foldLeft` | `foldRight`, which is lazy in `Eval` |
-
-`toIterableFoo` is written with the exported `reduceRightLazyFoo`, which is
-not part of the API. The runtime module `typeclass/Foldable` has Effect's
-`toArray` and `combineMap` (Haskell's `foldMap`), for any Foldable instance.
+The runtime module `typeclass/Foldable` has Effect's `toArray` and
+`combineMap` (Haskell's `foldMap`), for any Foldable instance.
 
 ### Traversable
 
@@ -801,7 +786,7 @@ mapTheseBoth(these, { A: a => a.length, B: b => b + 1 })
 ```
 
 You get the functions but no instances, because an instance is over one type
-parameter.[^several] `toIterableTheseBoth` is an `Iterable<A | B>`.
+parameter.[^several]
 
 #### Record parameters
 
@@ -844,9 +829,7 @@ dotted path into an exported object also works: `"./Box.ts#Box.instance"`. A
 relative module path is resolved from the file that has the directive. The
 directive applies to every derivation in its file, and it comes before a
 built-in type such as `Option`. An `@instance` directive that no derivation
-uses is an error. `toIterableFoo` iterates over such a field directly when
-its type is an `Iterable` of the `A`s, as `Chunk<A>` is. Otherwise it
-collects the `A`s of that field with `reduce`, so that field is not lazy.
+uses is an error.
 
 ### `@discriminator`
 
@@ -942,18 +925,16 @@ Limitations
   deeply enough overflows the stack, with a RangeError. On Node.js 23 with
   the default stack size, that happens somewhere between 1,250 and 9,000
   levels of nesting, depending on the function and the type. Only depth
-  counts, not width. `node --stack-size` raises the limit. There is no
-  stack-safe mode. Only `toIterableFoo` does not recurse from one `A` to the
-  next, so it can walk a list of any length. It still overflows when the
-  structure is nested that deeply before its next `A`, as in a list that is
-  `{ init: List<A>; last: A }`.
+  counts, not width: a linked list of 10,000 cells is 10,000 levels deep,
+  and an array of 10,000 elements is one. `node --stack-size` raises the
+  limit. There is no stack-safe mode.
 - The generated code rebuilds an object with a spread, so the result is a
   plain object. An instance of a class loses its prototype.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.
-- `reduce`, `toIterableFoo` and `traverse` call a function that has no
-  parameters, to reach the `A`s in its result. This is what makes lazy
-  structures work (`{ head: A; tail: () => Stream<A> }`). It also means that
-  such a function runs during a fold, with any side effects that it has.
+- `reduce` and `traverse` call a function that has no parameters, to reach
+  the `A`s in its result (`{ head: A; tail: () => List<A> | null }`). Such a
+  function therefore runs during a fold, with any side effects that it has.
+  A fold visits every `A`, so it cannot stop early.
 - `map` over a `Promise<A>` is lawful only when `f` does not return a
   promise, because `then` flattens a promise that `f` returns.
 - Mapped types, conditional types and the utility types built from them

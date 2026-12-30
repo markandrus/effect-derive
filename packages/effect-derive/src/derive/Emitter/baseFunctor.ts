@@ -21,7 +21,7 @@
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Declared, typeText } from '../lower.ts'
-import { Mismatch, methodsOf } from '../Printer.ts'
+import { Mismatch, methodOf } from '../Printer.ts'
 import { generic, words } from './common.ts'
 import { cut, declareCopies } from './cut.ts'
 import { schemes } from './schemes.ts'
@@ -79,7 +79,7 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   for (const cls of ['Foldable', 'Traversable']) {
     // A class that a directive asks for by name is written, or the run fails with the reason. Otherwise the class is
     // written only when the shape of the base functor allows it.
-    if (wants.asked.includes(cls) || methodsOf(cls).every(method => emitter.writable(method, functor))) {
+    if (wants.asked.includes(cls) || emitter.writable(methodOf(cls), functor)) {
       emitter.instanceOf(cls, functor, name)
     }
   }

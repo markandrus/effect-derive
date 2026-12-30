@@ -30,7 +30,7 @@ import { familyTag, readDirectives } from '../directives.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { Declared, reachable } from '../lower.ts'
-import { methodsOf } from '../Printer.ts'
+import { methodOf } from '../Printer.ts'
 import type { Type } from '../Type.ts'
 import { bimapOf, bimappable, type Wants } from './baseFunctor.ts'
 import { generic } from './common.ts'
@@ -215,13 +215,11 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
   const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
   emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
-  // Each base functor gets `reduce`, `reduceRightLazy` and `toIterable`, and `traverse`, when its own shape allows
-  // them.
+  // Each base functor gets `reduce` and `traverse`, when its own shape allows them.
   for (const cls of ['Foldable', 'Traversable']) {
+    const method = methodOf(cls)
     for (const d of functors) {
-      const methods = methodsOf(cls)
-      if (methods.every(method => emitter.writable(method, d)))
-        for (const m of methods) emitter.ensureFunction(m, d, true)
+      if (emitter.writable(method, d)) emitter.ensureFunction(method, d, true)
     }
   }
   // The base functors also get `bimap` over all type parameters of the family and the children, whatever the sorts

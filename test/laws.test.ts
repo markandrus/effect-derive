@@ -62,13 +62,13 @@ import {
   mapSyntaxExprF,
   mapSyntaxStmtF,
   paraSyntax,
+  reduceSyntaxExprF,
   type SyntaxExprF,
   SyntaxFInstances,
   type SyntaxFree,
   type SyntaxFTypeLambda,
   SyntaxInstances,
   type SyntaxStmtF,
-  toIterableSyntaxExprF,
   zygoSyntax
 } from '../example/Syntax.derived.ts'
 import type * as Syntax from '../example/Syntax.ts'
@@ -77,15 +77,13 @@ import type { These } from '../example/These.ts'
 import * as crossA from './fixtures/crossA.derived.ts'
 import * as crossB from './fixtures/crossB.derived.ts'
 import * as instance from './fixtures/instance.derived.ts'
-import { Bag, Cell, Sink } from './fixtures/instance.ts'
+import { Cell, Sink } from './fixtures/instance.ts'
 import * as params from './fixtures/params.derived.ts'
 import * as recursion from './fixtures/recursion.derived.ts'
-import type { Even } from './fixtures/recursion.ts'
 import type { DeferredTypeLambda } from './fixtures/shapes.derived.ts'
 import * as shapes from './fixtures/shapes.derived.ts'
 import type { Unlawful } from './fixtures/shapes.ts'
 import * as variance from './fixtures/variance.derived.ts'
-import type { LazyRose } from './fixtures/variance.ts'
 import {
   anaArbitrary,
   checkBaseFunctorLaws,
@@ -191,27 +189,12 @@ describe('Covariant, Foldable and Traversable', () => {
     assert.strictEqual(Object.getPrototypeOf(mapped), Object.prototype)
   })
 
-  test('toIterable is lazy, and is stack-safe on a long list', () => {
-    // A loop that stops at the first element does not call `tail`.
-    const endless: LazyRose<number> = { head: 1, tail: () => assert.fail('the tail was visited') }
-    for (const first of variance.toIterableLazyRose(endless)) {
-      assert.strictEqual(first, 1)
-      break
-    }
-    // A list of 200,000 elements is nested 200,000 levels deep. `reduce` overflows the stack on it.
-    let list: Even<number> = { type: 'Zero' }
-    for (let i = 0; i < 200_000; i += 2) {
-      list = { type: 'SuccEven', head: i, tail: { type: 'SuccOdd', head: i + 1, tail: list } }
-    }
-    assert.throws(() => recursion.EvenInstances.Foldable.reduce(list, 0, (sum, n) => sum + n), RangeError)
-    let count = 0
-    for (const _ of recursion.toIterableEven(list)) count++
-    assert.strictEqual(count, 200_000)
-  })
-
-  test('toIterable over several type parameters or sorts yields the values of all of them, in order', () => {
+  test('reduce over several sorts visits the values of all of them, in order, and skips a sort without a function', () => {
     const layer: SyntaxExprF<{ Expr: number; Stmt: string }> = { type: 'Block', body: ['a', 'b'], result: 1 }
-    assert.deepStrictEqual([...toIterableSyntaxExprF(layer)], ['a', 'b', 1])
+    const push = (seen: ReadonlyArray<unknown>, a: unknown): ReadonlyArray<unknown> => [...seen, a]
+    const none: ReadonlyArray<unknown> = []
+    assert.deepStrictEqual(reduceSyntaxExprF(layer, none, { Expr: push, Stmt: push }), ['a', 'b', 1])
+    assert.deepStrictEqual(reduceSyntaxExprF(layer, none, { Stmt: push }), ['a', 'b'])
   })
 
   test('map, reduce and traverse recurse as deep as the structure is', () => {
@@ -435,25 +418,24 @@ describe('the Recursive and Corecursive of a family', () => {
 })
 
 /**
- * Checks each row: a sample, and the elements that the instances and `toIterable` must visit in it, in order. It also
- * checks the laws on each sample. When a type has a Traversable instance and no Covariant instance, the sample is mapped with a
+ * Checks each row: a sample, and the elements that the instances must visit in it, in order. It also checks the laws
+ * on each sample. When a type has a Traversable instance and no Covariant instance, the sample is mapped with a
  * traversal in the identity applicative.
  */
 function checkSamples<F extends TypeLambda, E = never>(
-  { Covariant, Foldable, Traversable, toIterable }: Partial<Instances<F>>,
+  { Covariant, Foldable, Traversable }: Partial<Instances<F>>,
   ...rows: ReadonlyArray<[sample: Kind<F, never, never, E, number>, elements: ReadonlyArray<number>]>
 ): void {
   const mappable =
     Covariant ?? (Traversable && makeCovariant<F>((self, f) => Traversable.traverse(IdentityApplicative)(self, f)))
   for (const [sample, elements] of rows) {
     if (mappable != null) {
-      checkLaws({ Covariant: mappable, Foldable, Traversable, toIterable }, sample)
+      checkLaws({ Covariant: mappable, Foldable, Traversable }, sample)
       const visited: Array<number> = []
       mappable.map(sample, n => visited.push(n))
       assert.deepStrictEqual(visited, elements)
     }
     if (Foldable != null) assert.deepStrictEqual(toArray(Foldable)(sample), elements)
-    if (toIterable != null) assert.deepStrictEqual([...toIterable(sample)], elements)
   }
 }
 
@@ -463,7 +445,7 @@ function checkSamples<F extends TypeLambda, E = never>(
 describe('the fixtures', () => {
   test('properties, tuples and intersections', () => {
     checkSamples(
-      { ...shapes.FieldsInstances, toIterable: shapes.toIterableFields },
+      shapes.FieldsInstances,
       [
         {
           untouched: 'u',
@@ -487,15 +469,9 @@ describe('the fixtures', () => {
       ]
     )
     checkSamples(shapes.ProtoInstances, [JSON.parse('{ "__proto__": 1, "b": 2 }'), [1, 2]])
-    checkSamples({ ...shapes.MiddleInstances, toIterable: shapes.toIterableMiddle }, [[1, 2, 3, 'last'], [1, 2, 3]], [[1, 'last'], [1]]) // biome-ignore format: short
-    checkSamples({ ...params.DefaultsInstances, toIterable: params.toIterableDefaults }, [
-      { three: { x: 1, y: [2], z: { y: [3] } } },
-      [1, 2, 3]
-    ])
-    checkSamples({ ...params.InheritingInstances, toIterable: params.toIterableInheriting }, [
-      { first: [[1], [2]], label: 'l', name: 'n', own: 3 },
-      [1, 2, 3]
-    ])
+    checkSamples(shapes.MiddleInstances, [[1, 2, 3, 'last'], [1, 2, 3]], [[1, 'last'], [1]]) // biome-ignore format: short
+    checkSamples(params.DefaultsInstances, [{ three: { x: 1, y: [2], z: { y: [3] } } }, [1, 2, 3]])
+    checkSamples(params.InheritingInstances, [{ first: [[1], [2]], label: 'l', name: 'n', own: 3 }, [1, 2, 3]])
     checkSamples(params.SelfInstances, [{ head: 1, tail: { head: 2, tail: null } }, [1, 2]])
   })
 
@@ -521,18 +497,8 @@ describe('the fixtures', () => {
       [{ error: null, data: [2, 3] }, [2, 3]]
     )
     checkSamples(shapes.ByAbsenceInstances, [{ error: null, data: [1] }, [1]], [{ data: null }, []])
-    checkSamples(
-      { ...shapes.XorInstances, toIterable: shapes.toIterableXor },
-      [{ r: { a: [1] } }, [1]],
-      [{ r: { b: 'b' } }, []],
-      [{ r: { c: [2] } }, [2]]
-    )
-    checkSamples(
-      { ...shapes.XorOnceInstances, toIterable: shapes.toIterableXorOnce },
-      [{ a: [1] }, [1]],
-      [{ b: 'b' }, []],
-      [{ c: 2 }, []]
-    )
+    checkSamples(shapes.XorInstances, [{ r: { a: [1] } }, [1]], [{ r: { b: 'b' } }, []], [{ r: { c: [2] } }, [2]])
+    checkSamples(shapes.XorOnceInstances, [{ a: [1] }, [1]], [{ b: 'b' }, []], [{ c: 2 }, []])
     checkSamples(shapes.InheritedInstances, [{ id: 'i', value: [1, 2] }, [1, 2]], [{ id: 'i', error: new Error() }, []])
   })
 
@@ -550,7 +516,7 @@ describe('the fixtures', () => {
     checkSamples(shapes.LiteralsInstances, ['none', []], [1, []], [true, []], [{ fixed: 'f' }, []], [[2], [2]])
     checkSamples(shapes.MixedInstances, ['s', []], [{ type: 'a', a: 1 }, [1]], [{ type: 'b' }, []], [null, []])
     checkSamples(
-      { ...recursion.JsonFInstances, toIterable: recursion.toIterableJsonF },
+      recursion.JsonFInstances,
       [null, []],
       [true, []],
       [1, []],
@@ -569,11 +535,11 @@ describe('the fixtures', () => {
       { slot: { value: { ...leaf, value: 1 } }, next: { ...leaf, value: [2, 3] }, value: 4 },
       [1, 2, 3, 4]
     ])
-    checkSamples({ ...shapes.KnotInstances, toIterable: shapes.toIterableKnot }, [
+    checkSamples(shapes.KnotInstances, [
       { tuple: [null, 1], sparse: [null], intersection: { tie: 2, back: null, extra: 3 } },
       [1, 2, 3]
     ])
-    checkSamples({ ...recursion.EvenInstances, toIterable: recursion.toIterableEven }, [
+    checkSamples(recursion.EvenInstances, [
       { type: 'SuccEven', head: 1, tail: { type: 'SuccOdd', head: 2, tail: { type: 'Zero' } } },
       [1, 2]
     ])
@@ -592,7 +558,7 @@ describe('the fixtures', () => {
       { type: 'Pong', value: 1, next: { type: 'Ping', value: 2, next: null } },
       [1, 2]
     ])
-    checkSamples<crossA.HolderTypeLambda, string>({ ...crossA.HolderInstances, toIterable: crossA.toIterableHolder }, [
+    checkSamples<crossA.HolderTypeLambda, string>(crossA.HolderInstances, [
       { maybe: { type: 'Just', value: 1 }, again: { maybe: { type: 'Nothing', why: 'w' }, again: null } },
       [1]
     ])
@@ -604,12 +570,12 @@ describe('the fixtures', () => {
 
   test('a function without parameters is called by a fold', () => {
     const rose = { head: 1, tail: () => [{ head: 2, tail: () => null }, { head: 3, tail: () => [] }] } // biome-ignore format: short
-    checkSamples({ ...variance.LazyRoseInstances, toIterable: variance.toIterableLazyRose }, [rose, [1, 2, 3]])
+    checkSamples(variance.LazyRoseInstances, [rose, [1, 2, 3]])
   })
 
   test('types that hold an Option or an Effect of the effect package, which are built in', () => {
     checkSamples(
-      { ...shapes.MaybeInstances, toIterable: shapes.toIterableMaybe },
+      shapes.MaybeInstances,
       [{ one: Option.some(1), many: Option.some([2, 3]), last: ['s', Option.some(4)] }, [1, 2, 3, 4]],
       [{ one: Option.none(), many: Option.none(), last: [Option.none()] }, []]
     )
@@ -623,31 +589,12 @@ describe('the fixtures', () => {
 
   test('types that hold a type with an instance from `// @instance`', () => {
     const { NonEmptyListInstances, NonEmptyListFInstances, SinksInstances, CellsInstances, PairsInstances } = instance
-    checkSamples({ ...NonEmptyListInstances, toIterable: instance.toIterableNonEmptyList }, [
-      { head: 1, tail: Option.some({ head: 2, tail: Option.none() }) },
-      [1, 2]
-    ])
+    checkSamples(NonEmptyListInstances, [{ head: 1, tail: Option.some({ head: 2, tail: Option.none() }) }, [1, 2]])
     checkSamples<instance.NonEmptyListFTypeLambda, string>(
-      { ...NonEmptyListFInstances, toIterable: instance.toIterableNonEmptyListF },
+      NonEmptyListFInstances,
       [{ head: 'a', tail: Option.some(1) }, [1]],
       [{ head: 'a', tail: Option.none() }, []]
     )
-    // A `Bag` is an iterable of its elements, so `toIterableBags` iterates over it and never calls the `reduce` of
-    // its Foldable instance. It takes no more elements from the bag than the loop asks for.
-    const taken: Array<number> = []
-    class Counted extends Bag<number> {
-      override *[Symbol.iterator](): Iterator<number> {
-        for (const n of this.items) {
-          taken.push(n)
-          yield n
-        }
-      }
-    }
-    const bags = { first: 1, bag: new Counted([2, 3, 4]), last: 5 }
-    checkSamples({ ...instance.BagsInstances, toIterable: instance.toIterableBags }, [bags, [1, 2, 3, 4, 5]])
-    taken.length = 0
-    for (const n of instance.toIterableBags(bags)) if (n === 2) break
-    assert.deepStrictEqual(taken, [2])
     checkBicovariantLaws(PairsInstances.Bicovariant, { pair: { x: 1, y: [2, 3] } })
 
     const put: Array<number> = []

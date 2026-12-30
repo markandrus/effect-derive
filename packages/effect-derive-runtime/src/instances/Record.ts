@@ -7,15 +7,14 @@
  * type: `RecordCovariant<'a' | 'b'>()`.
  *
  * The module also exports the plain functions that generated code calls directly: `mapRecord`, `reduceRecord` and
- * `traverseRecord`, which the instances are built from, and `reduceRightLazyRecord`, the lazy fold that a generated
- * `toIterableFoo` uses for a record.
+ * `traverseRecord`. The instances are built from them.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
 import { make as makeTraversable, type Traversable } from '../typeclass/Traversable.ts'
-import { reduceRightLazyArray, traverseArray } from './Array.ts'
+import { traverseArray } from './Array.ts'
 
 /**
  * The TypeLambda for records with the keys `K`: `RecordTypeLambda<'a' | 'b'>` stands for `Record<'a' | 'b', _>`.
@@ -59,16 +58,6 @@ export const reduceRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, b:
   for (const k of keys(self)) b = f(b, self[k])
   return b
 }
-
-/**
- * A lazy right fold over the values, in the order of `Object.keys`. `f` receives the current value and a function
- * that folds the values after it.
- */
-export const reduceRightLazyRecord = <K extends PropertyKey, A, B>(
-  self: Record<K, A>,
-  b: () => B,
-  f: (b: () => B, a: A) => B
-): B => reduceRightLazyArray(keys(self), b, (rest, k) => f(rest, self[k]))
 
 /**
  * Calls `f` on every value, in the order of `Object.keys`, and returns a new plain object with the same keys inside

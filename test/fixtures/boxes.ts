@@ -9,7 +9,7 @@ import { type Foldable, make as makeFoldable } from '@markandrus/effect-derive-r
 import { make as makeInvariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import { make as makeTraversable, type Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
 import * as O from 'effect/Option'
-import { type Bag, Cell, type Pair, Sink } from './instance.ts'
+import { Cell, type Pair, Sink } from './instance.ts'
 
 /**
  * Covariant, Foldable and Traversable instances for Effect's `Option` in one object, so that a single `@instance`
@@ -26,12 +26,6 @@ export const OptionInstance: Covariant<O.OptionTypeLambda> &
         O.isSome(self) ? F.map(f(self.value), (b): O.Option<B> => O.some(b)) : F.of<O.Option<B>>(O.none())
   )
 }
-
-export interface BagTypeLambda extends TypeLambda {
-  readonly type: Bag<this['Target']>
-}
-
-export const BagFoldable: Foldable<BagTypeLambda> = makeFoldable<BagTypeLambda>((self, b, f) => self.items.reduce(f, b))
 
 export interface SinkTypeLambda extends TypeLambda {
   readonly type: Sink<this['Target']>

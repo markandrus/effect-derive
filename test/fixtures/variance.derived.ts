@@ -15,15 +15,10 @@ import type {
   Wrapper
 } from "./variance.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { reduceRightLazyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
 import { makeAt as makeProfunctorAt } from "@markandrus/effect-derive-runtime/typeclass/Profunctor"
 
@@ -78,19 +73,6 @@ export function reduceLazyRose<A, B>(self: LazyRose<A>, b: B, f: (b: B, a: A) =>
     }
   }
   return b
-}
-
-export function reduceRightLazyLazyRose<A, B>(self: LazyRose<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(
-    () => (r1 => (r1 === null
-      ? b()
-      : reduceRightLazyArray(r1, b, (rest2, x3) => reduceRightLazyLazyRose<A, B>(x3, rest2, f))))(self.tail()),
-    self.head
-  )
-}
-
-export function toIterableLazyRose<A>(self: LazyRose<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyLazyRose<A, LazyList<A>>(self, b, f))
 }
 
 export function bimapFour<X, Y, A, B, C, D>(self: Four<X, Y, A, B>, f: (a: A) => C, g: (b: B) => D): Four<X, Y, C, D> {

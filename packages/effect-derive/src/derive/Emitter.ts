@@ -1,15 +1,6 @@
 import * as path from 'node:path'
 
-import {
-  type EnumDeclaration,
-  type ExportableNode,
-  type Identifier,
-  Node,
-  type SourceFile,
-  SyntaxKind,
-  type Symbol as TsSymbol,
-  type Type as TsType
-} from 'ts-morph'
+import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { type Analyzer, constrained } from './Analyzer.ts'
 import { block, type Cell, cell, commas, type Doc, list, text } from './Doc.ts'
 import { type InstanceTag, keyedClasses } from './directives.ts'
@@ -29,8 +20,7 @@ import {
   paramText,
   type TParam,
   typeDoc,
-  typeText,
-  withoutParens
+  typeText
 } from './lower.ts'
 import { Out } from './Out.ts'
 import {
@@ -38,10 +28,9 @@ import {
   classOf,
   consumed,
   flip,
-  instanceMethodsOf,
   type Method,
   Mismatch,
-  methodsOf,
+  methodOf,
   Printer,
   produced,
   type Resolved,
@@ -593,45 +582,6 @@ export class Emitter {
     }
   }
 
-  /**
-   * Returns whether a value of the referenced type `type` is an iterable of the values of its type argument at
-   * `paramIndex`, according to the type checker. A `Chunk<A>` is an iterable of its `A`s. A `HashMap<K, V>` is not an
-   * iterable of its `V`s, because it iterates over `[K, V]` pairs.
-   *
-   * `reduceRightLazy` asks this about a type whose Foldable instance comes from an `@instance` directive (see
-   * `suppliedFold` in `Printer/reduceRightLazy.ts`). The answer is `false` whenever the checker cannot tell, for
-   * example for a reference that leaves the type argument to its default.
-   */
-  iterates(type: Type, paramIndex: number): boolean {
-    const { node } = withoutParens(type)
-    if (!Node.isTypeReference(node)) return false
-    const element = node.getTypeArguments()[paramIndex]?.getType()
-    // An iterable has a method under the well-known symbol `Symbol.iterator`, which returns an iterator. The `next`
-    // method of the iterator returns a union: the members with a `value` to yield, and the member that ends the
-    // iteration, whose `done` is `true`.
-    const typeOf = (symbol: TsSymbol | undefined): TsType | undefined => symbol?.getTypeAtLocation(node)
-    const returned = (method: TsType | undefined): TsType | undefined => method?.getCallSignatures()[0]?.getReturnType()
-    const iterator = returned(
-      typeOf(
-        node
-          .getType()
-          .getProperties()
-          .find(property => property.getName().startsWith('__@iterator'))
-      )
-    )
-    const result = returned(typeOf(iterator?.getProperty('next')))
-    if (element == null || result == null) return false
-    const yielded = (result.isUnion() ? result.getUnionTypes() : [result])
-      .filter(member => typeOf(member.getProperty('done'))?.getText() !== 'true')
-      .map(member => typeOf(member.getProperty('value')))
-    return (
-      yielded.length === 1 &&
-      yielded[0] != null &&
-      yielded[0].isAssignableTo(element) &&
-      element.isAssignableTo(yielded[0])
-    )
-  }
-
   // Variance ----------------------------------------------------------------------------------------------------------
 
   /**
@@ -1013,13 +963,14 @@ export class Emitter {
   }
 
   /**
-   * Returns the instance of the class `cls` that is made from the generated functions `fns` of `d`. Each function is
-   * passed to `makeAt` of the runtime at placeholder types (see {@link Emitter.atPlaceholders}).
+   * Returns the instance of the class `cls` that is made from the generated function `fn` of `d`, which is the
+   * `method` of the class. The function is passed to `makeAt` of the runtime at placeholder types (see
+   * {@link Emitter.atPlaceholders}).
    */
-  private instance(cls: string, lambda: Lambda, d: Derivation, fns: ReadonlyArray<[Method, string]>): Instance {
+  private instance(cls: string, lambda: Lambda, d: Derivation, method: Method, fn: string): Instance {
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
-    const args = fns.map(([method, fn]) => this.atPlaceholders(method, d, lambda, fn))
-    return this.instanceFrom(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', args, ')')])
+    const arg = this.atPlaceholders(method, d, lambda, fn)
+    return this.instanceFrom(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', [arg], ')')])
   }
 
   /**
@@ -1032,11 +983,10 @@ export class Emitter {
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
 
-    // Every function of the class is exported. The instance is made from the methods that the class itself has: for
-    // Foldable, `reduce` goes into the instance, and `reduceRightLazy` and `toIterable` are plain functions.
-    const names = new Map(methodsOf(cls).map(method => [method, this.ensureFunction(method, d, true)]))
-    const fns = instanceMethodsOf(cls).map((method): [Method, string] => [method, names.get(method)!])
-    this.addInstance(`${prefix}Instances`, d.declared, this.instance(cls, lambda, d, fns))
+    // The function of the class is exported, and the instance is made from it.
+    const method = methodOf(cls)
+    const fn = this.ensureFunction(method, d, true)
+    this.addInstance(`${prefix}Instances`, d.declared, this.instance(cls, lambda, d, method, fn))
     return name
   }
 
@@ -1052,7 +1002,7 @@ export class Emitter {
         d.declared.decl
       )
     }
-    for (const method of methodsOf(cls)) this.ensureFunction(method, d, true)
+    this.ensureFunction(methodOf(cls), d, true)
   }
 
   /**
@@ -1111,7 +1061,7 @@ export class Emitter {
       assigned.join() === single.join()
         ? this.typeLambda(this.analyzer.derivation(declared, [second]), prefix)
         : this.lambda(`${prefix}${cls}TypeLambda`, d, assigned)
-    this.addInstance(`${prefix}Instances`, declared, this.instance(cls, lambda, d, [[method, fn]]))
+    this.addInstance(`${prefix}Instances`, declared, this.instance(cls, lambda, d, method, fn))
   }
 
   /** The emitter that {@link Emitter.writable} writes into. Its output is thrown away. */

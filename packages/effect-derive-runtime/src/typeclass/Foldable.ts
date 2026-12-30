@@ -3,14 +3,10 @@
  *
  * The module also exports two functions that work with any Foldable instance: `toArray` and `combineMap`.
  *
- * Use `make` to write an instance by hand. Generated code uses `makeAt`. To visit elements lazily, use the
- * `toIterableFoo` function that is generated next to each instance.
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`.
  */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
-import { reduceRightLazyArray } from '../internal/iterable.ts'
-
-export { reduceRightLazyIterable } from '../internal/iterable.ts'
 
 /**
  * A type class for types whose elements can be combined into one value. `reduce` is a strict left fold. It visits
@@ -104,62 +100,3 @@ export const toArray =
     F.reduce(self, undefined, (_, a) => void as.push(a))
     return as
   }
-
-/**
- * A lazy list: `null` when it is empty, or else the first element and a function that computes the list of the
- * elements after it. A generated `toIterableFoo` builds one with the generated `reduceRightLazyFoo`.
- *
- * @internal
- */
-export type LazyList<A> = { readonly head: A; readonly tail: () => LazyList<A> } | null
-
-/**
- * Returns a lazy iterable from a lazy right fold. Generated code calls it with the fold of one structure:
- *
- *     export function toIterableList<A>(self: List<A>): Iterable<A> {
- *       return lazyIterable<A>((b, f) => reduceRightLazyList<A, LazyList<A>>(self, b, f))
- *     }
- *
- * The fold stops at the first element, because the step function returns a list cell without calling `rest`. The
- * iterator calls `rest` from a loop when the caller asks for the next element. Moving to the next element therefore
- * uses stack in proportion to how deeply the structure is nested at that point, and not to the number of elements
- * before it.
- *
- * Each call of `[Symbol.iterator]` starts the fold again, so the iterable can be walked more than once.
- *
- * @internal
- */
-export const lazyIterable = <A>(
-  fold: (b: () => LazyList<A>, f: (rest: () => LazyList<A>, a: A) => LazyList<A>) => LazyList<A>
-): Iterable<A> => ({
-  *[Symbol.iterator]() {
-    const first = fold(
-      () => null,
-      (tail, head) => ({ head, tail })
-    )
-    for (let cell = first; cell !== null; cell = cell.tail()) yield cell.head
-  }
-})
-
-/**
- * A lazy right fold for a structure that only has a strict `reduce`. It first collects every element into an array
- * with `reduce`, and then folds the array lazily. Generated code calls it for a field whose Foldable instance comes
- * from an `@instance` directive, when the field is not an iterable of its elements:
- *
- *     reduceRightLazyFromReduce<A, B>((as, push) => BoxFoldable.reduce(self.box, as, push), b, f)
- *
- * @internal
- */
-export const reduceRightLazyFromReduce = <A, B>(
-  reduce: (b: Array<A>, f: (b: Array<A>, a: A) => Array<A>) => Array<A>,
-  b: () => B,
-  f: (b: () => B, a: A) => B
-): B =>
-  reduceRightLazyArray(
-    reduce([], (as, a) => {
-      as.push(a)
-      return as
-    }),
-    b,
-    f
-  )

@@ -1,5 +1,5 @@
 /**
- * Helpers shared by the four printers in this directory. None of them depends on the function that is being written.
+ * Helpers shared by the three printers in this directory. None of them depends on the function that is being written.
  *
  * Some helpers are for folding a {@link Shape}: {@link Part}, {@link Layer} and {@link foldShape}. The others write
  * small pieces of generated code that every printer needs. For example:

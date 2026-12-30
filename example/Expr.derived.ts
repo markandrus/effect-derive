@@ -4,16 +4,12 @@ import type { Expr } from "./Expr.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
-import { reduceRightLazyArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -54,31 +50,6 @@ export function reduceExpr<Ann, B>(self: Expr<Ann>, b: B, f: (b: B, a: Ann) => B
       b = reduceExpr<Ann, B>(self.value, b, f)
       return reduceExpr<Ann, B>(self.body, b, f)
   }
-}
-
-export function reduceRightLazyExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (b: () => B, a: Ann) => B): B {
-  switch (self.type) {
-    case "Lit":
-      return f(b, self.ann)
-    case "Var":
-      return f(b, self.ann)
-    case "Neg":
-      return f(() => reduceRightLazyExpr<Ann, B>(self.arg, b, f), self.ann)
-    case "Add":
-      return f(
-        () => reduceRightLazyArray(self.args, b, (rest1, x2) => reduceRightLazyExpr<Ann, B>(x2, rest1, f)),
-        self.ann
-      )
-    case "Let":
-      return f(
-        () => reduceRightLazyExpr<Ann, B>(self.value, () => reduceRightLazyExpr<Ann, B>(self.body, b, f), f),
-        self.ann
-      )
-  }
-}
-
-export function toIterableExpr<Ann>(self: Expr<Ann>): Iterable<Ann> {
-  return lazyIterable<Ann>((b, f) => reduceRightLazyExpr<Ann, LazyList<Ann>>(self, b, f))
 }
 
 export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
@@ -149,25 +120,6 @@ export function reduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: X
       b = f(b, self.value)
       return f(b, self.body)
   }
-}
-
-export function reduceRightLazyExprF<Ann, X, B>(self: ExprF<Ann, X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.type) {
-    case "Lit":
-      return b()
-    case "Var":
-      return b()
-    case "Neg":
-      return f(b, self.arg)
-    case "Add":
-      return reduceRightLazyArray(self.args, b, f)
-    case "Let":
-      return f(() => f(b, self.body), self.value)
-  }
-}
-
-export function toIterableExprF<Ann, X>(self: ExprF<Ann, X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyExprF<Ann, X, LazyList<X>>(self, b, f))
 }
 
 export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {

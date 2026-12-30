@@ -2,8 +2,7 @@
  * Covariant, Foldable and Traversable instances for `Array` and `ReadonlyArray`.
  *
  * The module also exports the plain functions that generated code calls directly: `mapArray`, `reduceArray` and
- * `traverseArray`, which the instances are built from, and `reduceRightLazyArray`, the lazy fold that a generated
- * `toIterableFoo` uses for an array.
+ * `traverseArray`. The instances are built from them.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import { traverseIterable } from '../internal/iterable.ts'
@@ -42,8 +41,6 @@ export const reduceArray = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) 
   for (const a of self) b = f(b, a)
   return b
 }
-
-export { reduceRightLazyArray } from '../internal/iterable.ts'
 
 /**
  * Calls `f` on every element, in order, and returns the array of the results inside the applicative `F`.

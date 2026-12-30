@@ -21,19 +21,14 @@ import type { Derivation } from '../Shape.ts'
  *     mapBothOverAB(self, { A: f1, B: f2 })     several type parameters
  *
  * `bimap` and `dimap` are over two groups and take `f` and `g`. The other methods are over one group and take `f`,
- * except `imap`, which takes the two functions `to` and `from`, and `toIterable`, which takes no function.
- * `contramap`, `imap` and `dimap` are only generated for a single type parameter, never for a record.
- *
- * Foldable has three functions. `reduce` is the method of the instance. `toIterable` is the lazy way to visit the
- * values, and it is written with `reduceRightLazy`, which is generated for that purpose only.
+ * except `imap`, which takes the two functions `to` and `from`. `contramap`, `imap` and `dimap` are only generated for
+ * a single type parameter, never for a record.
  */
 export const classOf = {
   map: 'Covariant',
   contramap: 'Contravariant',
   imap: 'Invariant',
   reduce: 'Foldable',
-  reduceRightLazy: 'Foldable',
-  toIterable: 'Foldable',
   traverse: 'Traversable',
   bimap: 'Bicovariant',
   dimap: 'Profunctor'
@@ -45,17 +40,14 @@ export type Class = (typeof classOf)[Method]
 // `classOf` is an object literal, so its keys are exactly the methods.
 const methods = Object.keys(classOf) as Array<Method>
 
-/** The functions that are generated for a class: `reduce`, `reduceRightLazy` and `toIterable` for Foldable. */
-export function methodsOf(cls: string): Array<Method> {
-  return methods.filter(method => classOf[method] === cls)
-}
-
 /**
- * The methods that the instance of a class has, in the order that its `makeAt` takes them. For Foldable that is
- * `reduce` alone: `reduceRightLazy` and `toIterable` are plain functions, and no instance holds them.
+ * Returns the method of a class: `reduce` for Foldable. Every class has exactly one method. Throws for a name that is
+ * not a class.
  */
-export function instanceMethodsOf(cls: string): Array<Method> {
-  return methodsOf(cls).filter(method => method !== 'reduceRightLazy' && method !== 'toIterable')
+export function methodOf(cls: string): Method {
+  const method = methods.find(m => classOf[m] === cls)
+  if (method == null) throw new Error(`"${cls}" is not a class that has a generated method`)
+  return method
 }
 
 /**
@@ -102,9 +94,8 @@ export type Resolved =
    * the standard library, or the functions of Effect for its `Effect` type. `fn` returns an expression for a method of
    * the instance, and adds the import that the expression needs. `array` is true for a built-in array.
    *
-   * `supplied` is true for an instance from an `@instance` directive. Such an instance is only known to have the
-   * methods of its class, so it has no `reduceRightLazy` (see `suppliedFold` in `Printer/reduceRightLazy.ts`), and its
-   * `traverse` may need the larger applicative of `@effect/typeclass` (see `Context.callee`).
+   * `supplied` is true for an instance from an `@instance` directive. The `traverse` of such an instance may need the
+   * larger applicative of `@effect/typeclass` (see `Context.callee`).
    */
   | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean; supplied: boolean }
   /**

@@ -6,11 +6,7 @@ import type { Maybe, Phase, Pong, Stmt } from "./crossB.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export interface PingTypeLambda extends TypeLambda {
@@ -50,27 +46,6 @@ export function reduceHolder<E, A, B>(self: Holder<E, A>, b: B, f: (b: B, a: A) 
     b = reduceHolder<E, A, B>(self.again, b, f)
   }
   return b
-}
-
-function reduceRightLazyMaybe<E, A, B>(self: Maybe<E, A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  switch (self.type) {
-    case "Nothing":
-      return b()
-    case "Just":
-      return f(b, self.value)
-  }
-}
-
-export function reduceRightLazyHolder<E, A, B>(self: Holder<E, A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return reduceRightLazyMaybe<E, A, B>(
-    self.maybe,
-    () => (self.again === null ? b() : reduceRightLazyHolder<E, A, B>(self.again, b, f)),
-    f
-  )
-}
-
-export function toIterableHolder<E, A>(self: Holder<E, A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyHolder<E, A, LazyList<A>>(self, b, f))
 }
 
 export interface HolderLeftTypeLambda extends TypeLambda {

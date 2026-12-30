@@ -5,11 +5,7 @@ import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export interface TheseTypeLambda extends TypeLambda {
@@ -52,29 +48,6 @@ export function reduceThese<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a: B)
     case "Both":
       return reduceBoth<A, B, B1>(self, b, f)
   }
-}
-
-function reduceRightLazyThat<B, B1>(self: That<B>, b: () => B1, f: (b: () => B1, a: B) => B1): B1 {
-  return f(b, self.b)
-}
-
-function reduceRightLazyBoth<A, B, B1>(self: Both<A, B>, b: () => B1, f: (b: () => B1, a: B) => B1): B1 {
-  return f(b, self.b)
-}
-
-export function reduceRightLazyThese<A, B, B1>(self: These<A, B>, b: () => B1, f: (b: () => B1, a: B) => B1): B1 {
-  switch (self.type) {
-    case "This":
-      return b()
-    case "That":
-      return reduceRightLazyThat<B, B1>(self, b, f)
-    case "Both":
-      return reduceRightLazyBoth<A, B, B1>(self, b, f)
-  }
-}
-
-export function toIterableThese<A, B>(self: These<A, B>): Iterable<B> {
-  return lazyIterable<B>((b, f) => reduceRightLazyThese<A, B, LazyList<B>>(self, b, f))
 }
 
 function traverseThat<F extends TypeLambda>(F: Applicative<F>) {
@@ -148,29 +121,6 @@ export function reduceTheseLeft<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a
     case "Both":
       return reduceBothOverA<A, B, B1>(self, b, f)
   }
-}
-
-function reduceRightLazyThis<A, B>(self: This<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(b, self.a)
-}
-
-function reduceRightLazyBothOverA<A, B, B1>(self: Both<A, B>, b: () => B1, f: (b: () => B1, a: A) => B1): B1 {
-  return f(b, self.a)
-}
-
-export function reduceRightLazyTheseLeft<A, B, B1>(self: These<A, B>, b: () => B1, f: (b: () => B1, a: A) => B1): B1 {
-  switch (self.type) {
-    case "This":
-      return reduceRightLazyThis<A, B1>(self, b, f)
-    case "That":
-      return b()
-    case "Both":
-      return reduceRightLazyBothOverA<A, B, B1>(self, b, f)
-  }
-}
-
-export function toIterableTheseLeft<A, B>(self: These<A, B>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyTheseLeft<A, B, LazyList<A>>(self, b, f))
 }
 
 function traverseThis<F extends TypeLambda>(F: Applicative<F>) {

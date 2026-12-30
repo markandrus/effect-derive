@@ -3,14 +3,10 @@
 import type { Doc, Line } from "./Doc.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
-import { isArray, reduceRightLazyArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { isArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -98,42 +94,6 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
     }
   }
   return b
-}
-
-export function reduceRightLazyDocF_Cell<X, B>(self: DocF_Cell<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.doc)
-}
-
-export function reduceRightLazyDocF_Group<X, B>(self: DocF_Group<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.doc)
-}
-
-export function reduceRightLazyDocF_Indent<X, B>(self: DocF_Indent<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.doc)
-}
-
-export function reduceRightLazyDocF_Late<X, B>(self: DocF_Late<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.doc)
-}
-
-export function reduceRightLazyDocF<X, B>(self: DocF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return (typeof self === "string"
-    ? b()
-    : isArray(self)
-    ? reduceRightLazyArray(self, b, f)
-    : (self.kind === "cell"
-        ? reduceRightLazyDocF_Cell<X, B>(self, b, f)
-        : self.kind === "group"
-        ? reduceRightLazyDocF_Group<X, B>(self, b, f)
-        : self.kind === "indent"
-        ? reduceRightLazyDocF_Indent<X, B>(self, b, f)
-        : self.kind === "late"
-        ? reduceRightLazyDocF_Late<X, B>(self, b, f)
-        : b()))
-}
-
-export function toIterableDocF<X>(self: DocF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyDocF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseDocF_Cell<F extends TypeLambda>(F: Applicative<F>) {

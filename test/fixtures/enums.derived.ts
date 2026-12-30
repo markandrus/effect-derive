@@ -2,13 +2,8 @@
 
 import { type ByEnum, type Handler, Kind } from "./enums.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { reduceRightLazyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 
 export interface ByEnumTypeLambda extends TypeLambda {
   readonly type: ByEnum<this["Target"]>
@@ -22,19 +17,6 @@ export function reduceByEnum<A, B>(self: ByEnum<A>, b: B, f: (b: B, a: A) => B):
       for (const x1 of self.children) b = reduceByEnum<A, B>(x1, b, f)
       return b
   }
-}
-
-export function reduceRightLazyByEnum<A, B>(self: ByEnum<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  switch (self.kind) {
-    case Kind.Leaf:
-      return f(b, self.value)
-    case Kind.Node:
-      return reduceRightLazyArray(self.children, b, (rest1, x2) => reduceRightLazyByEnum<A, B>(x2, rest1, f))
-  }
-}
-
-export function toIterableByEnum<A>(self: ByEnum<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyByEnum<A, LazyList<A>>(self, b, f))
 }
 
 export interface HandlerTypeLambda extends TypeLambda {

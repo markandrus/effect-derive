@@ -6,11 +6,10 @@
  * type: `MapCovariant<string>()`.
  *
  * The module also exports the plain functions that generated code calls directly: `mapMap`, `reduceMap`,
- * `traverseMap` and `traverseReadonlyMap`, which the instances are built from, and `reduceRightLazyMap`, the lazy
- * fold that a generated `toIterableFoo` uses for a Map.
+ * `traverseMap` and `traverseReadonlyMap`. The instances are built from them.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
-import { reduceRightLazyIterable, traverseIterable } from '../internal/iterable.ts'
+import { traverseIterable } from '../internal/iterable.ts'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
@@ -38,13 +37,6 @@ export const reduceMap = <K, A, B>(self: ReadonlyMap<K, A>, b: B, f: (b: B, a: A
   for (const a of self.values()) b = f(b, a)
   return b
 }
-
-/**
- * A lazy right fold over the values. `f` receives the current value and a function that folds the values after it.
- * An entry is only read from the Map when the fold reaches it.
- */
-export const reduceRightLazyMap = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
-  reduceRightLazyIterable(self.values(), b, f)
 
 /** Traverses the values and returns the entries of the result. Each new value is paired with its key. */
 const traverseEntries =

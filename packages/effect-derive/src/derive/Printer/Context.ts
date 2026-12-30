@@ -3,7 +3,7 @@
  *
  * `Printer` creates one {@link Context} for each function, and passes it to the printer module that writes the body.
  * The context holds the names and the type parameters of the function, and records what the body has used so far. It
- * also writes the code that all four printers write in the same way. For example:
+ * also writes the code that all three printers write in the same way. For example:
  *
  *     f.a                                   the function for a type parameter (functionAt, functionFor)
  *     typeof x === "string" ? ... : ...     telling the members of a union apart (kindTest, memberTest, choice, union)
@@ -63,7 +63,7 @@ export class Context {
   private locals = 0
   /**
    * The name of the output type parameter of a function over one type parameter: the `B` of `mapList<A, B>`. In
-   * `reduce` and `reduceRightLazy` it is the type of the accumulator.
+   * `reduce` it is the type of the accumulator.
    */
   readonly B: string
   /**
@@ -213,8 +213,8 @@ export class Context {
   }
 
   /**
-   * Writes the function for a type parameter in `reduce`, `reduceRightLazy` and `traverse`, where the parameter is
-   * always named `f`: `f`, or `f.A` in a record.
+   * Writes the function for a type parameter in `reduce` and `traverse`, where the parameter is always
+   * named `f`: `f`, or `f.A` in a record.
    */
   functionFor(typeParam: TypeParam): Doc {
     return this.functionAt('f', typeParam.index)
@@ -426,8 +426,8 @@ export class Context {
 
   /**
    * Returns the functions of `effect/Option` when `shape` is Effect's `Option` and no `@instance` directive supplies
-   * `cls` for it. Returns `undefined` for any other type. `reduce`, `reduceRightLazy` and `traverse` write the code
-   * for an `Option` themselves, and call no function for it:
+   * `cls` for it. Returns `undefined` for any other type. `reduce` and `traverse` write the code for an
+   * `Option` themselves, and call no function for it:
    *
    *     if (Option.isSome(self.maybe)) b = f(b, self.maybe.value)
    */
@@ -515,7 +515,7 @@ export class Context {
   }
 
   /**
-   * Writes the call of another type's `reduce`, `reduceRightLazy` or `traverse`. The arguments are `x`, then `acc` (the
+   * Writes the call of another type's `reduce` or `traverse`. The arguments are `x`, then `acc` (the
    * accumulator, for the methods that have one), then the callback that `fn` writes for a type argument:
    *
    *     reduceList<Expr<A>, B>(self.items, b, (b1, x1) => reduceExpr<A, B>(x1, b1, f))
@@ -525,7 +525,7 @@ export class Context {
    * callback for each. Otherwise the function over its one type argument is called.
    */
   delegate<R>(
-    method: 'reduce' | 'reduceRightLazy' | 'traverse',
+    method: 'reduce' | 'traverse',
     shape: Layer<'App', R>,
     x: Doc,
     acc: ReadonlyArray<Doc>,
@@ -555,7 +555,7 @@ export class Context {
   }
 
   /**
-   * Does the same as {@link Context.jointDerivation}, for `reduce`, `reduceRightLazy` and `traverse`, and throws when a
+   * Does the same as {@link Context.jointDerivation}, for `reduce` and `traverse`, and throws when a
    * type that needs a joint derivation has none.
    *
    * These methods need the joint derivation whenever the type has several type arguments to visit. Only the type's own
@@ -638,18 +638,12 @@ export class Context {
     if (args.length !== d.params.length) return ''
     const before = args.map((arg, i) => (done.includes(i) ? this.typeAfter(arg, dir) : this.typeBefore(arg, dir)))
     const after = d.indices.map(index => this.typeAfter(args[index], dir))
-    const rest =
-      method === 'reduce' || method === 'reduceRightLazy'
-        ? [this.B]
-        : method === 'traverse'
-          ? [...after, this.R, this.O, this.E]
-          : after
+    const rest = method === 'reduce' ? [this.B] : method === 'traverse' ? [...after, this.R, this.O, this.E] : after
     return late(list('<', [...before, ...rest], '>'))
   }
 
   /**
-   * Returns the error for a function field that takes parameters. `reduce`, `reduceRightLazy` and `traverse` call a
-   * function field to reach the values behind it, which they can only do when the function field takes no arguments.
+   * Returns the error for a function field that takes parameters. `reduce` and `traverse` call a function field to reach the values behind it, which they can only do when the function field takes no arguments.
    */
   needsArguments(cls: Class, shape: Layer<'Fn'>): Unsupported {
     const name = overNames(this.origin, ...this.d.over)

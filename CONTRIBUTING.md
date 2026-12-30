@@ -53,14 +53,12 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    type is raised here or in `lower.ts`. The analysis is a fold over the
    `Type`. The comment above the class `Analyzer` explains the fold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
-   the function itself, and one of four modules in `Printer/` writes the
+   the function itself, and one of three modules in `Printer/` writes the
    body. Each module is named after the method that it writes: `map.ts`
-   (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`,
-   `reduceRightLazy.ts` and `traverse.ts`. `Printer.ts` writes `toIterable`
-   itself, as one call of the type's `reduceRightLazy`. The four modules
-   share `Printer/Context.ts`, which holds the state of the function being
-   written, and `Printer/common.ts`, which has the helpers that need no
-   state.
+   (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`
+   and `traverse.ts`. The three modules share `Printer/Context.ts`, which
+   holds the state of the function being written, and `Printer/common.ts`,
+   which has the helpers that need no state.
 5. `Emitter.ts` decides what a generated file contains: names, imports,
    TypeLambdas and instances. The modules in `Emitter/` write base functors.
    `cut.ts` copies a type and replaces each recursive reference with a type
@@ -86,7 +84,7 @@ them like this:
   the properties of its members.
 - Any other pass over a `Type` (substitution, printing, checking whether a
   type mentions a parameter) is an algebra for `cataType`.
-- The four printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
+- The three printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
   folds a `Shape` with them.
 - `text` and `count` in `Doc.ts` are algebras for `cataDoc` and `paraDoc`.
 

@@ -2,25 +2,11 @@
 
 import type { Arm, Both, Branch, Either, Entries, Even, Odd, Pair, Tree } from "./recursion.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import {
-  isArray,
-  reduceRightLazyArray,
-  traverseArray,
-  traverseReadonlyArray
-} from "@markandrus/effect-derive-runtime/instances/Array"
-import {
-  mapRecord,
-  reduceRecord,
-  reduceRightLazyRecord,
-  traverseRecord
-} from "@markandrus/effect-derive-runtime/instances/Record"
+import { isArray, traverseArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { mapRecord, reduceRecord, traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export type JsonF<X> = null | boolean | number | string | X[] | { [key: string]: X }
@@ -50,20 +36,6 @@ export function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B
     }
   }
   return b
-}
-
-export function reduceRightLazyJsonF<X, B>(self: JsonF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return (self === null
-    ? b()
-    : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
-        ? b()
-        : isArray(self)
-        ? reduceRightLazyArray(self, b, f)
-        : reduceRightLazyRecord(self, b, f)))
-}
-
-export function toIterableJsonF<X>(self: JsonF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyJsonF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
@@ -118,28 +90,6 @@ export function reduceSplitF<X, B>(self: SplitF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
-function reduceRightLazyPairOverXY<X, Y, B>(
-  self: Pair<X, Y>,
-  b: () => B,
-  f: { X?: (b: () => B, a: X) => B; Y?: (b: () => B, a: Y) => B }
-): B {
-  const rest1 = () => (f.Y === undefined ? b() : f.Y(b, self.y))
-  return (f.X === undefined ? rest1() : f.X(rest1, self.x))
-}
-
-export function reduceRightLazySplitF<X, B>(self: SplitF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.type) {
-    case "Leaf":
-      return b()
-    case "Split":
-      return reduceRightLazyPairOverXY<X, X, B>(self.parts, b, { X: f, Y: f })
-  }
-}
-
-export function toIterableSplitF<X>(self: SplitF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazySplitF<X, LazyList<X>>(self, b, f))
-}
-
 function traversePairOverXY<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, Y, X1, Y1, R, O, E>(
     self: Pair<X, Y>,
@@ -186,23 +136,6 @@ export function reduceEven<A, B>(self: Even<A>, b: B, f: (b: B, a: A) => B): B {
   }
 }
 
-function reduceRightLazyOdd<A, B>(self: Odd<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => reduceRightLazyEven<A, B>(self.tail, b, f), self.head)
-}
-
-export function reduceRightLazyEven<A, B>(self: Even<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  switch (self.type) {
-    case "Zero":
-      return b()
-    case "SuccEven":
-      return f(() => reduceRightLazyOdd<A, B>(self.tail, b, f), self.head)
-  }
-}
-
-export function toIterableEven<A>(self: Even<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyEven<A, LazyList<A>>(self, b, f))
-}
-
 export type EvenF<A, X> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: EvenF_Odd<A, X> }
 
 export type EvenF_Odd<A, X> = { type: 'SuccOdd'; head: A; tail: X }
@@ -235,23 +168,6 @@ export function reduceEvenF<A, X, B>(self: EvenF<A, X>, b: B, f: (b: B, a: X) =>
     case "SuccEven":
       return reduceEvenF_Odd<A, X, B>(self.tail, b, f)
   }
-}
-
-export function reduceRightLazyEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.tail)
-}
-
-export function reduceRightLazyEvenF<A, X, B>(self: EvenF<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.type) {
-    case "Zero":
-      return b()
-    case "SuccEven":
-      return reduceRightLazyEvenF_Odd<A, X, B>(self.tail, b, f)
-  }
-}
-
-export function toIterableEvenF<A, X>(self: EvenF<A, X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyEvenF<A, X, LazyList<X>>(self, b, f))
 }
 
 export function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
@@ -398,39 +314,6 @@ export function reduceEntriesF<A, B, X, B1>(self: EntriesF<A, B, X>, b: B1, f: (
   return b
 }
 
-function reduceRightLazyEither<L, R, B>(self: Either<L, R>, b: () => B, f: (b: () => B, a: R) => B): B {
-  switch (self.t) {
-    case "l":
-      return b()
-    case "r":
-      return f(b, self.r)
-  }
-}
-
-export function reduceRightLazyEntriesF_Arm<A, B, X, B1>(
-  self: EntriesF_Arm<A, B, X>,
-  b: () => B1,
-  f: (b: () => B1, a: X) => B1
-): B1 {
-  return f(() => reduceRightLazyEither<A, X, B1>(self.e, b, f), self.rec)
-}
-
-export function reduceRightLazyEntriesF<A, B, X, B1>(
-  self: EntriesF<A, B, X>,
-  b: () => B1,
-  f: (b: () => B1, a: X) => B1
-): B1 {
-  return reduceRightLazyArray(
-    self.arms,
-    () => f(b, self.next()),
-    (rest1, x2) => reduceRightLazyEntriesF_Arm<A, B, X, B1>(x2, rest1, f)
-  )
-}
-
-export function toIterableEntriesF<A, B, X>(self: EntriesF<A, B, X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyEntriesF<A, B, X, LazyList<X>>(self, b, f))
-}
-
 function traverseEither<F extends TypeLambda>(F: Applicative<F>) {
   return function go<L, R, B, R1, O, E>(
     self: Either<L, R>,
@@ -573,23 +456,6 @@ export function reduceDiscriminatedF<A, X, B>(self: DiscriminatedF<A, X>, b: B, 
   }
 }
 
-export function reduceRightLazyDiscriminatedF<A, X, B>(
-  self: DiscriminatedF<A, X>,
-  b: () => B,
-  f: (b: () => B, a: X) => B
-): B {
-  switch (self.id) {
-    case 1:
-      return b()
-    case 2:
-      return f(b, self.next)
-  }
-}
-
-export function toIterableDiscriminatedF<A, X>(self: DiscriminatedF<A, X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyDiscriminatedF<A, X, LazyList<X>>(self, b, f))
-}
-
 export function traverseDiscriminatedF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: DiscriminatedF<A, X>,
@@ -644,14 +510,6 @@ export function reduceCallF<X, B>(self: CallF<X>, b: B, f: (b: B, a: X) => B): B
     b = f(b, self.alias)
   }
   return b
-}
-
-export function reduceRightLazyCallF<X, B>(self: CallF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return (self.alias === undefined ? b() : f(b, self.alias))
-}
-
-export function toIterableCallF<X>(self: CallF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyCallF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseCallF<F extends TypeLambda>(F: Applicative<F>) {
@@ -729,33 +587,6 @@ export function reduceEF<X, B>(self: EF<X>, b: B, f: (b: B, a: X) => B): B {
   }
 }
 
-export function reduceRightLazyEF_Neg<X, B>(self: EF_Neg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.arg)
-}
-
-export function reduceRightLazyEF_Add<X, B>(self: EF_Add<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.right)
-}
-
-export function reduceRightLazyEF_Mul<X, B>(self: EF_Mul<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.args, b, f)
-}
-
-export function reduceRightLazyEF<X, B>(self: EF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.type) {
-    case "Neg":
-      return reduceRightLazyEF_Neg<X, B>(self, b, f)
-    case "Add":
-      return reduceRightLazyEF_Add<X, B>(self, b, f)
-    case "Mul":
-      return reduceRightLazyEF_Mul<X, B>(self, b, f)
-  }
-}
-
-export function toIterableEF<X>(self: EF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyEF<X, LazyList<X>>(self, b, f))
-}
-
 export function traverseEF_Neg<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: EF_Neg<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Neg<B>> {
     return F.map(f(self.arg), (v1): EF_Neg<B> => ({ ...self, arg: v1 }))
@@ -805,14 +636,6 @@ export function mapKeyedF<A, X, B>(self: KeyedF<A, X>, f: (a: X) => B): KeyedF<A
 export function reduceKeyedF<A, X, B>(self: KeyedF<A, X>, b: B, f: (b: B, a: X) => B): B {
   for (const a of self.rest) b = f(b, a)
   return b
-}
-
-export function reduceRightLazyKeyedF<A, X, B>(self: KeyedF<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.rest, b, f)
-}
-
-export function toIterableKeyedF<A, X>(self: KeyedF<A, X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyKeyedF<A, X, LazyList<X>>(self, b, f))
 }
 
 export function traverseKeyedF<F extends TypeLambda>(F: Applicative<F>) {

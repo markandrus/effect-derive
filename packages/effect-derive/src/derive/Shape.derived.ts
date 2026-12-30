@@ -4,14 +4,10 @@ import type { Const, Derivation, Group, Presence, RuntimeKind, Shape, Target, Ty
 import type { FnParam, Type } from "./Type.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
-import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { EnumDeclaration } from "ts-morph"
@@ -218,94 +214,6 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
     case "Fn":
       return reduceShapeF_Fn<X, B>(self, b, f)
   }
-}
-
-export function reduceRightLazyShapeF_Field<X, B>(self: ShapeF_Field<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_Struct<X, B>(self: ShapeF_Struct<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.fields, b, (rest1, x2) => reduceRightLazyShapeF_Field<X, B>(x2, rest1, f))
-}
-
-export function reduceRightLazyShapeF_Elem<X, B>(self: ShapeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.elems, b, (rest1, x2) => reduceRightLazyShapeF_Elem<X, B>(x2, rest1, f))
-}
-
-export function reduceRightLazyShapeF_Case<X, B>(self: ShapeF_Case<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_Union<X, B>(self: ShapeF_Union<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.cases, b, (rest1, x2) => reduceRightLazyShapeF_Case<X, B>(x2, rest1, f))
-}
-
-export function reduceRightLazyShapeF_Alternative<X, B>(
-  self: ShapeF_Alternative<X>,
-  b: () => B,
-  f: (b: () => B, a: X) => B
-): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(
-    self.cases,
-    () => f(b, self.rest),
-    (rest1, x2) => reduceRightLazyShapeF_Alternative<X, B>(x2, rest1, f)
-  )
-}
-
-export function reduceRightLazyShapeF_Arg<X, B>(self: ShapeF_Arg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_App<X, B>(self: ShapeF_App<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return reduceRightLazyArray(self.args, b, (rest1, x2) => reduceRightLazyShapeF_Arg<X, B>(x2, rest1, f))
-}
-
-export function reduceRightLazyShapeF_Param<X, B>(self: ShapeF_Param<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  return f(b, self.shape)
-}
-
-export function reduceRightLazyShapeF_Fn<X, B>(self: ShapeF_Fn<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  const rest1 = () => f(b, self.ret)
-  return (self.params === null
-    ? rest1()
-    : (x2 => reduceRightLazyArray(
-        x2,
-        rest1,
-        (rest3, x4) => reduceRightLazyShapeF_Param<X, B>(x4, rest3, f)
-      ))(self.params))
-}
-
-export function reduceRightLazyShapeF<X, B>(self: ShapeF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
-  switch (self.kind) {
-    case "Const":
-      return b()
-    case "TypeParam":
-      return b()
-    case "Struct":
-      return reduceRightLazyShapeF_Struct<X, B>(self, b, f)
-    case "Tuple":
-      return reduceRightLazyShapeF_Tuple<X, B>(self, b, f)
-    case "Union":
-      return reduceRightLazyShapeF_Union<X, B>(self, b, f)
-    case "Choice":
-      return reduceRightLazyShapeF_Choice<X, B>(self, b, f)
-    case "App":
-      return reduceRightLazyShapeF_App<X, B>(self, b, f)
-    case "Fn":
-      return reduceRightLazyShapeF_Fn<X, B>(self, b, f)
-  }
-}
-
-export function toIterableShapeF<X>(self: ShapeF<X>): Iterable<X> {
-  return lazyIterable<X>((b, f) => reduceRightLazyShapeF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseShapeF_Field<F extends TypeLambda>(F: Applicative<F>) {

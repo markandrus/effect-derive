@@ -32,14 +32,10 @@ import type {
   XorOnce
 } from "./shapes.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { isArray, reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import {
-  lazyIterable,
-  type LazyList,
-  makeAt as makeFoldableAt
-} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -72,33 +68,6 @@ export function reduceFields<A, B>(self: Fields<A>, b: B, f: (b: B, a: A) => B):
   }
   b = reduceBox<A, B>(self.intersection, b, f)
   return f(b, self.intersection.extra)
-}
-
-function reduceRightLazyBox<T, B>(self: Box<T>, b: () => B, f: (b: () => B, a: T) => B): B {
-  return f(b, self.value)
-}
-
-export function reduceRightLazyFields<A, B>(self: Fields<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  const rest1 = () => reduceRightLazyBox<A, B>(self.intersection, () => f(b, self.intersection.extra), f)
-  const rest6 = () => (self.inline.kind === "one"
-    ? (x2 => f(
-        () => (x2.fallback === undefined ? rest1() : reduceRightLazyArray(x2.fallback, rest1, f)),
-        x2.value
-      ))(self.inline)
-    : self.inline.kind === "many"
-    ? reduceRightLazyArray(self.inline.values, rest1, f)
-    : rest1())
-  const rest7 = () => reduceRightLazyArray(
-    (self.variadic.slice(1, -1) as A[]),
-    () => f(rest6, (self.variadic[self.variadic.length - 1] as A)),
-    f
-  )
-  const rest9 = () => (self["$&"] === undefined ? rest7() : f(rest7, self["$&"].$1))
-  return f(rest9, self["quoted-name"])
-}
-
-export function toIterableFields<A>(self: Fields<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyFields<A, LazyList<A>>(self, b, f))
 }
 
 function traverseBox<F extends TypeLambda>(F: Applicative<F>) {
@@ -209,14 +178,6 @@ export function reduceMiddle<A, B>(self: Middle<A>, b: B, f: (b: B, a: A) => B):
   return b
 }
 
-export function reduceRightLazyMiddle<A, B>(self: Middle<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => reduceRightLazyArray((self.slice(1, -1) as A[]), b, f), self[0])
-}
-
-export function toIterableMiddle<A>(self: Middle<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyMiddle<A, LazyList<A>>(self, b, f))
-}
-
 export interface ManyValuedTypeLambda extends TypeLambda {
   readonly type: ManyValued<this["Target"]>
 }
@@ -318,18 +279,6 @@ export function reduceXor<A, B>(self: Xor<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
-export function reduceRightLazyXor<A, B>(self: Xor<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return (self.r.a !== undefined
-    ? reduceRightLazyArray(self.r.a, b, f)
-    : self.r.b !== undefined
-    ? b()
-    : reduceRightLazyArray(self.r.c, b, f))
-}
-
-export function toIterableXor<A>(self: Xor<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyXor<A, LazyList<A>>(self, b, f))
-}
-
 export interface XorOnceTypeLambda extends TypeLambda {
   readonly type: XorOnce<this["Target"]>
 }
@@ -340,17 +289,6 @@ export function reduceXorOnce<A, B>(self: XorOnce<A>, b: B, f: (b: B, a: A) => B
     return b
   }
   return b
-}
-
-export function reduceRightLazyXorOnce<A, B>(self: XorOnce<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  if (self.a !== undefined) {
-    return reduceRightLazyArray(self.a, b, f)
-  }
-  return b()
-}
-
-export function toIterableXorOnce<A>(self: XorOnce<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyXorOnce<A, LazyList<A>>(self, b, f))
 }
 
 export interface InheritedTypeLambda extends TypeLambda {
@@ -484,16 +422,6 @@ export function reduceUnlawfulNames<A, B>(self: UnlawfulNames<A>, b: B, f: (b: B
   return b
 }
 
-export function reduceRightLazyUnlawfulNames<A, B>(self: UnlawfulNames<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return (self.v.x1 === undefined
-    ? f(b, (self.v as { b: A; x1?: never }).b)
-    : f(b, (self.v as { x1: A; b?: never }).x1))
-}
-
-export function toIterableUnlawfulNames<A>(self: UnlawfulNames<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyUnlawfulNames<A, LazyList<A>>(self, b, f))
-}
-
 export function traverseUnlawfulNames<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(
     self: UnlawfulNames<A>,
@@ -594,29 +522,6 @@ export function reduceKnot<A, B>(self: Knot<A>, b: B, f: (b: B, a: A) => B): B {
   return f(b, self.intersection.extra)
 }
 
-function reduceRightLazyTied<A, B>(self: Tied<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return f(() => (self.back === null ? b() : reduceRightLazyKnot<A, B>(self.back, b, f)), self.tie)
-}
-
-export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return (rest5 => (self.tuple[0] === null ? rest5() : reduceRightLazyKnot<A, B>(self.tuple[0], rest5, f)))(() => f(
-    () => reduceRightLazyArray(
-      (self.tuple.slice(2) as Knot<A>[]),
-      () => reduceRightLazyArray(
-        self.sparse,
-        () => reduceRightLazyTied<A, B>(self.intersection, () => f(b, self.intersection.extra), f),
-        (rest1, x2) => (x2 === null ? rest1() : reduceRightLazyKnot<A, B>(x2, rest1, f))
-      ),
-      (rest3, x4) => reduceRightLazyKnot<A, B>(x4, rest3, f)
-    ),
-    self.tuple[1]
-  ))
-}
-
-export function toIterableKnot<A>(self: Knot<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyKnot<A, LazyList<A>>(self, b, f))
-}
-
 export interface MaybeTypeLambda extends TypeLambda {
   readonly type: Maybe<this["Target"]>
 }
@@ -641,18 +546,6 @@ export function reduceMaybe<A, B>(self: Maybe<A>, b: B, f: (b: B, a: A) => B): B
     if (Option.isSome(x1)) b = f(b, x1.value)
   }
   return b
-}
-
-export function reduceRightLazyMaybe<A, B>(self: Maybe<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  const rest2 = () => (x1 => (Option.isSome(x1)
-    ? f(b, x1.value)
-    : b()))((self.last[self.last.length - 1] as Option.Option<A>))
-  const rest4 = () => (Option.isSome(self.many) ? reduceRightLazyArray(self.many.value, rest2, f) : rest2())
-  return (Option.isSome(self.one) ? f(rest4, self.one.value) : rest4())
-}
-
-export function toIterableMaybe<A>(self: Maybe<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyMaybe<A, LazyList<A>>(self, b, f))
 }
 
 export function traverseMaybe<F extends TypeLambda>(F: Applicative<F>) {
@@ -689,14 +582,6 @@ export function mapReexported<A, B>(self: Reexported<A>, f: (a: A) => B): Reexpo
 export function reduceReexported<A, B>(self: Reexported<A>, b: B, f: (b: B, a: A) => B): B {
   if (Option.isSome(self.one)) b = f(b, self.one.value)
   return b
-}
-
-export function reduceRightLazyReexported<A, B>(self: Reexported<A>, b: () => B, f: (b: () => B, a: A) => B): B {
-  return (Option.isSome(self.one) ? f(b, self.one.value) : b())
-}
-
-export function toIterableReexported<A>(self: Reexported<A>): Iterable<A> {
-  return lazyIterable<A>((b, f) => reduceRightLazyReexported<A, LazyList<A>>(self, b, f))
 }
 
 export function traverseReexported<F extends TypeLambda>(F: Applicative<F>) {
