@@ -1,3 +1,5 @@
+import { cataDoc, type DocF, paraDoc, reduceDocF } from './Doc.derived.ts'
+
 /**
  * Generated code before it is laid out. A `Doc` is text plus the places where a line may end. {@link render} chooses
  * which of those places become line breaks, so that the code fits the width. The design is Wadler's "A prettier
@@ -5,7 +7,11 @@
  *
  * A string is written as it is. An array is its documents, one after the other. The other cases are {@link Cell},
  * {@link Group}, {@link Indent}, {@link Late} and {@link Line}.
+ *
+ * The generator derives the base functor of this type with itself (see `Doc.derived.ts`). {@link text} and
+ * {@link count} are algebras for the generated `cataDoc` and `paraDoc`.
  */
+// @derive BaseFunctor, Recursive
 export type Doc = string | ReadonlyArray<Doc> | Cell | Group | Indent | Late | Line
 
 /**
@@ -68,7 +74,7 @@ interface Late {
  *     | A
  *     | B
  */
-interface Line {
+export interface Line {
   kind: 'line'
   flat: string | null
   broken: string
@@ -156,22 +162,27 @@ export function block(head: Doc, lines: ReadonlyArray<Doc>, close: Doc = '}'): D
   return [head, indent(lines.map(statement => [hard, statement])), hard, close]
 }
 
-export function isArray(doc: Doc): doc is ReadonlyArray<Doc> {
+/** Returns whether a document, or one layer of a document, is an array. */
+export function isArray<X>(doc: DocF<X>): doc is ReadonlyArray<X> {
   return Array.isArray(doc)
 }
 
 /** Returns a document as text on one line, whatever its width. A {@link hard} line is still a line break. */
 export function text(doc: Doc): string {
-  if (typeof doc === 'string') return doc
-  if (isArray(doc)) return doc.map(text).join('')
-  return doc.kind === 'line' ? (doc.flat ?? '\n') : text(doc.doc)
+  return cataDoc<string>(doc, layer => {
+    if (typeof layer === 'string') return layer
+    if (isArray(layer)) return layer.join('')
+    return layer.kind === 'line' ? (layer.flat ?? '\n') : layer.doc
+  })
 }
 
 /** Counts how many times a cell occurs in a document. */
 export function count(doc: Doc, target: Cell): number {
-  if (typeof doc === 'string' || (!isArray(doc) && doc.kind === 'line')) return 0
-  if (isArray(doc)) return doc.reduce((n: number, inner) => n + count(inner, target), 0)
-  return (doc === target ? 1 : 0) + count(doc.doc, target)
+  // The algebra compares each child of a layer with the cell, and adds the count from inside the child. The document
+  // is put in an array so that the document itself is a child too.
+  return paraDoc<number>([doc], layer =>
+    reduceDocF(layer, 0, (n, [child, inside]) => n + (child === target ? 1 : 0) + inside)
+  )
 }
 
 /** Returns whether a document contains a {@link hard} line. Such a document cannot be written on one line. */
