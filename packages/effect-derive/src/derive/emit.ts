@@ -1054,7 +1054,8 @@ export class Emitter {
     const typeParams = this.declared(declared.params)
     const lambda = this.typeLambda(d, name)
     const mapF = this.ensureFunction('map', d, true)
-    // The fold and the unfold as plain functions, which are `cata` and `ana` at the instances of the type.
+    // The folds and the unfolds as plain functions, which are `cata`, `para`, `ana` and `apo` at the instances of the
+    // type.
 
     if (wants.recursive) {
       this.fixpoint('Recursive', declared, lambda, covariant, 't => t')
@@ -1066,6 +1067,17 @@ export class Emitter {
       ])
       const args = [`self: ${self}`, `alg: (layer: ${generic(name, [...params, B])}) => ${B}`]
       this.fn(`cata${typeName}`, signature([...typeParams, B], args, B), [['return ', call('alg', [children])]])
+      // The same, with each child paired with its result.
+      const pair = `[${self}, ${B}]`
+      const paired = call(`${mapF}<${[...params, self, pair].join(', ')}>`, [
+        'self',
+        [
+          'child => ',
+          list('[', ['child', call(`para${typeName}<${[...params, B].join(', ')}>`, ['child', 'alg'])], ']')
+        ]
+      ])
+      const paraArgs = [`self: ${self}`, `alg: (layer: ${generic(name, [...params, pair])}) => ${B}`]
+      this.fn(`para${typeName}`, signature([...typeParams, B], paraArgs, B), [['return ', call('alg', [paired])]])
     }
     if (wants.corecursive) {
       this.fixpoint('Corecursive', declared, lambda, covariant, 't => t')
@@ -1077,6 +1089,15 @@ export class Emitter {
       ])
       const args = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`]
       this.fn(`ana${typeName}`, signature([...typeParams, S], args, self), [['return ', layer]])
+      // The same, where a position of a layer may also be a finished substructure.
+      const step = `{ seed: ${S} } | { done: ${self} }`
+      const more = call(`apo${typeName}<${[...params, S].join(', ')}>`, ['next.seed', 'coalg'])
+      const stepped = call(`${mapF}<${[...params, step, self].join(', ')}>`, [
+        'coalg(seed)',
+        ['next => ("seed" in next ? ', more, ' : next.done)']
+      ])
+      const apoArgs = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, step])}`]
+      this.fn(`apo${typeName}`, signature([...typeParams, S], apoArgs, self), [['return ', stepped]])
     }
   }
 
@@ -1273,12 +1294,13 @@ export class Emitter {
       line
     )
     const carrier = (sort: Sort): string => `${R}[${JSON.stringify(sort.key)}]`
-    const functor = (sort: Sort): string => `${functorOf(sort.key)}<${[...params, R].join(', ')}>`
+    const functor = (sort: Sort, carriers = R): string => `${functorOf(sort.key)}<${[...params, carriers].join(', ')}>`
     const type = (sort: Sort): string => at(sort.declared.name)
+    const K = fresh('K', [...params, R])
     /**
-     * The fold or the unfold of the family as a plain function `fn`, which is `cata` or `ana` of a family at its
-     * instances: it takes a record `arg` with a function for each sort, of the type that `takes` gives, and returns a
-     * record `local` with one from `from` to `result` for each, which is `value` of its argument `x`.
+     * A fold or an unfold of the family as a plain function `fn`, which is the scheme of that name for a family at
+     * its instances: it takes a record `arg` with a function for each sort, of the type that `takes` gives, and
+     * returns a record `local` with one from `from` to `result` for each, which is `value` of its argument `x`.
      */
     const scheme = (
       fn: string,
@@ -1298,7 +1320,6 @@ export class Emitter {
 
     if (wants.recursive) {
       this.fixpoint('Recursive', declared, lambda, F, identity, 'Family')
-      const K = fresh('K', [...params, R])
       scheme(
         `cata${typeName}`,
         ['algs', 'fold', 'self'],
@@ -1311,6 +1332,23 @@ export class Emitter {
           `const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }`
         ]
       )
+      // A child of a sort is paired with its result. The record of the pairs has the keys of the sorts written out,
+      // so the map of a base functor takes the record of functions as it is.
+      const pairs = `{ [${K} in keyof ${record}]: [${self}[${K}], ${R}[${K}]] }`
+      const pair = (sort: Sort): string => `[${type(sort)}, ${carrier(sort)}]`
+      scheme(
+        `para${typeName}`,
+        ['algs', 'fold', 'self'],
+        [sort => `(layer: ${functor(sort, pairs)}) => ${carrier(sort)}`, type, carrier],
+        (sort, i) =>
+          call(`algs.${sort.key}`, [call(`${maps[i]}<${[...params, self, pairs].join(', ')}>`, ['self', 'children'])]),
+        [
+          block(
+            'const children = {',
+            commas(each(sort => `(child: ${type(sort)}): ${pair(sort)} => [child, fold.${sort.key}(child)]`))
+          )
+        ]
+      )
     }
     if (wants.corecursive) {
       this.fixpoint('Corecursive', declared, lambda, F, identity, 'Family')
@@ -1319,6 +1357,26 @@ export class Emitter {
         ['coalgs', 'unfold', 'seed'],
         [sort => `(seed: ${carrier(sort)}) => ${functor(sort)}`, carrier, type],
         (sort, i) => call(`${maps[i]}<${[...params, R, self].join(', ')}>`, [`coalgs.${sort.key}(seed)`, 'unfold'])
+      )
+      // A position of a layer is a seed of its sort to go on from, or a finished substructure of it.
+      const steps = `{ [${K} in keyof ${record}]: { seed: ${R}[${K}] } | { done: ${self}[${K}] } }`
+      const step = (sort: Sort): string => `{ seed: ${carrier(sort)} } | { done: ${type(sort)} }`
+      scheme(
+        `apo${typeName}`,
+        ['coalgs', 'unfold', 'seed'],
+        [sort => `(seed: ${carrier(sort)}) => ${functor(sort, steps)}`, carrier, type],
+        (sort, i) => call(`${maps[i]}<${[...params, steps, self].join(', ')}>`, [`coalgs.${sort.key}(seed)`, 'next']),
+        [
+          block(
+            'const next = {',
+            commas(
+              each(
+                sort =>
+                  `(step: ${step(sort)}): ${type(sort)} => ("seed" in step ? unfold.${sort.key}(step.seed) : step.done)`
+              )
+            )
+          )
+        ]
       )
     }
   }

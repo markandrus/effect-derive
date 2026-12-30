@@ -18,7 +18,7 @@ The type classes are the ones you may know from Haskell, Scala or
 | <ul><li>[Bicovariant](#bicovariant)</li><li>Bifunctor</li></ul> | `bimapFoo` | [Bifunctor][h_bifunctor] | `bimap` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
 | [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>`mapFooF`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | `fmap` |
-| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`</li><li>`anaFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`</li><li>`ana`</li></ul> |
+| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`</li><li>`anaFoo`, `apoFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`</li><li>`ana`, `apo`</li></ul> |
 
 Each class also gives you an instance in Effect's
 [encoding of higher-kinded types][hkt], for code written against the type
@@ -390,6 +390,15 @@ const size = (expr: Expr<unknown>): number =>
   cataExpr(expr, layer => reduceExprF(layer, 1, (total, child) => total + child))
 ```
 
+#### `paraFoo`
+
+```ts
+function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B
+```
+
+Folds like `cataExpr`. Each child of the layer is a pair: the original
+child, and its result.
+
 #### `anaFoo`
 
 ```ts
@@ -399,16 +408,29 @@ function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann>
 Unfolds from a seed. The coalgebra `coalg` makes one layer, with a seed
 where each child goes.
 
+#### `apoFoo`
+
+```ts
+function apoExpr<Ann, S>(
+  seed: S,
+  coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>
+): Expr<Ann>
+```
+
+Unfolds like `anaExpr`. Where each child goes, the layer has `{ seed }` to
+go on from, or `{ done }` with a finished child.
+
 #### The schemes
 
-`cataExpr` and `anaExpr` are `cata` and `ana` written out for one type. The
-rest are functions of the instances, `ExprInstances.Recursive<Ann>()` and
+`cataExpr`, `paraExpr`, `anaExpr` and `apoExpr` are `cata`, `para`, `ana`
+and `apo` written out for one type. The rest are functions of the
+instances, `ExprInstances.Recursive<Ann>()` and
 `ExprInstances.Corecursive<Ann>()`:
 
 ```ts
-import { para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { histo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 
-const show = para(ExprInstances.Recursive<unknown>())<string>(layer => /* ... */)
+const show = histo(ExprInstances.Recursive<unknown>())<string>(layer => /* ... */)
 ```
 
 | Function | Module | What it does | recursion-schemes |
@@ -495,7 +517,7 @@ export type SyntaxExprF<R extends SyntaxSorts> =
 export type SyntaxStmtF<R extends SyntaxSorts> = /* ... */
 ```
 
-#### `cataFoo` and `anaFoo`, for a family
+#### `cataFoo`, `paraFoo`, `anaFoo` and `apoFoo`, for a family
 
 `cataSyntax` takes an algebra for each sort and returns a fold for each.
 Say what each sort folds to, and the rest is inferred:
@@ -523,10 +545,14 @@ print.Expr(expr) // a string
 print.Stmt(stmt) // lines
 ```
 
-`anaSyntax` is the same for unfolds, with a coalgebra for each sort. Each
-base functor has `mapSyntaxExprF`, `reduceSyntaxExprF` and so on, which take
-a function for each sort. The two records of result types are not inferred;
-write them: `mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
+`anaSyntax` is the same for unfolds, with a coalgebra for each sort.
+`paraSyntax` and `apoSyntax` are `paraFoo` and `apoFoo` in the same way: a
+child of the sort `Expr` is `[Expr, R["Expr"]]`, or `{ seed }` or `{ done }`
+of that sort.
+
+Each base functor has `mapSyntaxExprF`, `reduceSyntaxExprF` and so on, which
+take a function for each sort. The two records of result types are not
+inferred; write them: `mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
 
 `typeclass/RecursiveFamily` and `typeclass/CorecursiveFamily` have every
 scheme of the table above for a family, as functions of

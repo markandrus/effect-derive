@@ -214,8 +214,19 @@ export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) =>
   return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
 
+export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, [Expr<Ann>, B]>(self, child => [child, paraExpr<Ann, B>(child, alg)]))
+}
+
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
   return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
+}
+
+export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
+  return mapExprF<Ann, { seed: S } | { done: Expr<Ann> }, Expr<Ann>>(
+    coalg(seed),
+    next => ("seed" in next ? apoExpr<Ann, S>(next.seed, coalg) : next.done)
+  )
 }
 
 export const ExprFInstances = {

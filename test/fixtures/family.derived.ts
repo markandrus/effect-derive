@@ -654,6 +654,28 @@ export function cataHolders<A, R extends HoldersSorts>(algs: {
   return fold
 }
 
+export function paraHolders<A, R extends HoldersSorts>(algs: {
+  Opaque: (layer: HoldersOpaqueF<A, { [K in keyof HoldersSorts]: [Holders<A>[K], R[K]] }>) => R["Opaque"]
+  Holder: (layer: HoldersHolderF<A, { [K in keyof HoldersSorts]: [Holders<A>[K], R[K]] }>) => R["Holder"]
+}): {
+  Opaque: (self: Opaque<A>) => R["Opaque"]
+  Holder: (self: Holder<A>) => R["Holder"]
+} {
+  const fold = {
+    Opaque: (self: Opaque<A>): R["Opaque"] => algs.Opaque(
+      mapHoldersOpaqueF<A, Holders<A>, { [K in keyof HoldersSorts]: [Holders<A>[K], R[K]] }>(self, children)
+    ),
+    Holder: (self: Holder<A>): R["Holder"] => algs.Holder(
+      mapHoldersHolderF<A, Holders<A>, { [K in keyof HoldersSorts]: [Holders<A>[K], R[K]] }>(self, children)
+    )
+  }
+  const children = {
+    Opaque: (child: Opaque<A>): [Opaque<A>, R["Opaque"]] => [child, fold.Opaque(child)],
+    Holder: (child: Holder<A>): [Holder<A>, R["Holder"]] => [child, fold.Holder(child)]
+  }
+  return fold
+}
+
 export type ThunksSorts = { Thunk: unknown; Chain: unknown }
 
 export type ThunksThunkF<R extends ThunksSorts> = { t: 'a'; f: (n: number) => R["Chain"] }

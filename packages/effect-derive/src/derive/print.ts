@@ -1,4 +1,3 @@
-import { para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import { type Node, SyntaxKind } from 'ts-morph'
 import { overNames } from './analyze.ts'
 import {
@@ -26,14 +25,14 @@ import { bare, type Origin, typeDoc, typeText } from './lower.ts'
 import {
   cataShape,
   mapShapeF,
+  paraShape,
   reduceShapeF,
   type ShapeF,
   type ShapeF_App,
   type ShapeF_Arg,
   type ShapeF_Case,
   type ShapeF_Tuple,
-  type ShapeF_Union,
-  ShapeInstances
+  type ShapeF_Union
 } from './Shape.derived.ts'
 import {
   type Case,
@@ -249,7 +248,10 @@ type Part<R> = [shape: Shape, folded: R]
 /** One layer of a shape of the kinds `K`, with its parts folded. */
 type Layer<K extends Shape['kind'], R = unknown> = Extract<ShapeF<Part<R>>, { kind: K }>
 
-const folded = para(ShapeInstances.Recursive)
+const folded =
+  <R>(alg: (layer: ShapeF<Part<R>>) => R) =>
+  (shape: Shape): R =>
+    paraShape<R>(shape, alg)
 
 /** The shape that a layer is of. */
 function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {

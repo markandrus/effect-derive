@@ -57,8 +57,19 @@ export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
   return alg(mapPeanoF<Peano, B>(self, child => cataPeano<B>(child, alg)))
 }
 
+export function paraPeano<B>(self: Peano, alg: (layer: PeanoF<[Peano, B]>) => B): B {
+  return alg(mapPeanoF<Peano, [Peano, B]>(self, child => [child, paraPeano<B>(child, alg)]))
+}
+
 export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
   return mapPeanoF<S, Peano>(coalg(seed), next => anaPeano<S>(next, coalg))
+}
+
+export function apoPeano<S>(seed: S, coalg: (seed: S) => PeanoF<{ seed: S } | { done: Peano }>): Peano {
+  return mapPeanoF<{ seed: S } | { done: Peano }, Peano>(
+    coalg(seed),
+    next => ("seed" in next ? apoPeano<S>(next.seed, coalg) : next.done)
+  )
 }
 
 export const PeanoFInstances = {

@@ -329,6 +329,10 @@ export function cataType<B>(self: Type, alg: (layer: TypeF<B>) => B): B {
   return alg(mapTypeF<Type, B>(self, child => cataType<B>(child, alg)))
 }
 
+export function paraType<B>(self: Type, alg: (layer: TypeF<[Type, B]>) => B): B {
+  return alg(mapTypeF<Type, [Type, B]>(self, child => [child, paraType<B>(child, alg)]))
+}
+
 export const TypeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TypeFTypeLambda>(mapTypeF<"Target", "TargetB">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TypeFTypeLambda>(

@@ -108,8 +108,14 @@ export type RuntimeKind = 'null' | 'undefined' | 'string' | 'number' | 'boolean'
 export interface Choice {
   kind: 'Choice'
   type: Type
-  cases: Array<{ kinds: Array<RuntimeKind>; shape: Shape }>
+  cases: Array<Alternative>
   rest: Shape
+}
+
+/** A member of a {@link Choice} that a test recognises: a value of any of `kinds` is of it. */
+export interface Alternative {
+  kinds: Array<RuntimeKind>
+  shape: Shape
 }
 
 /** Another type constructor applied to something that mentions one, for example `ReadonlyArray<Foo<A>>`. */

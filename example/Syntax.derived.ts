@@ -209,6 +209,28 @@ export function cataSyntax<R extends SyntaxSorts>(algs: {
   return fold
 }
 
+export function paraSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const fold = {
+    Expr: (self: Expr): R["Expr"] => algs.Expr(
+      mapSyntaxExprF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
+    ),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(
+      mapSyntaxStmtF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
+    )
+  }
+  const children = {
+    Expr: (child: Expr): [Expr, R["Expr"]] => [child, fold.Expr(child)],
+    Stmt: (child: Stmt): [Stmt, R["Stmt"]] => [child, fold.Stmt(child)]
+  }
+  return fold
+}
+
 export function anaSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: (seed: R["Expr"]) => SyntaxExprF<R>
   Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
@@ -219,6 +241,30 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
   const unfold = {
     Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), unfold),
     Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), unfold)
+  }
+  return unfold
+}
+
+export function apoSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
+}): {
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
+} {
+  const unfold = {
+    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
+      coalgs.Expr(seed),
+      next
+    ),
+    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
+      coalgs.Stmt(seed),
+      next
+    )
+  }
+  const next = {
+    Expr: (step: { seed: R["Expr"] } | { done: Expr }): Expr => ("seed" in step ? unfold.Expr(step.seed) : step.done),
+    Stmt: (step: { seed: R["Stmt"] } | { done: Stmt }): Stmt => ("seed" in step ? unfold.Stmt(step.seed) : step.done)
   }
   return unfold
 }

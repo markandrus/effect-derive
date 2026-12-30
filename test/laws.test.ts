@@ -2,12 +2,12 @@ import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { ana } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { ana as anaFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { ana, apo } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana as anaFamily, apo as apoFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
-import { cata as cataFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { cata, para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import { cata as cataFamily, para as paraFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
@@ -23,11 +23,23 @@ import {
   type ExprTypeLambda
 } from '../example/Expr.derived.ts'
 import type { Expr } from '../example/Expr.ts'
-import { anaPeano, cataPeano, type PeanoF, PeanoFInstances, PeanoInstances } from '../example/Peano.derived.ts'
+import {
+  anaPeano,
+  apoPeano,
+  cataPeano,
+  type PeanoF,
+  PeanoFInstances,
+  PeanoInstances,
+  paraPeano
+} from '../example/Peano.derived.ts'
 import type { Peano } from '../example/Peano.ts'
 import {
   anaSyntax,
+  apoSyntax,
   cataSyntax,
+  mapSyntaxExprF,
+  mapSyntaxStmtF,
+  paraSyntax,
   type SyntaxExprF,
   type SyntaxFTypeLambda,
   SyntaxInstances,
@@ -195,12 +207,21 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
 })
 
 describe('Recursive and Corecursive', () => {
-  test('Peano, and its generated cata and ana are those of the runtime', () =>
+  test('Peano, and its generated cata, para, ana and apo are those of the runtime', () =>
     fc.assert(
       fc.property(fc.nat({ max: 50 }), n => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
         assert.deepStrictEqual(anaPeano(n, pred), peano(n))
         assert.strictEqual(cataPeano(peano(n), succ), n)
+        // The sizes of the numbers below: each step sees the number under it, and what was made of it.
+        const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
+          layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
+        assert.deepStrictEqual(paraPeano(peano(n), below), para(PeanoInstances.Recursive)(below)(peano(n)))
+        // Counts down to 3 and ends with a three that is already built.
+        const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
+          m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
+        assert.deepStrictEqual(apoPeano(n, stop), apo(PeanoInstances.Corecursive)(stop)(n))
+        assert.deepStrictEqual(apoPeano(n, stop), peano(n))
       })
     ))
 
@@ -257,7 +278,7 @@ describe('the Recursive and Corecursive of a family', () => {
           : { type: 'While', cond: h - 1, body: [h - 1] }
   }
 
-  test('Syntax, and its generated cata and ana are those of the runtime', () =>
+  test('Syntax, and its generated cata, para, ana and apo are those of the runtime', () =>
     fc.assert(
       fc.property(fc.nat({ max: 5 }), height => {
         const { Recursive, Corecursive } = SyntaxInstances
@@ -273,6 +294,23 @@ describe('the Recursive and Corecursive of a family', () => {
         )
         assert.deepStrictEqual(anaSyntax<Sizes>(grow).Stmt(height), stmt)
         assert.strictEqual(cataSyntax<Sizes>(size).Expr(expr), cataFamily(Recursive)<Sizes>(size).Expr(expr))
+        // Each child as it was, with what was made of it.
+        const show = (layer: unknown): string => JSON.stringify(layer)
+        const shown = { Expr: show, Stmt: show }
+        type Shown = { Expr: string; Stmt: string }
+        assert.strictEqual(paraSyntax<Shown>(shown).Stmt(stmt), paraFamily(Recursive)<Shown>(shown).Stmt(stmt))
+        // An even seed is replaced by what it would unfold to, already built.
+        type Steps = { Expr: { seed: number } | { done: Syntax.Expr }; Stmt: { seed: number } | { done: Syntax.Stmt } }
+        const step = {
+          Expr: (h: number): Steps['Expr'] => (h % 2 === 0 ? { done: unfold.Expr(h) } : { seed: h }),
+          Stmt: (h: number): Steps['Stmt'] => (h % 2 === 0 ? { done: unfold.Stmt(h) } : { seed: h })
+        }
+        const stop = {
+          Expr: (h: number) => mapSyntaxExprF<Sizes, Steps>(grow.Expr(h), step),
+          Stmt: (h: number) => mapSyntaxStmtF<Sizes, Steps>(grow.Stmt(h), step)
+        }
+        assert.deepStrictEqual(apoSyntax<Sizes>(stop).Stmt(height), stmt)
+        assert.deepStrictEqual(apoFamily(Corecursive)<Sizes>(stop).Stmt(height), stmt)
       })
     ))
 })
