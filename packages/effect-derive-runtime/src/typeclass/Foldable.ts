@@ -31,8 +31,9 @@ export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
    *
    * The accumulator comes first in `f`, as in `reduce` and in JavaScript's `reduceRight`.
    *
-   * This fold is not stack-safe. If `f` always calls `rest`, the calls nest as deep as the structure is long. Use
-   * `reduce` to visit every element.
+   * This fold is not stack-safe when `f` calls `rest` before it returns: the calls then nest as deep as the
+   * structure is long. Use `reduce` to visit every element, or {@link toIterable} to visit elements lazily in a
+   * loop.
    */
   readonly reduceRightLazy: {
     <A, B>(b: () => B, f: (b: () => B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
