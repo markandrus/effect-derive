@@ -1,7 +1,9 @@
 /**
- * Expressions contain statements and statements contain expressions. Syntax declares the two as a family: a record
- * from the name of each sort to its type. Each sort gets a base functor of its own, with the carrier of a sort in
- * place of each child, and a fold of the family has an algebra and a carrier for each.
+ * Expressions contain statements, and statements contain expressions. `Syntax` declares the two types as a family:
+ * a record from the name of each sort to its type.
+ *
+ * Each sort gets its own base functor. In a base functor, every child is replaced by the carrier of the child's
+ * sort, which is the type that the sort folds to. A fold of the family takes an algebra for each sort.
  */
 export type Expr =
   | { type: 'Lit'; value: number }

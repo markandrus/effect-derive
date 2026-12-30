@@ -9,11 +9,14 @@ describe('the command line', () => {
   const root = path.resolve(import.meta.dirname, '..')
   const script = path.join(root, 'packages/effect-derive/src/cli.ts')
 
-  /** Node's own warnings, about running TypeScript and about fs.globSync, are not the tool's. */
+  /**
+   * Removes the warnings that Node.js prints itself, about running TypeScript and about `fs.globSync`, so that the
+   * tests compare only the tool's own output.
+   */
   const withoutWarnings = (stderr: string): string =>
     stderr.replace(/^\(node:\d+\) ExperimentalWarning: .*\n|^\(Use `node --trace-warnings.*\n/gm, '')
 
-  /** Write these files to a directory of its own. */
+  /** Creates a new temporary directory, writes the given files into it and returns its path. */
   const directory = (files: Record<string, string>): string => {
     const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'effect-derive-'))
     for (const [name, contents] of Object.entries(files)) {
@@ -48,7 +51,7 @@ describe('the command line', () => {
       stdout.match(/^ {2}--[a-z-]+/gm)?.map(option => option.trim()),
       ['--allow-unlawful', '--check', '--header', '--import-extension', '--out', '--tsconfig', '--help', '--version']
     )
-    // Without files it prints the same, as an error.
+    // Without file arguments, the tool prints the same usage text and exits with status 1.
     assert.deepStrictEqual([cli(root).stdout, cli(root).status], [stdout, 1])
   })
 
@@ -168,7 +171,8 @@ describe('the command line', () => {
       assert.strictEqual(run.stdout, 'wrote src/gen/Good.ts\nwrote src/gen/User.ts\n')
       assert.match(run.read('src/gen/User.ts'), /from "\.\.\/User\.ts"\n/)
       assert.match(run.read('src/gen/User.ts'), /import \{ mapGood \} from "\.\/Good\.ts"\n/)
-      // The outputs are found again, and are not read as sources.
+      // The pattern `src/**/*.ts` also matches the generated files in `src/gen`. The tool recognises them as its
+      // own outputs and does not read them as sources.
       assert.strictEqual(cli(dir, '--out', '{dir}/gen/{name}.ts', '--check', 'src/**/*.ts').status, 0)
     })
 

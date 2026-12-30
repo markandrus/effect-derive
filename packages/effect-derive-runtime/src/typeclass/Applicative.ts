@@ -13,7 +13,12 @@ import type { Covariant } from './Covariant.ts'
  * all three with the same types, so it can be used wherever this interface is expected.
  */
 export interface Applicative<F extends TypeLambda> extends Covariant<F> {
+  /** Wraps a plain value, without any effect. */
   readonly of: <A, R = unknown, O = never, E = never>(a: A) => Kind<F, R, O, E, A>
+  /**
+   * Combines two values into one that holds the pair of their results. This is where an instance decides how two
+   * effects are combined, for example one after the other or both at once.
+   */
   readonly product: <R1, O1, E1, A, R2, O2, E2, B>(
     self: Kind<F, R1, O1, E1, A>,
     that: Kind<F, R2, O2, E2, B>

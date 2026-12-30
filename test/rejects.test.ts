@@ -4,7 +4,10 @@ import { describe, test } from 'node:test'
 import type { Options } from '../packages/effect-derive/src/derive/derive.ts'
 import { derive } from './helpers.ts'
 
-/** Every error the generator raises: a source that is rejected, and what the message says. */
+/**
+ * One row for every error that the generator raises: the name of the test, a source that the generator rejects, and
+ * a pattern that the error message must match. A row can also have options for the generator.
+ */
 const rows: ReadonlyArray<[name: string, source: string, message: RegExp, options?: Options]> = [
   [
     '@derive with nothing after it',

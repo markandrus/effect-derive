@@ -72,6 +72,8 @@ export const TheseInstances = {
 }
 ```
 
+Import the functions and the instances from the generated file:
+
 ```ts
 import { mapThese, reduceThese, TheseInstances } from './These.derived.ts'
 
@@ -81,24 +83,29 @@ TheseInstances.Covariant.map(these, n => n + 1) // or .map(n => n + 1)(these)
 ```
 
 The plain functions take the value first. The methods of an instance are the
-same functions made [`dual`][dual], as in Effect.
+same functions in [`dual`][dual] form, as in Effect: they take the value
+first, or the other arguments first and the value in a second call.
 
-The output is plain code that the TypeScript compiler checks like any other.
-Commit it, and run the tool with `--check` in CI to catch a stale file
-(see [Generated files](#generated-files)).
+The generated file is plain TypeScript, and the compiler checks it like any
+other file. Commit it, and run the tool with `--check` in CI to catch a
+generated file that is out of date (see [Generated files](#generated-files)).
 
 ### Packages
 
-- `@markandrus/effect-derive` is the tool, a development dependency. It
-  needs Node.js 22.
-- `@markandrus/effect-derive-runtime` is what generated code imports: the
-  type classes, instances for arrays, records, Map, Set, Promise and Task, and
-  the recursion schemes. It has no dependencies and ships both ES modules and
-  CommonJS. Keep the two packages at the same version.
+- `@markandrus/effect-derive` is the tool. Install it as a development
+  dependency. It needs Node.js 22 or later.
+- `@markandrus/effect-derive-runtime` is the library that generated code
+  imports. It has the type classes, the recursion schemes, and instances for
+  arrays, records, Map, Set, Promise and Task. It has no dependencies, and
+  ships both ES modules and CommonJS. Keep the two packages at the same
+  version.
 
-Effect is an optional peer dependency (`>=3.0.0 <5`). The runtime declares
-`TypeLambda` and `Kind` itself, structurally the same as `effect/HKT`, so a
-TypeLambda or an instance of one library is one of the other. Only
+Effect is an optional peer dependency of the runtime (`>=3.0.0 <5`). The
+runtime declares its own `TypeLambda` and `Kind`, with the same structure as
+the ones in `effect/HKT`. A TypeLambda or an instance from either library
+therefore works with the other. When you pass an instance from one library to
+a function from the other, write the type argument out, because the compiler
+does not infer it: `traverseFoo<OptionTypeLambda>(Applicative)`. Only
 `instances/Option` and `instances/Effect` import `effect`.
 
 ### Examples
@@ -110,21 +117,24 @@ TypeLambda or an instance of one library is one of the other. Only
 - [example/Expr.ts](example/Expr.ts): an annotated expression tree, mapped and folded.
 - [example/Syntax.ts](example/Syntax.ts): expressions and statements as a family of mutually recursive types.
 
-The generated file is next to each. [test/fixtures](test/fixtures) has one
-small type for every shape of type the tool understands.
+Each example has its generated file next to it. [test/fixtures](test/fixtures)
+has one small type for every shape of type that the tool supports.
 
 Type classes
 ------------
 
-A class is derived over one type parameter of the type: the last one, as in
-Haskell, unless [`over`](#derive) names another. Below it is called `A`.
+A class is derived over one type parameter of the type. By default that is
+the last one, as in Haskell. [`over`](#derive) names another. The sections
+below call this type parameter `A`.
 
-Every class but BaseFunctor, Recursive and Corecursive also exports
-`FooTypeLambda` and a member of `FooInstances`.
+Each class in this section also exports the [TypeLambda](#typelambda) of the
+type, `FooTypeLambda`, and adds its instance to the object `FooInstances`:
+`FooInstances.Covariant`, for example.
 
 ### Covariant
 
-A type that can be mapped. `// @derive Functor` means the same.
+A type that can be mapped. `// @derive Functor` means the same as
+`// @derive Covariant`.
 
 #### `mapFoo`
 
@@ -142,10 +152,10 @@ Laws:
 - Identity: `map(x, a => a)` equals `x`.
 - Composition: `map(map(x, f), g)` equals `map(x, a => g(f(a)))`.
 
-`A` may occur wherever values are given out: in properties, and in the
-results of functions. Where it is taken in, as a function parameter, derive
-[Contravariant](#contravariant) or [Invariant](#invariant); the error says
-which.
+`A` can occur wherever the type gives values out: in properties, and in the
+results of functions. If `A` occurs where the type takes values in, that is,
+in a function parameter, derive [Contravariant](#contravariant) or
+[Invariant](#invariant) instead. The error message says which one.
 
 ### Foldable
 
@@ -165,9 +175,10 @@ A strict fold from the left. It visits every `A`.
 function reduceRightLazyFoo<A, B>(self: Foo<A>, b: () => B, f: (rest: () => B, a: A) => B): B
 ```
 
-A lazy fold from the right. `f` gets the current `A` and a function that
-folds the rest; nothing of the rest is visited unless `f` calls it. So a
-fold can stop early, and can run on an infinite structure.
+A lazy fold from the right. `f` receives a function that folds the rest of
+the structure, and the current `A`. The rest is only visited if `f` calls
+that function, so a fold can stop early and can run on an infinite
+structure.
 
 ```ts
 const firstNegative = reduceRightLazyFoo(foo, () => undefined, (rest, n) => (n < 0 ? n : rest()))
@@ -179,17 +190,18 @@ const firstNegative = reduceRightLazyFoo(foo, () => undefined, (rest, n) => (n <
 | Haskell | [`Foldable`][h_foldable] | `foldl'` | `foldr` |
 | Cats | `Foldable` | `foldLeft` | `foldRight` |
 
-`typeclass/Foldable` of the runtime has functions for any Foldable instance:
-`toArray`, `combineMap` (Haskell's `foldMap`), and the lazy `find`, `some`,
-`every`, `head` and `toIterable`.
+The runtime module `typeclass/Foldable` has functions that work with any
+Foldable instance: `toArray`, `combineMap` (Haskell's `foldMap`), and the
+lazy `find`, `some`, `every`, `head` and `toIterable`.
 
-Both folds visit the same `A`s in the same order, which is the order
-`traverse` visits them in.
+Both folds visit the same `A`s in the same order. `traverse` visits them in
+that order too.
 
 ### Traversable
 
-A type whose `A`s can each be given to a function with an effect, with the
-results collected in the same shape.
+A type whose `A`s can each be passed to a function that returns an effect.
+The results are collected into a structure of the same shape, inside that
+effect.
 
 #### `traverseFoo`
 
@@ -203,11 +215,11 @@ function traverseFoo<F extends TypeLambda>(F: Applicative<F>):
 | Effect | [`Traversable`][e_typeclass] | `traverse` |
 | Haskell | [`Traversable`][h_traversable] | `traverse` |
 
-Laws: identity, naturality and composition, as in Haskell. `map` is
-`traverse` with `IdentityApplicative`.
+Laws: identity, naturality and composition, as in Haskell. `traverse` with
+`IdentityApplicative` returns the same as `map`.
 
-An Applicative is an object with `map`, `of` and `product`; one from
-`@effect/typeclass` fits. The runtime has these:
+An Applicative is an object with `map`, `of` and `product`. An Applicative
+from `@effect/typeclass` works too. The runtime has these:
 
 | Module | Applicative | Runs `f` | Stops |
 |:------ |:----------- |:-------- |:----- |
@@ -262,12 +274,14 @@ function imapFoo<A, B>(self: Foo<A>, to: (a: A) => B, from: (b: B) => A): Foo<B>
 | Effect | [`Invariant`][e_typeclass] | `imap` |
 | Haskell | [`Invariant`][h_invariant] | `invmap` |
 
-Laws: identity, and composition of each of the two functions.
+Laws: identity and composition. Two calls of `imap` equal one call with the
+two `to` functions composed and the two `from` functions composed.
 
 ### Bicovariant
 
-A type that can be mapped over two type parameters in one pass: the last
-two, unless `over A, B` names others. `// @derive Bifunctor` means the same.
+A type that can be mapped over two type parameters in one pass. By default
+they are the last two. `over A, B` names others. `// @derive Bifunctor` means
+the same as `// @derive Bicovariant`.
 
 #### `bimapFoo`
 
@@ -282,13 +296,13 @@ function bimapFoo<A, B, C, D>(self: Foo<A, B>, f: (a: A) => C, g: (b: B) => D): 
 
 Laws: identity and composition, in each parameter.
 
-The instance is kept with those over the second parameter:
-`FooInstances.Bicovariant`.
+The instance is `FooInstances.Bicovariant`. It is in the same object as the
+instances that are derived over the second of the two type parameters.
 
 ### Profunctor
 
-A type that takes its first parameter in and gives its second out, as a
-function does.
+A type that takes values of its first type parameter in and gives values of
+its second out, as a function does.
 
 #### `dimapFoo`
 
@@ -301,16 +315,20 @@ function dimapFoo<A, B, C, D>(self: Foo<A, B>, f: (c: C) => A, g: (b: B) => D): 
 | Effect | none | |
 | Haskell | [`Profunctor`][h_profunctor] | `dimap` |
 
-Laws: identity; `f` composes as in `contramap` and `g` as in `map`.
+Laws: identity and composition. `f` composes as in `contramap`, and `g` as
+in `map`.
 
-Effect has no Profunctor, so the class is the runtime's own. Its TypeLambda
-has the first parameter as its `In`, where the one for Covariant has it as
-its `Out1`, so it is declared separately: `FooProfunctorTypeLambda`.
+Effect has no Profunctor class, so this one is the runtime's own. It also
+has a TypeLambda of its own, `FooProfunctorTypeLambda`, in which the first
+type parameter is the `In`. In `FooTypeLambda`, which the other classes use,
+that type parameter is the `Out1`.
 
 ### TypeLambda
 
-Every class declares the type-level name that its instances are indexed by.
-`// @derive TypeLambda` declares it alone.
+A TypeLambda is a name for a generic type without its type arguments. The
+type of an instance refers to it: `Covariant<TheseTypeLambda>`. Every class
+declares the TypeLambda of the type. `// @derive TypeLambda` declares it and
+nothing else.
 
 ```ts
 export interface TheseTypeLambda extends TypeLambda {
@@ -318,19 +336,20 @@ export interface TheseTypeLambda extends TypeLambda {
 }
 ```
 
-The parameter a class is derived over is the `Target`; the ones before it
-are the `Out1` and the `Out2`. A type with more parameters than that keeps
-its first ones as parameters of the TypeLambda, and its instances are then
-functions of them: `FooInstances.Covariant<K>()`.
+The type parameter that a class is derived over is the `Target`. The type
+parameter before it is the `Out1`, and the one before that is the `Out2`. If
+the type has more type parameters than that, the first ones become type
+parameters of the TypeLambda itself. The instances are then functions that
+you call with those type parameters: `FooInstances.Covariant<K>()`.
 
-To write an instance by hand, use `make` of the class's module in the
-runtime, which takes the data-first function:
+To write an instance by hand, use `make` from the class's module in the
+runtime. It takes the function in its value-first form:
 `make<FooTypeLambda>((self, f) => ...)`.
 
 Recursion schemes
 -----------------
 
-These follow Edward Kmett's [recursion-schemes][recursion_schemes].
+The names follow Edward Kmett's [recursion-schemes][recursion_schemes].
 
 ```ts
 // example/Expr.ts
@@ -347,8 +366,9 @@ export type Expr<Ann> =
 
 ### BaseFunctor
 
-Declares the base functor of a recursive type: the same type with a new type
-parameter where it referred to itself.
+Declares the base functor of a recursive type. The base functor is the same
+type, with a new type parameter in every place where the type referred to
+itself.
 
 ```ts
 export type ExprF<Ann, X> =
@@ -359,19 +379,21 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 ```
 
-`ExprF` is Covariant over `X`: you get `mapExprF`, `ExprFTypeLambda` and
-`ExprFInstances`. It is also Foldable and Traversable when its shape
-allows: not when `X` ends up in the parameter or the result of a function
-that takes arguments, which cannot be folded. Ask for one by name and it is
-an error when the shape does not allow it:
+`ExprF` is Covariant over `X`, so you get `mapExprF`, `ExprFTypeLambda` and
+`ExprFInstances`. It is also Foldable and Traversable when its shape allows
+it. The shape does not allow it when `X` is in the parameter or the result of
+a function that takes arguments, because such a function cannot be folded.
+If you ask for Foldable or Traversable by name, the tool reports an error
+when the shape does not allow it:
 
 ```ts
 // @derive BaseFunctor, Recursive, Corecursive
 // @derive Traversable for ExprF
 ```
 
-Bifunctor is asked for in the same way. It is over one of the type's own
-parameters, the last unless `over` names another, and over `X`:
+Ask for Bifunctor in the same way. It is over one of the type's own type
+parameters and over `X`. The type's own parameter is the last one, unless
+`over` names another:
 
 ```ts
 // @derive Bifunctor for ExprF over Ann
@@ -382,13 +404,16 @@ function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: 
 function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): ExprF<B, X>
 ```
 
-A type may recur through other types (`Term` holds `Stmt`s that hold
-`Term`s). The base functor goes through the type aliases and interfaces on
-the way, and comes with a copy of each, `TermF_Stmt<X>`. They must all have
-the same type parameters. It does not look inside a class. So a reference
-that is not a child, such as a pointer to the parent, stays as it is when a
-class holds it. When you want to fold more than one of the types, declare a
-[family](#families) instead.
+A type can refer to itself through other types. For example, a `Term` can
+hold `Stmt`s that hold `Term`s. The base functor follows the recursion
+through type aliases and interfaces, and the generated file has a copy of
+each type on the way: `TermF_Stmt<X>`. All of these types must have the same
+type parameters.
+
+The base functor does not look inside a class. If a reference to the type is
+not a child, such as a pointer to the parent, hold it in a class, and the
+base functor leaves it as it is. To fold more than one of the types, declare
+a [family](#families) instead.
 
 ### Recursive and Corecursive
 
@@ -425,8 +450,9 @@ function zygoExpr<Ann, H, B>(
 ): B
 ```
 
-Runs two folds in one walk and returns the result of `main`. Each child of
-its layer is a pair: the result of `helper`, and its own.
+Runs two folds in one walk and returns the result of `main`. Each child in
+the layer that `main` receives is a pair: the result of `helper` for that
+child, and the result of `main`.
 
 #### `histoFoo`
 
@@ -437,8 +463,10 @@ function histoExpr<Ann, B>(
 ): B
 ```
 
-Folds like `cataExpr`. Each child of the layer is a `Cofree`: its result,
-and the layer that result was made from, and so on down.
+Folds like `cataExpr`. Each child of the layer is a `Cofree`: the child's
+result, together with the layer that the result was computed from. The
+children of that layer are `Cofree`s too, so the algebra can look any number
+of layers down.
 
 #### `anaFoo`
 
@@ -446,8 +474,8 @@ and the layer that result was made from, and so on down.
 function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann>
 ```
 
-Unfolds from a seed. The coalgebra `coalg` makes one layer, with a seed
-where each child goes.
+Unfolds from a seed. The coalgebra `coalg` makes one layer, with a seed in
+the place of each child.
 
 #### `apoFoo`
 
@@ -458,8 +486,9 @@ function apoExpr<Ann, S>(
 ): Expr<Ann>
 ```
 
-Unfolds like `anaExpr`. Where each child goes, the layer has `{ seed }` to
-go on from, or `{ done }` with a finished child.
+Unfolds like `anaExpr`, and can stop early. In the place of each child, the
+layer has either `{ seed }`, to continue unfolding from, or `{ done }`, with
+a finished child.
 
 #### `futuFoo`
 
@@ -470,8 +499,9 @@ function futuExpr<Ann, S>(
 ): Expr<Ann>
 ```
 
-Unfolds like `anaExpr`. Where each child goes, the layer has a `Free`: a
-seed as `Pure`, or a further layer as `Free`, so one step can make several.
+Unfolds like `anaExpr`, and can make several layers in one step. In the
+place of each child, the layer has a `Free`: either a seed (`Pure`) or
+another layer (`Free`).
 
 #### `hyloFoo`
 
@@ -479,15 +509,17 @@ seed as `Pure`, or a further layer as `Free`, so one step can make several.
 function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B
 ```
 
-Unfolds from a seed and folds the result, a layer at a time: no `Expr` is
-built in between. It needs BaseFunctor alone.
+Unfolds from a seed and folds the result in the same pass, one layer at a
+time. No `Expr` is built in between. `hyloFoo` only needs
+`// @derive BaseFunctor`.
 
 #### The schemes
 
-Each of these is the scheme of the same name, written out for one type.
-The runtime has them all as functions of the instances,
-`ExprInstances.Recursive<Ann>()` and `ExprInstances.Corecursive<Ann>()`.
-`zip` and `hoist` belong to no one type, so they are there only:
+Each generated function is the recursion scheme of the same name, written
+out for one type. The runtime has every scheme as a generic function that
+takes an instance: `ExprInstances.Recursive<Ann>()` or
+`ExprInstances.Corecursive<Ann>()`. `zip` and `hoist` are not generated for a
+type. They are only in the runtime:
 
 ```ts
 import { zip } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
@@ -505,20 +537,20 @@ const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(siz
 | `para` | `typeclass/Recursive` | A fold that also sees each original child: `[child, result]`. | `para` |
 | `zygo` | `typeclass/Recursive` | A fold that also sees the result of a helper fold: `[helper, result]`. | `zygo` |
 | `histo` | `typeclass/Recursive` | A fold that also sees every earlier result, as a `Cofree`. | `histo` |
-| `zip` | `typeclass/Recursive` | Makes one algebra of two; its result is the pair of theirs. | none |
-| `hoist` | `typeclass/Recursive` | Rebuilds a value as one of another type, a layer at a time. | `hoist` |
-| `hylo` | `typeclass/Recursive` | An unfold then a fold, without the structure in between. | `hylo` |
+| `zip` | `typeclass/Recursive` | Combines two algebras into one that returns both results as a pair. | none |
+| `hoist` | `typeclass/Recursive` | Converts a value into a value of another type, one layer at a time. | `hoist` |
+| `hylo` | `typeclass/Recursive` | An unfold followed by a fold, without building the structure in between. | `hylo` |
 | `ana` | `typeclass/Corecursive` | Unfolds from a seed. | `ana` |
-| `apo` | `typeclass/Corecursive` | An unfold that may stop with a finished child: `{ seed }` or `{ done }`. | `apo` |
-| `futu` | `typeclass/Corecursive` | An unfold that may make several layers at once, as a `Free`. | `futu` |
+| `apo` | `typeclass/Corecursive` | An unfold that can stop early with a finished child: `{ seed }` or `{ done }`. | `apo` |
+| `futu` | `typeclass/Corecursive` | An unfold that can make several layers in one step, as a `Free`. | `futu` |
 
-`hylo` takes the base functor's Covariant alone:
-`hylo(ExprFInstances.Covariant)(alg, coalg)`. `Cofree` and `Free` are in
-`data/Cofree` and `data/Free`.
+`hylo` takes only the Covariant instance of the base functor:
+`hylo(ExprFInstances.Covariant)(alg, coalg)`. The types `Cofree` and `Free`
+are in the runtime modules `data/Cofree` and `data/Free`.
 
-A fold after a `map` is one fold, with no tree in between: map the layer
-with `bimapExprF` (`// @derive Bifunctor for ExprF`) before the algebra
-sees it.
+A `map` followed by a fold can be done as one fold, without building the
+mapped tree in between. Map each layer with `bimapExprF` (from
+`// @derive Bifunctor for ExprF`) before the algebra receives it:
 
 ```ts
 // cataExpr(mapExpr(expr, f), alg), in one walk
@@ -527,10 +559,10 @@ cataExpr(expr, (layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child))
 
 #### Folds with effects
 
-There is no `cataM`. Fold to an effect instead: the algebra then gets its
-children as effects that have not run, and decides when to run them.[^cataA]
-To run them in order before the algebra, as `cataM` would, traverse the
-layer:
+There is no `cataM`. Fold to an effect instead. The algebra then receives
+its children as effects that have not run yet, and it decides when to run
+them.[^cataA] To run the children in order before the algebra, as `cataM`
+would, traverse the layer:
 
 ```ts
 import * as Effect from 'effect/Effect'
@@ -546,9 +578,9 @@ declare function step(layer: ExprF<unknown, number>): Effect.Effect<number, Unbo
 
 ### Families
 
-A family folds several mutually recursive types at once, each to a result
-type of its own. Declare a record that names the types, with `// @family`
-above it:
+A family lets you fold several mutually recursive types at once, each to its
+own result type. Declare a record type that names the types, and put
+`// @family` above it:
 
 ```ts
 // example/Syntax.ts
@@ -568,9 +600,9 @@ export type Stmt =
 export type Syntax = { Expr: Expr; Stmt: Stmt }
 ```
 
-Each property of `Syntax` is a sort. The sorts need no directive of their
-own. Each gets a base functor over one record parameter `R`, which has the
-result type for each sort:
+Each property of `Syntax` is called a sort. The sorts need no directives of
+their own. Each sort gets a base functor with one record parameter, `R`,
+which has the result type of every sort:
 
 ```ts
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
@@ -586,8 +618,9 @@ export type SyntaxStmtF<R extends SyntaxSorts> = /* ... */
 
 #### The schemes, for a family
 
-`cataSyntax` takes an algebra for each sort and returns a fold for each.
-Say what each sort folds to, and the rest is inferred:
+`cataSyntax` takes an algebra for each sort and returns a fold for each
+sort. Write the type that each sort folds to as the type argument. The
+compiler infers the rest:
 
 ```ts
 type Printed = { Expr: string; Stmt: ReadonlyArray<string> }
@@ -612,29 +645,34 @@ print.Expr(expr) // a string
 print.Stmt(stmt) // lines
 ```
 
-`anaSyntax` is the same for unfolds, with a coalgebra for each sort.
-`paraSyntax` and `apoSyntax` are `paraFoo` and `apoFoo` in the same way: a
-child of the sort `Expr` is `[Expr, R["Expr"]]`, or `{ seed }` or `{ done }`
-of that sort. So are `zygoSyntax`, `histoSyntax`, `futuSyntax` and
-`hyloSyntax`, with `CofreeFamily` and `FreeFamily` for `Cofree` and `Free`.
+`anaSyntax` does the same for unfolds, with a coalgebra for each sort. The
+other schemes are generated for a family in the same way: `paraSyntax`,
+`zygoSyntax`, `histoSyntax`, `apoSyntax`, `futuSyntax` and `hyloSyntax`. In
+`paraSyntax`, a child of the sort `Expr` is the pair `[Expr, R["Expr"]]`. In
+`apoSyntax`, it is `{ seed }` or `{ done }` for that sort. `histoSyntax` and
+`futuSyntax` use `CofreeFamily` and `FreeFamily` in place of `Cofree` and
+`Free`.
 
-Each base functor has `mapSyntaxExprF`, `reduceSyntaxExprF` and so on, which
-take a function for each sort. The two records of result types are not
-inferred; write them: `mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
+Each base functor has its own functions, such as `mapSyntaxExprF` and
+`reduceSyntaxExprF`. They take an object with a function for each sort. The
+compiler does not infer the two records of result types of `mapSyntaxExprF`,
+so write them out: `mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
 
-`typeclass/RecursiveFamily` and `typeclass/CorecursiveFamily` have every
-scheme of the table above for a family, as functions of
-`SyntaxInstances.Recursive` and `SyntaxInstances.Corecursive`.
+The runtime modules `typeclass/RecursiveFamily` and
+`typeclass/CorecursiveFamily` have every scheme in the table above for a
+family. The schemes take `SyntaxInstances.Recursive` or
+`SyntaxInstances.Corecursive`, and `hylo` takes
+`SyntaxFInstances.Covariant`.
 
-A family may have type parameters; every sort is then written at exactly
-those (`Expr<Ann>`, `Stmt<Ann>`).
+A family can have type parameters. Every sort must then be written with
+exactly those type parameters: `{ Expr: Expr<Ann>; Stmt: Stmt<Ann> }`.
 
 What can be derived
 -------------------
 
-`A` is the type parameter that a class is derived over. A type alias or an
-interface can be derived when each place `A` occurs is one of these, in any
-combination:
+`A` is the type parameter that a class is derived over. A class can be
+derived for a type alias or an interface when every occurrence of `A` is in
+one of the places below. The places can be nested in any combination.
 
 | `A` occurs in | Example | Covariant | Foldable | Traversable |
 |:------------- |:------- |:---------:|:--------:|:-----------:|
@@ -654,16 +692,17 @@ combination:
 | the result of any other function | `(key: string) => A` | ✓ | | |
 | any other type | `Option<A>`, a class | with [`@instance`](#instance) | | |
 
-A function parameter is where Contravariant, Invariant and Profunctor
-apply.
+When `A` occurs in a function parameter, derive Contravariant, Invariant or
+Profunctor.
 
-The type may be recursive, mutually recursive, or recursive at a different
-type argument (`Perfect<[A, A]>`). An interface may `extend` interfaces of
-yours. Other type parameters may have constraints and defaults.
+The type can be recursive or mutually recursive, and it can refer to itself
+with a different type argument (`Perfect<[A, A]>`). An interface can extend
+other interfaces of yours. The other type parameters can have constraints
+and defaults.
 
-Anything else is an error that names the type and its location. The tool
-never skips what it does not understand, and writes nothing when there is
-an error:
+Anything else is an error, which names the type and its location. The tool
+never skips a type that it does not understand, and it writes no files when
+there is an error:
 
 ```
 effect-derive: Field "test": A occurs in a contravariant position (a function parameter, or a type that consumes it), so Predicate has no Covariant instance over it; derive Contravariant instead
@@ -672,26 +711,29 @@ effect-derive: Field "test": A occurs in a contravariant position (a function pa
 
 ### Unions
 
-A union of object types needs a way to tell its members apart at runtime.
-The tool looks for, in order:
+The generated code has to tell the members of a union apart at runtime. The
+tool looks for a way to do that, in this order:
 
-1. a tag: a property with a different literal type in every member. It
-   prefers `_tag`, `type`, `kind`, `tag`, `case` and `__typename`;
-   [`@discriminator`](#discriminator) picks another. Strings, numbers,
+1. A tag: a property that has a different literal type in every member. When
+   several properties could be the tag, the tool tries `_tag`, `type`,
+   `kind`, `tag`, `case` and `__typename` first, in that order.
+   [`@discriminator`](#discriminator) chooses another. Strings, numbers,
    booleans, `null`, `undefined` and enum members can be tags.
-2. a property that has a value in one member and is absent or `never` in
+2. A property that has a value in one member and is absent or `never` in
    the others (`{ data: A; error?: never } | { error: string; data?: never }`).
-3. what the members are at runtime: `string | A[] | { value: A }`.
+3. The kind of value that each member is at runtime, such as a string, an
+   array or an object: `string | A[] | { value: A }`.
 
-`A` itself next to something it cannot be told from, as in `A | null` or
-`value?: A`, is an error unless you [allow it](#allow-unlawful).
+A bare `A` in a union with a value that it cannot be told apart from, as in
+`A | null` or `value?: A`, is an error unless you
+[allow it](#allow-unlawful).
 
 Directives
 ----------
 
-A directive is a `//` comment on the lines directly above an exported type
-alias or interface, with no blank line in between. One that is misplaced or
-misspelt is an error.
+A directive is a `//` comment on a line directly above an exported type
+alias or interface, with no blank line in between. A directive that is
+misplaced or misspelt is an error.
 
 ```ebnf
 directive     = "//" "@" ( derive | instance | discriminator | "allow-unlawful" | "family" ) ;
@@ -709,8 +751,9 @@ A `class` is one of the classes above, a `name` is an identifier, a
 
 ### `@derive`
 
-`over` names the type parameter, when it is not the last. The first
-derivation takes the type's name; another one for the same type needs `as`:
+`over` names the type parameter to derive over, when it is not the last one.
+The exports of the first derivation are named after the type. Another
+derivation for the same type needs a name of its own, which `as` gives it:
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -722,10 +765,10 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 This exports `mapThese` and `TheseInstances` over `B`, `mapTheseLeft` and
 `TheseLeftInstances` over `A`, and `bimapThese`.
 
-`for` names the base functor of the type, and asks a class of it instead:
-Functor, Foldable, Traversable or Bifunctor. See
-[BaseFunctor](#basefunctor). It takes no `as`, and is not for a
-[family](#families).
+`for` names the base functor of the type, and derives the class for the base
+functor instead of for the type. The class can be Functor, Foldable,
+Traversable or Bifunctor. See [BaseFunctor](#basefunctor). A directive with
+`for` cannot have `as`, and cannot be used with a [family](#families).
 
 ```ts
 // @derive BaseFunctor, Recursive
@@ -735,8 +778,9 @@ export type Expr<Ann> = /* ... */
 
 #### Several type parameters at once
 
-Functor, Foldable and Traversable can be over several type parameters in
-one pass. The functions take an object with a function for each:
+Functor, Foldable and Traversable can be derived over several type
+parameters at once. The generated functions take an object with a function
+for each type parameter:
 
 ```ts
 // @derive Functor, Foldable, Traversable over A, B as TheseBoth
@@ -747,15 +791,16 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 mapTheseBoth(these, { A: a => a.length, B: b => b + 1 })
 ```
 
-You get the functions and no instances: a type class has one type
-parameter.[^several]
+You get the functions but no instances, because a type class instance is
+over one type parameter.[^several]
 
 #### Record parameters
 
 A type parameter that is constrained to an object type is a record
-parameter. A derivation over it is over its properties, each written
-`P['Name']`, and its functions take a function for each. This is how a tree
-that changes from one compiler pass to the next can be typed
+parameter. A derivation over a record parameter is over its properties,
+which the type refers to as `P['Name']`. The generated functions take an
+object with a function for each property. Record parameters are one way to
+type a tree that changes from one compiler pass to the next
 ([Trees that Grow][trees_that_grow]):
 
 ```ts
@@ -769,14 +814,14 @@ export type Term<P extends { Name: unknown; Type: unknown }> =
 const resolved: Term<Resolved> = mapTerm(parsed, { Name: resolve, Type: t => t })
 ```
 
-A record parameter may be passed on whole to another of your types
-(`Term<P>`), and not used in any other way.
+Besides `P['Name']`, the only use of a record parameter that the tool
+accepts is passing it whole to another of your types, as in `Term<P>`.
 
 ### `@instance`
 
-Registers an existing instance for a type that the tool cannot derive: a
-class, or a type from a package. The classes are Covariant, Contravariant,
-Invariant, Foldable and Traversable.
+Tells the tool to use an existing instance for a type that it cannot derive
+for, such as a class or a type from a package. The classes can be Covariant,
+Contravariant, Invariant, Foldable and Traversable.
 
 ```ts
 // @derive Functor, Foldable, Traversable
@@ -784,14 +829,16 @@ Invariant, Foldable and Traversable.
 export type Entry<A> = { key: string; value: Option<A> }
 ```
 
-The export is an object with the methods of every class named; a dotted
-path into an exported object works (`"./Box.ts#Box.instance"`). A relative
-module is resolved from the annotated file. The directive applies to every
-derivation in its file. One that nothing uses is an error.
+The export must be an object with the methods of every class that the
+directive names. A dotted path into an exported object also works:
+`"./Box.ts#Box.instance"`. A relative module path is resolved from the file
+that has the directive. The directive applies to every derivation in its
+file. An `@instance` directive that no derivation uses is an error.
 
 ### `@discriminator`
 
-Chooses the tag of a union, when several properties would do.
+Chooses the property to use as the tag of a union, when more than one
+property could be the tag: `// @discriminator id`.
 
 ### `@allow-unlawful`
 
@@ -801,24 +848,26 @@ Chooses the tag of a union, when several properties would do.
 export type Field<A> = { value: A | undefined; draft: A | string }
 ```
 
-Accepts `A` where it shares a position with values it cannot be told from at
+Accepts `A` in a union with values that cannot be told apart from an `A` at
 runtime: `A | null`, `A | undefined`, `value?: A`, `A | string`. The derived
-functions leave those values alone and apply `f` to anything else. That
-breaks the composition law when `A` is, or `f` returns, such a value:
+functions leave those values alone and apply `f` to everything else. This
+breaks the composition law when `A` is one of those values, or when `f`
+returns one:
 
 ```ts
 mapField(mapField(field, () => undefined), () => 1).value // undefined
 mapField(field, () => 1).value                             // 1
 ```
 
-The directive covers the type it is above; above an interface, the
-properties declared there, wherever they are inherited. `--allow-unlawful`
-covers every type of a run.
+The directive applies to the type that it is above. Above an interface, it
+applies to the properties that the interface declares, including where other
+interfaces inherit them. The command-line option `--allow-unlawful` applies
+to every type in a run.
 
 ### `@family`
 
-Says that the record below is a [family](#families) of types. It goes with
-`// @derive BaseFunctor`, and Recursive and Corecursive when wanted.
+Marks the record type below it as a [family](#families). Use it with
+`// @derive BaseFunctor`, and add Recursive and Corecursive if you want them.
 
 Command line
 ------------
@@ -838,76 +887,79 @@ Options:
   --version                  Print the version
 ```
 
-A file argument may be a glob pattern in quotes, which the tool expands
-itself. Files it wrote earlier are never read as sources, so a pattern may
-match them.
+A file argument can be a glob pattern. Put the pattern in quotes, and the
+tool expands it itself. The tool never reads its own generated files as
+sources, so a pattern can match them.
 
-Give the tool the same files every time. When a type refers to a type in
-another file given in the same run, the output imports what that file
-derives; otherwise it derives a private helper.
+Give the tool the same files on every run. When a type refers to a type in
+another file of the same run, the generated file imports the functions that
+the other file derives. Otherwise, the generated file has private copies of
+those functions.
 
-Without `--import-extension`, the output imports your sources with the
-extension that the source file's own relative imports use; failing that,
-the one your `tsconfig.json` asks for.
+Without `--import-extension`, a generated file imports your sources with the
+extension that the source file uses in its own relative imports. If the
+source file has none, the extension follows your `tsconfig.json`.
 
-The same is available as functions of the package: `deriveFiles(paths,
-options)` returns the `path` and `contents` of every output. It throws a
-`DeriveErrors`, whose `errors` each have a `reason`, `file`, `line` and
-`column`.
+The package also exports the tool as functions. `deriveFiles(paths, options)`
+returns the `path` and `contents` of every generated file. When there are
+errors, it throws a `DeriveErrors`. Each of its `errors` has a `reason`,
+`file`, `line` and `column`.
 
 Generated files
 ---------------
 
-- **Commit them, and run `effect-derive --check` in CI.** It writes nothing,
-  and fails when an output is missing, stale, or left over from a type that
-  no longer has a directive.
+- **Commit them, and run `effect-derive --check` in CI.** `--check` writes
+  nothing. It fails when a generated file is missing, out of date, or left
+  over from a source that no longer has a directive.
 - **Keep formatters and linters away from them.** `--check` compares byte
-  for byte. Ignore `*.derived.ts` in the tool's configuration, or have the
-  comments that switch it off written into every file:
-  `--header '/* eslint-disable */'`.
+  for byte. Ignore `*.derived.ts` in the configuration of your formatter and
+  your linter. Or use `--header` to write a comment that switches them off
+  into every generated file: `--header '/* eslint-disable */'`.
 - The tool does not overwrite a file that it did not write. A run without
-  `--check` removes an output whose source no longer has a directive.
-- Calls between generated functions write their type arguments out
-  (`mapThese<A, B>`), and instances are built from functions at fixed
-  marker types (`mapThese<"Out1", "Target", "TargetB">`). The compiler then
-  checks a generated file without inferring anything, which keeps large
-  groups of types quick to check.
+  `--check` deletes a generated file whose source no longer has a directive.
+- Generated functions call each other with their type arguments written out
+  (`mapThat<B, B1>(self, f)`), and instances are built from functions whose
+  type arguments are fixed marker types
+  (`mapThese<"Out1", "Target", "TargetB">`). The compiler can then check a
+  generated file without inferring anything, which keeps large groups of
+  types quick to type-check.
 
 Limitations
 -----------
 
-- **Generated code recurses on the call stack.** A structure that is deep
-  enough overflows it with a RangeError: on Node.js 23 with the default
-  stack, somewhere between 1,250 and 9,000 levels, depending on the function
-  and the type. Width does not count. `node --stack-size` raises the limit.
-  There is no stack-safe mode.
-- An object is rebuilt with a spread, so the result is a plain object: an
-  instance of a class loses its prototype.
-- `map(x, a => a)` is equal to `x`, not identical to it.
-- `reduce` and `traverse` call a function without parameters to reach the
-  `A`s behind it. That is what makes lazy structures work
-  (`{ head: A; tail: () => Stream<A> }`), and it means a thunk with side
-  effects runs.
-- `map` over a `Promise<A>` is lawful only for functions that do not return
-  a promise, because `then` flattens one.
+- **Generated code recurses on the call stack.** A structure that is nested
+  deeply enough overflows the stack, with a RangeError. On Node.js 23 with
+  the default stack size, that happens somewhere between 1,250 and 9,000
+  levels of nesting, depending on the function and the type. Only depth
+  counts, not width. `node --stack-size` raises the limit. There is no
+  stack-safe mode.
+- The generated code rebuilds an object with a spread, so the result is a
+  plain object. An instance of a class loses its prototype.
+- `map(x, a => a)` is equal to `x`, but it is not always the same object.
+- `reduce` and `traverse` call a function that has no parameters, to reach
+  the `A`s in its result. This is what makes lazy structures work
+  (`{ head: A; tail: () => Stream<A> }`). It also means that such a function
+  runs during a fold, with any side effects that it has.
+- `map` over a `Promise<A>` is lawful only when `f` does not return a
+  promise, because `then` flattens a promise that `f` returns.
 - Mapped types, conditional types and the utility types built from them
-  (`Partial`, `Pick`) are not understood where they mention `A`.
-- `A` in two type arguments of a type that is not yours (`Map<A, A>`) is
-  rejected.
-- There is no Applicative or Monad to derive.
+  (`Partial`, `Pick`) are not supported where they mention `A`.
+- The tool rejects `A` in two type arguments of a type that is not yours, as
+  in `Map<A, A>`.
+- The tool does not derive Applicative or Monad.
 - On TypeScript 5.9 and 6.0, the `cata` and `ana` of a large family (around
-  150 types) fail with TS2321, "Excessive stack depth comparing types".
-  TypeScript 7 compiles them.
+  150 types) fail to compile with TS2321, "Excessive stack depth comparing
+  types". TypeScript 7 compiles them.
 
 Developing
 ----------
 
 ```
 pnpm install
-pnpm generate    # regenerate example/ and test/fixtures/
+pnpm generate   # regenerate example/ and test/fixtures/
 pnpm typecheck
 pnpm test
-pnpm check       # lint and format
+pnpm check      # lint and check formatting
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised.
@@ -915,9 +967,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised.
 Related work
 ------------
 
-The analysis follows [GHC's `DeriveFunctor`][ghc]: classify each field by
-how the type parameter occurs in it, then generate each function as a fold
-over that classification.
+The analysis follows [GHC's `DeriveFunctor`][ghc]. It classifies each field
+by how the type parameter occurs in it, and then generates each function as
+a fold over that classification.
 
 [^carrier]: The type of those results, `B`, is called the carrier of the
     algebra.

@@ -9,7 +9,8 @@ import { derive } from './helpers.ts'
 const root = path.resolve(import.meta.dirname, '..')
 
 describe('the generated files of example and test/fixtures', () => {
-  // What `pnpm generate` is given: every file of the two directories, the generated ones included.
+  // These are the files that `pnpm generate` gives the tool for the two directories: every `.ts` file, including
+  // the generated ones.
   const inputs = ['example', 'test/fixtures'].flatMap(dir =>
     fs
       .readdirSync(path.join(root, dir))
@@ -19,7 +20,7 @@ describe('the generated files of example and test/fixtures', () => {
   const results = deriveFiles(inputs, { tsConfigFilePath: path.join(root, 'tsconfig.json') })
 
   test('are up to date, and there is one for every source', () => {
-    // But for boxes.ts, which has no directive.
+    // Every source has a generated file except boxes.ts, which has no directive. That is the `- 1`.
     assert.strictEqual(results.length, inputs.filter(file => !file.endsWith('.derived.ts')).length - 1)
     for (const result of results) {
       assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.relative(root, result.path))
@@ -27,7 +28,9 @@ describe('the generated files of example and test/fixtures', () => {
   })
 
   test('have no any and no unknown', () => {
-    // But for the record of sorts of a family, which says that anything may stand for a sort.
+    // The one exception is the record of sorts of a family, such as
+    // `export type SyntaxSorts = { Expr: unknown; Stmt: unknown }`. Its `unknown` says that any type can stand for
+    // a sort.
     const sorts = /^export type \w+Sorts = \{ (\w+: unknown(; )?)+ \}$/
     const offending = results.flatMap(({ path: file, contents }) =>
       contents

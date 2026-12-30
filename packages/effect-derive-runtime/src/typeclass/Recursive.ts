@@ -7,6 +7,9 @@
  * called an algebra, which receives a layer whose children have already been folded.
  *
  * The names follow Edward Kmett's recursion-schemes library for Haskell.
+ *
+ * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe: a
+ * structure that is nested deeply enough overflows the stack.
  */
 import { type Cofree, extract } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
@@ -22,7 +25,13 @@ export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = ne
   readonly project: (t: T) => Kind<F, R, O, E, T>
 }
 
-/** Folds a structure from the bottom up. `alg` receives each layer after its children have been folded. */
+/**
+ * Folds a structure from the bottom up. `alg` receives each layer after its children have been folded, so every
+ * child in the layer is already a result.
+ *
+ *     // The length of a list. A layer is { type: 'Nil' } or { type: 'Cons'; head: A; tail: number }.
+ *     const length = cata(ListRecursive)<number>(layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail))
+ */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, A>) => A): ((t: T) => A) =>
@@ -30,7 +39,10 @@ export const cata =
       return alg(T.F.map(T.project(t), go))
     }
 
-/** Folds like {@link cata}. Each child in the layer is a pair of the original child and its result. */
+/**
+ * Folds like {@link cata}. Each child in the layer is a pair `[T, A]`: the original child, and the result of folding
+ * it.
+ */
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, [T, A]>) => A): ((t: T) => A) =>

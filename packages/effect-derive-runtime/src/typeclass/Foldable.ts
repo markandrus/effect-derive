@@ -11,10 +11,20 @@ import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
+ * A type class for types whose elements can be combined into one value. It has two folds: `reduce` is strict and
+ * starts from the left, and `reduceRightLazy` is lazy and starts from the right. The two folds of an instance must
+ * visit the same elements in the same order.
+ *
+ * Both folds take the structure first or last: `F.reduce(self, b, f)` or `F.reduce(b, f)(self)`.
+ *
  * `reduce` has the same type as in `Foldable` from `@effect/typeclass`. That interface has no `reduceRightLazy`.
  */
 export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
-  /** A strict left fold. It visits every element, in order. */
+  /**
+   * A strict left fold. It visits every element, in order, and passes the result so far to `f` as `b`.
+   *
+   *     ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n) // 6
+   */
   readonly reduce: {
     <A, B>(b: B, f: (b: B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B): B
@@ -50,8 +60,10 @@ type ReduceRightLazy<F extends TypeLambda> = <R, O, E, A, B>(
 ) => B
 
 /**
- * Builds a {@link Foldable} from a data-first `reduce` and, optionally, a data-first `reduceRightLazy`. Use this to
- * write an instance by hand.
+ * Builds a {@link Foldable} from a `reduce` and, optionally, a `reduceRightLazy`. Both take the structure first.
+ * Use this to write an instance by hand:
+ *
+ *     const BoxFoldable = make<BoxTypeLambda>((self, b, f) => f(b, self.value))
  *
  * Without a `reduceRightLazy`, the instance gets one that first collects every element into an array with `reduce`.
  * That version returns the right result, but it is not lazy: it always visits the whole structure.
@@ -72,15 +84,18 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
 }
 
 /**
- * Builds a {@link Foldable} from a `reduce` and a `reduceRightLazy` whose type arguments are fixed marker types.
- * Generated code calls this function. Use {@link make} for an instance that you write by hand.
+ * Builds a {@link Foldable} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * Generated code passes its generic functions at literal types that stand for any type:
+ * `makeAt` takes a `reduce` and a `reduceRightLazy` whose type arguments are already filled in with marker types. A
+ * marker type is a string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<ListTypeLambda>(reduceList<"Target", "TargetB">, reduceRightLazyList<"Target", "TargetB">)
+ *     makeAt<ListTypeLambda>(
+ *       reduceList<"Target", "TargetB">,
+ *       reduceRightLazyList<"Target", "TargetB">
+ *     )
  *
- * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
- * quick to check. See "Generated files" in the README.
+ * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
+ * large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"TargetB"` stands for the type of the accumulator.
@@ -99,8 +114,8 @@ export const makeAt = <F extends TypeLambda>(
     f: (b: () => 'TargetB', a: 'Target') => 'TargetB'
   ) => 'TargetB'
 ): Foldable<F> =>
-  // The casts are safe. Both are generic functions that generated code passes at the marker types, and they work the
-  // same way at every other choice of type arguments.
+  // The casts are safe. Generated code passes generic functions with the marker types filled in, and a generic
+  // function works the same way for every choice of type arguments.
   make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
 
 /**
@@ -115,6 +130,9 @@ export interface Monoid<M> {
 /**
  * Maps every element into a monoid and combines the results, in order. This is Haskell's `foldMap`. It has the name
  * and the arguments of `combineMap` in `@effect/typeclass`.
+ *
+ *     const Sum = { empty: 0, combine: (a: number, b: number) => a + b }
+ *     combineMap(ArrayFoldable)(Sum)(['a', 'bcd'], s => s.length) // 4
  */
 export const combineMap =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -148,8 +166,8 @@ type Cell<A> = { head: A; tail: () => Cell<A> } | null
  *
  *     for (const a of toIterable(F)(structure)) if (isWanted(a)) break
  *
- * Unlike `reduceRightLazy`, this is safe on long structures. Moving to the next element uses stack in proportion
- * to how deeply the structure is nested at that point, not to the number of elements before it.
+ * Unlike `reduceRightLazy`, this is stack-safe on long structures. Moving to the next element uses stack in
+ * proportion to how deeply the structure is nested at that point, not to the number of elements before it.
  */
 export const toIterable =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -165,7 +183,10 @@ export const toIterable =
     }
   })
 
-/** The first element that `predicate` holds for, or `undefined`. Stops at that element. */
+/**
+ * Returns the first element that satisfies `predicate`, or `undefined` when there is none. The elements after it are
+ * not visited.
+ */
 export const find =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined => {
@@ -173,7 +194,7 @@ export const find =
     return undefined
   }
 
-/** Whether `predicate` holds for any element. Stops at the first element that passes. */
+/** Returns whether any element satisfies `predicate`. The elements after the first one that does are not visited. */
 export const some =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => {
@@ -181,13 +202,13 @@ export const some =
     return false
   }
 
-/** Whether `predicate` holds for every element. Stops at the first element that fails. */
+/** Returns whether every element satisfies `predicate`. The elements after the first one that fails are not visited. */
 export const every =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean =>
     !some(F)(self, a => !predicate(a))
 
-/** The first element, or `undefined` when there is none. */
+/** Returns the first element, or `undefined` when there is none. The other elements are not visited. */
 export const head =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>): A | undefined =>

@@ -10,7 +10,24 @@ import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 import type { Contravariant } from './Contravariant.ts'
 import type { Covariant } from './Covariant.ts'
 
-/** This is the same interface as `Invariant` from `@effect/typeclass`. */
+/**
+ * A type class for types that both take in and give out values of their type parameter. `imap(self, to, from)`
+ * changes the parameter from `A` to `B`. `to` converts the values that `self` gives out, and `from` converts the
+ * values that it takes in.
+ *
+ *     // `text` is a Codec<string>, and `date` is a Codec<Date>.
+ *     const date = CodecInstances.Invariant.imap(text, s => new Date(s), d => d.toISOString())
+ *
+ * Laws:
+ *
+ * - Identity: `imap(x, a => a, a => a)` equals `x`.
+ * - Composition: `imap(imap(x, to1, from1), to2, from2)` equals
+ *   `imap(x, a => to2(to1(a)), c => from1(from2(c)))`.
+ *
+ * `to` and `from` do not have to undo each other for the laws to hold.
+ *
+ * This is the same interface as `Invariant` from `@effect/typeclass`.
+ */
 export interface Invariant<F extends TypeLambda> extends TypeClass<F> {
   readonly imap: {
     <A, B>(to: (a: A) => B, from: (b: B) => A): <R, O, E>(self: Kind<F, R, O, E, A>) => Kind<F, R, O, E, B>
@@ -24,19 +41,23 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(
   from: (b: B) => A
 ) => Kind<F, R, O, E, B>
 
-/** Builds an {@link Invariant} from a data-first `imap`. Use this to write an instance by hand. */
+/**
+ * Builds an {@link Invariant} from an `imap` that takes the structure first. Use this to write an instance by hand:
+ *
+ *     const CellInvariant = make<CellTypeLambda>((self, to) => new Cell(to(self.value)))
+ */
 export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => ({ imap: dual(3, imap) })
 
 /**
- * Builds an {@link Invariant} from a `imap` whose type arguments are fixed marker types. Generated code calls this
- * function. Use {@link make} for an instance that you write by hand.
+ * Builds an {@link Invariant} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * Generated code passes its generic function at literal types that stand for any type:
+ * `makeAt` takes an `imap` whose type arguments are already filled in with marker types. A marker type is a string
+ * literal type that stands for any type. Generated code fills them in like this:
  *
  *     makeAt<CodecTypeLambda>(imapCodec<"Target", "TargetB">)
  *
- * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
- * quick to check. See "Generated files" in the README.
+ * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
+ * large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"TargetB"` stands for the type that `to` returns and `from` takes.
@@ -50,14 +71,20 @@ export const makeAt = <F extends TypeLambda>(
     from: (b: 'TargetB') => 'Target'
   ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Invariant<F> =>
-  // The cast is safe. `imap` is a generic function that generated code passes at the marker types, and it works the
-  // same way at every other choice of type arguments.
+  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // function works the same way for every choice of type arguments.
   make<F>(imap as DataFirst<F>)
 
-/** Every Covariant type is also Invariant. Its `imap` maps with `to` and ignores `from`. */
+/**
+ * Turns a Covariant instance into an Invariant instance. The `imap` of the result calls `map` with `to` and ignores
+ * `from`.
+ */
 export const fromCovariant = <F extends TypeLambda>(F: Covariant<F>): Invariant<F> =>
   make<F>((self, to) => F.map(self, to))
 
-/** Every Contravariant type is also Invariant. Its `imap` maps with `from` and ignores `to`. */
+/**
+ * Turns a Contravariant instance into an Invariant instance. The `imap` of the result calls `contramap` with `from`
+ * and ignores `to`.
+ */
 export const fromContravariant = <F extends TypeLambda>(F: Contravariant<F>): Invariant<F> =>
   make<F>((self, _, from) => F.contramap(self, from))

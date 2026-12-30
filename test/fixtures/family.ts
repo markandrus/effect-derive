@@ -1,4 +1,4 @@
-// Families of types: `// @family` above a record of sorts.
+// Families of mutually recursive types. Each family is a record of sorts with `// @family` above it.
 
 export interface Phase {
   Column: unknown
@@ -14,7 +14,7 @@ export interface Expr<P extends Phase> {
   column: P['Column']
 }
 
-/** The sorts are interfaces over a record parameter, which the base functors keep. */
+/** The sorts are interfaces with a record parameter `P`. The base functors keep `P` as a type parameter. */
 // @family
 // @allow-unlawful
 // @derive BaseFunctor
@@ -24,10 +24,13 @@ export type Col<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: '
 
 export type Query<P extends Phase> = { exprs: Col<P>[]; order: OrderBy<P>[]; limit: Limit<P> }
 
-/** Not a sort: the base functors that it is in have a copy of it. */
+/**
+ * `OrderBy` is not a sort of `Queries`, but the sort `Query` refers to it. The generated file therefore has a copy
+ * of it for the base functors, in which each sort is replaced by its carrier: `QueriesF_OrderBy`.
+ */
 export type OrderBy<P extends Phase> = { expr: Col<P>; desc: boolean }
 
-/** A sort that has no children, and so does not mention the record of carriers. */
+/** A sort that has no children. Its base functor does not use the record of carriers. */
 export type Limit<P extends Phase> = { rows: P['Column'] }
 
 // @family
@@ -38,7 +41,10 @@ export type Item<A extends string, B> = { a: A; b: B; lists: List<A, B>[] }
 
 export type List<A extends string, B> = { item: Item<A, B> }
 
-/** Type parameters with constraints, which the base functors are mapped over. */
+/**
+ * A family whose type parameters have constraints. The base functors and their functions keep the type parameters
+ * with their constraints: `ListsItemF<A extends string, B, R extends ListsSorts>`.
+ */
 // @family
 // @derive BaseFunctor
 export type Lists<A extends string, B> = { Item: Item<A, B>; List: List<A, B> }
@@ -47,7 +53,10 @@ export type Opaque<A> = { a: WeakSet<object> & A; holders: Holder<A>[] }
 
 export type Holder<A> = { opaque: Opaque<A>; a: A }
 
-/** A position that no `map` over the type parameter is derived for: the family has no `bimap`. */
+/**
+ * `WeakSet<object> & A` is a position that no `map` over `A` can be derived for. The base functors of this family
+ * therefore have no `bimap` and no `map` over `A`.
+ */
 // @family
 // @derive BaseFunctor, Recursive
 export type Holders<A> = { Opaque: Opaque<A>; Holder: Holder<A> }
@@ -56,7 +65,10 @@ export type Thunk = { t: 'a'; f: (n: number) => Chain }
 
 export type Chain = { t: 'b'; thunk: Thunk; chains: Chain[] }
 
-/** A sort inside the result of a function: its base functor can be mapped, and not folded or traversed. */
+/**
+ * `Thunk` has the sort `Chain` in the result of a function that takes a parameter. Its base functor,
+ * `ThunksThunkF`, can be mapped but not folded or traversed. `ThunksChainF` has all three.
+ */
 // @family
 // @derive BaseFunctor
 export type Thunks = { Thunk: Thunk; Chain: Chain }
@@ -67,7 +79,7 @@ export interface Tree {
 
 export type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
 
-/** The record of sorts is an interface. */
+/** The record of sorts can be an interface instead of a type alias. */
 // @family
 // @derive BaseFunctor
 export interface Rose {

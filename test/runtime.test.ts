@@ -99,7 +99,10 @@ const ListCorecursive = <A>(): Corecursive<List<A>, ListFTypeLambda, never, neve
 const fromArray = <A>(as: ReadonlyArray<A>): List<A> =>
   as.reduceRight<List<A>>((tail, head) => ({ type: 'Cons', head, tail }), { type: 'Nil' })
 
-/** A tree with any number of children. The children are a `Forest`, a list of trees, so the two types refer to each other. */
+/**
+ * A tree with any number of children. The children are a `Forest`, which is a list of trees, so the two types refer
+ * to each other.
+ */
 type Tree = { label: number; children: Forest }
 type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
 
@@ -161,7 +164,7 @@ describe('the schemes of one type', () => {
   })
 
   test('para: a step sees each child as it was, next to its result', () => {
-    // The elements that are larger than the one after them.
+    // `drops` returns the elements that are larger than the element after them.
     const drops = para(recursive)<Array<number>>(layer =>
       layer.type === 'Nil'
         ? []
@@ -178,7 +181,7 @@ describe('the schemes of one type', () => {
 
   test('zygo: a step sees the result of the helper at each child', () => {
     const even = (layer: ListF<number, boolean>): boolean => layer.type === 'Nil' || !layer.tail
-    // The elements that have an even number of elements after them.
+    // `kept` returns the elements that have an even number of elements after them.
     const kept = zygo(recursive)(even, (layer: ListF<number, readonly [boolean, ReadonlyArray<number>]>) =>
       layer.type === 'Nil' ? [] : layer.tail[0] ? [layer.head, ...layer.tail[1]] : layer.tail[1]
     )
@@ -186,7 +189,7 @@ describe('the schemes of one type', () => {
   })
 
   test('histo: a step sees the results any number of layers down', () => {
-    // Every other element: the result two layers down has the rest of them.
+    // `alternate` returns every other element. It adds the current element to the result from two layers down.
     const alternate = histo(recursive)(
       (layer: ListF<number, Cofree<ListFTypeLambda, never, never, number, ReadonlyArray<number>>>) =>
         layer.type === 'Nil' ? [] : [layer.head, ...(layer.tail[1].type === 'Nil' ? [] : layer.tail[1].tail[0])]
@@ -247,18 +250,18 @@ describe('the schemes of a family', () => {
   const { ana, apo, futu } = CorecursiveFamily
   const { cata, histo, hoist, hylo, para, zip, zygo } = RecursiveFamily
   type Sorts = 'Tree' | 'Forest'
-  /** A tree has its size, and a forest the sizes of its trees. */
+  /** The carriers of `size`: a tree folds to its size, and a forest folds to the sizes of its trees. */
   type Sizes = { Tree: number; Forest: ReadonlyArray<number> }
   const size = {
     Tree: (layer: TreeF<Sizes>): number => 1 + layer.children.reduce((sum, n) => sum + n, 0),
     Forest: (layer: ForestF<Sizes>): ReadonlyArray<number> => (layer.type === 'Nil' ? [] : [layer.head, ...layer.tail])
   }
-  /** The largest label of a tree, and of each tree of a forest. */
+  /** Algebras that find the largest label in a tree, and the largest label in each tree of a forest. */
   const largest = {
     Tree: (layer: TreeF<Sizes>): number => Math.max(layer.label, ...layer.children),
     Forest: size.Forest
   }
-  /** A tree is grown from its height, and a forest from that of its first tree. */
+  /** The seeds of `grow`: a tree is grown from its height, and a forest from the height of its first tree. */
   type Heights = { Tree: number; Forest: number }
   const grow = {
     Tree: (height: number): TreeF<Heights> => ({ label: height, children: height - 1 }),
@@ -274,7 +277,7 @@ describe('the schemes of a family', () => {
   })
 
   test('para: a step sees each child as it was, next to its result', () => {
-    // The labels of the trees whose first child has a larger label than their own.
+    // `found` returns the labels of the trees whose first child has a larger label than the tree itself.
     type Found = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
     const found = para(RoseRecursive)<Found>({
       Tree: layer => {
@@ -298,7 +301,8 @@ describe('the schemes of a family', () => {
   })
 
   test('zygo: a step sees what the helper gives for each child, at the sort of the child', () => {
-    // The labels of the trees that have more than one tree in them.
+    // `branches` returns the labels of the trees that have at least one child. The helper `size` gives the sizes
+    // of the children.
     type Labels = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
     const branches = zygo(RoseRecursive)<Sizes, Labels>(size, {
       Tree: layer => {
@@ -311,7 +315,9 @@ describe('the schemes of a family', () => {
   })
 
   test('histo: a step sees the results any number of layers down', () => {
-    // The number of grandchildren: the forest under a tree is a result with its own layer, whose head is a tree's.
+    // `grandchildren` counts the grandchildren of a tree, which takes looking two layers down. The result of a
+    // forest is the number of its trees. For each child of the tree, the algebra adds the result of that child's
+    // forest.
     type Counts = { Tree: number; Forest: number }
     type History = CofreeFamily<RoseFTypeLambda, never, never, never, Sorts, Counts>
     const grandchildren = histo(RoseRecursive)<Counts>({
@@ -346,7 +352,8 @@ describe('the schemes of a family', () => {
     type Whole = { Tree: Tree; Forest: Forest }
     type Steps = { Tree: { seed: Tree } | { done: Tree }; Forest: { seed: Forest } | { done: Forest } }
     let steps = 0
-    // Negate the label of the first tree of every forest down the leftmost path, and keep the rest as it is.
+    // `leftmost` negates the labels along the leftmost path. In each forest it continues into the first tree
+    // (`seed`) and keeps the rest of the forest as it is (`done`).
     const leftmost = apo(RoseCorecursive)<Whole>({
       Tree: (t): TreeF<Steps> => {
         steps++
@@ -364,7 +371,8 @@ describe('the schemes of a family', () => {
   test('futu: a step may give several layers at once, each of its own sort', () => {
     type Layers = FreeFamily<RoseFTypeLambda, never, never, never, Sorts, Heights>
     const none: Layers['Forest'] = { type: 'Free', fa: { type: 'Nil' } }
-    // A tree with one tree at every level: the layer of a tree comes with that of its forest.
+    // `chain` builds a tree with one child at every level. The coalgebra of a tree returns the layer of the tree
+    // together with the layer of its forest (`Free`), so the coalgebra of a forest is never called.
     const chain = futu(RoseCorecursive)<Heights>({
       Tree: (height): TreeF<Layers> => ({
         label: height,
@@ -545,7 +553,10 @@ describe('the built-in instances', () => {
 })
 
 describe('Foldable', () => {
-  /** Stops at the first element over `limit`, and calls `rest` twice at every other one. */
+  /**
+   * A step function for `reduceRightLazy` that records each element in `seen`. It stops at the first element over
+   * `limit`, and calls `rest` twice at every element before that one.
+   */
   const firstOver =
     (limit: number, seen: Array<number>) =>
     (rest: () => number | undefined, a: number): number | undefined => {
@@ -643,12 +654,14 @@ describe('dual', () => {
 
 describe('the packages', () => {
   const runtime = 'packages/effect-derive-runtime/src'
-  // The instances for Effect's own Option and Effect cannot do without the package: they have to build its values.
+  // These two modules have the instances for Effect's `Option` and `Effect` types. They need the `effect` package,
+  // because they have to construct its values.
   const allowed = [`${runtime}/instances/Effect.ts`, `${runtime}/instances/Option.ts`]
   const anyImport = /\bfrom\s*['"]effect(?:\/[^'"]*)?['"]/
 
-  // The encoding is the runtime's own `HKT`, so a project that has no Option or Effect in its types has no need of
-  // the package, for its types either.
+  // The runtime declares the encoding of higher-kinded types in its own `HKT` module, so no other module needs the
+  // `effect` package, not even for types. A generated file imports `effect` only when its source names one of
+  // Effect's types.
   test('import effect in the two instance modules only, and generated code where the source names its types', () => {
     const files = [
       ...fs.globSync('packages/*/src/**/*.ts', { cwd: root }),
@@ -664,11 +677,13 @@ describe('the packages', () => {
   test('the runtime has no dependencies, and exports every module but the internal ones', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, runtime, '../package.json'), 'utf8'))
     assert.strictEqual(manifest.dependencies, undefined)
-    // Only `instances/Option` and `instances/Effect` need it, so a project that uses neither installs nothing.
+    // `effect` is an optional peer dependency. Only `instances/Option` and `instances/Effect` need it, so a project
+    // that uses neither does not have to install it.
     assert.deepStrictEqual(manifest.peerDependencies, { effect: '>=3.0.0 <5' })
     assert.deepStrictEqual(manifest.peerDependenciesMeta, { effect: { optional: true } })
-    // One pattern for every module: the source for this repository, then an ES module and a CommonJS build with the
-    // types of each. `dual` and `internal` are not exported.
+    // One pattern covers every module. It has three conditions: the TypeScript source, which this repository uses,
+    // then the ES module build and the CommonJS build, each with its own type declarations. `dual` and `internal/*`
+    // are not exported.
     const built = (kind: string) => ({ types: `./lib/${kind}/*.d.ts`, default: `./lib/${kind}/*.js` })
     assert.deepStrictEqual(manifest.exports, {
       './package.json': './package.json',
@@ -676,7 +691,7 @@ describe('the packages', () => {
       './internal/*': null,
       './*': { 'effect-derive-source': './src/*.ts', import: built('esm'), require: built('cjs') }
     })
-    // For `moduleResolution: node`, which does not read `exports`.
+    // `typesVersions` is for projects that use `moduleResolution: node`, which does not read `exports`.
     const patterns = fs
       .globSync('{HKT,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
       .map(file => file.replace(/\.ts$/, '').replace(/\/.*$/, '/*'))
@@ -685,10 +700,12 @@ describe('the packages', () => {
     })
   })
 
-  // `pnpm test:effect3` only tests Effect 3 if its hook reaches the process that runs each test file.
+  // `pnpm test:effect3` tests Effect 3 only if its loader hook also runs in the process that `node --test` starts
+  // for each test file. This test checks that it does.
   test('effect is Effect 3 under scripts/use-effect3.js and Effect 4 otherwise', () => {
     const expected = process.execArgv.some(arg => arg.endsWith('use-effect3.js')) ? '3' : '4'
-    // Effect 3 has a package.json of one line in dist/esm, so go up to the one with a name.
+    // Effect 3 has a one-line package.json in `dist/esm` that has no name. Walk up to the first package.json that
+    // has one.
     let dir = path.dirname(url.fileURLToPath(import.meta.resolve('effect/Option')))
     const manifest = (): { name?: string; version: string } | undefined =>
       fs.existsSync(path.join(dir, 'package.json'))

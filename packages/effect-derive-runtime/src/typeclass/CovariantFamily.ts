@@ -74,15 +74,14 @@ export const make = <F extends TypeLambda, S extends PropertyKey>(
 export type Markers<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
 
 /**
- * Builds a {@link CovariantFamily} from the `map` of each sort, where the type arguments of each `map` are fixed
- * marker types. Generated code calls this function. Use {@link make} for an instance that you write by hand.
+ * Builds a {@link CovariantFamily} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * Generated code passes its generic functions at types that stand for any type. The compiler then compares two
- * concrete function types and has nothing to infer, which keeps large generated files quick to check. See
- * "Generated files" in the README.
+ * `makeAt` takes the `map` of each sort with its type arguments already filled in with marker types, which stand
+ * for any type. With the markers in place, the compiler compares two concrete function types and has nothing to
+ * infer. That keeps large generated files quick to type-check. See "Generated files" in the README.
  *
- * The marker types are records of {@link Markers}. `Markers<'Target', S>` stands for the children that a layer has
- * before `map`, and `Markers<'TargetB', S>` for the children that it has afterwards.
+ * The marker types are records made with {@link Markers}. `Markers<'Target', S>` stands for the children that a
+ * layer has before `map`, and `Markers<'TargetB', S>` for the children that it has afterwards.
  *
  * @internal
  */
@@ -94,6 +93,6 @@ export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
     ) => LayerAt<F, S, 'TargetB', K>
   }
 ): CovariantFamily<F, S> =>
-  // The cast is safe. Each `map` is a generic function that generated code passes at the marker types, and it works
-  // the same way at every other choice of type arguments.
+  // The cast is safe. Generated code passes generic functions with the marker types filled in, and a generic
+  // function works the same way for every choice of type arguments.
   make<F, S>(map as CovariantFamily<F, S>['map'])

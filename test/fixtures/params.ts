@@ -1,10 +1,13 @@
-// What a type's parameters can be, and which of them a directive is about.
+// Type parameters: the forms that they can take, and how a directive chooses the ones to derive over.
 
 // Constraints ---------------------------------------------------------------------------------------------------------
 
 export type HasKey<K> = { key: K }
 
-/** A type parameter that is not derived over may be constrained, here to something of another type parameter. */
+/**
+ * A type parameter that is not derived over can have a constraint. Here the constraint of `T` mentions another type
+ * parameter, `K`.
+ */
 // @derive Traversable
 export type Constrained<K extends string | number, T extends HasKey<K>, A> = { owner: T; byKey: Record<K, A> }
 
@@ -14,11 +17,17 @@ export type Three<X, Y = X[], Z = { y: Y }> = { x: X; y: Y; z: Z }
 
 export type Fns<X, Y = X> = { x: (x: X) => void; y: Y }
 
-/** A reference that leaves type arguments to their defaults, which mention the first. */
+/**
+ * `Three<A>` leaves out two type arguments. Their defaults mention the first type argument, so `A` also occurs in
+ * `y` and `z`.
+ */
 // @derive Foldable
 export type Defaults<A> = { three: Three<A> }
 
-/** A default that puts the type parameter where it is consumed. */
+/**
+ * `Fns<A>` leaves `Y` to its default, which is `X`. `A` is therefore consumed in `x` and produced in `y`, so
+ * `DefaultFns` is Invariant.
+ */
 // @derive Invariant
 export type DefaultFns<A> = { p: Fns<A> }
 
@@ -35,20 +44,26 @@ interface Named {
   name: string
 }
 
-/** An interface that inherits from two, one of which inherits in turn, at other type arguments. */
+/**
+ * An interface that extends two interfaces. One of them, `Between`, extends a third interface and passes it
+ * different type arguments.
+ */
 // @derive Foldable
 export interface Inheriting<A> extends Between<A[]>, Named {
   own: A
 }
 
-/** `this` is the type at its own type parameters. */
+/** In an interface, the type `this` stands for the interface with its own type parameters: here, `Self<A>`. */
 // @derive Traversable
 export interface Self<A> {
   head: A
   tail: this | null
 }
 
-/** A member that is not a property, and a `this` that is a value. */
+/**
+ * An interface with a method, which is not a property, and with a type predicate `this is string`, in which `this`
+ * refers to a value and not to the type.
+ */
 // @derive Covariant
 export interface Guard<A> {
   a: A
@@ -64,11 +79,17 @@ export default interface Default<A> {
 
 export type Swapped<X, Y> = { x: X; y: Y }
 
-/** Over two of three: the functions take a record with a function for each. */
+/**
+ * Derived over two of the three type parameters at once. The generated functions take an object with a function for
+ * each of the two: `{ A: f, B: g }`.
+ */
 // @derive Traversable over A, B
 export type Several<A, B, C> = { a: A; b: B[]; c: C; again: Several<A, B, C> | null; swapped: Swapped<B, A> }
 
-/** The type in itself with a type argument left out, and at other type arguments. */
+/**
+ * `SeveralDefault` refers to itself with a type argument left out (`SeveralDefault<A, B>`) and with different type
+ * arguments (`SeveralDefault<B[], A, C>`).
+ */
 // @derive Covariant over A, B
 export type SeveralDefault<A, B, C = string> = {
   c: C
@@ -76,17 +97,23 @@ export type SeveralDefault<A, B, C = string> = {
   other: SeveralDefault<B[], A, C> | null
 }
 
-/** A name that the runtime exports too. */
+/**
+ * The derivation is named `ReadonlyArray`. The generated file then exports names that the runtime also exports, such
+ * as `ReadonlyArrayTypeLambda` and `traverseReadonlyArray`.
+ */
 // @derive Traversable as ReadonlyArray
 export type Renamed<A> = { a: ReadonlyArray<A> }
 
-/** A type may have the name of one that the generated code imports from the runtime. */
+/** The type is named `Kind`, which is also the name of a type that generated code imports from the runtime. */
 // @derive Traversable
 export type Kind<A> = { kind: A }
 
 // Record parameters ---------------------------------------------------------------------------------------------------
 
-/** `P` is constrained to an object type, so the derivation is over its properties. */
+/**
+ * The type parameter `P` is constrained to an object type, which makes it a record parameter. The derivation is over
+ * its properties, `P['X']` and `P['a-b']`.
+ */
 // @derive Covariant, Foldable
 // @allow-unlawful
 export type Indexed<A, P extends { X: object; 'a-b': object }> = { a: A; x: Map<string, P['X']>; y: P['a-b'] | null }

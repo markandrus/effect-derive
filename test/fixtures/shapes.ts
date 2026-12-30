@@ -1,10 +1,10 @@
-// One type, or one field, for each shape of data that the generator tells apart.
+// Each type or field in this file covers one shape of data that the generator handles in its own way.
 
 export type Box<T> = { value: T }
 
 export type Meta = { id: number }
 
-/** Not exported, so the generated file cannot name it. */
+/** `Hidden` is not exported, so the generated file cannot refer to it by name. */
 type Hidden = { n: number }
 
 // @derive Foldable, Traversable
@@ -17,15 +17,23 @@ export type Fields<A> = {
   intersection: Meta & Box<A> & { extra: A }
 }
 
-/** The element type of the array cannot be written in the generated file, so the call of `map` infers it. */
+/**
+ * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code therefore
+ * calls the array's `map` without a type argument, and the compiler infers the element type:
+ *
+ *     self.hidden.map(x1 => ({ ...x1, v: f(x1.v) }))
+ */
 // @derive Covariant
 export type Unnameable<A> = { hidden: { v: A; h: Hidden }[] }
 
-/** A property named `__proto__` is written so that it does not set the prototype. */
+/**
+ * The generated code writes the property `__proto__` as a computed key: `{ ...self, ["__proto__"]: v1, b: v2 }`.
+ * Written as a plain key, it would set the prototype of the new object and not add a property.
+ */
 // @derive Traversable
 export type Proto<A> = { __proto__: A; b: A }
 
-/** A tuple as the whole type, with a rest element in the middle. */
+/** The whole type is a tuple, with a rest element in the middle. */
 // @derive Foldable
 export type Middle<A> = [first: A, ...middle: A[], last: string]
 
@@ -33,34 +41,40 @@ export type Middle<A> = [first: A, ...middle: A[], last: string]
 
 type Empty = 'nil' | 'none'
 
-/** A tag with several values for one member, some of them behind an alias. */
+/** Each member of the union has several values for its tag. The values of the first are behind the alias `Empty`. */
 // @derive Covariant
 export type ManyValued<A> = { type: Empty } | { type: 'one' | 'some'; value: A }
 
-/** The members are intersections, and one of them is a reference. */
+/** Each member of the union is an intersection of object types. The tag is in the second part of each. */
 // @derive Covariant
 export type Intersected<A> = ({ id: number } & { type: 'a'; a: A }) | ({ id: number } & { type: 'b' })
 
 export type End = { typ: 'End' }
 
-/** A union inside a union: the tag of the outer one tells its members from End as well. */
+/**
+ * `tail` is a union of `Ended<A>`, which is a union itself, and `End`. The tag `typ` that tells the members of
+ * `Ended` apart also tells them apart from `End`.
+ */
 // @derive Covariant
 export type Ended<A> = { typ: 'Nil' } | { typ: 'Cons'; head: A; tail: Ended<A> | End }
 
 // Unions without a tag ------------------------------------------------------------------------------------------------
 
-/** `error` is absent in one member and a string in the other. */
+/** The union has no tag. `error` is absent in the first member and a string in the second. */
 // @derive Traversable
 export type Fetched<A> = { data: A; error?: undefined } | { error: string; data?: undefined }
 
-/** Three members, which one property tells apart: a `switch` on what `error` is. */
+/**
+ * Three members without a tag. `error` is a string, `undefined` or `null`, so the generated code tells the members
+ * apart with one `switch` on `self.error`.
+ */
 // @derive Covariant
 export type ByNull<A> = { error: string; data: null } | { error: undefined; data: A } | { error: null; data: A[] }
 
 // @derive Covariant
 export type ByAbsence<A> = { error: null; data: A[] } | { error?: string; data: null }
 
-/** Three members that take a test each. */
+/** Three members that no single property tells apart. The generated code tests a different property for each. */
 // @derive Foldable
 export type Xor<A> = {
   r: { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: A[]; a?: never; b?: never }
@@ -81,7 +95,7 @@ export interface Ok<T> extends Base {
 
 export type Err = { id: string } & { error: Error; value?: never }
 
-/** The members are an interface that inherits and an intersection. */
+/** The members are an interface that extends another interface, and an intersection of object types. */
 // @derive Covariant
 export type Inherited<A> = Ok<A[]> | Err
 
@@ -89,7 +103,7 @@ export type Inherited<A> = Ok<A[]> | Err
 
 export type Scalar = string | number | null
 
-/** The members are behind aliases. */
+/** The members of the union are references to type aliases and to named types. */
 // @derive Covariant
 export type Aliased<A> = Scalar | Box<A> | ReadonlyArray<A>
 
@@ -101,29 +115,35 @@ export type Mixed<A> = string | { type: 'a'; a: A } | { type: 'b' } | null
 
 // Positions that are not lawful ---------------------------------------------------------------------------------------
 
-/** The type parameter next to values that cannot be told from it at runtime. */
+/** `A` is in a union with values that cannot be told apart from an `A` at runtime. */
 // @derive Traversable
 // @allow-unlawful
 export type Unlawful<A> = { value: A | undefined; initial?: A; draft: A | string }
 
-/** Nothing but an `A` tells the members apart. */
+/** In the first two members, the only property that tells the member apart holds an `A`. */
 // @derive Traversable
 // @allow-unlawful
 export type UnlawfulXor<A> =
   { a: A; b?: never; c?: never } | { b: A; a?: never; c?: never } | { c: A[]; a?: never; b?: never }
 
-/** A property named as a local variable of the generated code would be. */
+/**
+ * The property `x1` has a name that the generated code also uses for a local variable. The generated code always
+ * reads the property from an object, as in `x2 => ({ ...x2, x1: f(x2.x1) })`, so the two do not clash.
+ */
 // @allow-unlawful
 // @derive Covariant, Foldable, Traversable
 export type UnlawfulNames<A> = { v: { x1: A; b?: never } | { b: A; x1?: never } }
 
 // References ----------------------------------------------------------------------------------------------------------
 
-/** The type in itself at another type argument, and inside other types of the file. */
+/**
+ * `Nonregular` refers to itself with a different type argument (`Nonregular<[A, A]>`), and inside another type of
+ * this file (`Box<Nonregular<A>>`).
+ */
 // @derive Traversable
 export type Nonregular<A> = { slot: Box<Nonregular<A>> | null; next: Nonregular<[A, A]> | null; value: A }
 
-/** The type itself in each kind of position. */
+/** `Knot` refers to itself in each kind of position: in a tuple, in an array and through an intersection. */
 // @derive Covariant, Foldable
 export type Knot<A> = {
   tuple: [Knot<A> | null, A, ...Knot<A>[]]
@@ -131,5 +151,5 @@ export type Knot<A> = {
   intersection: Tied<A> & { extra: A }
 }
 
-/** Reached from Knot and leading back to it. */
+/** `Knot` refers to `Tied`, and `Tied` refers back to `Knot`. */
 export type Tied<A> = { tie: A; back: Knot<A> | null }

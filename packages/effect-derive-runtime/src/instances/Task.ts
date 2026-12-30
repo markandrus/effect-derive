@@ -12,10 +12,12 @@ import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts
 /** A Promise that has not been started. Call the function to start it. */
 export type Task<A> = () => Promise<A>
 
+/** The TypeLambda for {@link Task}. */
 export interface TaskTypeLambda extends TypeLambda {
   readonly type: Task<this['Target']>
 }
 
+/** Maps the value that a task resolves to. The new task still starts nothing until it is called. */
 export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>((self, f) => () => self().then(f))
 
 /**

@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 
+/** Maps the success value of an effect, with `Effect.map`. */
 export const EffectCovariant: Covariant<Effect.EffectTypeLambda> = makeCovariant<Effect.EffectTypeLambda>((self, f) =>
   Effect.map(self, f)
 )

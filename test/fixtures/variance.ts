@@ -8,11 +8,16 @@ export type Functions<A> = {
   inline: { kind: 'run'; run: (a: A) => A } | { kind: 'value'; value: A }
 }
 
-/** Parameters that cannot be written out again are passed on as they come. */
+/**
+ * The parameter of `get` is a destructuring pattern, which has no name that the generated code could repeat. The
+ * generated function takes a rest parameter and passes the arguments on unchanged:
+ *
+ *     get: (...args: Parameters<({ k }: { k: string }) => A>) => f(self.get(...args))
+ */
 // @derive Covariant
 export type Destructured<A> = { get: ({ k }: { k: string }) => A }
 
-/** A type parameter that the type does not hold a value of. */
+/** `Phantom` has a type parameter `A`, but it holds no value of the type `A`. */
 export type Phantom<A> = { n: number; again: Phantom<A> | null }
 
 // @derive Contravariant
@@ -23,7 +28,7 @@ export type LazyRose<A> = { head: A; tail: () => LazyRose<A>[] | null }
 
 // Two type parameters -------------------------------------------------------------------------------------------------
 
-/** The last two of four. */
+/** Bicovariant is over the last two of the four type parameters, `A` and `B`. */
 // @derive Bicovariant
 export type Four<X, Y, A, B> = { x: X; y: Y; a: A; b: B }
 
@@ -34,7 +39,10 @@ export type ThroughTriple<A, B> = { x: Triple<A, string, B>; y: Triple<string, A
 
 export type Sink<A, B> = { a: (a: A) => void; b: (b: B) => void }
 
-/** Consumed twice is produced. */
+/**
+ * `A` and `B` are parameters of functions in `Sink`, and `Sink` is itself the parameter of a function. A type
+ * parameter that is consumed twice in this way is produced, so `ThroughSink` is Bicovariant.
+ */
 // @derive Bicovariant
 export type ThroughSink<A, B> = { k: (s: Sink<A, B>) => void }
 

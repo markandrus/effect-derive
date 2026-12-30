@@ -11,6 +11,7 @@ import type { TypeLambda } from '../HKT.ts'
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 
+/** The TypeLambda for `Promise`. */
 export interface PromiseTypeLambda extends TypeLambda {
   readonly type: Promise<this['Target']>
 }
@@ -24,6 +25,7 @@ export interface PromiseTypeLambda extends TypeLambda {
  */
 export const mapPromise = <A, B>(self: Promise<A>, f: (a: A) => B): Promise<B> => self.then(f)
 
+/** The Covariant instance for `Promise`. See {@link mapPromise} for when the laws hold. */
 export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<PromiseTypeLambda>(mapPromise)
 
 /**
@@ -36,6 +38,6 @@ export const PromiseApplicative: Applicative<PromiseTypeLambda> = {
   ...PromiseCovariant,
   of: a => Promise.resolve(a),
   // `Promise.all` returns `Promise<[Awaited<A>, Awaited<B>]>`. A Promise never resolves to a thenable, so
-  // `Awaited<A>` is `A` here. The compiler cannot see that for a type parameter, and the cast says it.
+  // `Awaited<A>` is `A` here. The compiler cannot work that out for a type parameter, so the cast states it.
   product: <A, B>(self: Promise<A>, that: Promise<B>) => Promise.all([self, that]) as Promise<[A, B]>
 }

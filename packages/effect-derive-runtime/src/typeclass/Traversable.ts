@@ -8,7 +8,20 @@ import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 import type { Applicative } from './Applicative.ts'
 
-/** This is the same interface as `Traversable` from `@effect/typeclass`. */
+/**
+ * A type class for types that can be traversed. `traverse(F)(self, f)` calls `f` on every element of `self`, in
+ * order. `f` returns each result inside the applicative `F`, and `traverse` returns the whole new structure inside
+ * `F`:
+ *
+ *     const users: Promise<Array<User>> = ArrayTraversable.traverse(PromiseApplicative)(ids, fetchUser)
+ *
+ * The applicative decides how the effects are combined: one at a time or all at once, and what a failure does.
+ *
+ * Laws: identity, naturality and composition, as for Haskell's `Traversable`. A traversal with
+ * `IdentityApplicative` returns the same as `map`.
+ *
+ * This is the same interface as `Traversable` from `@effect/typeclass`.
+ */
 export interface Traversable<T extends TypeLambda> extends TypeClass<T> {
   readonly traverse: <F extends TypeLambda>(
     F: Applicative<F>
@@ -30,21 +43,26 @@ type DataFirst<T extends TypeLambda> = <F extends TypeLambda>(
   f: (a: A) => Kind<F, R, O, E, B>
 ) => Kind<F, R, O, E, Kind<T, TR, TO, TE, B>>
 
-/** Builds a {@link Traversable} from a data-first `traverse`. Use this to write an instance by hand. */
+/**
+ * Builds a {@link Traversable} from a `traverse` that takes the structure first. Use this to write an instance by
+ * hand:
+ *
+ *     const BoxTraversable = make<BoxTypeLambda>(F => (self, f) => F.map(f(self.value), value => ({ value })))
+ */
 export const make = <T extends TypeLambda>(traverse: DataFirst<T>): Traversable<T> => ({
   traverse: F => dual(2, traverse(F))
 })
 
 /**
- * Builds a {@link Traversable} from a `traverse` whose type arguments are fixed marker types. Generated code calls this
- * function. Use {@link make} for an instance that you write by hand.
+ * Builds a {@link Traversable} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * Generated code passes its generic function at literal types that stand for any type:
+ * `makeAt` takes a `traverse` whose type arguments are already filled in with marker types. A marker type is a string
+ * literal type that stands for any type. Generated code fills them in like this:
  *
  *     makeAt<ListTypeLambda>(F => traverseList(F)<"Target", "TargetB", "FIn", "FOut2", "FOut1">)
  *
- * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
- * quick to check. See "Generated files" in the README.
+ * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
+ * large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"TargetB"` stands for the type of the new elements. The applicative `F` stays generic, and `"FIn"`, `"FOut2"` and
@@ -60,6 +78,6 @@ export const makeAt = <T extends TypeLambda>(
     f: (a: 'Target') => Kind<F, 'FIn', 'FOut2', 'FOut1', 'TargetB'>
   ) => Kind<F, 'FIn', 'FOut2', 'FOut1', Kind<T, 'In', 'Out2', 'Out1', 'TargetB'>>
 ): Traversable<T> =>
-  // The cast is safe. `traverse` is a generic function that generated code passes at the marker types, and it works the
-  // same way at every other choice of type arguments.
+  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // function works the same way for every choice of type arguments.
   make<T>(traverse as DataFirst<T>)

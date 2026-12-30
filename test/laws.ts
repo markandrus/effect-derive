@@ -22,7 +22,11 @@ import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Tr
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
-/** The constant applicative over the list monoid: it only collects. */
+/**
+ * An applicative that only collects values in an array and computes no result. A traversal with it returns the
+ * elements that the traversal visits, in order. In Haskell terms, it is the constant applicative over the list
+ * monoid.
+ */
 interface CollectTypeLambda extends TypeLambda {
   readonly type: ReadonlyArray<this['Out1']>
 }
@@ -33,7 +37,10 @@ const CollectApplicative: Applicative<CollectTypeLambda> = {
   product: (self, that) => [...self, ...that]
 }
 
-/** Lists, with every combination of two as their product. */
+/**
+ * The list applicative. The `product` of two lists has every pair of an element of the first list and an element of
+ * the second.
+ */
 interface ListTypeLambda extends TypeLambda {
   readonly type: ReadonlyArray<this['Target']>
 }
@@ -44,7 +51,10 @@ const ListApplicative: Applicative<ListTypeLambda> = {
   product: (self, that) => self.flatMap(a => that.map((b): [typeof a, typeof b] => [a, b]))
 }
 
-/** One applicative inside another, here Option in Option: what the composition law is about. */
+/**
+ * The composition of two applicatives, here an Option inside an Option. The composition law of Traversable is
+ * stated with a composed applicative.
+ */
 interface OptionOptionTypeLambda extends TypeLambda {
   readonly type: Option.Option<Option.Option<this['Target']>>
 }
@@ -57,7 +67,10 @@ const OptionOptionApplicative: Applicative<OptionOptionTypeLambda> = {
   product: (self, that) => mapOption(productOption(self, that), ([a, b]) => productOption(a, b))
 }
 
-/** An applicative transformation: it keeps `of` and `product`. */
+/**
+ * Converts an Option to a list. This is an applicative transformation: it preserves `of` and `product`. The
+ * naturality law of Traversable is stated with one.
+ */
 const toList = <A>(option: Option.Option<A>): ReadonlyArray<A> => (Option.isSome(option) ? [option.value] : [])
 
 export interface Instances<F extends TypeLambda> {
@@ -66,19 +79,28 @@ export interface Instances<F extends TypeLambda> {
   Traversable?: Traversable<F>
 }
 
-/** What to compare of two structures, for those that hold functions: the functions must be called first. */
+/**
+ * Turns a structure into a value that `deepStrictEqual` can compare. A structure that holds functions needs a view
+ * that calls them, because two functions can only be compared by their results. The default view returns the
+ * structure itself.
+ */
 type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) => unknown
 
 /**
- * Check the functor laws on a sample, the traversable laws (identity, naturality, composition), and that the
- * derived instances agree with each other: `map` is `traverse` in the identity applicative, `reduce` visits what
- * `traverse` visits, in the same order, and `reduceRightLazy` what `reduce` does.
+ * Checks the laws of the instances on one sample:
+ *
+ * - the Covariant laws (identity and composition);
+ * - the Traversable laws (identity, naturality and composition);
+ * - that the instances agree with each other. `map` returns the same as `traverse` with the identity applicative.
+ *   `reduce` visits the same elements as `traverse`, in the same order. `reduceRightLazy` visits the same elements
+ *   as `reduce`.
  */
 export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
   { Covariant, Foldable, Traversable }: Instances<F>,
   sample: Kind<F, R, O, E, number>,
   view: View<F, R, O, E> = structure => structure,
-  // The default only fits the default T; give both functions for another.
+  // The default `f` returns a string, so it only fits the default `T`. Pass both `f` and `g` when `T` is another
+  // type.
   f: (n: number) => T = n => `<${n}>` as T,
   g: (t: T) => number = t => String(t).length
 ): void {
@@ -97,7 +119,8 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
       'map is traverse in Identity'
     )
 
-    // Effects that fail now and then, so that both outcomes are seen.
+    // `fo` and `go` return `None` for some inputs, so that the laws are checked on traversals that fail as well as
+    // on traversals that succeed.
     const fo = (n: number): Option.Option<T> => (n % 5 === 0 ? Option.none() : Option.some(f(n)))
     const go = (t: T): Option.Option<number> => (g(t) % 3 === 0 ? Option.none() : Option.some(g(t)))
     const traverseOption = Traversable.traverse(OptionApplicative)
@@ -118,7 +141,8 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
 
   if (Foldable != null) {
     const visited = Foldable.reduce(sample, [] as Array<number>, (as, a) => [...as, a])
-    // Through `toIterable`, which calls `rest` from a loop: an `f` that calls it itself recurses once for each element.
+    // The elements are read through `toIterable`, which calls `rest` from a loop. An `f` that called `rest` itself
+    // would recurse once for each element.
     assert.deepStrictEqual([...toIterable(Foldable)(sample)], visited, 'reduceRightLazy visits what reduce visits')
     const first = Foldable.reduceRightLazy(
       (): Array<number> => [],
@@ -138,8 +162,11 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
 }
 
 /**
- * {@link checkLaws} as a property: on generated structures, with generated functions. fast-check's functions are
- * pure and total, and remember what they returned for each argument. The first maps to strings, or to `middle`.
+ * Runs {@link checkLaws} as a fast-check property, on generated structures and with generated functions `f` and
+ * `g`. The functions that fast-check generates are pure and total: a function returns the same result every time it
+ * is called with the same argument.
+ *
+ * `f` returns strings by default. Pass `middle` to generate another result type for `f`.
  */
 export function checkLawsOn<F extends TypeLambda, R, O, E, T = string>(
   instances: Instances<F>,
@@ -155,8 +182,11 @@ export function checkLawsOn<F extends TypeLambda, R, O, E, T = string>(
 }
 
 /**
- * Folding with `embed` and unfolding with `project` both give the structure back, and a fold of an unfold is `hylo`,
- * which never builds the structure.
+ * Checks three laws of Recursive and Corecursive:
+ *
+ * - folding with `embed` returns the same structure;
+ * - unfolding with `project` returns the same structure;
+ * - `cata` after `ana` returns the same result as `hylo`, which never builds the structure.
  */
 export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
   Recursive: Recursive<T, F, R, O, E>,
@@ -176,10 +206,20 @@ export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
 }
 
 /**
- * What ties the `bimap` of a base functor `F` to the `map` of its type `T` and to the schemes, for a type with one
- * type parameter. On every layer of `sample`: the laws of Bicovariant; `bimap` is the base functor's `map` after
- * `bimap` over the type's parameter alone, and with the identity there it is that `map`. On the whole: a fold after a `map` is one fold
- * whose algebra maps the layer first; `hoist` with the identity is the identity; and `hoist` with `bimap` is `map`.
+ * Checks the laws that relate the `bimap` of a base functor `F` to the `map` of its type `T` and to the recursion
+ * schemes. `T` is a type with one type parameter.
+ *
+ * On every layer of `sample`:
+ *
+ * - the Bicovariant laws hold;
+ * - `bimap(layer, f, g)` equals the base functor's `map` with `g`, applied to `bimap(layer, f, a => a)`;
+ * - `bimap(layer, n => n, g)` equals the base functor's `map` with `g`.
+ *
+ * On `sample` as a whole:
+ *
+ * - a fold after a `map` equals one fold whose algebra maps each layer first;
+ * - `hoist` with the identity returns the same structure;
+ * - `hoist` with `bimap` returns the same as `map`.
  */
 export function checkBaseFunctorLaws<T extends TypeLambda, F extends TypeLambda, B, C>(
   type: {
@@ -210,7 +250,8 @@ export function checkBaseFunctorLaws<T extends TypeLambda, F extends TypeLambda,
   })
   assert.deepStrictEqual(fused(sample), fold(mapped), 'a fold after a map is one fold')
 
-  // Identity and composition, on layers whose children are numbers.
+  // Checks the Bicovariant laws on every layer. The fold returns a number for each layer, so the children in a
+  // layer are numbers.
   cata(type.Recursive<number>())<number>(layer => {
     checkBicovariantLaws(base.Bicovariant, layer)
     return 1
@@ -223,8 +264,8 @@ export function checkBaseFunctorLaws<T extends TypeLambda, F extends TypeLambda,
 }
 
 /**
- * The same three for a family, at each of its sorts: `samples` has structures of every sort, and `seeds` has seeds
- * for every sort's unfold.
+ * Checks the three laws of {@link checkRecursionLaws} for a family, at each of its sorts. `samples` has structures
+ * of each sort, and `seeds` has seeds for the unfold of each sort.
  */
 export function checkFamilyLaws<
   T extends Carriers<keyof T>,
@@ -247,7 +288,7 @@ export function checkFamilyLaws<
   const fold = cataFamily(Recursive)<A>(algs)
   const unfold = anaFamily(Corecursive)<S>(coalgs)
   const refold = hyloFamily<F, keyof T, R, O, E>(Recursive.F)<S, A>(algs, coalgs)
-  // Object.keys gives strings; these are the sorts.
+  // The cast is safe: the keys of `samples` are the sorts, and `Object.keys` returns them as strings.
   for (const sort of Object.keys(samples) as Array<keyof T & string>) {
     for (const sample of samples[sort]) {
       assert.deepStrictEqual(rebuild[sort](sample), sample, `${sort}: cata(embed) is the identity`)
@@ -260,12 +301,18 @@ export function checkFamilyLaws<
 }
 
 /**
- * What to compare of two structures that consume their parameter: what they do with a value of it. A structure that
- * only produces it is given the value too, and need not look at it.
+ * Turns a structure that consumes its type parameter into a value that `deepStrictEqual` can compare. A probe gives
+ * the structure a value `a` and returns what the structure does with it. Two structures are taken to be equal when
+ * their probes return equal results.
+ *
+ * A structure that only produces its type parameter gets a value too, and its probe can ignore it.
  */
 type Probe<F extends TypeLambda, In, O, E> = <A>(structure: Kind<F, In, O, E, A>, a: A) => unknown
 
-/** Identity, and composition, which for `contramap` is in the opposite order to that of `map`. */
+/**
+ * Checks the Contravariant laws: identity and composition. `contramap` composes its functions in the opposite order
+ * from `map`.
+ */
 export function checkContravariantLaws<F extends TypeLambda, R, O, E>(
   { contramap }: Contravariant<F>,
   sample: Kind<F, R, O, E, number>,
@@ -293,7 +340,10 @@ export function checkContravariantLaws<F extends TypeLambda, R, O, E>(
   assert.deepStrictEqual(probe(contramap(f)(sample), 'abc'), probe(contramap(sample, f), 'abc'), 'data-last contramap')
 }
 
-/** Identity and composition. `to` and `from` need not undo each other for these to hold. */
+/**
+ * Checks the Invariant laws: identity and composition. `to` and `from` do not have to undo each other for the laws
+ * to hold.
+ */
 export function checkInvariantLaws<F extends TypeLambda, R, O, E>(
   { imap }: Invariant<F>,
   sample: Kind<F, R, O, E, number>,
@@ -329,6 +379,7 @@ export function checkInvariantLaws<F extends TypeLambda, R, O, E>(
   assert.deepStrictEqual(probe(imap(to, from)(sample), 'abc'), probe(imap(sample, to, from), 'abc'), 'data-last imap')
 }
 
+/** Checks the Bicovariant laws: identity and composition. */
 export function checkBicovariantLaws<F extends TypeLambda, R, O>(
   { bimap }: Bicovariant<F>,
   sample: Kind<F, R, O, number, number>,
@@ -356,7 +407,10 @@ export function checkBicovariantLaws<F extends TypeLambda, R, O>(
   assert.deepStrictEqual(bimap(f, g)(sample), bimap(sample, f, g), 'data-last bimap')
 }
 
-/** Identity and composition: `f` composes as in `contramap`, `g` as in `map`. `probe` is given an input. */
+/**
+ * Checks the Profunctor laws: identity and composition. `f` composes as in `contramap`, and `g` as in `map`. `probe`
+ * receives a structure and an input for it.
+ */
 export function checkProfunctorLaws<F extends TypeLambda, O, E>(
   { dimap }: Profunctor<F>,
   sample: Kind<F, number, O, E, number>,
@@ -403,8 +457,10 @@ const ArbitraryApplicative: Applicative<ArbitraryTypeLambda> = {
 }
 
 /**
- * A generator of a recursive type from a seed: the coalgebra generates one layer whose children are seeds, and each
- * of those is unfolded in turn. This is a monadic `ana`, with `chain` of fast-check's `Arbitrary` as its bind.
+ * Builds a fast-check generator for a recursive type. `coalg` takes a seed and generates one layer whose children
+ * are seeds. Each of those seeds is then unfolded in the same way.
+ *
+ * This is a monadic `ana`. The monad is fast-check's `Arbitrary`, and its `chain` is the bind.
  */
 export const anaArbitrary =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>, F: Traversable<F>) =>

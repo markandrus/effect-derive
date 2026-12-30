@@ -10,8 +10,20 @@ import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
- * The input parameter is the `In` of the TypeLambda, and the output parameter is the `Target`. `dimap` changes the
- * input with `f` and the output with `g`.
+ * A type class for types that take values of one type parameter in and give values of another out, like a function.
+ * `dimap(self, f, g)` converts each input with `f` before `self` receives it, and converts each output of `self`
+ * with `g`.
+ *
+ *     // `handler` is a Handler<string, number>, and `adapted` is a Handler<Request, string>.
+ *     const adapted = HandlerInstances.Profunctor.dimap(handler, (request: Request) => request.body, n => String(n))
+ *
+ * The input parameter is the `In` of the TypeLambda, and the output parameter is the `Target`.
+ *
+ * Laws:
+ *
+ * - Identity: `dimap(x, a => a, b => b)` equals `x`.
+ * - Composition: `dimap(dimap(x, f1, g1), f2, g2)` equals `dimap(x, c => f1(f2(c)), b => g2(g1(b)))`. `f` composes
+ *   as in `contramap`, and `g` as in `map`.
  */
 export interface Profunctor<F extends TypeLambda> extends TypeClass<F> {
   readonly dimap: {
@@ -26,19 +38,23 @@ type DataFirst<F extends TypeLambda> = <A, O, E, B, C, D>(
   g: (b: B) => D
 ) => Kind<F, C, O, E, D>
 
-/** Builds a {@link Profunctor} from a data-first `dimap`. Use this to write an instance by hand. */
+/**
+ * Builds a {@link Profunctor} from a `dimap` that takes the structure first. Use this to write an instance by hand:
+ *
+ *     const FnProfunctor = make<FnTypeLambda>((self, f, g) => ({ run: c => g(self.run(f(c))) }))
+ */
 export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> => ({ dimap: dual(3, dimap) })
 
 /**
- * Builds a {@link Profunctor} from a `dimap` whose type arguments are fixed marker types. Generated code calls this
- * function. Use {@link make} for an instance that you write by hand.
+ * Builds a {@link Profunctor} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * Generated code passes its generic function at literal types that stand for any type:
+ * `makeAt` takes a `dimap` whose type arguments are already filled in with marker types. A marker type is a string
+ * literal type that stands for any type. Generated code fills them in like this:
  *
  *     makeAt<HandlerProfunctorTypeLambda>(dimapHandler<"In", "Target", "InB", "TargetB">)
  *
- * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
- * quick to check. See "Generated files" in the README.
+ * With the markers in place, the compiler compares two concrete function types and has nothing to infer. That keeps
+ * large generated files quick to type-check. See "Generated files" in the README.
  *
  * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"InB"` stands for the type that `f` takes, and `"TargetB"` for the type that `g` returns.
@@ -52,6 +68,6 @@ export const makeAt = <F extends TypeLambda>(
     g: (a: 'Target') => 'TargetB'
   ) => Kind<F, 'InB', 'Out2', 'Out1', 'TargetB'>
 ): Profunctor<F> =>
-  // The cast is safe. `dimap` is a generic function that generated code passes at the marker types, and it works the
-  // same way at every other choice of type arguments.
+  // The cast is safe. Generated code passes a generic function with the marker types filled in, and a generic
+  // function works the same way for every choice of type arguments.
   make<F>(dimap as DataFirst<F>)

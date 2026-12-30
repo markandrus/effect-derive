@@ -95,7 +95,10 @@ import {
   type Instances
 } from './laws.ts'
 
-/** Objects with the prototype that an object literal has: fast-check also makes ones without. */
+/**
+ * Generates objects from a record of generators, like `fc.record`. Every object has the prototype that an object
+ * literal has. By default, fast-check also generates objects with no prototype.
+ */
 const record = <T>(model: { [K in keyof T]: fc.Arbitrary<T[K]> }): fc.Arbitrary<T> =>
   fc.record<T>(model, { noNullPrototype: true })
 
@@ -106,7 +109,10 @@ const these = <A, B>(a: fc.Arbitrary<A>, b: fc.Arbitrary<B>): fc.Arbitrary<These
     record({ type: fc.constant('Both' as const), a, b })
   )
 
-/** One layer of an Expr of at most the given height, whose children are the heights left for them. */
+/**
+ * Generates one layer of an `Expr` of at most the given height. Each child in the layer is a number: the height that
+ * is left for that child. `anaArbitrary` unfolds those numbers into children.
+ */
 const exprLayer = (height: number): fc.Arbitrary<ExprF<number, number>> => {
   const ann = fc.integer()
   const leaves = [
@@ -129,7 +135,7 @@ const exprs: fc.Arbitrary<Expr<number>> = anaArbitrary(
   ExprFInstances.Traversable
 )(exprLayer)(3)
 
-/** The number of nodes. */
+/** An algebra that counts the nodes of an `Expr`. */
 const sizeOfExpr = (layer: ExprF<unknown, number>): number =>
   layer.type === 'Neg'
     ? 1 + layer.arg
@@ -237,26 +243,28 @@ describe('Recursive and Corecursive', () => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
         assert.deepStrictEqual(anaPeano(n, pred), peano(n))
         assert.strictEqual(cataPeano(peano(n), succ), n)
-        // The sizes of the numbers below: each step sees the number under it, and what was made of it.
+        // para: `below` lists every number smaller than `n`. It uses both parts of each pair: the original child,
+        // which it converts to a number, and the child's result.
         const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
           layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
         assert.deepStrictEqual(paraPeano(peano(n), below), para(PeanoInstances.Recursive)(below)(peano(n)))
-        // Counts down to 3 and ends with a three that is already built.
+        // apo: `stop` counts down from `n`. At 4 it stops unfolding and returns a finished `peano(3)` as the child.
         const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
           m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
         assert.deepStrictEqual(apoPeano(n, stop), apo(PeanoInstances.Corecursive)(stop)(n))
         assert.deepStrictEqual(apoPeano(n, stop), peano(n))
-        // The odd numbers below, which takes knowing whether the number under each step is even.
+        // zygo: `odds` counts the odd numbers below `n`. It needs to know whether each child is even, and the helper
+        // `even` computes that.
         const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
         const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
           layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
         assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(PeanoInstances.Recursive)(even, odds)(peano(n)))
         assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
-        // Fibonacci: each step sees the two results before it.
+        // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
         const fib = (layer: PeanoF<Cofree<PeanoFTypeLambda, never, never, never, number>>): number =>
           layer.type === 'Z' ? 0 : layer.succ[1].type === 'Z' ? 1 : layer.succ[0] + layer.succ[1].succ[0]
         assert.strictEqual(histoPeano(peano(n), fib), histo(PeanoInstances.Recursive)(fib)(peano(n)))
-        // Counts down two at a time, and makes both layers in one step.
+        // futu: `two` counts down two at a time, and returns both layers in one step.
         const two = (m: number): PeanoF<Free<PeanoFTypeLambda, never, never, never, number>> =>
           m <= 0
             ? { type: 'Z' }
@@ -297,7 +305,7 @@ describe('Recursive and Corecursive', () => {
 
 describe('the Recursive and Corecursive of a family', () => {
   type Sizes = { Expr: number; Stmt: number }
-  /** The number of nodes of either sort. */
+  /** Algebras that count the nodes of an expression and of a statement. */
   const size = {
     Expr: (layer: SyntaxExprF<Sizes>): number =>
       layer.type === 'Add'
@@ -312,7 +320,7 @@ describe('the Recursive and Corecursive of a family', () => {
           ? 1 + layer.expr
           : layer.body.reduce((sum, n) => sum + n, 1 + layer.cond)
   }
-  /** An expression and a statement of the given height. */
+  /** Coalgebras that grow an expression and a statement of the given height. */
   const grow = {
     Expr: (h: number): SyntaxExprF<Sizes> =>
       h <= 0
@@ -344,12 +352,13 @@ describe('the Recursive and Corecursive of a family', () => {
         )
         assert.deepStrictEqual(anaSyntax<Sizes>(grow).Stmt(height), stmt)
         assert.strictEqual(cataSyntax<Sizes>(size).Expr(expr), cataFamily(Recursive)<Sizes>(size).Expr(expr))
-        // Each child as it was, with what was made of it.
+        // para: each child in a layer is a pair of the original child and its result. `show` prints the layer.
         const show = (layer: unknown): string => JSON.stringify(layer)
         const shown = { Expr: show, Stmt: show }
         type Shown = { Expr: string; Stmt: string }
         assert.strictEqual(paraSyntax<Shown>(shown).Stmt(stmt), paraFamily(Recursive)<Shown>(shown).Stmt(stmt))
-        // An even seed is replaced by what it would unfold to, already built.
+        // apo: for an even seed, the coalgebra returns `{ done }` with the structure that the seed would unfold to.
+        // For an odd seed, it returns `{ seed }` and the unfold continues.
         type Steps = { Expr: { seed: number } | { done: Syntax.Expr }; Stmt: { seed: number } | { done: Syntax.Stmt } }
         const step = {
           Expr: (h: number): Steps['Expr'] => (h % 2 === 0 ? { done: unfold.Expr(h) } : { seed: h }),
@@ -361,16 +370,18 @@ describe('the Recursive and Corecursive of a family', () => {
         }
         assert.deepStrictEqual(apoSyntax<Sizes>(stop).Stmt(height), stmt)
         assert.deepStrictEqual(apoFamily(Corecursive)<Sizes>(stop).Stmt(height), stmt)
-        // Each child as its size, with what was made of it.
+        // zygo: each child in a layer is a pair of its size, which the helper `size` computes, and its result.
         assert.strictEqual(
           zygoSyntax<Sizes, Shown>(size, shown).Stmt(stmt),
           zygoFamily(Recursive)<Sizes, Shown>(size, shown).Stmt(stmt)
         )
-        // The length of everything under a step: its children's results, and the layers those were made from.
+        // histo: `measure` returns the length of a layer as JSON. The layer has each child's result and the layer
+        // that the result was computed from.
         const measure = (layer: unknown): number => JSON.stringify(layer).length
         const measured = { Expr: measure, Stmt: measure }
         assert.strictEqual(histoSyntax<Sizes>(measured).Stmt(stmt), histoFamily(Recursive)<Sizes>(measured).Stmt(stmt))
-        // An even seed comes with its layer already made, so its step makes two.
+        // futu: for an even seed, the coalgebra also returns the layer of the child (`Free`), so that step makes two
+        // layers. For an odd seed, it returns the seed (`Pure`).
         type Frees = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof Sizes, Sizes>
         const pure = {
           Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', a: h }),
@@ -396,8 +407,9 @@ describe('the Recursive and Corecursive of a family', () => {
 })
 
 /**
- * For each sample: the elements that the instances find in it, in order, and the laws. A type with `traverse` alone
- * is mapped by a traversal in Identity.
+ * Checks each row: a sample, and the elements that the instances must visit in it, in order. It also checks the laws
+ * on each sample. When a type has a Traversable instance and no Covariant instance, the sample is mapped with a
+ * traversal in the identity applicative.
  */
 function checkSamples<F extends TypeLambda, E = never>(
   { Covariant, Foldable, Traversable }: Partial<Instances<F>>,
@@ -416,8 +428,9 @@ function checkSamples<F extends TypeLambda, E = never>(
   }
 }
 
-// The fixtures have a type for each shape that the generator tells apart. Their outputs are type-checked; these are
-// the ones where the generated code decides something at runtime, or takes an order.
+// The fixtures have a type for each shape that the generator handles in its own way. All of their generated files
+// are type-checked. The tests below run the generated code of the fixtures in which it makes a decision at runtime,
+// or in which the order of the elements matters.
 describe('the fixtures', () => {
   test('properties, tuples and intersections', () => {
     checkSamples(
@@ -567,7 +580,8 @@ describe('the fixtures', () => {
     const sample: Unlawful<number> = { value: 1, draft: 2 }
     const f = (_: number): undefined => undefined
     const g = (u: undefined | string): string => `${u}`
-    // The first map leaves an `undefined`, which the second takes for the absence of a value.
+    // The first `map` puts `undefined` in `value`. The second `map` cannot tell that `undefined` from a missing
+    // value, so it leaves it alone.
     assert.deepStrictEqual(map(map(sample, f), g), { value: undefined, draft: 'undefined' })
     assert.deepStrictEqual(map(sample, n => g(f(n))), { value: 'undefined', draft: 'undefined' }) // biome-ignore format: short
   })

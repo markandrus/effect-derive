@@ -1,4 +1,5 @@
-// The instances that instance.ts supplies with `// @instance`, written by hand. No directive here.
+// Hand-written instances for the classes and types in instance.ts. The `// @instance` directives in instance.ts
+// refer to the exports of this file. This file has no directive, so it has no generated file.
 
 import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
@@ -10,7 +11,10 @@ export interface SinkTypeLambda extends TypeLambda {
   readonly type: Sink<this['Target']>
 }
 
-/** Named as a type of instance.ts is, and with the instance as a property. */
+/**
+ * This object has the same name as the type `Sinks` in instance.ts. The instance is one of its properties, so the
+ * directive refers to it with a dotted path: `"./boxes.ts#Sinks.Contravariant"`.
+ */
 export const Sinks = {
   Contravariant: makeContravariant<SinkTypeLambda>((self, f) => new Sink(b => self.put(f(b))))
 }

@@ -7,10 +7,17 @@ import type { TypeLambda } from '../HKT.ts'
 import type { Applicative as Applicative_ } from '../typeclass/Applicative.ts'
 import { make } from '../typeclass/Covariant.ts'
 
+/** The TypeLambda for Identity. Applying it to a type gives that type back. */
 export interface IdentityTypeLambda extends TypeLambda {
   readonly type: this['Target']
 }
 
+/**
+ * The Applicative that has no effect. `of` returns its argument, `map(a, f)` is `f(a)`, and `product` returns the
+ * pair of its arguments.
+ *
+ *     traverseFoo(IdentityApplicative)(foo, f) // the same result as mapFoo(foo, f)
+ */
 export const IdentityApplicative: Applicative_<IdentityTypeLambda> = {
   ...make<IdentityTypeLambda>((self, f) => f(self)),
   of: a => a,

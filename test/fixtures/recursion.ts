@@ -1,12 +1,16 @@
-// Base functors: what the recursion of a type goes through, and what its base functor keeps of the type.
+// Base functors. The types in this file cover the kinds of type that a recursive reference can pass through, and the
+// parts of a type that its base functor keeps.
 
-/** A union without a tag: its members are told apart by `typeof` and by being an array. */
+/** A union without a tag. The generated code tells its members apart with `typeof` and `isArray`. */
 // @derive BaseFunctor
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 
 export type Pair<X, Y = X> = { x: X; y: Y }
 
-/** Two children in one Pair, whose second type argument is left to its default. Its Traversable is asked for by name. */
+/**
+ * Both children are in one `Pair<Split>`, whose second type argument is left to its default. The second directive
+ * asks for the Traversable of the base functor by name.
+ */
 // @derive BaseFunctor
 // @derive Traversable for SplitF
 export type Split = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<Split> }
@@ -24,13 +28,17 @@ export type Either<L, R> = { t: 'l'; l: L } | { t: 'r'; r: R }
 
 export type Arm<A, B> = { both: Both<A, B>; swapped: Both<B, A>; rec: Entries<A, B>; e: Either<A, Entries<A, B>> }
 
-/** Derived over both type parameters at once, so the `bimap` of its base functor takes a record for them. */
+/**
+ * `Entries` is derived over both of its type parameters at once. The `bimap` of its base functor therefore takes an
+ * object with a function for each of them, and a function for the children:
+ * `bimapEntriesF(layer, { A: f, B: g }, h)`.
+ */
 // @derive Covariant over A, B
 // @derive BaseFunctor
 // @derive Bifunctor for EntriesF over A, B
 export type Entries<A, B> = { a: A; arms: ReadonlyArray<Arm<A, B>>; next: () => Entries<A, B> }
 
-/** The directive names the tag of the type, and so that of its base functor. */
+/** `// @discriminator id` chooses `id` as the tag of the type. The base functor uses the same tag. */
 // @derive BaseFunctor
 // @discriminator id
 export type Discriminated<A> =
@@ -45,11 +53,14 @@ export interface Branch<A> extends Tagged {
   children: Tree<A>[]
 }
 
-/** A member of the union is an interface that inherits its tag. */
+/** `Branch` is a member of the union. It inherits its tag, `kind`, from the interface `Tagged`. */
 // @derive Covariant
 export type Tree<A> = Branch<A> | { kind: 'leaf' }
 
-/** A directive above the interface that a property is inherited from accepts what is in it. */
+/**
+ * `// @allow-unlawful` above an interface applies to the properties that the interface declares, including where
+ * another interface inherits them. Here it allows `alias?: Call` in `Call`.
+ */
 // @allow-unlawful
 export interface Aliasable {
   alias?: Call
@@ -75,7 +86,10 @@ export interface Mul {
   args: Array</* of */ E> // after the last member
 }
 
-/** Comments in the types that a base functor copies are left out of the copies. */
+/**
+ * `Neg`, `Add` and `Mul` have comments in every position where a comment can go. The base functor has a copy of each
+ * of the three types, and the copies leave the comments out.
+ */
 // @derive BaseFunctor
 export type E =
   // before the first member

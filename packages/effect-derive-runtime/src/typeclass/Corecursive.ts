@@ -4,6 +4,8 @@
  * An unfold builds a recursive structure from a seed. It makes one layer at a time with a function called a
  * coalgebra, which receives a seed and returns a layer with a new seed in the place of each child. See
  * `typeclass/Recursive` for folds.
+ *
+ * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe.
  */
 import type { Free } from '../data/Free.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
@@ -18,7 +20,14 @@ export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = 
   readonly embed: (ft: Kind<F, R, O, E, T>) => T
 }
 
-/** Unfolds a structure from a seed. `coalg` makes one layer, with a seed in the place of each child. */
+/**
+ * Unfolds a structure from a seed. `coalg` makes one layer, with a seed in the place of each child. Each of those
+ * seeds is then unfolded in the same way.
+ *
+ *     // countdown(3) is the list 3, 2, 1.
+ *     const countdown = ana(ListCorecursive)((n: number): ListF<number, number> =>
+ *       n <= 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 })
+ */
 export const ana =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (a: A) => Kind<F, R, O, E, A>): ((a: A) => T) =>

@@ -1,8 +1,9 @@
-// `// @instance`: instances that are supplied for the types the generator cannot see inside. They are in boxes.ts.
+// Types that use `// @instance` to supply an instance for a type that the generator cannot look inside, such as a
+// class. The hand-written instances are in boxes.ts.
 
 import type * as O from 'effect/Option'
 
-/** Option, through the instance that the runtime has for it. */
+/** `Option` comes from Effect. The directive names the instance that the runtime has for it. */
 // @instance Covariant, Foldable, Traversable Option from "@markandrus/effect-derive-runtime/instances/Option#OptionInstance"
 // @derive Foldable
 // @derive BaseFunctor
@@ -16,7 +17,10 @@ export class Sink<A> {
   }
 }
 
-/** A type is consumed where an instance says so. */
+/**
+ * `Sink` is a class, so the generator cannot see how it uses `A`. The Contravariant instance says that `Sink`
+ * consumes `A`.
+ */
 // @derive Contravariant
 // @instance Contravariant Sink from "./boxes.ts#Sinks.Contravariant"
 export type Sinks<A> = { sink: Sink<A>; sinks: Sink<A>[] }
@@ -29,14 +33,17 @@ export class Cell<A> {
   }
 }
 
-/** A type is both produced and consumed where an instance says so. */
+/** `Cell` is a class. The Invariant instance says that `Cell` both produces and consumes `A`. */
 // @derive Invariant
 // @instance Invariant Cell from "./boxes.ts#CellInvariant"
 export type Cells<A> = { cell: Cell<A> }
 
 export type Pair<X, Y> = { x: X; y: Y }
 
-/** An instance for each type parameter of a type: `over` says which one a directive is about. */
+/**
+ * `Pair` has an instance for each of its two type parameters. `over X` says that the first `@instance` directive is
+ * about `X`. The second one has no `over`, so it is about the last type parameter, `Y`.
+ */
 // @derive Bicovariant
 // @instance Covariant Pair over X from "./boxes.ts#First"
 // @instance Covariant Pair from "./boxes.ts#Second"
