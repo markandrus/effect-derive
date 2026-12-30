@@ -122,14 +122,10 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
                     ? F.of<B[] | undefined, R, O, E>(undefined)
                     : (traverseArrayF(x8.fallback, f) as Kind<F, R, O, E, B[] | undefined>))
                 ),
-                ([v9, v11]): {
-                  kind: 'one'
-                  value: B
-                  fallback?: B[]
-                } | {
-                  kind: 'many'
-                  values: B[]
-                } | { kind: 'none' } => ({
+                ([v9, v11]):
+                  | { kind: 'one'; value: B; fallback?: B[] }
+                  | { kind: 'many'; values: B[] }
+                  | { kind: 'none' } => ({
                   ...(x8 as Omit<typeof x8, "fallback">),
                   value: v9,
                   ...(x8.fallback === undefined ? {} : { fallback: v11 as B[] })
@@ -138,11 +134,10 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
             : self.inline.kind === "many"
             ? (x12 => F.map(
                 traverseArrayF(x12.values, f),
-                (v13): {
-                  kind: 'one'
-                  value: B
-                  fallback?: B[]
-                } | { kind: 'many'; values: B[] } | { kind: 'none' } => ({ ...x12, values: v13 })
+                (v13):
+                  | { kind: 'one'; value: B; fallback?: B[] }
+                  | { kind: 'many'; values: B[] }
+                  | { kind: 'none' } => ({ ...x12, values: v13 })
               ))(self.inline)
             : F.of<
                 { kind: 'one'; value: B; fallback?: B[] } | { kind: 'many'; values: B[] } | { kind: 'none' },

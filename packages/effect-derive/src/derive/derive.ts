@@ -16,7 +16,6 @@ import {
 import { Emitter, relativeModule } from './emit.ts'
 import { DeriveError, DeriveErrors } from './errors.ts'
 import { type Decl, declaredOf } from './lower.ts'
-import { type Class, classOf } from './print.ts'
 
 export interface Options {
   /**
@@ -67,87 +66,77 @@ interface Resolved {
 
 /** Which type parameters each `@derive` directive of a declaration is over, and what its instances are called. */
 function resolveTags(decl: Decl): Array<Resolved> {
-  const typeParams = decl.getTypeParameters()
+  const typeParams = decl.getTypeParameters().map(p => p.getName())
   const name = decl.getName()
   /** The exported name of the instances over each type parameter, or several. The first gets the type's own name. */
   const stems = new Map<string, string>()
+  let first: Array<number> | undefined
+  const fail = (reason: string): DeriveError => new DeriveError(reason, decl)
+  const names = (indices: ReadonlyArray<number>, separator = ', '): string =>
+    indices.map(i => typeParams[i]).join(separator)
+  const are = (classes: ReadonlyArray<string>): string => `${classes.join(', ')} ${classes.length > 1 ? 'are' : 'is'}`
 
   return readDirectives(decl, 'derive').map(text => {
     const tag = parseDeriveTag(text, decl)
-    const single = tag.classes.filter(cls => singleClasses.includes(cls))
-    const double = tag.classes.filter(cls => pairClasses.includes(cls))
+    const { classes } = tag
+    const single = classes.filter(cls => singleClasses.includes(cls))
+    const double = classes.filter(cls => pairClasses.includes(cls))
     const wanted = [...single, ...double]
+    const said = tag.over?.join(', ')
     if (wanted.length === 0) {
-      if (tag.over != null || tag.as != null) {
-        throw new DeriveError(
-          `${tag.classes.join(', ')} ${tag.classes.length > 1 ? 'take' : 'takes'} no "${tag.over != null ? 'over' : 'as'}": the base functor of ${name} is over its children, and is named ${name}F`,
-          decl
-        )
-      }
-      return { tag, over: undefined, pair: undefined, stem: undefined }
+      if (tag.over == null && tag.as == null) return { tag, over: undefined, pair: undefined, stem: undefined }
+      throw fail(
+        `${classes.join(', ')} ${classes.length > 1 ? 'take' : 'takes'} no "${tag.over != null ? 'over' : 'as'}": the base functor of ${name} is over its children, and is named ${name}F`
+      )
     }
     const needed = double.length > 0 ? 2 : 1
     const several = tag.over != null && tag.over.length > 1
+    const unkeyed = single.filter(cls => !keyedClasses.includes(cls))
     if (typeParams.length < needed) {
-      throw new DeriveError(
-        `${name} has ${typeParams.length === 0 ? 'no type parameters' : 'one type parameter'}, so ${wanted.join(', ')} cannot be derived`,
-        decl
+      throw fail(
+        `${name} has ${typeParams.length === 0 ? 'no type parameters' : 'one type parameter'}, so ${wanted.join(', ')} cannot be derived`
       )
     }
     if (several && single.length > 0 && double.length > 0) {
-      throw new DeriveError(
-        `"over ${tag.over!.join(', ')}" means two things here: ${single.join(', ')} over all of them at once, with a function for each, and ${double.join(', ')}, whose instance is kept with those over ${tag.over!.at(-1)} alone. Write a directive for each`,
-        decl
+      throw fail(
+        `"over ${said}" means two things here: ${single.join(', ')} over all of them at once, with a function for each, and ${double.join(', ')}, whose instance is kept with those over ${tag.over?.at(-1)} alone. Write a directive for each`
       )
     }
-    const unkeyed = single.filter(cls => !keyedClasses.includes(cls))
     if (several && unkeyed.length > 0) {
-      throw new DeriveError(
-        `${unkeyed.join(', ')} cannot be derived over several type parameters at once ("over ${tag.over!.join(', ')}"); Covariant, Foldable and Traversable can, and Bicovariant and Profunctor are over two`,
-        decl
+      throw fail(
+        `${unkeyed.join(', ')} cannot be derived over several type parameters at once ("over ${said}"); Covariant, Foldable and Traversable can, and Bicovariant and Profunctor are over two`
       )
     }
     if (tag.over != null && tag.over.length !== 2 && double.length > 0) {
-      throw new DeriveError(
-        `${double.join(', ')} ${double.length > 1 ? 'are' : 'is'} over two type parameters; write "over <Param>, <Param>", or leave it out for the last two`,
-        decl
+      throw fail(
+        `${are(double)} over two type parameters; write "over <Param>, <Param>", or leave it out for the last two`
       )
     }
     // The last one, or two, unless the directive names others, as in Haskell and in Effect's `Kind`.
-    const indices = (tag.over ?? typeParams.slice(-needed).map(p => p.getName())).map(param => {
-      const index = typeParams.findIndex(p => p.getName() === param)
-      if (index < 0) throw new DeriveError(`${name} has no type parameter named ${param}`, decl)
+    const indices = (tag.over ?? typeParams.slice(-needed)).map(param => {
+      const index = typeParams.indexOf(param)
+      if (index < 0) throw fail(`${name} has no type parameter named ${param}`)
       return index
     })
     if (new Set(indices).size < indices.length) {
-      throw new DeriveError(
-        `${wanted.join(', ')} ${wanted.length > 1 ? 'are' : 'is'} over ${indices.length === 2 ? 'two ' : ''}different type parameters`,
-        decl
-      )
+      throw fail(`${are(wanted)} over ${indices.length === 2 ? 'two ' : ''}different type parameters`)
     }
     const over = double.length > 0 ? indices.slice(-1) : indices
     const pair: [number, number] | undefined = double.length > 0 ? [indices[0], indices[1]] : undefined
-    const names = (joined: string): string =>
-      joined
-        .split(',')
-        .map(i => typeParams[Number(i)].getName())
-        .join(', ')
 
-    const first = stems.keys().next().value
     const stem = stems.get(over.join()) ?? tag.as ?? (first == null ? name : undefined)
     if (stem == null) {
-      throw new DeriveError(
-        `${name} already has instances over ${names(first!)}; name the ones over ${names(over.join())} with "as", for example:\n` +
-          `    // @derive ${tag.classes.join(', ')} over ${names(indices.join())} as ${name}Over${names(over.join()).replaceAll(', ', '')}`,
-        decl
+      throw fail(
+        `${name} already has instances over ${names(first ?? [])}; name the ones over ${names(over)} with "as", for example:\n` +
+          `    // @derive ${classes.join(', ')} over ${names(indices)} as ${name}Over${names(over, '')}`
       )
     }
     if (tag.as != null && tag.as !== stem) {
-      throw new DeriveError(
-        `${name}'s instances over ${names(over.join())} are already named ${stem}; they cannot also be named ${tag.as}`,
-        decl
+      throw fail(
+        `${name}'s instances over ${names(over)} are already named ${stem}; they cannot also be named ${tag.as}`
       )
     }
+    first ??= over
     stems.set(over.join(), stem)
     return { tag, over, pair, stem }
   })
@@ -160,8 +149,6 @@ function resolveTags(decl: Decl): Array<Resolved> {
 function mapped(decl: Decl): ReadonlyArray<number> | undefined {
   return resolveTags(decl).find(({ tag, stem }) => stem === decl.getName() && tag.classes.includes('Covariant'))?.over
 }
-
-const classes: ReadonlyArray<Class> = Object.values(classOf)
 
 const defaultOut = '{dir}/{name}.derived.ts'
 
@@ -273,9 +260,7 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
               for (const cls of single) emitter.functionOf(cls, d)
             } else {
               emitter.typeLambda(d, stem)
-              for (const cls of single) {
-                if (classes.includes(cls as Class)) emitter.instanceOf(cls as Class, d, stem)
-              }
+              for (const cls of single) if (cls !== 'TypeLambda') emitter.instanceOf(cls, d, stem)
             }
           }
           if (pair != null && stem != null) {
@@ -284,14 +269,15 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
                 emitter.instanceOfTwo(cls, declaredOf(decl), pair, stem)
             }
           }
-
-          if (tag.classes.some(cls => baseClasses.includes(cls))) {
-            emitter.baseFunctor(declaredOf(decl), {
-              recursive: tag.classes.includes('Recursive'),
-              corecursive: tag.classes.includes('Corecursive'),
-              mapped: mapped(decl)
-            })
-          }
+        }
+        // Once for the type, with what all of its directives ask for: they may be on separate lines.
+        const classes = (resolved.get(decl) ?? []).flatMap(({ tag }) => tag.classes)
+        if (classes.some(cls => baseClasses.includes(cls))) {
+          emitter.baseFunctor(declaredOf(decl), {
+            recursive: classes.includes('Recursive'),
+            corecursive: classes.includes('Corecursive'),
+            mapped: mapped(decl)
+          })
         }
       })
     }

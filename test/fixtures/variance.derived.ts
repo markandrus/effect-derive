@@ -169,9 +169,7 @@ export const LazyRoseInstances = {
 }
 
 export const FourInstances = {
-  Bicovariant: <X>() => makeBicovariantAt<FourTypeLambda<X>>(
-    bimapFour<X, "Out2", "Out1", "Target", "Out1B", "TargetB">
-  )
+  Bicovariant: <X>() => makeBicovariantAt<FourTypeLambda<X>>(bimapFour<X, "Out2", "Out1", "Target", "Out1B", "TargetB">)
 }
 
 export const ThroughTripleInstances = {

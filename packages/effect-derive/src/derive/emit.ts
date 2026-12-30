@@ -2,9 +2,23 @@ import * as path from 'node:path'
 
 import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { type Analyzer, constrained } from './analyze.ts'
-import { familyTag, type InstanceTag, readDirectives } from './directives.ts'
+import {
+  block,
+  braces,
+  type Cell,
+  call,
+  cell,
+  commas,
+  type Doc,
+  group,
+  indent,
+  line,
+  list,
+  signature,
+  text
+} from './Doc.ts'
+import { familyTag, type InstanceTag, keyedClasses, readDirectives } from './directives.ts'
 import { DeriveError, Unsupported } from './errors.ts'
-import { width } from './layout.ts'
 import {
   type Decl,
   Declared,
@@ -17,25 +31,28 @@ import {
   paramText,
   reachable,
   TParam,
+  typeDoc,
   typeText
 } from './lower.ts'
-import { lengthOf, Out } from './Out.ts'
+import { Out } from './Out.ts'
 import {
   type Class,
   classOf,
   consumed,
   flip,
+  fresh,
   inert,
   type Method,
   Mismatch,
-  methods,
+  methodsOf,
   Printer,
   produced,
   type Resolved,
   through,
   type Variance
 } from './print.ts'
-import { type Derivation, nameIndex, type Shape, type Target } from './Shape.ts'
+import type { Derivation, Shape, Target } from './Shape.ts'
+import { nameIndex, partsOf } from './Shape.ts'
 import { cataType } from './Type.derived.ts'
 import type { Type } from './Type.ts'
 
@@ -121,13 +138,13 @@ interface Lambda {
    * What its `type` applies the type to, for each type parameter of the type: `this["Out1"] & string`, or `P`.
    * `write` gives what to write for a type parameter of the TypeLambda.
    */
-  args: (write: (member: Member) => string) => Array<string>
+  args: (write: (member: Member) => Doc) => Array<Doc>
 }
 
 /** A member of the exported object that holds the instances of a type: the class, and the expression for it. */
 interface Instance {
   cls: string
-  value: string
+  value: Doc
 }
 
 /** The four type parameters of Effect's TypeLambda, as `Kind` takes them. */
@@ -141,7 +158,7 @@ type Assigned = Member | 'own'
  * `makeAt` of the runtime, which has the same ones in its signatures, and the one for what the function puts in its
  * place: `mapThese<"Out1", "Target", "TargetB">`.
  */
-const markers: Record<Member, { at: string; out: string }> = {
+const markers: Record<Member, { at: Doc; out: Doc }> = {
   In: { at: '"In"', out: '"InB"' },
   Out2: { at: '"Out2"', out: '"Out2B"' },
   Out1: { at: '"Out1"', out: '"Out1B"' },
@@ -151,10 +168,9 @@ const markers: Record<Member, { at: string; out: string }> = {
 /** Those of the applicative in `traverse`. */
 const applied = ['"FIn"', '"FOut2"', '"FOut1"']
 
-function fresh(base: string, taken: Array<string>): string {
-  let name = base
-  for (let i = 1; taken.includes(name); i++) name = `${base}${i}`
-  return name
+/** A type applied to type arguments, when it has any. */
+function generic(name: string, args: ReadonlyArray<string>): string {
+  return args.length === 0 ? name : `${name}<${args.join(', ')}>`
 }
 
 /** The names in a type as text, outside its string literals: a name that the generator makes up is none of them. */
@@ -165,8 +181,8 @@ function words(...texts: ReadonlyArray<string>): Array<string> {
 export class Emitter {
   readonly out = new Out()
   private readonly done = new Set<string>()
-  /** Where the chunk of each generated function is, by its name, and the derivation it is of. */
-  private readonly functions = new Map<string, { at: number; d: Derivation }>()
+  /** The generated functions, by name: where `export` goes before each one that is written. */
+  private readonly functions = new Map<string, Cell | undefined>()
   /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
   private objects = new Map<string, { owner: Declared; members: Array<Instance> }>()
   /** Functions that have a name and are not written yet; see {@link ensureFunction}. */
@@ -190,7 +206,7 @@ export class Emitter {
 
   // Imports -----------------------------------------------------------------------------------------------------------
 
-  private runtime(module: string): string {
+  runtime(module: string): string {
     return `${runtime}/${module}`
   }
 
@@ -252,14 +268,14 @@ export class Emitter {
     for (const [name, { members }] of entries) {
       this.out.declare(name, 'value')
       this.out.chunks.push(
-        `export const ${name} = {\n${members.map(({ cls, value }) => `  ${cls}: ${value}`).join(',\n')}\n}`
+        block(`export const ${name} = {`, commas(members.map(({ cls, value }) => [`${cls}: `, value])))
       )
     }
     this.objects = new Map()
   }
 
   /** Make every name that a type uses available in the generated file. */
-  private importNamesIn(type: Type, out = this.out): void {
+  importNamesIn(type: Type, out = this.out): void {
     cataType<void>(type, layer => {
       if (layer.kind === 'Ref') this.importName(layer.id, out)
       else if (Node.isTypeQuery(layer.node)) this.importName(leftmost(layer.node.getExprName()), out)
@@ -289,10 +305,26 @@ export class Emitter {
 
   // Type text ---------------------------------------------------------------------------------------------------------
 
-  /** A type as written. */
-  private inText(type: Type): string {
+  /** A type as written. Whatever it names is imported. */
+  inDoc(type: Type): Doc {
     this.importNamesIn(type)
-    return typeText(type)
+    return typeDoc(type)
+  }
+
+  /** Whether a type can be written in the generated file: every type of the user's that it names is exported. */
+  nameable(type: Type): boolean {
+    try {
+      this.importNamesIn(type, new Out())
+      return true
+    } catch (error) {
+      if (error instanceof DeriveError) return false
+      throw error
+    }
+  }
+
+  /** Import a type of the runtime, and return what to write for it. */
+  runtimeType(module: string, name: string): Cell {
+    return this.out.addRuntime(this.runtime(module), name)
   }
 
   // Instances ---------------------------------------------------------------------------------------------------------
@@ -317,7 +349,7 @@ export class Emitter {
   }
 
   /** Whether an `@instance` directive of the file is about the type, for any class. */
-  private supplied(target: Target): boolean {
+  supplied(target: Target): boolean {
     this.referred.add(target.typeName)
     return this.options.instanceTags.some(tag => tag.typeName === target.typeName)
   }
@@ -328,7 +360,7 @@ export class Emitter {
   }
 
   /** What a referenced type stands for, in the order CONTRIBUTING.md gives. Nothing is imported until asked for. */
-  private resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
+  resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
     const tag = this.tagged(cls, target)
     if (tag != null) {
       const expr = (): string => {
@@ -359,7 +391,7 @@ export class Emitter {
       }
       // The function that takes a readonly collection takes either. A traversal gives back the type it is given.
       const { typeName } = target
-      const fn = (method: Method): string =>
+      const fn = (method: Method): Doc =>
         this.out.addRuntime(
           this.runtime(entry.module),
           method === 'traverse' ? `traverse${typeName}` : `${method}${typeName.replace(/^Readonly/, '')}`,
@@ -389,7 +421,7 @@ export class Emitter {
    * How a referenced type varies in one of its parameters: as the instance that an `@instance` directive supplies
    * says, and otherwise as its own shape does. 0 for a type that nothing is known of.
    */
-  private through(target: Target): Variance {
+  through(target: Target): Variance {
     if (this.tagged('Covariant', target) != null) return produced
     if (this.tagged('Contravariant', target) != null) return consumed
     if (this.tagged('Invariant', target) != null) return produced | consumed
@@ -402,7 +434,7 @@ export class Emitter {
    * to one that refers back, inside a function parameter, so this is a least fixed point: start from "nowhere" and
    * look again until nothing changes.
    */
-  private varianceOf(d: Derivation): ReadonlyArray<Variance> {
+  varianceOf(d: Derivation): ReadonlyArray<Variance> {
     if (!this.variances.has(d)) {
       this.variances.set(
         d,
@@ -429,21 +461,11 @@ export class Emitter {
     return this.variances.get(d)!
   }
 
-  private variance(shape: Shape, index: number): Variance {
+  variance(shape: Shape, index: number): Variance {
     const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner, index), 0)
     switch (shape.kind) {
-      case 'Const':
-        return 0
       case 'TypeParam':
         return shape.index === index ? produced : 0
-      case 'Struct':
-        return any(shape.fields.map(field => field.shape))
-      case 'Tuple':
-        return any(shape.elems.map(elem => elem.shape))
-      case 'Union':
-        return any(shape.cases.map(c => c.shape))
-      case 'Choice':
-        return any([shape.rest, ...shape.cases.map(c => c.shape)])
       case 'Fn':
         return this.variance(shape.ret, index) | flip(any((shape.params ?? []).map(param => param.shape)))
       case 'App': {
@@ -464,13 +486,15 @@ export class Emitter {
           own
         )
       }
+      default:
+        return any(partsOf(shape))
     }
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------
 
   /** Type parameters as a generated signature declares them: with their constraints, and without their defaults. */
-  private declared(typeParams: ReadonlyArray<TParam>): Array<string> {
+  declared(typeParams: ReadonlyArray<TParam>): Array<string> {
     return typeParams.map(typeParam => {
       if (typeParam.constraint != null) this.importNamesIn(typeParam.constraint)
       return paramText(typeParam)
@@ -499,13 +523,12 @@ export class Emitter {
    * calls deep as it is long, and a few hundred overflow the stack.
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
-    const cls = method === 'bimap' ? 'Bicovariant' : method === 'dimap' ? 'Profunctor' : classOf[method]
     // No directive asks for a function of two groups that takes a record, so no other file exports one.
     const directive = d.groups.length === 1 || d.groups.every(group => group.kind === 'one')
     const theirs =
-      !directive || d.declared.origin != null || d.decl.getSourceFile() === this.options.inputFile
+      !directive || d.declared.origin != null || d.declared.decl.getSourceFile() === this.options.inputFile
         ? undefined
-        : this.options.exported?.(d.decl, d.indices, cls)
+        : this.options.exported?.(d.declared.decl, d.indices, classOf[method])
     if (theirs != null) {
       this.out.addNamed(this.outputOf(theirs.path), `${method}${theirs.stem}`)
       return `${method}${theirs.stem}`
@@ -514,18 +537,17 @@ export class Emitter {
     const name = this.functionName(method, d)
     this.asked?.push(name)
     if (!this.functions.has(name)) {
-      // Its place is settled when it is written, after the functions that it calls.
-      this.functions.set(name, { at: -1, d })
+      this.functions.set(name, undefined)
       this.out.declare(name, 'value', false)
       this.importDecl(d.declared)
       this.pending.push({ name, method, d })
       if (this.asked == null) this.write(name)
     }
 
-    const { at } = this.functions.get(name)!
-    if (exported && at >= 0 && !this.out.chunks[at].startsWith('export ')) {
+    const written = this.functions.get(name)
+    if (exported && written != null && written.doc === '') {
       this.out.export(name)
-      this.out.chunks[at] = `export ${this.out.chunks[at]}`
+      written.doc = 'export '
     }
     return name
   }
@@ -535,11 +557,14 @@ export class Emitter {
    * each after the functions that it calls, in the order in which it calls them.
    */
   private write(root: string): void {
-    const written = new Map<string, { text: string; calls: ReadonlyArray<string> }>()
+    const written = new Map<string, { doc: Doc; calls: ReadonlyArray<string> }>()
     try {
       for (let next = this.pending.pop(); next != null; next = this.pending.pop()) {
+        const { name, method, d } = next
+        const constraints = d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])
+        const taken = [...d.params, ...words(...constraints.map(constraint => typeText(constraint)))]
         this.asked = []
-        written.set(next.name, { text: this.printer(next.name, next.d).emit(next.method), calls: this.asked })
+        written.set(name, { doc: new Printer(this, name, d, taken).emit(method), calls: this.asked })
       }
     } finally {
       this.asked = undefined
@@ -550,12 +575,13 @@ export class Emitter {
     const seen = new Set([root])
     while (path.length > 0) {
       const top = path[path.length - 1]
-      const { text, calls } = written.get(top.name)!
+      const { doc, calls } = written.get(top.name)!
       const callee = calls[top.next++]
       if (callee == null) {
         path.pop()
-        this.functions.set(top.name, { at: this.out.chunks.length, d: this.functions.get(top.name)!.d })
-        this.out.chunks.push(text)
+        const exported = cell('')
+        this.functions.set(top.name, exported)
+        this.out.chunks.push([exported, doc])
       } else if (written.has(callee) && !seen.has(callee)) {
         seen.add(callee)
         path.push({ name: callee, next: 0 })
@@ -563,53 +589,7 @@ export class Emitter {
     }
   }
 
-  /** A printer for the function `name` of `d`. Its type parameters are given names that are not `inUse`. */
-  private printer(name: string, d: Derivation, inUse: ReadonlyArray<string> = []): Printer {
-    const constraints = d.typeParams.flatMap(typeParam => typeParam.constraint ?? [])
-    const taken = [...d.params, ...inUse, ...words(...constraints.map(constraint => typeText(constraint)))]
-    let locals = 0
-    return new Printer({
-      name,
-      d,
-      declared: this.declared(d.typeParams).join(', '),
-      typeParam: base => {
-        const picked = fresh(base, taken)
-        taken.push(picked)
-        return picked
-      },
-      local: base => `${base}${++locals}`,
-      reserve: (base, inUse) => this.out.reserve(base, inUse),
-      inText: type => this.inText(type),
-      outText: (type, replacements) => {
-        this.importNamesIn(type)
-        return typeText(type, param => {
-          const to = replacements[d.over.indexOf(param)]
-          return to == null ? undefined : { text: to, level: 4 }
-        })
-      },
-      nameable: type => {
-        try {
-          this.importNamesIn(type, new Out())
-          return true
-        } catch (error) {
-          if (error instanceof DeriveError) return false
-          throw error
-        }
-      },
-      resolve: (cls, target, type) => this.resolve(cls, target, type, d.declared.origin),
-      tagged: target => this.supplied(target),
-      variance: (shape, index) => this.variance(shape, index),
-      varianceOf: other => this.varianceOf(other),
-      through: target => this.through(target),
-      ensure: (method, other) => this.ensureFunction(method, other),
-      import: (module, imported) => this.out.addNamed(module, imported),
-      runtimeType: (module, name) => this.out.addRuntime(this.runtime(module), name),
-      importEnum: decl => this.importEnum(decl),
-      runtime: module => this.runtime(module)
-    })
-  }
-
-  private importEnum(decl: EnumDeclaration): void {
+  importEnum(decl: EnumDeclaration): void {
     if (!Node.isSourceFile(decl.getParent())) {
       throw new DeriveError(
         `The enum ${decl.getName()} is not at the top level of its file, where the generated file could import it`,
@@ -644,48 +624,56 @@ export class Emitter {
     const declared = this.lambdas.get(`${name}:${d.name}`)
     if (declared != null) return declared
     this.out.declare(name, 'type')
-    const own = d.typeParams.filter((_, i) => assigned[i] === 'own')
+    const typeParams = d.declared.params
+    const own = typeParams.filter((_, i) => assigned[i] === 'own')
     const { origin } = d.declared
 
     // A type parameter of the TypeLambda can be any type, so one that stands for a constrained parameter is
     // intersected with the constraint.
-    const arg = (write: (member: Member) => string, i: number, within: ReadonlyArray<number> = []): string => {
-      const typeParam = d.typeParams[i]
+    const arg = (write: (member: Member) => Doc, i: number, within: ReadonlyArray<number> = []): Doc => {
+      const typeParam = typeParams[i]
       const constraint = typeParam.constraint
-      const plain = (j: number): string => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
+      const plain = (j: number): Doc => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
       if (constraint == null || within.includes(i) || assigned[i] === 'own') return plain(i)
       this.importNamesIn(constraint)
       cataType<Type>(constraint, layer => {
-        const inside = layer.kind === 'Object' ? d.typeParams.find(other => mentions(layer, [other])) : undefined
+        const inside = layer.kind === 'Object' ? typeParams.find(other => mentions(layer, [other])) : undefined
         if (inside == null) return layer
         throw new DeriveError(
           `The constraint of ${typeParam.name} refers to ${inside.name} inside an object type, which a TypeLambda cannot express; give that object type a name: type HasId<${inside.name}> = ...`,
-          typeParam.node ?? d.decl,
+          typeParam.node ?? d.declared.decl,
           origin
         )
       })
-      const text = typeText(constraint, (param): Printed | undefined => {
-        const index = d.typeParams.indexOf(param)
+      const written = typeDoc(constraint, (param): Printed | undefined => {
+        const index = typeParams.indexOf(param)
         if (index < 0) return undefined
         const other = arg(write, index, [...within, i])
-        return { text: other, level: other === plain(index) ? 4 : 0 }
+        return { doc: other, level: text(other) === text(plain(index)) ? 4 : 0 }
       })
       // A string literal is a string already.
-      if (within.length === 0 && text === 'string' && plain(i).startsWith('"')) return plain(i)
-      return `${plain(i)} & ${levelOf(constraint) < 2 ? `(${text})` : text}`
+      if (within.length === 0 && text(written) === 'string' && text(plain(i)).startsWith('"')) return plain(i)
+      return [plain(i), ' & ', levelOf(constraint) < 2 ? ['(', written, ')'] : written]
     }
-    const args: Lambda['args'] = write => d.typeParams.map((_, i) => arg(write, i))
-    const type = `${d.typeName}<${args(member => `this["${member}"]`).join(', ')}>`
+    const args: Lambda['args'] = write => typeParams.map((_, i) => arg(write, i))
+    const type = [
+      d.typeName,
+      list(
+        '<',
+        args(member => `this["${member}"]`),
+        '>'
+      )
+    ]
 
     for (const typeParam of own) {
       const { constraint } = typeParam
-      const later = d.typeParams.find(
+      const later = typeParams.find(
         other => !own.includes(other) && constraint != null && mentions(constraint, [other])
       )
       if (later != null) {
         throw new DeriveError(
-          `The constraint of ${typeParam.name} refers to ${later.name}, which is the ${assigned[d.typeParams.indexOf(later)]} of the TypeLambda, while ${typeParam.name} is one of the type parameters that the TypeLambda carries (${d.typeName} has more type parameters than Effect's TypeLambda has). Put ${typeParam.name} after the type parameters its constraint does not need`,
-          typeParam.node ?? d.decl,
+          `The constraint of ${typeParam.name} refers to ${later.name}, which is the ${assigned[typeParams.indexOf(later)]} of the TypeLambda, while ${typeParam.name} is one of the type parameters that the TypeLambda carries (${d.typeName} has more type parameters than Effect's TypeLambda has). Put ${typeParam.name} after the type parameters its constraint does not need`,
+          typeParam.node ?? d.declared.decl,
           origin
         )
       }
@@ -701,10 +689,8 @@ export class Emitter {
     this.lambdas.set(`${name}:${d.name}`, lambda)
 
     this.importDecl(d.declared)
-    const base = this.out.addRuntime(this.runtime('HKT'), 'TypeLambda')
-    this.out.chunks.push(
-      `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends ${base} {\n  readonly type: ${type}\n}`
-    )
+    const head = `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends `
+    this.out.chunks.push(block([head, this.runtimeType('HKT', 'TypeLambda'), ' {'], [['readonly type: ', type]]))
     return lambda
   }
 
@@ -721,8 +707,8 @@ export class Emitter {
     d: Derivation,
     lambda: Lambda,
     fn: string,
-    target: { at: string; out: string } = markers.Target
-  ): string {
+    target: { at: Doc; out: Doc } = markers.Target
+  ): Doc {
     const all = { ...markers, Target: target }
     const at = lambda.args(member => all[member].at)
     const filled = lambda.args(member => all[member].out)
@@ -734,37 +720,34 @@ export class Emitter {
           ? [...at, ...outs, ...applied]
           : [...at, ...outs]
     // `traverse` takes the applicative first, and its type parameters are those of the function it returns.
-    return method === 'traverse' ? `F => ${fn}(F)<${typeArgs.join(', ')}>` : `${fn}<${typeArgs.join(', ')}>`
+    return [method === 'traverse' ? `F => ${fn}(F)` : fn, list('<', typeArgs, '>')]
   }
 
   /**
-   * An instance as a member of the exported object: the instance itself, or a function that returns it, for a
-   * TypeLambda that has type parameters of its own. `fns` are the functions of `d` that make it.
+   * An instance as a member of the exported object: what `make` makes, or a function that returns it, for a
+   * TypeLambda that has type parameters of its own.
    */
-  private instance(cls: string, lambda: Lambda, d: Derivation, fns: ReadonlyArray<[Method, string]>): Instance {
-    this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
+  private made(cls: string, lambda: Lambda, make: Doc): Instance {
     // The mark lets a bundler drop an instance that nothing uses.
-    const head =
-      lambda.params.length === 0
-        ? `/*#__PURE__*/ make${cls}At<${lambda.ref}>`
-        : `<${lambda.params.join(', ')}>() => make${cls}At<${lambda.ref}>`
-    const args = fns.map(([method, fn]) => this.atMarkers(method, d, lambda, fn))
-    // One argument to a line when the whole does not fit on a line of the object, and not a break inside one of them.
-    const fits = `  ${cls}: ${head}(${args.join(', ')}),`.length <= width
-    const value = fits ? `${head}(${args.join(', ')})` : `${head}(\n${args.map(arg => `    ${arg}`).join(',\n')}\n  )`
+    const value = lambda.params.length === 0 ? ['/*#__PURE__*/ ', make] : [`<${lambda.params.join(', ')}>() => `, make]
     return { cls, value }
   }
 
+  /** The instance of a class that the functions `fns` of `d` make. */
+  private instance(cls: string, lambda: Lambda, d: Derivation, fns: ReadonlyArray<[Method, string]>): Instance {
+    this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
+    const args = fns.map(([method, fn]) => this.atMarkers(method, d, lambda, fn))
+    return this.made(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', args, ')')])
+  }
+
   /** Add an instance to the exported object `<stem>Instances`, export its functions, and return an expression for it. */
-  instanceOf(cls: Class, d: Derivation, stem: string): string {
+  instanceOf(cls: string, d: Derivation, stem: string): string {
     const lambda = this.typeLambda(d, stem)
     const name = `${stem}Instances.${cls}${lambda.apply}`
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
 
-    const fns = methods
-      .filter(method => classOf[method] === cls)
-      .map((method): [Method, string] => [method, this.ensureFunction(method, d, true)])
+    const fns = methodsOf(cls).map((method): [Method, string] => [method, this.ensureFunction(method, d, true)])
     this.member(`${stem}Instances`, d.declared, this.instance(cls, lambda, d, fns))
     return name
   }
@@ -774,18 +757,13 @@ export class Emitter {
    * instance to keep it in: no type class of the encoding is over more than two type parameters.
    */
   functionOf(cls: string, d: Derivation): void {
-    const keyed: Record<string, ReadonlyArray<Method>> = {
-      Covariant: ['map'],
-      Foldable: ['reduce', 'reduceRightLazy'],
-      Traversable: ['traverse']
-    }
-    if (keyed[cls] == null) {
+    if (!keyedClasses.includes(cls)) {
       throw new DeriveError(
         `${cls} cannot be derived for ${d.typeName} over ${d.groups[0].kind === 'recordParam' ? `the properties of ${d.over[0].name}` : `${d.names.length} type parameters at once`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
-        d.decl
+        d.declared.decl
       )
     }
-    for (const method of keyed[cls]) this.ensureFunction(method, d, true)
+    for (const method of methodsOf(cls)) this.ensureFunction(method, d, true)
   }
 
   /**
@@ -874,7 +852,7 @@ export class Emitter {
       elsewhere: (name: string, reference: string, root: boolean) => string
       origin: Omit<Origin, 'param'>
     }
-  ): { param: TParam; copies: Array<Declared>; aliases: Array<{ name: string; text: string }> } {
+  ): { param: TParam; copies: Array<Declared> } {
     const params = owner.params.map(p => p.name)
     const sorts = new Set(roots.map(root => root.declared))
     const reached = new Set(roots.flatMap(root => [...reachable(root.declared)]))
@@ -938,10 +916,18 @@ export class Emitter {
       return copy
     })
 
-    // In the output, a type parameter that a copy no longer mentions is declared with an underscore, which is what
-    // a project that compiles with `noUnusedParameters` wants of it. It stays where it is: the functions, the
-    // TypeLambda and the user's code give every base functor of a type the same type arguments.
-    const aliases = copies.map(copy => {
+    // Whatever is wrong with a copy is found here, before anything is made of any of them.
+    for (const copy of copies) void copy.body
+    return { param: X, copies }
+  }
+
+  /**
+   * Declare the copies that {@link cut} makes. A type parameter that a copy no longer mentions is declared with an
+   * underscore, which is what a project that compiles with `noUnusedParameters` wants of it. It stays where it is: the
+   * functions, the TypeLambda and the user's code give every base functor of a type the same type arguments.
+   */
+  private aliases(copies: ReadonlyArray<Declared>): void {
+    for (const copy of copies) {
       this.importNamesIn(copy.body)
       const definition = typeText(copy.body)
       const names = copy.params.map(p => p.name)
@@ -956,9 +942,9 @@ export class Emitter {
         taken.push(renamed)
         return renamed + declared.slice(names[i].length)
       })
-      return { name: copy.name, text: `export type ${copy.name}<${typeParams.join(', ')}> = ${definition}` }
-    })
-    return { param: X, copies, aliases }
+      this.out.declare(copy.name, 'type')
+      this.out.chunks.push([`export type ${copy.name}<${typeParams.join(', ')}> = `, typeDoc(copy.body)])
+    }
   }
 
   /**
@@ -971,7 +957,7 @@ export class Emitter {
   private derivable(cls: 'Covariant' | 'Foldable' | 'Traversable', d: Derivation, strict = false): boolean {
     if (cls === 'Covariant' && this.varianceOf(d).some(v => (v & consumed) !== 0)) return false
     const seen = new Set<Derivation>()
-    const all = (shapes: ReadonlyArray<{ shape: Shape }>): boolean => shapes.every(({ shape }) => ok(shape))
+    const all = (shapes: ReadonlyArray<Shape>): boolean => shapes.every(ok)
     const visit = (other: Derivation): boolean => {
       if (seen.has(other)) return true
       seen.add(other)
@@ -979,22 +965,14 @@ export class Emitter {
     }
     const ok = (shape: Shape): boolean => {
       switch (shape.kind) {
-        case 'Const':
-        case 'TypeParam':
-          return true
-        case 'Struct':
-          return all(shape.fields)
-        case 'Tuple':
-          return all(shape.elems)
-        case 'Union':
-          return all(shape.cases)
-        case 'Choice':
-          return ok(shape.rest) && all(shape.cases)
         case 'Fn':
-          return (cls === 'Covariant' ? all(shape.params ?? []) : shape.params?.length === 0) && ok(shape.ret)
+          return (
+            (cls === 'Covariant' ? all((shape.params ?? []).map(param => param.shape)) : shape.params?.length === 0) &&
+            ok(shape.ret)
+          )
         case 'App': {
           if (inert(shape)) return true
-          if (!all(shape.args)) return false
+          if (!all(shape.args.map(arg => arg.shape))) return false
           const supplied = shape.recordParams.length === 0 && shape.args.some(arg => this.supplied(arg.target))
           const whole = shape.together == null || supplied ? null : shape.together()
           if (whole != null && cls === 'Covariant' && shape.recordParams.length > 0) {
@@ -1012,6 +990,8 @@ export class Emitter {
             return resolved.kind !== 'unknown' || !(strict || resolved.error instanceof Unsupported)
           })
         }
+        default:
+          return all(partsOf(shape))
       }
     }
     return visit(d)
@@ -1024,19 +1004,46 @@ export class Emitter {
   }
 
   /**
-   * Add Recursive or Corecursive, or the one of a family, to the instances of a type: `value`, which is of `type`,
-   * or for a type with type parameters a function of them that returns it.
+   * Add Recursive or Corecursive (with `family`, the one of a family) to the instances of a type. `F` is the Covariant
+   * of its base functor, and `identity` what goes from the type to a layer of it, or back. For a type with type
+   * parameters the member is a function of them that returns the instance.
    */
-  private fixpoint(cls: string, owner: Declared, declared: Array<string>, type: string, value: string): void {
-    const object = `${owner.name}Instances`
-    if (declared.length === 0) {
-      this.member(object, owner, { cls, value: `${value} satisfies ${type} as ${type}` })
-      return
-    }
-    const head = `<${declared.join(', ')}>(): ${type} =>`
-    // Broken after the arrow, not inside the type, when the whole does not fit on a line of the object.
-    const fits = lengthOf(`  ${cls}: ${head} (${value}),`) <= width
-    this.member(object, owner, { cls, value: fits ? `${head} (${value})` : `${head}\n    (${value})` })
+  private fixpoint(
+    cls: 'Recursive' | 'Corecursive',
+    owner: Declared,
+    lambda: Lambda,
+    F: Doc,
+    identity: Doc,
+    family = ''
+  ): void {
+    const params = owner.params.map(p => p.name)
+    const declared = this.declared(owner.params)
+    // The parameters that the TypeLambda of the base functor has in its `Out2` and `Out1`, after none in its `In`.
+    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
+    const type = [
+      this.runtimeType(`typeclass/${cls}${family}`, `${cls}${family}`),
+      `<${generic(owner.name, params)}, ${lambda.ref}${fill}>`
+    ]
+    const instance = list(
+      '{',
+      [
+        ['F: ', F],
+        [cls === 'Recursive' ? 'project: ' : 'embed: ', identity]
+      ],
+      '}',
+      line
+    )
+    const value =
+      declared.length === 0
+        ? [instance, ' satisfies ', type, ' as ', type]
+        : [`<${declared.join(', ')}>(): `, type, ' =>', group(indent([line, '(', instance, ')']))]
+    this.member(`${owner.name}Instances`, owner, { cls, value })
+  }
+
+  /** Declare an exported function: `head` is what is between its name and its body, with the brace. */
+  private fn(name: string, head: Doc, lines: ReadonlyArray<Doc>): void {
+    this.out.declare(name, 'value')
+    this.out.chunks.push(block([`export function ${name}`, head], lines))
   }
 
   /**
@@ -1046,19 +1053,18 @@ export class Emitter {
    */
   baseFunctor(declared: Declared, wants: Wants): void {
     const sorts = this.sortsOf(declared)
+    const typeName = declared.name
+    const name = `${typeName}F`
+    if (this.done.has(`BaseFunctor:${name}`)) return
+    this.done.add(`BaseFunctor:${name}`)
     if (sorts != null) {
       this.family(declared, sorts, wants)
       return
     }
 
-    const typeName = declared.name
-    const name = `${typeName}F`
-    if (this.done.has(`BaseFunctor:${name}`)) return
-    this.done.add(`BaseFunctor:${name}`)
-
     const params = declared.params.map(p => p.name)
-    const self = params.length === 0 ? typeName : `${typeName}<${params.join(', ')}>`
-    const { copies, aliases } = this.cut(declared, name, [{ declared, as: name }], undefined, {
+    const self = generic(typeName, params)
+    const { copies } = this.cut(declared, name, [{ declared, as: name }], undefined, {
       through: (member, theirs, ours) =>
         `${typeName} recurs through ${member.name}, which has different type parameters (${theirs} rather than ${ours}); such a family has no base functor`,
       elsewhere: (other, reference, root) =>
@@ -1074,10 +1080,7 @@ export class Emitter {
     const used = [typeName, ...words(typeText(declared.body), ...this.declared(declared.params))]
     const d = this.analyzer.derivation(copies[0], [params.length])
 
-    for (const alias of aliases) {
-      this.out.declare(alias.name, 'type')
-      this.out.chunks.push(alias.text)
-    }
+    this.aliases(copies)
     const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable'] as const) if (this.derivable(cls, d)) this.instanceOf(cls, d, name)
     // Over what the `map` under the type's own name is over, and left out when the base functor is not Covariant in it.
@@ -1091,39 +1094,42 @@ export class Emitter {
     this.importDecl(declared)
     const typeParams = this.declared(declared.params)
     const lambda = this.typeLambda(d, name)
-    // The parameters that the TypeLambda of the base functor has in its `Out2` and `Out1`, after none in its `In`.
-    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
-    const functor = (result: string): string => `${name}<${[...params, result].join(', ')}>`
     const mapF = this.ensureFunction('map', d, true)
-
-    const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
-      const type = this.out.addRuntime(this.runtime(`typeclass/${cls}`), cls)
-      this.fixpoint(
-        cls,
-        declared,
-        typeParams,
-        `${type}<${self}, ${lambda.ref}${fill}>`,
-        `{ F: ${covariant}, ${method}: t => t }`
-      )
+    /** The fold or the unfold as a plain function `fn`, which is `cata` or `ana` at the instances of the type. */
+    const scheme = (
+      fn: string,
+      X: string,
+      args: [string, string],
+      result: string,
+      value: (again: string) => Doc
+    ): void => {
+      this.fn(fn, signature([...typeParams, X], args, result), [
+        ['return ', value(`${fn}<${[...params, X].join(', ')}>`)]
+      ])
     }
 
-    // The fold and the unfold of the type as plain functions, which is `cata` and `ana` at its instances.
     if (wants.recursive) {
-      declare('Recursive', 'project')
+      this.fixpoint('Recursive', declared, lambda, covariant, 't => t')
       const B = fresh('B', [...params, ...used])
-      this.out.declare(`cata${typeName}`, 'value')
-      this.out.chunks.push(
-        `export function cata${typeName}<${[...typeParams, B].join(', ')}>(self: ${self}, alg: (layer: ${functor(B)}) => ${B}): ${B} {\n` +
-          `  return alg(${mapF}<${[...params, self, B].join(', ')}>(self, child => cata${typeName}<${[...params, B].join(', ')}>(child, alg)))\n}`
+      const map = `${mapF}<${[...params, self, B].join(', ')}>`
+      scheme(
+        `cata${typeName}`,
+        B,
+        [`self: ${self}`, `alg: (layer: ${generic(name, [...params, B])}) => ${B}`],
+        B,
+        again => call('alg', [call(map, ['self', ['child => ', call(again, ['child', 'alg'])]])])
       )
     }
     if (wants.corecursive) {
-      declare('Corecursive', 'embed')
+      this.fixpoint('Corecursive', declared, lambda, covariant, 't => t')
       const S = fresh('S', [...params, ...used])
-      this.out.declare(`ana${typeName}`, 'value')
-      this.out.chunks.push(
-        `export function ana${typeName}<${[...typeParams, S].join(', ')}>(seed: ${S}, coalg: (seed: ${S}) => ${functor(S)}): ${self} {\n` +
-          `  return ${mapF}<${[...params, S, self].join(', ')}>(coalg(seed), next => ana${typeName}<${[...params, S].join(', ')}>(next, coalg))\n}`
+      const map = `${mapF}<${[...params, S, self].join(', ')}>`
+      scheme(
+        `ana${typeName}`,
+        S,
+        [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`],
+        self,
+        again => call(map, ['coalg(seed)', ['next => ', call(again, ['next', 'coalg'])]])
       )
     }
   }
@@ -1201,21 +1207,17 @@ export class Emitter {
   private family(declared: Declared, sorts: ReadonlyArray<Sort>, wants: Wants): void {
     const { decl, name: typeName } = declared
     const name = `${typeName}F`
-    if (this.done.has(`BaseFunctor:${name}`)) return
-    this.done.add(`BaseFunctor:${name}`)
-
     const params = declared.params.map(p => p.name)
-    const at = (type: string): string => (params.length === 0 ? type : `${type}<${params.join(', ')}>`)
+    const at = (type: string): string => generic(type, params)
     const self = at(typeName)
     const record = `${typeName}Sorts`
     const functorOf = (key: string): string => `${typeName}${key}F`
-    const recordText = `export type ${record} = { ${sorts.map(sort => `${sort.key}: unknown`).join('; ')} }`
     /** A reference to a type that the generated file declares. */
     const made = (name: string, target: Declared | undefined, args: Array<Type>): Type => {
       return { kind: 'Ref', node: decl, name, id: undefined, decl: undefined, target, args }
     }
 
-    const { param, copies, aliases } = this.cut(
+    const { param, copies } = this.cut(
       declared,
       name,
       sorts.map(sort => ({ declared: sort.declared, as: functorOf(sort.key), key: sort.key })),
@@ -1263,24 +1265,33 @@ export class Emitter {
     }))
     whole.allowUnlawful = false
     whole.discriminator = undefined
-    const wholeText =
-      `export interface ${name}<${this.declared(whole.params).join(', ')}> {\n` +
-      `${sorts.map(sort => `  ${sort.key}: ${functorOf(sort.key)}<${[...params, R].join(', ')}>\n`).join('')}}`
+    const typeParams = this.declared(whole.params).join(', ')
     const index = [params.length]
     const functors = sorts.map((_, i) => this.analyzer.derivation(copies[i], index))
+    /** Something for each sort, under its name, one to a line. */
+    const each = (write: (sort: Sort, i: number) => Doc): Array<Doc> =>
+      sorts.map((sort, i) => [`${sort.key}: `, write(sort, i)])
 
     this.out.declare(record, 'type')
-    this.out.chunks.push(recordText)
-    for (const alias of aliases) {
-      this.out.declare(alias.name, 'type')
-      this.out.chunks.push(alias.text)
-    }
+    this.out.chunks.push([`export type ${record} = `, braces(sorts.map(sort => `${sort.key}: unknown`))])
+    this.aliases(copies)
     this.out.declare(name, 'type')
-    this.out.chunks.push(wholeText)
+    this.out.chunks.push(
+      block(
+        `export interface ${name}<${typeParams}> {`,
+        each(sort => `${functorOf(sort.key)}<${[...params, R].join(', ')}>`)
+      )
+    )
     const lambda = this.typeLambda(this.analyzer.derivation(whole, index), name)
 
     const maps = functors.map(d => this.ensureFunction('map', d, true))
-    this.member(`${name}Instances`, whole, this.covariantFamily(lambda, record, sorts, functors, maps))
+    this.out.addNamed(this.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
+    const Markers = this.runtimeType('typeclass/CovariantFamily', 'Markers')
+    // The carriers at the marker types are a record of them, one for each sort.
+    const carriers = { at: [Markers, `<"Target", keyof ${record}>`], out: [Markers, `<"TargetB", keyof ${record}>`] }
+    const members = each((_, i) => this.atMarkers('map', functors[i], lambda, maps[i], carriers))
+    const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
+    this.member(`${name}Instances`, whole, this.made('Covariant', lambda, make))
     // Each base functor has the folds and the traversal that its own shape allows.
     for (const d of functors) {
       if (!this.derivable('Foldable', d)) continue
@@ -1307,80 +1318,62 @@ export class Emitter {
 
     this.importDecl(declared)
     for (const sort of sorts) this.importDecl(sort.declared)
-    const ownParams = this.declared(declared.params)
-    const typeParams = this.declared(whole.params).join(', ')
-    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
-    const carrier = (key: string): string => `${R}[${JSON.stringify(key)}]`
-    const functor = (key: string, result: string): string => `${functorOf(key)}<${[...params, result].join(', ')}>`
-    /** Something for each sort, under its name, one to a line. */
-    const each = (write: (sort: Sort, i: number) => string, separator = ''): string =>
-      sorts.map((sort, i) => `${sort.key}: ${write(sort, i)}`).join(`${separator}\n`)
-    const recordOf = (write: (sort: Sort) => string): string => `{\n${each(write).replace(/^/gm, '  ')}\n}`
-
-    const declare = (cls: 'Recursive' | 'Corecursive', method: string): void => {
-      const type = this.out.addRuntime(this.runtime(`typeclass/${cls}Family`), `${cls}Family`)
-      const identity = sorts.map(sort => `${sort.key}: t => t`).join(', ')
-      const value = `{ F: ${name}Instances.Covariant${lambda.apply}, ${method}: { ${identity} } }`
-      this.fixpoint(cls, declared, ownParams, `${type}<${self}, ${lambda.ref}${fill}>`, value)
+    const F = `${name}Instances.Covariant${lambda.apply}`
+    const identity = list(
+      '{',
+      sorts.map(sort => `${sort.key}: t => t`),
+      '}',
+      line
+    )
+    const carrier = (sort: Sort): string => `${R}[${JSON.stringify(sort.key)}]`
+    const functor = (sort: Sort): string => `${functorOf(sort.key)}<${[...params, R].join(', ')}>`
+    const type = (sort: Sort): string => at(sort.declared.name)
+    /**
+     * The fold or the unfold of the family as a plain function `fn`, which is `cata` or `ana` of a family at its
+     * instances: it takes a record `arg` with a function for each sort, of the type that `takes` gives, and returns a
+     * record `local` with one from `from` to `result` for each, which is `value` of its argument `x`.
+     */
+    const scheme = (
+      fn: string,
+      [arg, local, x]: [string, string, string],
+      [takes, from, result]: Array<(sort: Sort) => string>,
+      value: (sort: Sort, i: number) => Doc,
+      more: ReadonlyArray<Doc> = []
+    ): void => {
+      const returns = each(sort => `(${x}: ${from(sort)}) => ${result(sort)}`)
+      const made = each((sort, i) => [`(${x}: ${from(sort)}): ${result(sort)} => `, value(sort, i)])
+      this.fn(
+        fn,
+        [`<${typeParams}>(${arg}: `, block('{', each(takes)), '): ', block('{', returns), ' {'],
+        [block(`const ${local} = {`, commas(made)), ...more, `return ${local}`]
+      )
     }
 
-    // The fold and the unfold of the family as plain functions, which is `cata` and `ana` of a family at its instances.
     if (wants.recursive) {
-      declare('Recursive', 'project')
+      this.fixpoint('Recursive', declared, lambda, F, identity, 'Family')
       const K = fresh('K', [...params, R])
-      const algs = recordOf(sort => `(layer: ${functor(sort.key, R)}) => ${carrier(sort.key)}`)
-      const folds = recordOf(sort => `(self: ${at(sort.declared.name)}) => ${carrier(sort.key)}`)
-      const fold = each(
+      scheme(
+        `cata${typeName}`,
+        ['algs', 'fold', 'self'],
+        [sort => `(layer: ${functor(sort)}) => ${carrier(sort)}`, type, carrier],
         (sort, i) =>
-          `(self: ${at(sort.declared.name)}): ${carrier(sort.key)} => algs.${sort.key}(${maps[i]}<${[...params, self, R].join(', ')}>(self, children))`,
-        ','
-      )
-      this.out.declare(`cata${typeName}`, 'value')
-      this.out.chunks.push(
-        `export function cata${typeName}<${typeParams}>(algs: ${algs}): ${folds} {\n` +
-          `  const fold = {\n${fold.replace(/^/gm, '    ')}\n  }\n` +
-          `  // The same record, typed as the map of a base functor takes it: over the keys of ${R}, which the compiler does not work\n` +
-          '  // out for a type parameter.\n' +
-          `  const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }\n` +
-          '  return fold\n}'
+          call(`algs.${sort.key}`, [call(`${maps[i]}<${[...params, self, R].join(', ')}>`, ['self', 'children'])]),
+        [
+          `// The same record, typed as the map of a base functor takes it: over the keys of ${R}, which the compiler does not work`,
+          '// out for a type parameter.',
+          `const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }`
+        ]
       )
     }
     if (wants.corecursive) {
-      declare('Corecursive', 'embed')
-      const coalgs = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${functor(sort.key, R)}`)
-      const unfolds = recordOf(sort => `(seed: ${carrier(sort.key)}) => ${at(sort.declared.name)}`)
-      const unfold = each(
-        (sort, i) =>
-          `(seed: ${carrier(sort.key)}): ${at(sort.declared.name)} => ${maps[i]}<${[...params, R, self].join(', ')}>(coalgs.${sort.key}(seed), unfold)`,
-        ','
-      )
-      this.out.declare(`ana${typeName}`, 'value')
-      this.out.chunks.push(
-        `export function ana${typeName}<${typeParams}>(coalgs: ${coalgs}): ${unfolds} {\n` +
-          `  const unfold = {\n${unfold.replace(/^/gm, '    ')}\n  }\n` +
-          '  return unfold\n}'
+      this.fixpoint('Corecursive', declared, lambda, F, identity, 'Family')
+      scheme(
+        `ana${typeName}`,
+        ['coalgs', 'unfold', 'seed'],
+        [sort => `(seed: ${carrier(sort)}) => ${functor(sort)}`, carrier, type],
+        (sort, i) => call(`${maps[i]}<${[...params, R, self].join(', ')}>`, [`coalgs.${sort.key}(seed)`, 'unfold'])
       )
     }
-  }
-
-  /** Covariant for the functor of a family, as a member of its instances: the `map` of each sort. */
-  private covariantFamily(
-    lambda: Lambda,
-    record: string,
-    sorts: ReadonlyArray<{ key: string }>,
-    functors: ReadonlyArray<Derivation>,
-    fns: ReadonlyArray<string>
-  ): Instance {
-    this.out.addNamed(this.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
-    const Markers = this.out.addRuntime(this.runtime('typeclass/CovariantFamily'), 'Markers')
-    // The carriers at the marker types are a record of them, one for each sort.
-    const carriers = { at: `${Markers}<"Target", keyof ${record}>`, out: `${Markers}<"TargetB", keyof ${record}>` }
-    const members = sorts.map(
-      (sort, i) => `    ${sort.key}: ${this.atMarkers('map', functors[i], lambda, fns[i], carriers)}`
-    )
-    const made = `makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({\n${members.join(',\n')}\n  })`
-    const value = lambda.params.length === 0 ? `/*#__PURE__*/ ${made}` : `<${lambda.params.join(', ')}>() => ${made}`
-    return { cls: 'Covariant', value }
   }
 }
 

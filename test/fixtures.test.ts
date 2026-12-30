@@ -45,6 +45,11 @@ describe('the generated files of example and test/fixtures', () => {
     assert.match(together?.contents ?? '', /^import \{ .*\btraversePong\b.* \} from "\.\/crossB\.derived\.ts"$/m)
   })
 
+  test('directives for one base functor may be on separate lines', () => {
+    const out = derive('// @derive BaseFunctor\n// @derive Recursive\nexport type N = { t: "Z" } | { t: "S"; n: N }\n')
+    assert.match(out ?? '', /^export function cataN</m)
+  })
+
   test('a source file without a directive has no generated file', () => {
     assert.strictEqual(derive('export type Plain<A> = { a: A }\n'), null)
     assert.match(derive('// @derive Covariant\nexport type Good<A> = { a: A }\n') ?? '', /^export function mapGood</m)

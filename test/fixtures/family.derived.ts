@@ -36,9 +36,13 @@ export function mapSqlDataTypeF<P extends Phase, R extends SqlSorts, R2 extends 
     ...(self as Omit<typeof self, "arguments">),
     ...(self.arguments === undefined
       ? {}
-      : { arguments: self.arguments.map(x1 => (x1.typ === "DataType"
-          ? { ...x1, dataType: f.DataType(x1.dataType) }
-          : { ...x1, expr: f.Expr(x1.expr) })) })
+      : {
+          arguments: self.arguments.map(
+            x1 => (x1.typ === "DataType"
+              ? { ...x1, dataType: f.DataType(x1.dataType) }
+              : { ...x1, expr: f.Expr(x1.expr) })
+          )
+        })
   }
 }
 
@@ -120,17 +124,17 @@ export function traverseSqlDataTypeF<F extends TypeLambda>(F: Applicative<F>) {
             x2 => (x2.typ === "DataType"
               ? F.map(
                   f.DataType(x2.dataType),
-                  (v3): {
-                    typ: 'DataType'
-                    dataType: R2["DataType"]
-                  } | { typ: 'Expr'; expr: R2["Expr"] } => ({ ...x2, dataType: v3 })
+                  (v3): { typ: 'DataType'; dataType: R2["DataType"] } | { typ: 'Expr'; expr: R2["Expr"] } => ({
+                    ...x2,
+                    dataType: v3
+                  })
                 )
               : F.map(
                   f.Expr(x2.expr),
-                  (v4): {
-                    typ: 'DataType'
-                    dataType: R2["DataType"]
-                  } | { typ: 'Expr'; expr: R2["Expr"] } => ({ ...x2, expr: v4 })
+                  (v4): { typ: 'DataType'; dataType: R2["DataType"] } | { typ: 'Expr'; expr: R2["Expr"] } => ({
+                    ...x2,
+                    expr: v4
+                  })
                 ))
           ) as Kind<
             F,
@@ -139,10 +143,7 @@ export function traverseSqlDataTypeF<F extends TypeLambda>(F: Applicative<F>) {
             E,
             ({ typ: 'DataType'; dataType: R2["DataType"] } | { typ: 'Expr'; expr: R2["Expr"] })[] | undefined
           >))(self.arguments)),
-      (v5): SqlDataTypeF<
-        P,
-        R2
-      > => ({
+      (v5): SqlDataTypeF<P, R2> => ({
         ...(self as Omit<typeof self, "arguments">),
         ...(self.arguments === undefined
           ? {}
@@ -177,9 +178,13 @@ export function bimapSqlDataTypeF<P extends Phase, R extends SqlSorts, P1 extend
     ...(self as Omit<typeof self, "arguments">),
     ...(self.arguments === undefined
       ? {}
-      : { arguments: self.arguments.map(x1 => (x1.typ === "DataType"
-          ? { ...x1, dataType: g.DataType(x1.dataType) }
-          : { ...x1, expr: g.Expr(x1.expr) })) })
+      : {
+          arguments: self.arguments.map(
+            x1 => (x1.typ === "DataType"
+              ? { ...x1, dataType: g.DataType(x1.dataType) }
+              : { ...x1, expr: g.Expr(x1.expr) })
+          )
+        })
   }
 }
 

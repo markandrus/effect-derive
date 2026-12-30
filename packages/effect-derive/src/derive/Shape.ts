@@ -1,5 +1,5 @@
 import type { EnumDeclaration } from 'ts-morph'
-import type { Decl, Declared, TParam } from './lower.ts'
+import type { Declared, TParam } from './lower.ts'
 import type { FnParam, Type } from './Type.ts'
 
 /**
@@ -186,6 +186,23 @@ export interface Group {
   start: number
 }
 
+/** The shapes directly inside one that is made of others. */
+export function partsOf(shape: Const | TypeParam | Struct | Tuple | Union | Choice): Array<Shape> {
+  switch (shape.kind) {
+    case 'Const':
+    case 'TypeParam':
+      return []
+    case 'Struct':
+      return shape.fields.map(field => field.shape)
+    case 'Tuple':
+      return shape.elems.map(elem => elem.shape)
+    case 'Union':
+      return shape.cases.map(c => c.shape)
+    case 'Choice':
+      return [shape.rest, ...shape.cases.map(c => c.shape)]
+  }
+}
+
 /** The group that the name at `index` of {@link Derivation.names} is in. */
 export function groupAt(d: Derivation, index: number): Group {
   return d.groups.findLast(group => group.start <= index)!
@@ -203,8 +220,6 @@ export function nameIndex(d: Derivation, paramIndex: number): number {
  */
 export interface Derivation {
   declared: Declared
-  /** The user's declaration; for a base functor, the one it is made from. */
-  decl: Decl
   groups: Array<Group>
   /** The type parameters of every group, in that order, and where each is among those of the type. */
   over: Array<TParam>
@@ -214,7 +229,7 @@ export interface Derivation {
   /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
   name: string
   typeName: string
-  typeParams: ReadonlyArray<TParam>
+  /** The names of the type parameters of the type. */
   params: Array<string>
   shape: Shape
 }

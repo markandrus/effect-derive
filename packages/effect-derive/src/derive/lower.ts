@@ -10,6 +10,7 @@ import {
   type TypeElementTypes,
   type TypeParameterDeclaration
 } from 'ts-morph'
+import { braces, type Doc, group, indent, join, late, list, sep, text } from './Doc.ts'
 import { readDirectives } from './directives.ts'
 import { DeriveError } from './errors.ts'
 import { cataType, reduceTypeF, type TypeF_Member } from './Type.derived.ts'
@@ -500,86 +501,96 @@ export function reachable(from: Declared): Set<Declared> {
 
 // Type to text --------------------------------------------------------------------------------------------------------
 
-/** A type as text, and how tightly it binds ({@link levelOf}). */
+/** A type as it is printed, and how tightly it binds ({@link levelOf}). */
 export interface Printed {
-  text: string
+  doc: Doc
   level: number
 }
 
-const atom = (text: string): Printed => ({ text, level: 4 })
+const atom = (doc: Doc): Printed => ({ doc, level: 4 })
 
 /** In a position that takes types of `level` or tighter. */
-const fit = (printed: Printed, level: number): string => (printed.level < level ? `(${printed.text})` : printed.text)
+const fit = (printed: Printed, level: number): Doc => (printed.level < level ? ['(', printed.doc, ')'] : printed.doc)
 
-function weave(texts: ReadonlyArray<string>, types: ReadonlyArray<string>): string {
-  return texts.reduce((out, text, i) => out + types[i - 1] + text)
+function weave(texts: ReadonlyArray<string>, types: ReadonlyArray<Doc>): Doc {
+  return texts.flatMap((part, i) => (i === 0 ? [part] : [types[i - 1], part]))
 }
 
-function printMember(member: TypeF_Member<Printed>): string {
+function printMember(member: TypeF_Member<Printed>): Doc {
   const readonly = member.kind !== 'Other' && member.readonly ? 'readonly ' : ''
   switch (member.kind) {
     case 'Property':
-      return `${readonly}${member.key}${member.optional ? '?' : ''}: ${member.type.text}`
+      return [`${readonly}${member.key}${member.optional ? '?' : ''}: `, member.type.doc]
     case 'IndexSignature':
-      return `${readonly}[${member.param}: ${member.key.text}]: ${member.type.text}`
+      return [`${readonly}[${member.param}: `, member.key.doc, ']: ', member.type.doc]
     case 'Other':
       return weave(
         member.texts,
-        member.types.map(type => type.text)
+        member.types.map(type => type.doc)
       )
   }
 }
 
 /**
- * A type on one line, as the user wrote it but for comments and line breaks. `rename` says what to write for a type
- * parameter in place of its name.
+ * A type as the user wrote it, but for comments and line breaks. `rename` says what to write for a type parameter in
+ * place of its name. A union that does not fit on a line is one member to a line, each after a `|`.
  */
-export function typeText(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): string {
-  return cataType<Printed>(type, layer => {
+export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): Doc {
+  const { doc } = cataType<Printed>(type, layer => {
     switch (layer.kind) {
       case 'Param':
         return rename(layer.param) ?? atom(layer.param.name)
       case 'This':
         return atom('this')
-      case 'Ref':
-        return atom(layer.args.length === 0 ? layer.name : `${layer.name}<${layer.args.map(a => a.text).join(', ')}>`)
+      case 'Ref': {
+        const args = layer.args.map(arg => arg.doc)
+        return atom(args.length === 0 ? layer.name : [layer.name, list('<', args, '>')])
+      }
       case 'Object':
-        return atom(layer.members.length === 0 ? '{}' : `{ ${layer.members.map(printMember).join('; ')} }`)
+        return atom(layer.members.length === 0 ? '{}' : braces(layer.members.map(printMember)))
       case 'Tuple': {
-        const elems = layer.elems.map(({ label, rest, optional, type: { text } }) => {
+        const elems = layer.elems.map(({ label, rest, optional, type: { doc } }) => {
           const dots = rest ? '...' : ''
-          return label === ''
-            ? `${dots}${text}${optional ? '?' : ''}`
-            : `${dots}${label}${optional ? '?' : ''}: ${text}`
+          return label === '' ? [dots, doc, optional ? '?' : ''] : [`${dots}${label}${optional ? '?' : ''}: `, doc]
         })
-        return { text: `${layer.readonly ? 'readonly ' : ''}[${elems.join(', ')}]`, level: layer.readonly ? 3 : 4 }
+        return { doc: [layer.readonly ? 'readonly ' : '', list('[', elems, ']')], level: layer.readonly ? 3 : 4 }
       }
       case 'Array':
-        return { text: `${layer.readonly ? 'readonly ' : ''}${fit(layer.elem, 4)}[]`, level: layer.readonly ? 3 : 4 }
-      case 'Union':
-        return { text: layer.types.map(member => fit(member, 2)).join(' | '), level: 1 }
-      case 'Intersection':
-        return { text: layer.types.map(member => fit(member, 3)).join(' & '), level: 2 }
+        return { doc: [layer.readonly ? 'readonly ' : '', fit(layer.elem, 4), '[]'], level: layer.readonly ? 3 : 4 }
+      case 'Union': {
+        const members = layer.types.map(member => fit(member, 2))
+        return { doc: group(indent([sep('', '\n| '), join(sep(' | ', '\n| '), members.map(indent))])), level: 1 }
+      }
+      case 'Intersection': {
+        const members = layer.types.map(member => fit(member, 3))
+        return { doc: join(' & ', members), level: 2 }
+      }
       case 'Fn': {
-        const params = layer.params.map(
-          param =>
-            `${param.rest ? '...' : ''}${param.name}${param.optional ? '?' : ''}${param.typed ? `: ${param.type.text}` : ''}`
-        )
-        return { text: `(${params.join(', ')}) => ${layer.ret.text}`, level: 0 }
+        const params = layer.params.map(param => [
+          `${param.rest ? '...' : ''}${param.name}${param.optional ? '?' : ''}`,
+          param.typed ? [': ', param.type.doc] : ''
+        ])
+        return { doc: [list('(', params, ')'), ' => ', layer.ret.doc], level: 0 }
       }
       case 'Indexed':
-        return atom(`${fit(layer.object, 4)}[${layer.index.text}]`)
+        return atom([fit(layer.object, 4), '[', layer.index.doc, ']'])
       case 'Paren':
-        return atom(`(${layer.type.text})`)
+        return atom(['(', layer.type.doc, ')'])
       case 'Literal':
       case 'Keyword':
         return atom(layer.text)
       case 'Opaque': {
         const types = layer.types.map((inner, i) => fit(inner, layer.levels[i]))
-        return { text: weave(layer.texts, types), level: opaqueLevel(layer.node) }
+        return { doc: weave(layer.texts, types), level: opaqueLevel(layer.node) }
       }
     }
-  }).text
+  })
+  return late(doc)
+}
+
+/** A type on one line. */
+export function typeText(type: Type, rename?: (param: TParam) => Printed | undefined): string {
+  return text(typeDoc(type, rename))
 }
 
 /** A member of an object type as text, without a separator. */

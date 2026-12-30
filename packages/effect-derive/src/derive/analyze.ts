@@ -574,14 +574,12 @@ export class Analyzer {
 
     const derivation: Derivation = {
       declared,
-      decl,
       groups: made,
       over,
       indices: groups.flat(),
       names: made.flatMap(group => group.names),
       name: this.nameOf(declared, groups.flat()),
       typeName,
-      typeParams,
       params: typeParams.map(p => p.name),
       shape: { kind: 'Const' }
     }
