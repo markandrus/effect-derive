@@ -57,7 +57,14 @@ export interface Options {
   /**
    * A directory that holds the modules of the runtime as source files. The generated file then imports them from there
    * by relative path, with the same extension as its imports of your sources, and not from the package
-   * `@markandrus/effect-derive-runtime`. Nothing is copied: the `vendor` option of {@link deriveFiles} does that.
+   * `@markandrus/effect-derive-runtime`. Nothing is copied, and the directory is not read.
+   *
+   * The command line has no flag for this option. The generator's own generated files need it: they import the copy
+   * of the runtime in `src/runtime`, so the generator does not depend on the runtime package (see
+   * `scripts/generate.js`). A user's project gets the same imports from the `vendor` option of {@link deriveFiles},
+   * which also makes the copy.
+   *
+   * @internal
    */
   runtime?: string
   /**

@@ -21,7 +21,7 @@ export function mapJsonF<X, B>(self: JsonF<X>, f: (a: X) => B): JsonF<B> {
     : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
         ? self
         : isArray(self)
-        ? self.map<B>(a => f(a))
+        ? self.map(a => f(a))
         : mapRecord(self, f)))
 }
 
@@ -257,7 +257,7 @@ export function mapEntries<A, B, A1, B2>(
   return {
     ...self,
     a: f.A(self.a),
-    arms: self.arms.map<Arm<A1, B2>>(x1 => mapArmOverAB<A, B, A1, B2>(x1, f)),
+    arms: self.arms.map(x1 => mapArmOverAB<A, B, A1, B2>(x1, f)),
     next: () => mapEntries<A, B, A1, B2>(self.next(), f)
   }
 }
@@ -284,11 +284,7 @@ export function mapEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, f: (a:
 }
 
 export function mapEntriesF<A, B, X, B1>(self: EntriesF<A, B, X>, f: (a: X) => B1): EntriesF<A, B, B1> {
-  return {
-    ...self,
-    arms: self.arms.map<EntriesF_Arm<A, B, B1>>(x1 => mapEntriesF_Arm<A, B, X, B1>(x1, f)),
-    next: () => f(self.next())
-  }
+  return { ...self, arms: self.arms.map(x1 => mapEntriesF_Arm<A, B, X, B1>(x1, f)), next: () => f(self.next()) }
 }
 
 function reduceEither<L, R, B>(self: Either<L, R>, b: B, f: (b: B, a: R) => B): B {
@@ -381,11 +377,7 @@ export function mapEntriesFOverAB<A, B, X, A1, B2>(
   self: EntriesF<A, B, X>,
   f: { A: (a: A) => A1; B: (a: B) => B2 }
 ): EntriesF<A1, B2, X> {
-  return {
-    ...self,
-    a: f.A(self.a),
-    arms: self.arms.map<EntriesF_Arm<A1, B2, X>>(x1 => mapEntriesF_ArmOverAB<A, B, X, A1, B2>(x1, f))
-  }
+  return { ...self, a: f.A(self.a), arms: self.arms.map(x1 => mapEntriesF_ArmOverAB<A, B, X, A1, B2>(x1, f)) }
 }
 
 function bimapEither<L, R, C, D>(self: Either<L, R>, f: (a: L) => C, g: (b: R) => D): Either<C, D> {
@@ -419,7 +411,7 @@ export function bimapEntriesF<A, B, X, A1, B2, B1>(
   return {
     ...self,
     a: f.A(self.a),
-    arms: self.arms.map<EntriesF_Arm<A1, B2, B1>>(x1 => bimapEntriesF_Arm<A, B, X, A1, B2, B1>(x1, f, g)),
+    arms: self.arms.map(x1 => bimapEntriesF_Arm<A, B, X, A1, B2, B1>(x1, f, g)),
     next: () => g(self.next())
   }
 }
@@ -483,7 +475,7 @@ export interface TreeTypeLambda extends TypeLambda {
 }
 
 function mapBranch<A, B>(self: Branch<A>, f: (a: A) => B): Branch<B> {
-  return { ...self, value: f(self.value), children: self.children.map<Tree<B>>(x1 => mapTree<A, B>(x1, f)) }
+  return { ...self, value: f(self.value), children: self.children.map(x1 => mapTree<A, B>(x1, f)) }
 }
 
 export function mapTree<A, B>(self: Tree<A>, f: (a: A) => B): Tree<B> {
@@ -549,7 +541,7 @@ export function mapEF_Add<X, B>(self: EF_Add<X>, f: (a: X) => B): EF_Add<B> {
 }
 
 export function mapEF_Mul<X, B>(self: EF_Mul<X>, f: (a: X) => B): EF_Mul<B> {
-  return { ...self, args: self.args.map<B>(a => f(a)) }
+  return { ...self, args: self.args.map(a => f(a)) }
 }
 
 export function mapEF<X, B>(self: EF<X>, f: (a: X) => B): EF<B> {
@@ -630,7 +622,7 @@ export interface KeyedFTypeLambda extends TypeLambda {
 }
 
 export function mapKeyedF<A, X, B>(self: KeyedF<A, X>, f: (a: X) => B): KeyedF<A, B> {
-  return { ...self, rest: self.rest.map<B>(a => f(a)) }
+  return { ...self, rest: self.rest.map(a => f(a)) }
 }
 
 export function reduceKeyedF<A, X, B>(self: KeyedF<A, X>, b: B, f: (b: B, a: X) => B): B {

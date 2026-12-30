@@ -29,7 +29,7 @@ export interface FunctionsTypeLambda extends TypeLambda {
 export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (b: B) => A): Functions<B> {
   return {
     ...self,
-    variadic: (label: string, ...rest: B[]) => self.variadic(label, ...rest.map<A>(a => from(a))),
+    variadic: (label: string, ...rest: B[]) => self.variadic(label, ...rest.map(a => from(a))),
     flagged: (a: B, flag?: boolean) => {
       const r1 = self.flagged(from(a), flag)
       return ([to(r1[0]), to(r1[1])] satisfies [B, B])

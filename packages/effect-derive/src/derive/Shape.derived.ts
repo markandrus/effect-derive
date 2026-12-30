@@ -67,7 +67,7 @@ export function mapShapeF_Field<X, B>(self: ShapeF_Field<X>, f: (a: X) => B): Sh
 }
 
 export function mapShapeF_Struct<X, B>(self: ShapeF_Struct<X>, f: (a: X) => B): ShapeF_Struct<B> {
-  return { ...self, fields: self.fields.map<ShapeF_Field<B>>(x1 => mapShapeF_Field<X, B>(x1, f)) }
+  return { ...self, fields: self.fields.map(x1 => mapShapeF_Field<X, B>(x1, f)) }
 }
 
 export function mapShapeF_Elem<X, B>(self: ShapeF_Elem<X>, f: (a: X) => B): ShapeF_Elem<B> {
@@ -75,7 +75,7 @@ export function mapShapeF_Elem<X, B>(self: ShapeF_Elem<X>, f: (a: X) => B): Shap
 }
 
 export function mapShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, f: (a: X) => B): ShapeF_Tuple<B> {
-  return { ...self, elems: self.elems.map<ShapeF_Elem<B>>(x1 => mapShapeF_Elem<X, B>(x1, f)) }
+  return { ...self, elems: self.elems.map(x1 => mapShapeF_Elem<X, B>(x1, f)) }
 }
 
 export function mapShapeF_Case<X, B>(self: ShapeF_Case<X>, f: (a: X) => B): ShapeF_Case<B> {
@@ -83,7 +83,7 @@ export function mapShapeF_Case<X, B>(self: ShapeF_Case<X>, f: (a: X) => B): Shap
 }
 
 export function mapShapeF_Union<X, B>(self: ShapeF_Union<X>, f: (a: X) => B): ShapeF_Union<B> {
-  return { ...self, cases: self.cases.map<ShapeF_Case<B>>(x1 => mapShapeF_Case<X, B>(x1, f)) }
+  return { ...self, cases: self.cases.map(x1 => mapShapeF_Case<X, B>(x1, f)) }
 }
 
 export function mapShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, f: (a: X) => B): ShapeF_Alternative<B> {
@@ -91,11 +91,7 @@ export function mapShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, f: (a: 
 }
 
 export function mapShapeF_Choice<X, B>(self: ShapeF_Choice<X>, f: (a: X) => B): ShapeF_Choice<B> {
-  return {
-    ...self,
-    cases: self.cases.map<ShapeF_Alternative<B>>(x1 => mapShapeF_Alternative<X, B>(x1, f)),
-    rest: f(self.rest)
-  }
+  return { ...self, cases: self.cases.map(x1 => mapShapeF_Alternative<X, B>(x1, f)), rest: f(self.rest) }
 }
 
 export function mapShapeF_Arg<X, B>(self: ShapeF_Arg<X>, f: (a: X) => B): ShapeF_Arg<B> {
@@ -103,7 +99,7 @@ export function mapShapeF_Arg<X, B>(self: ShapeF_Arg<X>, f: (a: X) => B): ShapeF
 }
 
 export function mapShapeF_App<X, B>(self: ShapeF_App<X>, f: (a: X) => B): ShapeF_App<B> {
-  return { ...self, args: self.args.map<ShapeF_Arg<B>>(x1 => mapShapeF_Arg<X, B>(x1, f)) }
+  return { ...self, args: self.args.map(x1 => mapShapeF_Arg<X, B>(x1, f)) }
 }
 
 export function mapShapeF_Param<X, B>(self: ShapeF_Param<X>, f: (a: X) => B): ShapeF_Param<B> {
@@ -113,7 +109,7 @@ export function mapShapeF_Param<X, B>(self: ShapeF_Param<X>, f: (a: X) => B): Sh
 export function mapShapeF_Fn<X, B>(self: ShapeF_Fn<X>, f: (a: X) => B): ShapeF_Fn<B> {
   return {
     ...self,
-    params: (self.params === null ? null : self.params.map<ShapeF_Param<B>>(x1 => mapShapeF_Param<X, B>(x1, f))),
+    params: (self.params === null ? null : self.params.map(x1 => mapShapeF_Param<X, B>(x1, f))),
     ret: f(self.ret)
   }
 }

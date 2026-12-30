@@ -75,7 +75,7 @@ export function mapTypeF_Member<X, B>(self: TypeF_Member<X>, f: (a: X) => B): Ty
     case "IndexSignature":
       return { ...self, key: f(self.key), type: f(self.type) }
     case "Other":
-      return { ...self, types: self.types.map<B>(a => f(a)) }
+      return { ...self, types: self.types.map(a => f(a)) }
   }
 }
 
@@ -94,23 +94,19 @@ export function mapTypeF<X, B>(self: TypeF<X>, f: (a: X) => B): TypeF<B> {
     case "This":
       return self
     case "Ref":
-      return { ...self, args: self.args.map<B>(a => f(a)) }
+      return { ...self, args: self.args.map(a => f(a)) }
     case "Object":
-      return { ...self, members: self.members.map<TypeF_Member<B>>(x1 => mapTypeF_Member<X, B>(x1, f)) }
+      return { ...self, members: self.members.map(x1 => mapTypeF_Member<X, B>(x1, f)) }
     case "Tuple":
-      return { ...self, elems: self.elems.map<TypeF_Elem<B>>(x2 => mapTypeF_Elem<X, B>(x2, f)) }
+      return { ...self, elems: self.elems.map(x2 => mapTypeF_Elem<X, B>(x2, f)) }
     case "Array":
       return { ...self, elem: f(self.elem) }
     case "Union":
-      return { ...self, types: self.types.map<B>(a => f(a)) }
+      return { ...self, types: self.types.map(a => f(a)) }
     case "Intersection":
-      return { ...self, types: self.types.map<B>(a => f(a)) }
+      return { ...self, types: self.types.map(a => f(a)) }
     case "Fn":
-      return {
-        ...self,
-        params: self.params.map<TypeF_FnParam<B>>(x3 => mapTypeF_FnParam<X, B>(x3, f)),
-        ret: f(self.ret)
-      }
+      return { ...self, params: self.params.map(x3 => mapTypeF_FnParam<X, B>(x3, f)), ret: f(self.ret) }
     case "Indexed":
       return { ...self, object: f(self.object), index: f(self.index) }
     case "Paren":
@@ -120,7 +116,7 @@ export function mapTypeF<X, B>(self: TypeF<X>, f: (a: X) => B): TypeF<B> {
     case "Keyword":
       return self
     case "Opaque":
-      return { ...self, types: self.types.map<B>(a => f(a)) }
+      return { ...self, types: self.types.map(a => f(a)) }
   }
 }
 

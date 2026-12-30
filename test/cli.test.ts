@@ -55,7 +55,6 @@ describe('the command line', () => {
         '--header',
         '--import-extension',
         '--out',
-        '--runtime',
         '--tsconfig',
         '--vendor',
         '--help',
@@ -81,15 +80,7 @@ describe('the command line', () => {
         ['--import-extension', 'tsx', 'Good.ts'],
         'effect-derive: --import-extension must be ".ts", ".js" or "none", not "tsx"\n'
       ],
-      [['--tsconfig', 'missing.json', 'Good.ts'], 'effect-derive: No such file: missing.json\n'],
-      [
-        ['--runtime', 'missing', 'Good.ts'],
-        'effect-derive: No such directory: missing; --vendor <dir> creates it and copies the runtime into it\n'
-      ],
-      [
-        ['--vendor', 'sub', '--runtime', 'sub', 'Good.ts'],
-        'effect-derive: --vendor and --runtime both name the directory of the runtime; give one of them\n'
-      ]
+      [['--tsconfig', 'missing.json', 'Good.ts'], 'effect-derive: No such file: missing.json\n']
     ]
     for (const [args, message] of cases) {
       test(args.join(' '), () => {
@@ -285,13 +276,6 @@ console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' 
       )
       assert.strictEqual(run.status, 1)
     })
-  })
-
-  test('--runtime imports the runtime from a directory that already holds it, and copies nothing', () => {
-    const dir = directory({ 'src/Good.ts': good, 'vendor/keep.txt': '' })
-    const run = cli(dir, '--runtime', 'vendor', '--import-extension', '.js', 'src/Good.ts')
-    assert.deepStrictEqual([run.stdout, run.status], ['wrote src/Good.derived.ts\n', 0])
-    assert.match(run.read('src/Good.derived.ts'), /from "\.\.\/vendor\/typeclass\/Covariant\.js"\n/)
   })
 
   describe('--tsconfig', () => {

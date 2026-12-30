@@ -173,10 +173,10 @@ export function mapSeveralDefault<A, B, C, A1, B2>(
 ): SeveralDefault<A1, B2, C> {
   return {
     ...self,
-    same: self.same.map<SeveralDefault<A1, B2>>(x1 => mapSeveralDefault(x1, f)),
+    same: self.same.map(x1 => mapSeveralDefault(x1, f)),
     other: (self.other === null
       ? null
-      : mapSeveralDefault<B[], A, C, B2[], A1>(self.other, { A: x2 => x2.map<B2>(a => f.B(a)), B: f.A }))
+      : mapSeveralDefault<B[], A, C, B2[], A1>(self.other, { A: x2 => x2.map(a => f.B(a)), B: f.A }))
   }
 }
 

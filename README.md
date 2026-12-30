@@ -884,7 +884,6 @@ Options:
                              of the source file's own relative imports, or else the one your tsconfig.json needs)
   --out <pattern>            The path of the generated file, with {dir} and {name} for the directory and the name
                              of the source file (default "{dir}/{name}.derived.ts")
-  --runtime <dir>            Import the runtime from this directory, by relative path, and not from the package
   --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one)
   --vendor <dir>             Copy the modules of the runtime that the generated files import into this directory,
                              as TypeScript sources, and import them from there by relative path
@@ -936,14 +935,13 @@ the copies with the rest of your sources.
   your formatter and your linter, or use `--header`, which applies to the
   copies too.
 - `--check` also fails when a copy is missing, out of date or left over.
-  The first line has the version of the tool, so run the tool again after
-  you upgrade it.
+  The first line has the version of the tool, so the first run after you
+  upgrade the tool rewrites every copy.
 - The tool also writes `LICENSE.md` into the directory. Parts of the runtime
   are adapted from Effect, and the file has Effect's copyright notice. Keep
   it with the copies, and publish it when you publish them.
-- Give the directory to every run. `--runtime <dir>` is for a run that
-  should import the copies of another run and copy nothing: the generated
-  files import from the directory, and the tool does not read or write it.
+- Give the option to every run, with the same directory. A run without it
+  writes generated files that import the package.
 
 Generated files
 ---------------

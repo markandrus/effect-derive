@@ -63,3 +63,11 @@ describe('the generated files of example and test/fixtures', () => {
     assert.match(derive('// @derive Covariant\nexport type Good<A> = { a: A }\n') ?? '', /^export function mapGood</m)
   })
 })
+
+test('the options "vendor" and "runtime" of deriveFiles cannot be given together', () => {
+  // `pnpm generate:check` covers what "runtime" does: the generator's own generated files are derived with it.
+  assert.throws(
+    () => deriveFiles([], { vendor: 'a', runtime: 'b' }),
+    /^DeriveErrors: The options "vendor" and "runtime" both name the directory that generated files import the runtime from; give one of them$/
+  )
+})

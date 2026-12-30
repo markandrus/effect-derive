@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { type EnumDeclaration, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { DeriveError, fieldPath } from './errors.ts'
 import {
@@ -691,6 +692,44 @@ function carriers(type: Type, children: Array<Type>, others: Array<Type>, ctx: C
   )
 }
 
+/** A derivation that has a name: the declaration, and the indices of the type parameters that it is over. */
+interface Named {
+  declared: Declared
+  indices: string
+  /** Whether a `@derive` directive gives the name: the name of the type, or the name after `as`. */
+  directive: boolean
+}
+
+/** Returns a node's file, line and column for an error message. The path is relative to the working directory. */
+function placeOf(node: Node): string {
+  const sourceFile = node.getSourceFile()
+  const { line, column } = sourceFile.getLineAndColumnAtPos(node.getStart())
+  return `${path.relative(process.cwd(), sourceFile.getFilePath())}:${line}:${column}`
+}
+
+/**
+ * Returns the error for two derivations whose exported functions would have the same names. `name` is the name that
+ * both derivations would have. The error is located at `second`, and its text has the location of `first`.
+ */
+function sameName(name: string, first: Named, second: Named): DeriveError {
+  const describe = ({ declared, directive }: Named): string => {
+    const { name: typeName, decl, origin } = declared
+    if (origin != null) return `${typeName}, which is a part of ${origin.where(decl)}`
+    return directive && typeName !== name ? `${typeName}, which a directive names ${name} with "as"` : typeName
+  }
+  // A directive can rename its type with "as". The base functor and its parts are always named after their types.
+  const renamable = [first, second].filter(({ declared, directive }) => directive && declared.origin == null)
+  const [pick] = [...renamable.filter(({ declared }) => declared.name !== name), ...renamable]
+  const advice =
+    pick == null
+      ? 'Rename one of the two types'
+      : `Give ${pick.declared.name} another name with "as" in its directive, for example:\n    // @derive Covariant as My${pick.declared.name}`
+  return new DeriveError(
+    `Two types would export functions with the same names, such as map${name}. The first is ${describe(first)}, at ${placeOf(first.declared.decl)}. The second is ${describe(second)}. An exported name never gets a number to make it differ. ${advice}`,
+    second.declared.decl
+  )
+}
+
 /**
  * Analyses declarations into {@link Shape}s. It does not inline other types: a reference to another generic type
  * becomes an `App`. The emitter later resolves an `App` to an instance or to a derived helper.
@@ -740,8 +779,13 @@ export class Analyzer {
    * The derivations made so far, by declaration and then by the indices of the type parameters in each of their groups.
    */
   private readonly cache = new Map<Declared, Map<string, Derivation>>()
-  /** Every derivation name that is in use. No two derivations get the same name. */
-  private readonly names = new Set<string>()
+  /** Every derivation name that is in use, with the derivation that has it. No two derivations get the same name. */
+  private readonly names = new Map<string, Named>()
+  /**
+   * The derivations whose name got a number because another derivation had the name already. The key is the name with
+   * the number (`List_2`), and `first` is the derivation that has the name without it (`List`).
+   */
+  private readonly numbered = new Map<string, { base: string; first: Named; second: Named }>()
   /** The name of each derivation, by declaration and then by the indices of the type parameters it is over. */
   private readonly named = new Map<Declared, Map<string, string>>()
   /** Whether every type is treated as if it had an `@allow-unlawful` directive. */
@@ -752,13 +796,19 @@ export class Analyzer {
   }
 
   /**
-   * Names the derivation of a type over the type parameters at `indices`, before anything asks for it. Does nothing
-   * when the name is taken already.
+   * Names the derivation of a type over the type parameters at `indices`, before anything asks for it. A directive
+   * gives the name, and the exported functions are named after it (`mapList`). Throws when another derivation has the
+   * name already, because an exported name never gets a number.
    */
   name(declared: Declared, indices: ReadonlyArray<number>, name: string): void {
-    if (this.names.has(name)) return
-    this.names.add(name)
-    this.named.set(declared, (this.named.get(declared) ?? new Map()).set(indices.join(), name))
+    const second: Named = { declared, indices: indices.join(), directive: true }
+    const first = this.names.get(name)
+    if (first != null) {
+      if (first.declared === declared && first.indices === second.indices) return
+      throw sameName(name, first, second)
+    }
+    this.names.set(name, second)
+    this.named.set(declared, (this.named.get(declared) ?? new Map()).set(second.indices, name))
   }
 
   /**
@@ -767,18 +817,34 @@ export class Analyzer {
    *
    * A derivation over the last type parameter alone has the name of the type. Any other has the name of the type,
    * `Over` and the names of the type parameters: `EitherOverL`, `BothOverAB`. A name that is taken already gets a
-   * number after it: `List_2`.
+   * number after it: `List_2`. The number is for a function that the generated file keeps to itself. A function that
+   * the file exports must not have one (see {@link Analyzer.checkExported}).
    */
   nameOf(declared: Declared, indices: ReadonlyArray<number>): string {
-    const given = this.named.get(declared)?.get(indices.join())
+    const id = indices.join()
+    const given = this.named.get(declared)?.get(id)
     if (given != null) return given
     const { params } = declared
     const last = indices.length === 1 && indices[0] === params.length - 1
     const base = last ? declared.name : `${declared.name}Over${indices.map(i => params[i]?.name).join('')}`
     let name = base
     for (let i = 2; this.names.has(name); i++) name = `${base}_${i}`
-    this.name(declared, indices, name)
+    const second: Named = { declared, indices: id, directive: false }
+    const first = this.names.get(base)
+    if (first != null) this.numbered.set(name, { base, first, second })
+    this.names.set(name, second)
+    this.named.set(declared, (this.named.get(declared) ?? new Map()).set(id, name))
     return name
+  }
+
+  /**
+   * Throws when `name` is a derivation name that got a number (`EvenF_Odd_2`). Call it for the name of a derivation
+   * whose functions are exported. A user imports an exported function by its name, so the name must follow from the
+   * names of the types alone, and not from the order in which the functions are generated.
+   */
+  checkExported(name: string): void {
+    const clash = this.numbered.get(name)
+    if (clash != null) throw sameName(clash.base, clash.first, clash.second)
   }
 
   /** Returns the derivation of a type over the type parameters at `indices`, as one group. */

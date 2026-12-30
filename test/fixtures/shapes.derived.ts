@@ -247,7 +247,7 @@ export function mapByNull<A, B>(self: ByNull<A>, f: (a: A) => B): ByNull<B> {
     case undefined:
       return { ...self, data: f(self.data) }
     case null:
-      return { ...self, data: self.data.map<B>(a => f(a)) }
+      return { ...self, data: self.data.map(a => f(a)) }
     default:
       return self
   }
@@ -262,7 +262,7 @@ export function mapByAbsence<A, B>(self: ByAbsence<A>, f: (a: A) => B): ByAbsenc
     case null:
       return self
     default:
-      return { ...self, data: self.data.map<B>(a => f(a)) }
+      return { ...self, data: self.data.map(a => f(a)) }
   }
 }
 
@@ -302,7 +302,7 @@ function mapOk<T, B>(self: Ok<T>, f: (a: T) => B): Ok<B> {
 export function mapInherited<A, B>(self: Inherited<A>, f: (a: A) => B): Inherited<B> {
   switch (self.error) {
     case undefined:
-      return mapOk<A[], B[]>(self, x1 => x1.map<B>(a => f(a)))
+      return mapOk<A[], B[]>(self, x1 => x1.map(a => f(a)))
     default:
       return self
   }
@@ -320,7 +320,7 @@ export function mapAliased<A, B>(self: Aliased<A>, f: (a: A) => B): Aliased<B> {
   return ((typeof self === "string" || typeof self === "number" || self === null)
     ? self
     : isArray(self)
-    ? self.map<B>(a => f(a))
+    ? self.map(a => f(a))
     : mapBox<A, B>(self, f))
 }
 
@@ -329,7 +329,7 @@ export interface LiteralsTypeLambda extends TypeLambda {
 }
 
 export function mapLiterals<A, B>(self: Literals<A>, f: (a: A) => B): Literals<B> {
-  return (isArray(self) ? self.map<B>(a => f(a)) : self)
+  return (isArray(self) ? self.map(a => f(a)) : self)
 }
 
 export interface MixedTypeLambda extends TypeLambda {
@@ -488,9 +488,9 @@ export function mapKnot<A, B>(self: Knot<A>, f: (a: A) => B): Knot<B> {
     tuple: ([
       (self.tuple[0] === null ? null : mapKnot<A, B>(self.tuple[0], f)),
       f(self.tuple[1]),
-      ...(self.tuple.slice(2) as Knot<A>[]).map<Knot<B>>(x1 => mapKnot<A, B>(x1, f))
+      ...(self.tuple.slice(2) as Knot<A>[]).map(x1 => mapKnot<A, B>(x1, f))
     ] satisfies [Knot<B> | null, B, ...Knot<B>[]]),
-    sparse: self.sparse.map<Knot<B> | null>(x2 => (x2 === null ? null : mapKnot<A, B>(x2, f))),
+    sparse: self.sparse.map(x2 => (x2 === null ? null : mapKnot<A, B>(x2, f))),
     intersection: {
       ...(self.intersection as Omit<typeof self.intersection, keyof Tied<A>>),
       ...mapTied<A, B>(self.intersection, f),
@@ -530,7 +530,7 @@ export function mapMaybe<A, B>(self: Maybe<A>, f: (a: A) => B): Maybe<B> {
   return {
     ...self,
     one: Option.map(self.one, f),
-    many: Option.map(self.many, x1 => x1.map<B>(a => f(a))),
+    many: Option.map(self.many, x1 => x1.map(a => f(a))),
     last: ([
       ...(self.last.slice(0, -1) as string[]),
       Option.map((self.last[self.last.length - 1] as Option.Option<A>), f)
@@ -601,7 +601,7 @@ export interface DeferredTypeLambda extends TypeLambda {
 }
 
 export function mapDeferred<A, B>(self: Deferred<A>, f: (a: A) => B): Deferred<B> {
-  return { ...self, run: Effect.map(self.run, f), all: Effect.map(self.all, x1 => x1.map<B>(a => f(a))) }
+  return { ...self, run: Effect.map(self.run, f), all: Effect.map(self.all, x1 => x1.map(a => f(a))) }
 }
 
 export const FieldsInstances = {

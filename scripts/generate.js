@@ -30,6 +30,31 @@ const copied = fs.existsSync(path.join(root, 'packages/effect-derive/src/runtime
 run('scripts/copy-runtime.js', ...(copied ? check : []))
 // The examples and the fixtures import the runtime package, as a user's files do.
 derive('example/*.ts', 'test/fixtures/*.ts')
-// The generator's own files import the copy of the runtime. The generator then needs no package to run.
-const own = ['Doc.ts', 'Type.ts', 'Shape.ts'].map(file => `packages/effect-derive/src/derive/${file}`)
-derive('--runtime', 'packages/effect-derive/src/runtime', ...own)
+// The generator's own files import the copy of the runtime. The generator then needs no package to run. The option
+// for this (`runtime`) is not on the command line, so the files are derived with `deriveFiles`. The generator is
+// imported here, and not at the top, because it cannot be loaded before the copy exists.
+const { deriveFiles } = await import('../packages/effect-derive/src/index.ts')
+const own = ['Doc.ts', 'Type.ts', 'Shape.ts'].map(file => path.join(root, 'packages/effect-derive/src/derive', file))
+const results = deriveFiles(own, {
+  runtime: path.join(root, 'packages/effect-derive/src/runtime'),
+  tsConfigFilePath: path.join(root, 'tsconfig.json')
+})
+if (results.length !== own.length) {
+  console.error(`generate: expected a generated file for each of ${own.length} sources, and got ${results.length}`)
+  process.exit(1)
+}
+let stale = 0
+for (const result of results) {
+  const file = path.relative(root, result.path)
+  if (check.length === 0) {
+    fs.writeFileSync(result.path, result.contents)
+    console.log(`wrote ${file}`)
+  } else if (!fs.existsSync(result.path) || fs.readFileSync(result.path, 'utf8') !== result.contents) {
+    console.error(`stale ${file}`)
+    stale++
+  }
+}
+if (stale > 0) {
+  console.error('generate: run `pnpm generate` to update these')
+  process.exit(1)
+}

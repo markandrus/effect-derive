@@ -20,7 +20,6 @@ Options:
                              of the source file's own relative imports, or else the one your tsconfig.json needs)
   --out <pattern>            The path of the generated file, with {dir} and {name} for the directory and the name
                              of the source file (default "{dir}/{name}.derived.ts")
-  --runtime <dir>            Import the runtime from this directory, by relative path, and not from the package
   --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one)
   --vendor <dir>             Copy the modules of the runtime that the generated files import into this directory,
                              as TypeScript sources, and import them from there by relative path
@@ -39,7 +38,6 @@ const parse = (args: Array<string>) =>
       help: { type: 'boolean', short: 'h' },
       'import-extension': { type: 'string' },
       out: { type: 'string' },
-      runtime: { type: 'string' },
       tsconfig: { type: 'string' },
       vendor: { type: 'string' },
       version: { type: 'boolean' }
@@ -126,14 +124,6 @@ function run(argv: Array<string>): number {
     throw new UsageError(`No such file: ${values.tsconfig}`)
   }
 
-  if (values.vendor != null && values.runtime != null) {
-    throw new UsageError('--vendor and --runtime both name the directory of the runtime; give one of them')
-  }
-  if (values.runtime != null && !fs.statSync(values.runtime, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new UsageError(
-      `No such directory: ${values.runtime}; --vendor <dir> creates it and copies the runtime into it`
-    )
-  }
   const vendorDir = values.vendor == null ? undefined : path.resolve(values.vendor)
   if (vendorDir != null && fs.statSync(vendorDir, { throwIfNoEntry: false })?.isFile()) {
     throw new UsageError(`${values.vendor} is a file; --vendor takes a directory`)
@@ -145,7 +135,6 @@ function run(argv: Array<string>): number {
     allowUnlawful: values['allow-unlawful'],
     header: values.header,
     out: values.out,
-    runtime: values.runtime,
     tsConfigFilePath: values.tsconfig ?? nearestTsconfig(process.cwd()),
     vendor: values.vendor
   })

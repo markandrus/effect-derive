@@ -2,7 +2,7 @@
 
 import type { Expr, Holder, Ping } from "./crossA.ts"
 import { mapStmt, traversePong } from "./crossB.derived.ts"
-import type { Maybe, Phase, Pong, Stmt } from "./crossB.ts"
+import type { Maybe, Phase, Pong } from "./crossB.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -77,7 +77,7 @@ export function mapExpr<P extends Phase, P1 extends Phase>(
     case "Col":
       return { ...self, ref: f.Column(self.ref) }
     case "Sub":
-      return { ...self, body: self.body.map<Stmt<P1>>(x1 => mapStmt<P, P1>(x1, f)) }
+      return { ...self, body: self.body.map(x1 => mapStmt<P, P1>(x1, f)) }
   }
 }
 

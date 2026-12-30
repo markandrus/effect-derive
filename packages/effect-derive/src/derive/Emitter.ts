@@ -452,20 +452,6 @@ export class Emitter {
     return typeDoc(type)
   }
 
-  /**
-   * Returns whether a type can be written in the generated file. It cannot when it names one of the user's types that
-   * is not exported, because the generated file cannot import that type.
-   */
-  nameable(type: Type): boolean {
-    try {
-      this.importNamesIn(type, new Out())
-      return true
-    } catch (error) {
-      if (error instanceof DeriveError) return false
-      throw error
-    }
-  }
-
   /** Imports a type of the runtime, and returns the text to write for it. */
   runtimeType(module: string, name: string): Cell {
     return this.out.addRuntime(this.runtime(module), name)
@@ -762,6 +748,8 @@ export class Emitter {
     }
 
     if ((exported || d.declared.origin != null) && !this.exports.has(name)) {
+      // The name of the function is the method and then the name of a derivation.
+      this.analyzer.checkExported(name.slice(method.length))
       this.exports.add(name)
       this.out.export(name)
       // A function that is not written yet gets its `export ` when it is written (see {@link Emitter.write}).

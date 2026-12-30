@@ -250,8 +250,8 @@ export function mapQueriesQueryF<P extends Phase, R extends QueriesSorts, R2 ext
 ): QueriesQueryF<P, R2> {
   return {
     ...self,
-    exprs: self.exprs.map<R2["Col"]>(a => f.Col(a)),
-    order: self.order.map<QueriesF_OrderBy<P, R2>>(x1 => mapQueriesF_OrderBy<P, R, R2>(x1, f)),
+    exprs: self.exprs.map(a => f.Col(a)),
+    order: self.order.map(x1 => mapQueriesF_OrderBy<P, R, R2>(x1, f)),
     limit: f.Limit(self.limit)
   }
 }
@@ -408,8 +408,8 @@ export function bimapQueriesQueryF<P extends Phase, R extends QueriesSorts, P1 e
 ): QueriesQueryF<P1, R2> {
   return {
     ...self,
-    exprs: self.exprs.map<R2["Col"]>(a => g.Col(a)),
-    order: self.order.map<QueriesF_OrderBy<P1, R2>>(x1 => bimapQueriesF_OrderBy<P, R, P1, R2>(x1, f, g)),
+    exprs: self.exprs.map(a => g.Col(a)),
+    order: self.order.map(x1 => bimapQueriesF_OrderBy<P, R, P1, R2>(x1, f, g)),
     limit: g.Limit(self.limit)
   }
 }
@@ -472,7 +472,7 @@ export function mapListsItemF<A extends string, B, R extends ListsSorts, R2 exte
   self: ListsItemF<A, B, R>,
   f: { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
 ): ListsItemF<A, B, R2> {
-  return { ...self, lists: self.lists.map<R2["List"]>(a => f.List(a)) }
+  return { ...self, lists: self.lists.map(a => f.List(a)) }
 }
 
 export function mapListsListF<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(
@@ -558,7 +558,7 @@ export function mapHoldersOpaqueF<A, R extends HoldersSorts, R2 extends HoldersS
   self: HoldersOpaqueF<A, R>,
   f: { [K in keyof R2 & keyof HoldersSorts]: (a: R[K]) => R2[K] }
 ): HoldersOpaqueF<A, R2> {
-  return { ...self, holders: self.holders.map<R2["Holder"]>(a => f.Holder(a)) }
+  return { ...self, holders: self.holders.map(a => f.Holder(a)) }
 }
 
 export function mapHoldersHolderF<A, R extends HoldersSorts, R2 extends HoldersSorts>(
@@ -751,7 +751,7 @@ export function mapThunksChainF<R extends ThunksSorts, R2 extends ThunksSorts>(
   self: ThunksChainF<R>,
   f: { [K in keyof R2 & keyof ThunksSorts]: (a: R[K]) => R2[K] }
 ): ThunksChainF<R2> {
-  return { ...self, thunk: f.Thunk(self.thunk), chains: self.chains.map<R2["Chain"]>(a => f.Chain(a)) }
+  return { ...self, thunk: f.Thunk(self.thunk), chains: self.chains.map(a => f.Chain(a)) }
 }
 
 export function reduceThunksChainF<R extends ThunksSorts, B>(

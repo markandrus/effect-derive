@@ -44,7 +44,7 @@ export function mapDocF<X, B>(self: DocF<X>, f: (a: X) => B): DocF<B> {
   return (typeof self === "string"
     ? self
     : isArray(self)
-    ? self.map<B>(a => f(a))
+    ? self.map(a => f(a))
     : (self.kind === "cell"
         ? mapDocF_Cell<X, B>(self, f)
         : self.kind === "group"

@@ -21,8 +21,8 @@ export type Fields<A> = {
 }
 
 /**
- * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code therefore
- * calls the array's `map` without a type argument, and the compiler infers the element type:
+ * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code does not
+ * need the name: it calls the array's `map` without a type argument, and the compiler infers the element type.
  *
  *     self.hidden.map(x1 => ({ ...x1, v: f(x1.v) }))
  */

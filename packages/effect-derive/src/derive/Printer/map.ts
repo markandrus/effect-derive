@@ -4,7 +4,7 @@
  * only in the converting functions that they are given (see {@link Context.converters}), so one algebra,
  * {@link convert}, writes all of them.
  *
- *     return { ...self, ann: f(self.ann), args: self.args.map<Expr<B>>(x1 => mapExpr<Ann, B>(x1, f)) }
+ *     return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr<Ann, B>(x1, f)) }
  *
  * A function field is replaced by a new function that calls it. The parameters of the new function are converted in the
  * opposite direction:
@@ -49,21 +49,6 @@ type Convert = (x: Doc, dir: Dir) => Doc | null
  * shadow them, so a parameter with one of these names is renamed (see {@link paramName}).
  */
 const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
-
-/**
- * The maximum length, in characters, of an element type that is written as the type argument of an array's `map`.
- *
- * The generated code is correct without the type argument (see {@link arrayMapTypeArg}). A long inline type would make
- * the generated line hard to read, so an element type that is longer than this is left for TypeScript to infer. These two lines are generated for `pairs: { key: string; value: A }[]` and for `rows: { id:
- * number; label: string; createdAt: Date; updatedAt: Date; value: A }[]`:
- *
- *     pairs: self.pairs.map<{ key: string; value: B }>(x1 => ({ ...x1, value: f(x1.value) }))
- *     rows: self.rows.map(x1 => ({ ...x1, value: f(x1.value) }))
- *
- * The element type of `pairs` is 25 characters long, and the element type of `rows` is 73. The value 60 was picked for
- * readability. Nothing else depends on it.
- */
-const maxElement = 60
 
 /**
  * Returns the algebra for `map` and the four functions like it. Folding a shape with it gives a {@link Convert}: a
@@ -333,7 +318,7 @@ function convertArg(
       // The callback is always a new function (`a => f(a)`), never `f` itself: `Array.prototype.map` would pass `f` the
       // index and the array as well.
       if (ctx.isArray('Covariant', target, type)) {
-        return call([x, '.map', arrayMapTypeArg(ctx, arg.type, dir)], [mapCallback(ctx, part, dir, true)])
+        return call([x, '.map'], [mapCallback(ctx, part, dir, true)])
       }
       return call(ctx.callee('map', target, type, dir, done), [x, mapCallback(ctx, part, dir)])
     case consumed:
@@ -413,32 +398,6 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
     return ctx.recordOfFunctions(argsOf(group), group.names, arg => mapCallback(ctx, arg.shape, dir))
   })
   return call([ctx.emitter.ensureFunction(d.groups.length === 1 ? 'map' : 'bimap', d), typeArgs], [x, ...fns])
-}
-
-/**
- * Writes the type argument of `Array.prototype.map` for an array whose elements have the type `type`: the element type
- * after a conversion in direction `dir`.
- *
- *     self.children.map<Tree<B>>(x1 => mapTree<A, B>(x1, f))
- *
- * The generated code is correct without the type argument. TypeScript then infers the element type from the callback
- * and from the type that the result is returned as. The type argument is written because generated code leaves no
- * type argument for the compiler to infer (see {@link Context.typeArgs}).
- *
- * It does not make the file quicker to check. For a family of 153 types with one type parameter, whose base functors
- * have two, `tsc --extendedDiagnostics` reports the same number of types with and without the type argument, and 0.2%
- * fewer instantiations with it, on TypeScript 5.9.3 and on TypeScript 7.1.2.
- *
- * The type argument is left out, and inferred, in two cases:
- *
- * - The element type names a type that is not exported. The generated file cannot import that type, so it cannot write
- *   it.
- * - The element type is written inline and is longer than {@link maxElement} characters.
- */
-function arrayMapTypeArg(ctx: Context, type: Type, dir: Dir): Doc {
-  if (!ctx.emitter.nameable(type)) return ''
-  const written = ctx.typeAfter(type, dir)
-  return text(written).length > maxElement ? '' : ['<', written, '>']
 }
 
 /**

@@ -36,9 +36,9 @@ The runtime's sources are in git once, in `packages/effect-derive-runtime/src`.
 and the root `tsconfig.json`. The generator uses the copy for two things:
 
 - Its own generated files import it by relative path (they are generated
-  with `--runtime packages/effect-derive/src/runtime`). The generator
-  therefore has no dependency on the runtime package, and the build compiles
-  the copy into `lib/runtime`.
+  with the option `runtime` of `deriveFiles`, which the command line does
+  not have). The generator therefore has no dependency on the runtime
+  package, and the build compiles the copy into `lib/runtime`.
 - `--vendor` copies from it into a user's project. The published package
   contains it, because `src` is published.
 
@@ -50,9 +50,10 @@ sources, and makes the copy when there is none. If you run the tool or one test 
 runtime, run `node scripts/copy-runtime.js` first.
 
 `scripts/generate.js` is what `pnpm generate` runs. It makes the copy first,
-because the generator cannot start without it. It then runs the tool twice:
-once for the examples and the fixtures, which import the runtime package as a
-user's files do, and once for the generator's own three files.
+because the generator cannot start without it. It then runs the command line
+for the examples and the fixtures, which import the runtime package as a
+user's files do. Last, it calls `deriveFiles` with the option `runtime` for
+the generator's own three files.
 
 After you change the generator, run `pnpm generate` and read the diff of the
 generated files. The diff shows what your change does to the output.

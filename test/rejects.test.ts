@@ -714,7 +714,24 @@ export type Foo<A> = { a: A }`,
 export type Foo<A> = { a: A }
 // @derive Covariant
 export type Bar<A> = { a: A }`,
-    /The generated file would declare "BarTypeLambda", which clashes with another/
+    /^Two types would export functions with the same names, such as mapBar\. The first is Foo, which a directive names Bar with "as", at \S*Foo\.ts:2:1\. The second is Bar\. An exported name never gets a number to make it differ\. Give Foo another name with "as" in its directive, for example:\n {4}\/\/ @derive Covariant as MyFoo\n {4}at \/Foo\.ts:4:1$/
+  ],
+  [
+    'a derivation named as a part of a base functor',
+    `// @derive BaseFunctor
+export type Even = { t: 'Z' } | { t: 'S'; odd: Odd }
+export type Odd = { t: 'S'; even: Even }
+// @derive Covariant as EvenF_Odd
+export type Other<A> = { a: A }`,
+    /^Two types would export functions with the same names, such as mapEvenF_Odd\. The first is Other, which a directive names EvenF_Odd with "as", at \S*Foo\.ts:5:1\. The second is EvenF_Odd, which is a part of the base functor of Even\. An exported name never gets a number[^\n]*\n[^\n]*\n {4}at \/Foo\.ts:3:1$/
+  ],
+  [
+    'a derivation named as a base functor',
+    `// @derive BaseFunctor
+export type Expr = { t: 'Lit' } | { t: 'Neg'; e: Expr }
+// @derive Covariant as ExprF
+export type Other<A> = { a: A }`,
+    /The generated file would declare "ExprFTypeLambda", which clashes with another/
   ],
   [
     'Bicovariant whose first type parameter is consumed',
