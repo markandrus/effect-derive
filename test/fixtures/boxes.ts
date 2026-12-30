@@ -23,7 +23,7 @@ export const OptionInstance: Covariant<O.OptionTypeLambda> &
   ...makeTraversable<O.OptionTypeLambda>(
     <F extends TypeLambda>(F: Applicative<F>) =>
       <A, R, E, O_, B>(self: O.Option<A>, f: (a: A) => Kind<F, R, O_, E, B>): Kind<F, R, O_, E, O.Option<B>> =>
-        O.isSome(self) ? F.map(f(self.value), (b): O.Option<B> => O.some(b)) : F.of<O.Option<B>, R, O_, E>(O.none())
+        O.isSome(self) ? F.map(f(self.value), (b): O.Option<B> => O.some(b)) : F.of<O.Option<B>>(O.none())
   )
 }
 

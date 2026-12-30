@@ -110,20 +110,14 @@ export class Printer {
    *     }
    *
    * A derivation over several type parameters, or over a record parameter, has values of several types. Its iterable
-   * yields each value in a pair with the name of its type parameter or property, so that the caller can tell the
-   * values apart:
+   * yields the union of those types. The values are yielded as they are, so nothing says which type parameter a value
+   * belongs to:
    *
-   *     export function toIterableBothOverAB<A, B>(self: Both<A, B>): Iterable<readonly ["A", A] | readonly ["B", B]> {
-   *       return lazyIterable<readonly ["A", A] | readonly ["B", B]>(
-   *         (b, f) =>
-   *           reduceRightLazyBothOverAB<A, B, LazyList<readonly ["A", A] | readonly ["B", B]>>(
-   *             self, b, { A: (rest, a) => f(rest, ["A", a]), B: (rest, a) => f(rest, ["B", a]) }
-   *           )
-   *       )
+   *     export function toIterableBothOverAB<A, B>(self: Both<A, B>): Iterable<A | B> {
+   *       return lazyIterable<A | B>((b, f) => reduceRightLazyBothOverAB<A, B, LazyList<A | B>>(self, b, { A: f, B: f }))
    *     }
    *
-   * For a record parameter, the type of the pairs is written from the constraint:
-   * `{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]`.
+   * For a record parameter, the union is written from the constraint: `R[keyof SyntaxSorts]`.
    */
   private toIterable(head: string, input: string, declared: ReadonlyArray<string>): Doc {
     const { ctx } = this
@@ -133,22 +127,10 @@ export class Printer {
     const lazyList = ctx.emitter.out.addRuntime(foldable, 'LazyList')
     const lazyIterable = ctx.emitter.out.addRuntime(foldable, 'lazyIterable', false)
     const fold = ctx.emitter.ensureFunction('reduceRightLazy', d)
-    const pair = (name: string, value: string): string => `readonly [${name}, ${value}]`
     let element: Doc = group.names[0]
-    if (group.kind === 'several')
-      element = join(
-        ' | ',
-        group.names.map(name => pair(JSON.stringify(name), name))
-      )
-    if (group.kind === 'recordParam') {
-      const keys = this.keysOf(group)
-      this.K ??= ctx.freshTypeParam('K')
-      element = [`{ [${this.K} in `, keys, `]: ${pair(this.K, `${group.over[0].name}[${this.K}]`)} }[`, keys, ']']
-    }
-    const fns =
-      group.kind === 'one'
-        ? 'f'
-        : objectLiteral(group.names.map(name => `${key(name)}: (rest, a) => f(rest, [${JSON.stringify(name)}, a])`))
+    if (group.kind === 'several') element = group.names.join(' | ')
+    if (group.kind === 'recordParam') element = [`${group.over[0].name}[`, this.keysOf(group), ']']
+    const fns = group.kind === 'one' ? 'f' : objectLiteral(group.names.map(name => `${key(name)}: f`))
     const folded = call(
       [fold, list('<', [...d.params, [lazyList, list('<', [element], '>')]], '>')],
       [ctx.useParam('self'), 'b', fns]
@@ -292,7 +274,7 @@ export class Printer {
         const applicative = ctx.emitter.runtimeType('typeclass/Applicative', 'Applicative')
         const typeLambda = ctx.emitter.runtimeType('HKT', 'TypeLambda')
         const lines = this.functionBody(d.shape, (shape, x) => [
-          ['return ', traverse(ctx)(shape)(x, output) ?? applicativeOf(ctx, output, x)]
+          ['return ', traverse(ctx)(shape)(x, output) ?? applicativeOf(output, x)]
         ])
         ctx.useParam('self')
         const fn = (a: string, out: string): Doc => [`(a: ${a}) => `, ctx.kindOf(out)]

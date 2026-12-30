@@ -147,9 +147,9 @@ export const zygo =
   }
 
 /**
- * Folds like {@link cata}. Each child in a layer is a pair of the child's result and the layer that the result was
- * computed from. That layer's children are such pairs too, so an algebra can look any number of layers down. See
- * {@link CofreeFamily}.
+ * Folds like {@link cata}. Each child in a layer is a `{ head, tail }`: the child's result, and the layer that the
+ * result was computed from. That layer's children are of the same form, so an algebra can look any number of layers
+ * down. See {@link CofreeFamily}.
  */
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -162,15 +162,15 @@ export const histo =
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): CofreeFamily<F, R, O, E, keyof T, A>[K] => {
-          const layer = T.F.map[sort](T.project[sort](t), go)
-          return [algs[sort](layer), layer]
+          const tail = T.F.map[sort](T.project[sort](t), go)
+          return { head: algs[sort](tail), tail }
         }
     )
     return forEachSort(
       T.project,
       <K extends keyof T>(sort: K) =>
         (t: T[K]): A[K] =>
-          go[sort](t)[0]
+          go[sort](t).head
     )
   }
 

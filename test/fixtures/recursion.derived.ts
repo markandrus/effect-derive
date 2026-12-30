@@ -71,9 +71,9 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(self: JsonF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, JsonF<B>> {
     return (self === null
-      ? F.of<JsonF<B>, R, O, E>(null)
+      ? F.of<JsonF<B>>(null)
       : ((typeof self === "boolean" || typeof self === "number" || typeof self === "string")
-          ? F.of<JsonF<B>, R, O, E>(self)
+          ? F.of<JsonF<B>>(self)
           : isArray(self)
           ? (traverseArrayF(self, f) as Kind<F, R, O, E, JsonF<B>>)
           : (traverseRecordF(self, f) as Kind<F, R, O, E, JsonF<B>>)))
@@ -153,7 +153,7 @@ export function traverseSplitF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: SplitF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, SplitF<B>> {
     switch (self.type) {
       case "Leaf":
-        return F.of<SplitF<B>, R, O, E>(self)
+        return F.of<SplitF<B>>(self)
       case "Split":
         return F.map(
           traversePairOverXY(F)<X, X, B, B, R, O, E>(self.parts, { X: f, Y: f }),
@@ -270,7 +270,7 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R, O, E, EvenF<A, B>> {
     switch (self.type) {
       case "Zero":
-        return F.of<EvenF<A, B>, R, O, E>(self)
+        return F.of<EvenF<A, B>>(self)
       case "SuccEven":
         return F.map(traverseEvenF_Odd(F)<A, X, B, R, O, E>(self.tail, f), (v1): EvenF<A, B> => ({ ...self, tail: v1 }))
     }
@@ -289,7 +289,7 @@ function traverseEven<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: Even<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Even<B>> {
     switch (self.type) {
       case "Zero":
-        return F.of<Even<B>, R, O, E>(self)
+        return F.of<Even<B>>(self)
       case "SuccEven":
         return F.map(
           F.product(f(self.head), traverseOdd(F)<A, B, R, O, E>(self.tail, f)),
@@ -438,7 +438,7 @@ function traverseEither<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R1, O, E, Either<L, B>> {
     switch (self.t) {
       case "l":
-        return F.of<Either<L, B>, R1, O, E>(self)
+        return F.of<Either<L, B>>(self)
       case "r":
         return F.map(f(self.r), (v1): Either<L, B> => ({ ...self, r: v1 }))
     }
@@ -597,7 +597,7 @@ export function traverseDiscriminatedF<F extends TypeLambda>(F: Applicative<F>) 
   ): Kind<F, R, O, E, DiscriminatedF<A, B>> {
     switch (self.id) {
       case 1:
-        return F.of<DiscriminatedF<A, B>, R, O, E>(self)
+        return F.of<DiscriminatedF<A, B>>(self)
       case 2:
         return F.map(f(self.next), (v1): DiscriminatedF<A, B> => ({ ...self, next: v1 }))
     }
@@ -657,9 +657,7 @@ export function toIterableCallF<X>(self: CallF<X>): Iterable<X> {
 export function traverseCallF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: CallF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, CallF<B>> {
     return F.map(
-      (self.alias === undefined
-        ? F.of<B | undefined, R, O, E>(undefined)
-        : (f(self.alias) as Kind<F, R, O, E, B | undefined>)),
+      (self.alias === undefined ? F.of<B | undefined>(undefined) : (f(self.alias) as Kind<F, R, O, E, B | undefined>)),
       (v2): CallF<B> => ({
         ...(self as Omit<typeof self, "alias">),
         ...(self.alias === undefined ? {} : { alias: v2 as B })

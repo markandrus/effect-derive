@@ -23,7 +23,7 @@
  * always written.
  */
 
-import { block, call, commas, type Doc, join, line, list } from '../Doc.ts'
+import { block, call, commas, type Doc, group, indent, join, line, list } from '../Doc.ts'
 import type { Emitter, Lambda } from '../Emitter.ts'
 import type { Declared } from '../lower.ts'
 import { fresh } from '../Printer.ts'
@@ -179,10 +179,35 @@ function piecesOf(emitter: Emitter, family: Family) {
     '// This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that',
     '// type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.'
   ]
+  /**
+   * Declares an alias for the runtime's `CofreeFamily` or `FreeFamily` at the functor of the family. The alias takes
+   * the type parameters of the family and then the record of carriers:
+   *
+   *     export type SyntaxCofree<R extends SyntaxSorts> =
+   *       CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
+   *
+   * Returns the alias at those type parameters: `SyntaxCofree<R>`.
+   */
+  const alias = (of: 'Cofree' | 'Free'): string => {
+    const name = `${typeName}${of}`
+    emitter.out.declare(name, 'type')
+    emitter.out.chunks.push([
+      `export type ${name}<${typeParams}> =`,
+      group(
+        indent([
+          line,
+          emitter.runtimeType(`data/${of}`, `${of}Family`),
+          list('<', [lambda.ref, ...filled(params), `keyof ${record}`, R], '>')
+        ])
+      )
+    ])
+    return generic(name, [...params, R])
+  }
   return {
     typeName,
     params,
     self,
+    alias,
     each,
     F,
     identity,
@@ -208,6 +233,7 @@ function folds(emitter: Emitter, family: Family, pieces: Pieces): void {
     typeName,
     params,
     self,
+    alias,
     each,
     F,
     identity,
@@ -290,25 +316,22 @@ function folds(emitter: Emitter, family: Family, pieces: Pieces): void {
       functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self)[1]`)
     ]
   )
-  // `histo` gives the algebras the results of all the levels below. The fold returns each result together with the
-  // layer that it was made from (a `CofreeFamily`), and an algebra is given a layer of those.
-  const cofree = [
-    emitter.runtimeType('data/Cofree', 'CofreeFamily'),
-    `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
-  ]
+  // `histo` gives the algebras the results of all the levels below. The fold returns each result (`head`) together with
+  // the layer that it was made from (`tail`), in a `CofreeFamily`. An algebra is given a layer of those.
+  const cofree = alias('Cofree')
   declare(
     `histo${typeName}`,
     [...own, `${R} extends ${record}`],
-    [['algs', sort => ['(layer: ', functorAt(sort, cofree), `) => ${carrier(sort)}`]]],
+    [['algs', sort => `(layer: ${functor(sort, cofree)}) => ${carrier(sort)}`]],
     ['self', type, carrier],
     [
-      functions('const fold = {', 'self', [type, sort => [cofree, `[${JSON.stringify(sort.key)}]`]], (sort, i) =>
+      functions('const fold = {', 'self', [type, sort => `${cofree}[${JSON.stringify(sort.key)}]`], (sort, i) =>
         block('{', [
-          ['const layer = ', call(map(i, self, cofree), ['self', 'fold'])],
-          `return [algs.${sort.key}(layer), layer]`
+          ['const tail = ', call(map(i, self, cofree), ['self', 'fold'])],
+          `return { head: algs.${sort.key}(tail), tail }`
         ])
       ),
-      functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self)[0]`)
+      functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self).head`)
     ]
   )
 }
@@ -320,12 +343,12 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
     typeName,
     params,
     self,
+    alias,
     each,
     F,
     identity,
     carrier,
     functor,
-    functorAt,
     type,
     K,
     scheme,
@@ -364,20 +387,17 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
   )
   // `futu` is `ana` where each child of a layer is either a seed of its sort or a further layer, whose children are
   // again one or the other (a `FreeFamily`). One call of a coalgebra can therefore make several layers.
-  const free = [
-    emitter.runtimeType('data/Free', 'FreeFamily'),
-    `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
-  ]
+  const free = alias('Free')
   declare(
     `futu${typeName}`,
     [...own, `${R} extends ${record}`],
-    [['coalgs', sort => [`(seed: ${carrier(sort)}) => `, functorAt(sort, free)]]],
+    [['coalgs', sort => `(seed: ${carrier(sort)}) => ${functor(sort, free)}`]],
     ['seed', carrier, type],
     [
-      functions('const unfold = {', 'free', [sort => [free, `[${JSON.stringify(sort.key)}]`], type], (sort, i) =>
-        call(map(i, free, self), [`free.type === "Pure" ? coalgs.${sort.key}(free.a) : free.fa`, 'unfold'])
+      functions('const unfold = {', 'free', [sort => `${free}[${JSON.stringify(sort.key)}]`, type], (sort, i) =>
+        call(map(i, free, self), [`free.type === "Pure" ? coalgs.${sort.key}(free.value) : free.layer`, 'unfold'])
       ),
-      functions('return {', 'seed', [carrier, type], sort => `unfold.${sort.key}({ type: "Pure", a: seed })`)
+      functions('return {', 'seed', [carrier, type], sort => `unfold.${sort.key}({ type: "Pure", value: seed })`)
     ]
   )
 }

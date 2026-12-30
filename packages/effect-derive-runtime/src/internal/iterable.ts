@@ -74,11 +74,11 @@ function fromSnoc<B>(snoc: Snoc<B>): Array<B> {
  * @internal
  */
 export const traverseIterable =
-  <F extends TypeLambda>(F: Applicative<F>) =>
+  <F extends TypeLambda>(F: Pick<Applicative<F>, 'map' | 'of' | 'product'>) =>
   <A, R, O, E, B>(self: Iterable<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Array<B>> => {
     // An applicative may run its continuation more than once (a list applicative does, for example), so the results
     // cannot be pushed onto one shared array. Each run extends its own immutable list instead.
-    let acc: Kind<F, R, O, E, Snoc<B>> = F.of<Snoc<B>, R, O, E>(null)
+    let acc: Kind<F, R, O, E, Snoc<B>> = F.of<Snoc<B>>(null)
     // `product` returns the pair `[list so far, b]`, which already is a `Snoc<B>`. Its type also has `R & R`,
     // `O | O` and `E | E`. `Kind` of a generic `F` is invariant in each parameter, so the compiler does not simplify
     // those to `R`, `O` and `E` by itself, and the cast does.

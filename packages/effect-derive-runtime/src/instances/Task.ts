@@ -6,7 +6,7 @@
  * `instances/Promise` to run everything at once.
  */
 import type { TypeLambda } from '../HKT.ts'
-import type { Applicative } from '../typeclass/Applicative.ts'
+import { type Applicative, make as makeApplicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 
 /** A Promise that has not been started. Call the function to start it. */
@@ -18,7 +18,13 @@ export interface TaskTypeLambda extends TypeLambda {
 }
 
 /** Maps the value that a task resolves to. The new task still starts nothing until it is called. */
-export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>((self, f) => () => self().then(f))
+const mapTask =
+  <A, B>(self: Task<A>, f: (a: A) => B): Task<B> =>
+  () =>
+    self().then(f)
+
+/** The Covariant instance for {@link Task}. */
+export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>(mapTask)
 
 /**
  * Runs tasks one after the other, from left to right. When a task rejects, the tasks after it are not started.
@@ -27,8 +33,8 @@ export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLa
  *
  *     const users = await traverseFoo(TaskApplicative)(ids, id => () => fetchUser(id))()
  */
-export const TaskApplicative: Applicative<TaskTypeLambda> = {
-  ...TaskCovariant,
+export const TaskApplicative: Applicative<TaskTypeLambda> = makeApplicative<TaskTypeLambda>({
+  map: mapTask,
   of: a => () => Promise.resolve(a),
   product:
     <A, B>(self: Task<A>, that: Task<B>): Task<[A, B]> =>
@@ -36,4 +42,4 @@ export const TaskApplicative: Applicative<TaskTypeLambda> = {
       const a = await self()
       return [a, await that()]
     }
-}
+})

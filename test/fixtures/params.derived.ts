@@ -152,7 +152,7 @@ export function traverseSelf<F extends TypeLambda>(F: Applicative<F>) {
       F.product(
         f(self.head),
         (self.tail === null
-          ? F.of<Self<B> | null, R, O, E>(null)
+          ? F.of<Self<B> | null>(null)
           : (go<A, B, R, O, E>(self.tail, f) as Kind_<F, R, O, E, Self<B> | null>))
       ),
       ([v1, v3]): Self<B> => ({ ...self, head: v1, tail: v3 })
@@ -196,7 +196,7 @@ export function traverseSeveral<F extends TypeLambda>(F: Applicative<F>) {
         F.product(
           F.product(f.A(self.a), traverseArrayF(self.b, f.B)),
           (self.again === null
-            ? F.of<Several<A1, B2, C> | null, R, O, E>(null)
+            ? F.of<Several<A1, B2, C> | null>(null)
             : (go<A, B, C, A1, B2, R, O, E>(self.again, f) as Kind_<F, R, O, E, Several<A1, B2, C> | null>))
         ),
         traverseSwappedOverXY(F)<B, A, B2, A1, R, O, E>(self.swapped, { X: f.B, Y: f.A })
@@ -276,15 +276,9 @@ export function reduceRightLazyIndexed<A, P extends { X: object; 'a-b': object }
 
 export function toIterableIndexed<A, P extends { X: object; 'a-b': object }>(
   self: Indexed<A, P>
-): Iterable<{ [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]> {
-  return lazyIterable<
-    { [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]
-  >(
-    (b, f) => reduceRightLazyIndexed<
-      A,
-      P,
-      LazyList<{ [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]>
-    >(self, b, { X: (rest, a) => f(rest, ["X", a]), "a-b": (rest, a) => f(rest, ["a-b", a]) })
+): Iterable<P[keyof { X: object; 'a-b': object }]> {
+  return lazyIterable<P[keyof { X: object; 'a-b': object }]>(
+    (b, f) => reduceRightLazyIndexed<A, P, LazyList<P[keyof { X: object; 'a-b': object }]>>(self, b, { X: f, "a-b": f })
   )
 }
 

@@ -81,12 +81,12 @@ export const futu =
       T.embed,
       <K extends keyof T>(sort: K) =>
         (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
-          T.embed[sort](T.F.map[sort](free.type === 'Pure' ? coalgs[sort](free.a) : free.fa, unfold))
+          T.embed[sort](T.F.map[sort](free.type === 'Pure' ? coalgs[sort](free.value) : free.layer, unfold))
     )
     return forEachSort(
       T.embed,
       <K extends keyof T>(sort: K) =>
         (a: A[K]): T[K] =>
-          unfold[sort]({ type: 'Pure', a })
+          unfold[sort]({ type: 'Pure', value: a })
     )
   }

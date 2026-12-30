@@ -53,9 +53,8 @@ const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'
 /**
  * The maximum length, in characters, of an element type that is written as the type argument of an array's `map`.
  *
- * The type argument saves the compiler work (see {@link arrayMapTypeArg}). The generated code is correct without it. A
- * long inline type would make the generated line hard to read, so an element type that is longer than this is left for
- * TypeScript to infer. These two lines are generated for `pairs: { key: string; value: A }[]` and for `rows: { id:
+ * The generated code is correct without the type argument (see {@link arrayMapTypeArg}). A long inline type would make
+ * the generated line hard to read, so an element type that is longer than this is left for TypeScript to infer. These two lines are generated for `pairs: { key: string; value: A }[]` and for `rows: { id:
  * number; label: string; createdAt: Date; updatedAt: Date; value: A }[]`:
  *
  *     pairs: self.pairs.map<{ key: string; value: B }>(x1 => ({ ...x1, value: f(x1.value) }))
@@ -423,9 +422,12 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
  *     self.children.map<Tree<B>>(x1 => mapTree<A, B>(x1, f))
  *
  * The generated code is correct without the type argument. TypeScript then infers the element type from the callback
- * and from the type that the result is returned as, and that inference is slow in a large file (see
- * {@link Context.typeArgs} for the same reasoning). In a family of 153 types with one type parameter, whose base
- * functors have two, the generated file takes 1.7 seconds to check without the type argument and 0.4 seconds with it.
+ * and from the type that the result is returned as. The type argument is written because generated code leaves no
+ * type argument for the compiler to infer (see {@link Context.typeArgs}).
+ *
+ * It does not make the file quicker to check. For a family of 153 types with one type parameter, whose base functors
+ * have two, `tsc --extendedDiagnostics` reports the same number of types with and without the type argument, and 0.2%
+ * fewer instantiations with it, on TypeScript 5.9.3 and on TypeScript 7.1.2.
  *
  * The type argument is left out, and inferred, in two cases:
  *

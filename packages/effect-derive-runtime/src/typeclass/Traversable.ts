@@ -20,10 +20,7 @@ import type { Applicative } from './Applicative.ts'
  * Laws: identity, naturality and composition, as for Haskell's `Traversable`. A traversal with
  * `IdentityApplicative` returns the same as `map`.
  *
- * This interface differs from `Traversable` from `@effect/typeclass` in one place: `traverse` takes this package's
- * `Applicative`, which has three methods, and Effect's takes its own, which has six. An instance of this interface
- * is therefore also an instance of Effect's. An instance of Effect's is not an instance of this one, because its
- * traversals may call the other three methods. A `// @instance Traversable` directive can still name one.
+ * This is the same interface as `Traversable` from `@effect/typeclass`.
  */
 export interface Traversable<T extends TypeLambda> extends TypeClass<T> {
   readonly traverse: <F extends TypeLambda>(

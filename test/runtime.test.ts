@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { describe, test } from 'node:test'
 import * as url from 'node:url'
-import type { Cofree, CofreeFamily } from '@markandrus/effect-derive-runtime/data/Cofree'
+import type { CofreeFamily } from '@markandrus/effect-derive-runtime/data/Cofree'
 import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
 import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import {
@@ -26,11 +26,11 @@ import {
   ReadonlyMapTraversable,
   reduceRightLazyMap
 } from '@markandrus/effect-derive-runtime/instances/Map'
-import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { PromiseApplicative, type PromiseTypeLambda } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
 import { ReadonlySetFoldable, reduceRightLazySet, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
 import { type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
-import { complete } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { make as makeApplicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { ana, apo, type Corecursive, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import * as CorecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
@@ -179,9 +179,10 @@ describe('the schemes of one type', () => {
 
   test('histo: a step sees the results any number of layers down', () => {
     // `alternate` returns every other element. It adds the current element to the result from two layers down.
-    const alternate = histo(recursive)(
-      (layer: ListF<number, Cofree<ListFTypeLambda, never, never, number, ReadonlyArray<number>>>) =>
-        layer.type === 'Nil' ? [] : [layer.head, ...(layer.tail[1].type === 'Nil' ? [] : layer.tail[1].tail[0])]
+    // `layer.tail` is the `{ head, tail }` of the rest of the list. Its `tail` is the layer below, and the `tail` of
+    // that layer is the `{ head, tail }` from two layers down.
+    const alternate = histo(recursive)<ReadonlyArray<number>>(layer =>
+      layer.type === 'Nil' ? [] : [layer.head, ...(layer.tail.tail.type === 'Nil' ? [] : layer.tail.tail.tail.head)]
     )
     assert.deepStrictEqual(alternate(list), [1, 3, 5])
   })
@@ -213,14 +214,14 @@ describe('the schemes of one type', () => {
 
   test('futu: a step may give several layers at once', () => {
     type Layers = Free<ListFTypeLambda, never, never, number, ReadonlyArray<number>>
-    const pure = (a: ReadonlyArray<number>): Layers => ({ type: 'Pure', a })
+    const pure = (a: ReadonlyArray<number>): Layers => ({ type: 'Pure', value: a })
     const swap = futu(corecursive)((as: ReadonlyArray<number>): ListF<number, Layers> => {
       if (as.length === 0) return { type: 'Nil' }
       if (as.length === 1) return { type: 'Cons', head: as[0], tail: pure([]) }
       return {
         type: 'Cons',
         head: as[1],
-        tail: { type: 'Free', fa: { type: 'Cons', head: as[0], tail: pure(as.slice(2)) } }
+        tail: { type: 'Free', layer: { type: 'Cons', head: as[0], tail: pure(as.slice(2)) } }
       }
     })
     assert.deepStrictEqual(swap([1, 2, 3, 4, 5]), fromArray([2, 1, 4, 3, 5]))
@@ -312,13 +313,14 @@ describe('the schemes of a family', () => {
     const grandchildren = histo(RoseRecursive)<Counts>({
       Tree: (layer: TreeF<History>) => {
         let count = 0
-        for (let [, children] = layer.children; children.type === 'Cons'; [, children] = children.tail) {
-          const [, child] = children.head
-          count += child.children[0]
+        // `layer.children` is the `{ head, tail }` of a forest. Its `tail` is the layer of the forest, and the
+        // `head` and `tail` of that layer are the fields of a `Cons`.
+        for (let forest = layer.children.tail; forest.type === 'Cons'; forest = forest.tail.tail) {
+          count += forest.head.tail.children.head
         }
         return count
       },
-      Forest: layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail[0])
+      Forest: layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail.head)
     })
     assert.strictEqual(grandchildren.Tree(sample), 3)
   })
@@ -359,14 +361,16 @@ describe('the schemes of a family', () => {
 
   test('futu: a step may give several layers at once, each of its own sort', () => {
     type Layers = FreeFamily<RoseFTypeLambda, never, never, never, Sorts, Heights>
-    const none: Layers['Forest'] = { type: 'Free', fa: { type: 'Nil' } }
+    const none: Layers['Forest'] = { type: 'Free', layer: { type: 'Nil' } }
     // `chain` builds a tree with one child at every level. The coalgebra of a tree returns the layer of the tree
     // together with the layer of its forest (`Free`), so the coalgebra of a forest is never called.
     const chain = futu(RoseCorecursive)<Heights>({
       Tree: (height): TreeF<Layers> => ({
         label: height,
         children:
-          height <= 1 ? none : { type: 'Free', fa: { type: 'Cons', head: { type: 'Pure', a: height - 1 }, tail: none } }
+          height <= 1
+            ? none
+            : { type: 'Free', layer: { type: 'Cons', head: { type: 'Pure', value: height - 1 }, tail: none } }
       }),
       Forest: (): ForestF<Layers> => assert.fail('no forest is left as a seed')
     })
@@ -609,15 +613,15 @@ describe('Invariant', () => {
 })
 
 describe('Applicative', () => {
-  test('complete adds imap, productMany and productAll, written with map, of and product', async () => {
-    const F = complete(PromiseApplicative)
+  test('make writes imap, productMany and productAll with map, of and product', async () => {
+    const F = PromiseApplicative
     const [one, two, three] = [1, 2, 3].map(n => Promise.resolve(n))
     assert.deepStrictEqual(await F.productAll([one, two, three]), [1, 2, 3])
     assert.deepStrictEqual(await F.productAll([]), [])
     assert.deepStrictEqual(await F.productMany(one, [two, three]), [1, 2, 3])
     assert.strictEqual(await F.imap(one, n => `${n}`, Number), '1')
-    // A method that the applicative already has is kept.
-    assert.strictEqual(complete(F).productAll, F.productAll)
+    // A method that `make` is given is kept.
+    assert.strictEqual(makeApplicative<PromiseTypeLambda>(F).productAll, F.productAll)
   })
 })
 

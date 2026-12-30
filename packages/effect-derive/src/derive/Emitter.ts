@@ -955,17 +955,20 @@ export class Emitter {
    * the function is over (`"NewTarget"`). A type parameter that the TypeLambda declares itself is written by name,
    * because the instance is a function of it.
    *
-   * The placeholders are there to keep the generated file quick to check. Passing the generic function as it is,
+   * The placeholders are there to give the compiler less work. Passing the generic function as it is,
    * `make<TheseTypeLambda>(mapThese)`, is also correct, but TypeScript then has to infer one generic signature from the
    * other. For a type alias, that means working out how the alias varies in its type parameters, which visits every
-   * type that the alias refers to, once for each instance. In a file with many types that refer to one another this is
-   * slow, and on a chain of 150 types with two type parameters each, TypeScript 5.9 and 6.0 fail with "Excessive stack
-   * depth comparing types". At placeholder types, the function and the parameter of `makeAt` have the same type, and
-   * nothing is inferred. A function of another type, or over another type parameter, is still a type error.
+   * type that the alias refers to, once for each instance. At placeholder types, the function and the parameter of
+   * `makeAt` have the same type, and nothing is inferred. A function of another type, or over another type parameter, is
+   * still a type error.
+   *
+   * For a chain of 150 types with two type parameters each, where every type refers to the next one and derives
+   * Covariant, `tsc --extendedDiagnostics` reports about 12,600 instantiations with `makeAt` and about 27,000 with
+   * `make`, on TypeScript 5.9.3 and on TypeScript 7.1.2. Both versions compile the file either way.
    *
    * The placeholders must be written exactly as the TypeLambda applies the type, including the intersection with a
    * constraint (`"Target" & string`). A type that is only equivalent would be compared member by member, which is the
-   * slow path again.
+   * extra work again.
    */
   atPlaceholders(method: Method, d: Derivation, lambda: Lambda, fn: string, target = placeholder('Target')): Doc {
     const of = (member: Member): { at: Doc; out: Doc } => (member === 'Target' ? target : placeholder(member))

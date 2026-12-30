@@ -11,7 +11,7 @@
  * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe: a
  * structure that is nested deeply enough overflows the stack.
  */
-import { type Cofree, extract } from '../data/Cofree.ts'
+import type { Cofree } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
@@ -81,18 +81,18 @@ export const zygo =
   }
 
 /**
- * Folds like {@link cata}. Each child in the layer is a `Cofree`: the child's result, together with the layer that
- * the result was computed from. That layer's children are `Cofree`s too, so `alg` can look any number of layers
- * down.
+ * Folds like {@link cata}. Each child in the layer is a `Cofree`: the child's result (`head`), together with the
+ * layer that the result was computed from (`tail`). That layer's children are `Cofree`s too, so `alg` can look any
+ * number of layers down.
  */
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => A): ((t: T) => A) => {
     function go(t: T): Cofree<F, R, O, E, A> {
-      const fa = T.F.map(T.project(t), go)
-      return [alg(fa), fa]
+      const tail = T.F.map(T.project(t), go)
+      return { head: alg(tail), tail }
     }
-    return t => extract(go(t))
+    return t => go(t).head
   }
 
 /**

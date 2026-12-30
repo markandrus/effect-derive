@@ -137,16 +137,16 @@ function folds(emitter: Emitter, names: Names, lambda: Lambda): void {
   emitter.declareFunction(`zygo${typeName}`, signature([...typeParams, H, B], zygoArgs, B), [
     ['return ', call(`cata${typeName}<${[...params, both].join(', ')}>`, ['self', ['layer => ', step]]), '[1]']
   ])
-  // `histo` gives the algebra the results of all the levels below. The fold returns each result together with the layer
-  // that it was made from (a `Cofree`), and the algebra is given a layer of those.
-  const cofree = [emitter.runtimeType('data/Cofree', 'Cofree'), `<${lambda.ref}, ${filled(params)}, ${B}>`]
+  // `histo` gives the algebra the results of all the levels below. The fold returns each result (`head`) together with
+  // the layer that it was made from (`tail`), which is a `Cofree`. The algebra is given a layer of those.
+  const cofree = alias(emitter, names, lambda, 'Cofree', B)
   const histoArgs = [`self: ${self}`, ['alg: (layer: ', functor(cofree), `) => ${B}`]]
   emitter.declareFunction(`histo${typeName}`, signature([...typeParams, B], histoArgs, B), [
     block(
       [`const go = (child: ${self}): `, cofree, ' => {'],
-      [['const layer = ', call(map(self, cofree), ['child', 'go'])], 'return [alg(layer), layer]']
+      [['const tail = ', call(map(self, cofree), ['child', 'go'])], 'return { head: alg(tail), tail }']
     ),
-    'return go(self)[0]'
+    'return go(self).head'
   ])
 }
 
@@ -172,13 +172,35 @@ function unfolds(emitter: Emitter, names: Names, lambda: Lambda): void {
   emitter.declareFunction(`apo${typeName}`, signature([...typeParams, S], apoArgs, self), [['return ', stepped]])
   // `futu` is `ana` where each child of a layer is either a seed or a further layer, whose children are again one or
   // the other (a `Free`). One call of the coalgebra can therefore make several layers.
-  const free = [emitter.runtimeType('data/Free', 'Free'), `<${lambda.ref}, ${filled(params)}, ${S}>`]
+  const free = alias(emitter, names, lambda, 'Free', S)
   const futuArgs = [`seed: ${S}`, [`coalg: (seed: ${S}) => `, functor(free)]]
-  const built = call(map(free, self), ['fa', 'free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)'])
+  const built = call(map(free, self), ['fa', 'free => build(free.type === "Pure" ? coalg(free.value) : free.layer)'])
   emitter.declareFunction(`futu${typeName}`, signature([...typeParams, S], futuArgs, self), [
-    ['const layer = (fa: ', functor(free), `): ${self} =>`, group(indent([line, built]))],
-    'return layer(coalg(seed))'
+    ['const build = (fa: ', functor(free), `): ${self} =>`, group(indent([line, built]))],
+    'return build(coalg(seed))'
   ])
+}
+
+/**
+ * Declares an alias for the runtime's `Cofree` or `Free` at the base functor of the type. The alias takes the type's
+ * own type parameters and then the carrier:
+ *
+ *     export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
+ *
+ * Returns the alias at the type's own type parameters and `carrier`: `ExprCofree<Ann, B>`.
+ */
+function alias(emitter: Emitter, names: Names, lambda: Lambda, of: 'Cofree' | 'Free', carrier: string): string {
+  const { typeName, params, typeParams } = names
+  const name = `${typeName}${of}`
+  emitter.out.declare(name, 'type')
+  emitter.out.chunks.push([
+    `export type ${name}`,
+    list('<', [...typeParams, carrier], '>'),
+    ' = ',
+    emitter.runtimeType(`data/${of}`, of),
+    list('<', [lambda.ref, ...filled(params), carrier], '>')
+  ])
+  return generic(name, [...params, carrier])
 }
 
 /** Writes `hyloFoo`. */
@@ -221,7 +243,7 @@ export function fixpointInstance(
 ): void {
   const params = owner.params.map(p => p.name)
   const declared = emitter.declared(owner.params)
-  const fill = params.length === 0 ? '' : `, ${filled(params)}`
+  const fill = params.length === 0 ? '' : `, ${filled(params).join(', ')}`
   const type = [
     emitter.runtimeType(`typeclass/${cls}${family}`, `${cls}${family}`),
     `<${generic(owner.name, params)}, ${lambda.ref}${fill}>`

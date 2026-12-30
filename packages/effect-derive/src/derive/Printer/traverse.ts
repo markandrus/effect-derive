@@ -36,7 +36,7 @@ import {
  * conditional have the same type:
  *
  *     self.x === undefined
- *       ? F.of<B[] | undefined, R, O, E>(undefined)
+ *       ? F.of<B[] | undefined>(undefined)
  *       : (traverseArrayF(self.x, f) as Kind<F, R, O, E, B[] | undefined>)
  */
 type Traverse = (x: Doc, type: Doc | null) => Doc | null
@@ -50,10 +50,12 @@ function orUndefined(type: Doc): Doc {
 }
 
 /**
- * Writes a call of the applicative's `of`, which lifts `x` into `F` as a value of `type`: `F.of<Expr<B>, R, O, E>(x)`.
+ * Writes a call of the applicative's `of`, which lifts `x` into `F` as a value of `type`: `F.of<Expr<B>>(x)`. The
+ * type argument is written out, because the type of `x` alone is often narrower than the type that the traversal
+ * returns.
  */
-export function applicativeOf(ctx: Context, type: Doc, x: Doc): Doc {
-  return call(['F.of', list('<', [type, ctx.R, ctx.O, ctx.E], '>')], [x])
+export function applicativeOf(type: Doc, x: Doc): Doc {
+  return call(['F.of', list('<', [type], '>')], [x])
 }
 
 /**
@@ -83,7 +85,7 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
         for (const field of layer.fields) {
           const [, traverse] = field.shape
           if (field.name == null) {
-            const e = traverse(x, null) ?? applicativeOf(ctx, ctx.outputType(field.type), x)
+            const e = traverse(x, null) ?? applicativeOf(ctx.outputType(field.type), x)
             parts.push(`...${effects.add(e)}`)
             continue
           }
@@ -98,7 +100,7 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           const e = ctx.narrowed(fx, y => traverse(y, optional))
           if (e == null) continue
           const absent = [fx, ' === undefined']
-          const v = effects.add(cond([absent], [applicativeOf(ctx, optional, 'undefined')], e))
+          const v = effects.add(cond([absent], [applicativeOf(optional, 'undefined')], e))
           // The result has the property exactly when the input has it, as in `map`. What `f` returned does not decide
           // it. So in the branch where the property is present, the value is cast to the type without `undefined`,
           // which `exactOptionalPropertyTypes` requires.
@@ -123,7 +125,7 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           layer,
           x,
           ([inner, traverse], i) => (i > 0 && inner.kind === 'Const' ? null : ctx.narrowed(x, y => traverse(y, wide))),
-          value => applicativeOf(ctx, wide, value),
+          value => applicativeOf(wide, value),
           () => wide
         )
       }
@@ -134,7 +136,7 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           layer,
           x,
           ([, traverse], y) => traverse(y, wide),
-          () => applicativeOf(ctx, wide, x)
+          () => applicativeOf(wide, x)
         )
       }
 
@@ -145,12 +147,12 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           // An `Option` is traversed without a call. The value of a `Some` is traversed and wrapped in a `Some` again,
           // and a `None` is lifted into the applicative as it is:
           //
-          //     Option.isSome(x) ? F.map(f(x.value), Option.some) : F.of<Option<B>, R, O, E>(Option.none())
+          //     Option.isSome(x) ? F.map(f(x.value), Option.some) : F.of<Option<B>>(Option.none())
           const [{ type: inner, shape: [, traverse] }] = layer.args // biome-ignore format: short
           const e = ctx.narrowedOption(x, y => {
             const value = access(y, 'value')
-            const some = traverse(value, null) ?? applicativeOf(ctx, ctx.outputType(inner), value)
-            const none = applicativeOf(ctx, ctx.outputType(layer.type), [option('none'), '()'])
+            const some = traverse(value, null) ?? applicativeOf(ctx.outputType(inner), value)
+            const none = applicativeOf(ctx.outputType(layer.type), [option('none'), '()'])
             return cond([[option('isSome'), '(', y, ')']], [call('F.map', [some, option('some')])], none)
           })
           return e == null ? null : exact(e)
@@ -207,5 +209,5 @@ function collectEffects(ctx: Context, shape: Layer<'Struct' | 'Tuple'>, type: Do
 function traverseCallback(ctx: Context, { type, shape: [arg, traverse] }: ShapeF_Arg<Part<Traverse>>): Doc {
   if (arg.kind === 'TypeParam') return ctx.functionFor(arg)
   const v = ctx.freshLocal('x')
-  return [v, ' => ', traverse(v, null) ?? applicativeOf(ctx, ctx.outputType(type), v)]
+  return [v, ' => ', traverse(v, null) ?? applicativeOf(ctx.outputType(type), v)]
 }

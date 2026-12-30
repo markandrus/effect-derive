@@ -20,8 +20,8 @@ describe('the generated files of example and test/fixtures', () => {
   const results = deriveFiles(inputs, { tsConfigFilePath: path.join(root, 'tsconfig.json') })
 
   test('are up to date, and there is one for every source', () => {
-    // Every source has a generated file except boxes.ts, which has no directive. That is the `- 1`.
-    assert.strictEqual(results.length, inputs.filter(file => !file.endsWith('.derived.ts')).length - 1)
+    // Every source has a generated file except boxes.ts and reexport.ts, which have no directive. That is the `- 2`.
+    assert.strictEqual(results.length, inputs.filter(file => !file.endsWith('.derived.ts')).length - 2)
     for (const result of results) {
       assert.strictEqual(fs.readFileSync(result.path, 'utf8'), result.contents, path.relative(root, result.path))
     }

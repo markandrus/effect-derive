@@ -293,9 +293,9 @@ export function traverseTypeF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: TypeF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, TypeF<B>> {
     switch (self.kind) {
       case "Param":
-        return F.of<TypeF<B>, R, O, E>(self)
+        return F.of<TypeF<B>>(self)
       case "This":
-        return F.of<TypeF<B>, R, O, E>(self)
+        return F.of<TypeF<B>>(self)
       case "Ref":
         return F.map(traverseArrayF(self.args, f), (v1): TypeF<B> => ({ ...self, args: v1 }))
       case "Object":
@@ -327,9 +327,9 @@ export function traverseTypeF<F extends TypeLambda>(F: Applicative<F>) {
       case "Paren":
         return F.map(f(self.type), (v14): TypeF<B> => ({ ...self, type: v14 }))
       case "Literal":
-        return F.of<TypeF<B>, R, O, E>(self)
+        return F.of<TypeF<B>>(self)
       case "Keyword":
-        return F.of<TypeF<B>, R, O, E>(self)
+        return F.of<TypeF<B>>(self)
       case "Opaque":
         return F.map(traverseArrayF(self.types, f), (v15): TypeF<B> => ({ ...self, types: v15 }))
     }
@@ -355,12 +355,14 @@ export function zygoType<H, B>(
   )[1]
 }
 
-export function histoType<B>(self: Type, alg: (layer: TypeF<Cofree<TypeFTypeLambda, never, never, never, B>>) => B): B {
-  const go = (child: Type): Cofree<TypeFTypeLambda, never, never, never, B> => {
-    const layer = mapTypeF<Type, Cofree<TypeFTypeLambda, never, never, never, B>>(child, go)
-    return [alg(layer), layer]
+export type TypeCofree<B> = Cofree<TypeFTypeLambda, never, never, never, B>
+
+export function histoType<B>(self: Type, alg: (layer: TypeF<TypeCofree<B>>) => B): B {
+  const go = (child: Type): TypeCofree<B> => {
+    const tail = mapTypeF<Type, TypeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
   }
-  return go(self)[0]
+  return go(self).head
 }
 
 export function anaType<S>(seed: S, coalg: (seed: S) => TypeF<S>): Type {
@@ -374,13 +376,12 @@ export function apoType<S>(seed: S, coalg: (seed: S) => TypeF<{ seed: S } | { do
   )
 }
 
-export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<Free<TypeFTypeLambda, never, never, never, S>>): Type {
-  const layer = (fa: TypeF<Free<TypeFTypeLambda, never, never, never, S>>): Type =>
-    mapTypeF<Free<TypeFTypeLambda, never, never, never, S>, Type>(
-      fa,
-      free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)
-    )
-  return layer(coalg(seed))
+export type TypeFree<S> = Free<TypeFTypeLambda, never, never, never, S>
+
+export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<TypeFree<S>>): Type {
+  const build = (fa: TypeF<TypeFree<S>>): Type =>
+    mapTypeF<TypeFree<S>, Type>(fa, free => build(free.type === "Pure" ? coalg(free.value) : free.layer))
+  return build(coalg(seed))
 }
 
 export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (seed: S) => TypeF<S>): B {

@@ -1,7 +1,5 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import type { Cofree } from '@markandrus/effect-derive-runtime/data/Cofree'
-import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
@@ -43,9 +41,10 @@ import {
   futuPeano,
   histoPeano,
   hyloPeano,
+  type PeanoCofree,
   type PeanoF,
   PeanoFInstances,
-  type PeanoFTypeLambda,
+  type PeanoFree,
   PeanoInstances,
   paraPeano,
   zygoPeano
@@ -65,6 +64,7 @@ import {
   paraSyntax,
   type SyntaxExprF,
   SyntaxFInstances,
+  type SyntaxFree,
   type SyntaxFTypeLambda,
   SyntaxInstances,
   type SyntaxStmtF,
@@ -209,9 +209,9 @@ describe('Covariant, Foldable and Traversable', () => {
     assert.strictEqual(count, 200_000)
   })
 
-  test('toIterable over several type parameters or sorts yields each value with its name', () => {
+  test('toIterable over several type parameters or sorts yields the values of all of them, in order', () => {
     const layer: SyntaxExprF<{ Expr: number; Stmt: string }> = { type: 'Block', body: ['a', 'b'], result: 1 }
-    assert.deepStrictEqual([...toIterableSyntaxExprF(layer)], [['Stmt', 'a'], ['Stmt', 'b'], ['Expr', 1]]) // biome-ignore format: short
+    assert.deepStrictEqual([...toIterableSyntaxExprF(layer)], ['a', 'b', 1])
   })
 
   test('map, reduce and traverse recurse as deep as the structure is', () => {
@@ -289,19 +289,19 @@ describe('Recursive and Corecursive', () => {
         assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(PeanoInstances.Recursive)(even, odds)(peano(n)))
         assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
         // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
-        const fib = (layer: PeanoF<Cofree<PeanoFTypeLambda, never, never, never, number>>): number =>
-          layer.type === 'Z' ? 0 : layer.succ[1].type === 'Z' ? 1 : layer.succ[0] + layer.succ[1].succ[0]
+        const fib = (layer: PeanoF<PeanoCofree<number>>): number =>
+          layer.type === 'Z' ? 0 : layer.succ.tail.type === 'Z' ? 1 : layer.succ.head + layer.succ.tail.succ.head
         assert.strictEqual(histoPeano(peano(n), fib), histo(PeanoInstances.Recursive)(fib)(peano(n)))
         // futu: `two` counts down two at a time, and returns both layers in one step.
-        const two = (m: number): PeanoF<Free<PeanoFTypeLambda, never, never, never, number>> =>
+        const two = (m: number): PeanoF<PeanoFree<number>> =>
           m <= 0
             ? { type: 'Z' }
             : {
                 type: 'S',
                 succ:
                   m === 1
-                    ? { type: 'Pure', a: 0 }
-                    : { type: 'Free', fa: { type: 'S', succ: { type: 'Pure', a: m - 2 } } }
+                    ? { type: 'Pure', value: 0 }
+                    : { type: 'Free', layer: { type: 'S', succ: { type: 'Pure', value: m - 2 } } }
               }
         assert.deepStrictEqual(futuPeano(n, two), futu(PeanoInstances.Corecursive)(two)(n))
         assert.deepStrictEqual(futuPeano(n, two), peano(n))
@@ -410,16 +410,16 @@ describe('the Recursive and Corecursive of a family', () => {
         assert.strictEqual(histoSyntax<Sizes>(measured).Stmt(stmt), histoFamily(Recursive)<Sizes>(measured).Stmt(stmt))
         // futu: for an even seed, the coalgebra also returns the layer of the child (`Free`), so that step makes two
         // layers. For an odd seed, it returns the seed (`Pure`).
-        type Frees = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof Sizes, Sizes>
+        type Frees = SyntaxFree<Sizes>
         const pure = {
-          Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', a: h }),
-          Stmt: (h: number): Frees['Stmt'] => ({ type: 'Pure', a: h })
+          Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', value: h }),
+          Stmt: (h: number): Frees['Stmt'] => ({ type: 'Pure', value: h })
         }
         const ahead = {
           Expr: (h: number): Frees['Expr'] =>
-            h % 2 === 0 ? { type: 'Free', fa: mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), pure) } : pure.Expr(h),
+            h % 2 === 0 ? { type: 'Free', layer: mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), pure) } : pure.Expr(h),
           Stmt: (h: number): Frees['Stmt'] =>
-            h % 2 === 0 ? { type: 'Free', fa: mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), pure) } : pure.Stmt(h)
+            h % 2 === 0 ? { type: 'Free', layer: mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), pure) } : pure.Stmt(h)
         }
         const two = {
           Expr: (h: number) => mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), ahead),

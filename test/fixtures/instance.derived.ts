@@ -3,10 +3,7 @@
 import { BagFoldable, CellInvariant, First, OptionInstance, Second, Sinks as Sinks_ } from "./boxes.ts"
 import type { Bags, Cells, NonEmptyList, Pairs, Sink, Sinks } from "./instance.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import {
-  type Applicative,
-  complete as completeApplicative
-} from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -72,7 +69,7 @@ export function toIterableNonEmptyListF<A, X>(self: NonEmptyListF<A, X>): Iterab
 }
 
 export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseOptionF = OptionInstance.traverse<F>(completeApplicative(F))
+  const traverseOptionF = OptionInstance.traverse<F>(F)
   return function go<A, X, B, R, O1, E>(
     self: NonEmptyListF<A, X>,
     f: (a: X) => Kind<F, R, O1, E, B>

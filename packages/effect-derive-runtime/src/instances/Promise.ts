@@ -8,7 +8,7 @@
  * calls it directly.
  */
 import type { TypeLambda } from '../HKT.ts'
-import type { Applicative } from '../typeclass/Applicative.ts'
+import { type Applicative, make as makeApplicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 
 /** The TypeLambda for `Promise`. */
@@ -34,10 +34,10 @@ export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<Prom
  * A traversal with this applicative calls its function on every element before it awaits any result. Everything
  * runs at once, with no limit on concurrency, and the first rejection rejects the result.
  */
-export const PromiseApplicative: Applicative<PromiseTypeLambda> = {
-  ...PromiseCovariant,
+export const PromiseApplicative: Applicative<PromiseTypeLambda> = makeApplicative<PromiseTypeLambda>({
+  map: mapPromise,
   of: a => Promise.resolve(a),
   // `Promise.all` returns `Promise<[Awaited<A>, Awaited<B>]>`. A Promise never resolves to a thenable, so
   // `Awaited<A>` is `A` here. The compiler cannot work that out for a type parameter, so the cast states it.
   product: <A, B>(self: Promise<A>, that: Promise<B>) => Promise.all([self, that]) as Promise<[A, B]>
-}
+})

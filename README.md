@@ -100,13 +100,14 @@ generated file that is out of date (see [Generated files](#generated-files)).
   records, Map, Set, Promise and Task. It has no dependencies, and ships ES
   modules and CommonJS. Keep the two packages at the same version.
 
-The runtime does not import `effect`. Its `TypeLambda`, `Kind` and classes
-have the structure of the ones in `effect/HKT` and `@effect/typeclass`, so a
-generated instance is also an instance of Effect's class of the same name.
-When you pass an instance from one library to a function from the other,
-write the type argument out, because the compiler does not infer it:
-`traverseFoo<OptionTypeLambda>(Applicative)`. A generated file imports
-`effect` only when your type holds an `Option` or an `Effect`.
+The runtime does not import `effect`. Its `TypeLambda` and `Kind` have the
+structure of the ones in `effect/HKT`. Covariant, Contravariant, Invariant,
+Bicovariant, Foldable, Traversable and Applicative are the same interfaces as
+in `@effect/typeclass`, so an instance from either library is an instance of
+the other's class. When you pass an instance from one library to a function
+from the other, write the type argument out, because the compiler does not
+infer it: `traverseFoo<OptionTypeLambda>(Applicative)`. A generated file
+imports `effect` only when your type holds an `Option` or an `Effect`.
 
 ### Examples
 
@@ -196,8 +197,7 @@ not part of the API. The runtime module `typeclass/Foldable` has Effect's
 ### Traversable
 
 A type whose `A`s can each be passed to a function that returns an effect.
-The results are collected into a structure of the same shape, inside that
-effect.
+The results are collected into a structure of the same shape, in that effect.
 
 #### `traverseFoo`
 
@@ -214,8 +214,8 @@ function traverseFoo<F extends TypeLambda>(F: Applicative<F>):
 Laws: identity, naturality and composition, as in Haskell. `traverse` with
 `IdentityApplicative` returns the same as `map`.
 
-An Applicative is an object with `map`, `of` and `product`. An Applicative
-from `@effect/typeclass` works too. The runtime has these:
+The Applicative is the same interface as in `@effect/typeclass`, so one
+from that package works too. The runtime has these:
 
 | Module | Applicative | Runs `f` | Stops |
 |:------ |:----------- |:-------- |:----- |
@@ -232,15 +232,22 @@ const users: Promise<Foo<User>> = traverseFoo(PromiseApplicative)(ids, fetchUser
 const inOrder: Promise<Foo<User>> = traverseFoo(TaskApplicative)(ids, id => () => fetchUser(id))()
 ```
 
-For anything else, such as a limit on concurrency, pass an Applicative of
-your own. For one of Effect's types, write it from Effect's own functions.
-With `Effect.zip`, the effects run in order and stop at the first failure:
+For anything else, such as a limit on concurrency, build an Applicative with
+`make`. It takes `map`, `of` and `product`, and writes `imap`, `productMany`
+and `productAll` with them. For one of Effect's types, pass Effect's own
+functions. With `Effect.zip`, the effects run in order and stop at the first
+failure:
 
 ```ts
-const OptionApplicative: Applicative<Option.OptionTypeLambda> =
-  { map: Option.map, of: Option.some, product: Option.product }
-const EffectApplicative: Applicative<Effect.EffectTypeLambda> =
-  { map: Effect.map, of: Effect.succeed, product: Effect.zip }
+import * as Applicative from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { Effect, Option } from 'effect'
+
+const OptionApplicative = Applicative.make<Option.OptionTypeLambda>({
+  map: Option.map, of: Option.some, product: Option.product
+})
+const EffectApplicative = Applicative.make<Effect.EffectTypeLambda>({
+  map: Effect.map, of: Effect.succeed, product: Effect.zip
+})
 ```
 
 ### Contravariant
@@ -330,8 +337,7 @@ that type parameter is the `Out1`.
 
 A TypeLambda is a name for a generic type without its type arguments. The
 type of an instance refers to it: `Covariant<TheseTypeLambda>`. Every class
-declares the TypeLambda of the type. `// @derive TypeLambda` declares it and
-nothing else.
+declares the type's TypeLambda. `// @derive TypeLambda` declares only that.
 
 ```ts
 export interface TheseTypeLambda extends TypeLambda {
@@ -370,8 +376,7 @@ export type Expr<Ann> =
 ### BaseFunctor
 
 Declares the base functor of a recursive type. The base functor is the same
-type, with a new type parameter in every place where the type referred to
-itself.
+type, with a new type parameter wherever the type referred to itself.
 
 ```ts
 export type ExprF<Ann, X> =
@@ -410,8 +415,8 @@ function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): Expr
 A type can refer to itself through other types. For example, a `Term` can
 hold `Stmt`s that hold `Term`s. The base functor follows the recursion
 through type aliases and interfaces, and the generated file has a copy of
-each type on the way: `TermF_Stmt<X>`. All of these types must have the same
-type parameters.
+each type on the way: `TermF_Stmt<X>`. All of them must have the same type
+parameters.
 
 The base functor does not look inside a class. If a reference to the type is
 not a child, such as a pointer to the parent, hold it in a class, and the
@@ -440,8 +445,7 @@ const size = (expr: Expr<unknown>): number =>
 function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B
 ```
 
-Folds like `cataExpr`. Each child of the layer is a pair: the original
-child, and its result.
+Folds like `cataExpr`. Each child of the layer is the pair `[child, result]`.
 
 #### `zygoFoo`
 
@@ -460,16 +464,14 @@ child, and the result of `main`.
 #### `histoFoo`
 
 ```ts
-function histoExpr<Ann, B>(
-  self: Expr<Ann>,
-  alg: (layer: ExprF<Ann, Cofree<ExprFTypeLambda, never, never, Ann, B>>) => B
-): B
+type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
+function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B
 ```
 
-Folds like `cataExpr`. Each child of the layer is a `Cofree`: the child's
-result, together with the layer that the result was computed from. The
-children of that layer are `Cofree`s too, so the algebra can look any number
-of layers down.
+Folds like `cataExpr`. Each child of the layer is a `Cofree`, which is a
+record `{ head, tail }`. `head` is the child's result, and `tail` is the
+layer that the result was computed from. The children of that layer are
+`Cofree`s too, so the algebra can look any number of layers down.
 
 #### `anaFoo`
 
@@ -490,21 +492,19 @@ function apoExpr<Ann, S>(
 ```
 
 Unfolds like `anaExpr`, and can stop early. In the place of each child, the
-layer has either `{ seed }`, to continue unfolding from, or `{ done }`, with
-a finished child.
+layer has `{ seed }`, to continue unfolding from, or `{ done }`, a finished
+child.
 
 #### `futuFoo`
 
 ```ts
-function futuExpr<Ann, S>(
-  seed: S,
-  coalg: (seed: S) => ExprF<Ann, Free<ExprFTypeLambda, never, never, Ann, S>>
-): Expr<Ann>
+type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
+function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann>
 ```
 
 Unfolds like `anaExpr`, and can make several layers in one step. In the
-place of each child, the layer has a `Free`: either a seed (`Pure`) or
-another layer (`Free`).
+place of each child, the layer has a `Free`: either a seed,
+`{ type: 'Pure', value }`, or another layer, `{ type: 'Free', layer }`.
 
 #### `hyloFoo`
 
@@ -539,7 +539,7 @@ const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(siz
 | `cata` | `typeclass/Recursive` | Folds bottom-up. | `cata` |
 | `para` | `typeclass/Recursive` | A fold that also sees each original child: `[child, result]`. | `para` |
 | `zygo` | `typeclass/Recursive` | A fold that also sees the result of a helper fold: `[helper, result]`. | `zygo` |
-| `histo` | `typeclass/Recursive` | A fold that also sees every earlier result, as a `Cofree`. | `histo` |
+| `histo` | `typeclass/Recursive` | A fold that also sees every earlier result, as a `Cofree`: `{ head, tail }`. | `histo` |
 | `zip` | `typeclass/Recursive` | Combines two algebras into one that returns both results as a pair. | none |
 | `hoist` | `typeclass/Recursive` | Converts a value into a value of another type, one layer at a time. | `hoist` |
 | `hylo` | `typeclass/Recursive` | An unfold followed by a fold, without building the structure in between. | `hylo` |
@@ -549,7 +549,8 @@ const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(siz
 
 `hylo` takes only the Covariant instance of the base functor:
 `hylo(ExprFInstances.Covariant)(alg, coalg)`. The types `Cofree` and `Free`
-are in the runtime modules `data/Cofree` and `data/Free`.
+are in the runtime modules `data/Cofree` and `data/Free`. The generated file
+exports the aliases `ExprCofree` and `ExprFree` for them.
 
 A `map` followed by a fold can be done as one fold, without building the
 mapped tree in between. Map each layer with `bimapExprF` (from
@@ -650,8 +651,8 @@ other schemes are generated for a family in the same way: `paraSyntax`,
 `zygoSyntax`, `histoSyntax`, `apoSyntax`, `futuSyntax` and `hyloSyntax`. In
 `paraSyntax`, a child of the sort `Expr` is the pair `[Expr, R["Expr"]]`. In
 `apoSyntax`, it is `{ seed }` or `{ done }` for that sort. `histoSyntax` and
-`futuSyntax` use `CofreeFamily` and `FreeFamily` in place of `Cofree` and
-`Free`.
+`futuSyntax` use `SyntaxCofree<R>` and `SyntaxFree<R>`, which are aliases for
+the runtime's `CofreeFamily` and `FreeFamily`.
 
 Each base functor has its own functions, such as `mapSyntaxExprF` and
 `reduceSyntaxExprF`. They take an object with a function for each sort. The
@@ -704,8 +705,8 @@ or `Result`, need an [`@instance`](#instance) directive for now.
 
 The type can be recursive or mutually recursive, and it can refer to itself
 with a different type argument (`Perfect<[A, A]>`). An interface can extend
-other interfaces of yours. The other type parameters can have constraints
-and defaults.
+other interfaces of yours. The other type parameters can have constraints and
+defaults.
 
 Anything else is an error, which names the type and its location. The tool
 never skips a type that it does not understand, and it writes no files when
@@ -799,7 +800,7 @@ mapTheseBoth(these, { A: a => a.length, B: b => b + 1 })
 ```
 
 You get the functions but no instances, because an instance is over one type
-parameter.[^several] `toIterableTheseBoth` yields `["A", a]` or `["B", b]`.
+parameter.[^several] `toIterableTheseBoth` is an `Iterable<A | B>`.
 
 #### Record parameters
 
@@ -942,7 +943,9 @@ Limitations
   levels of nesting, depending on the function and the type. Only depth
   counts, not width. `node --stack-size` raises the limit. There is no
   stack-safe mode. Only `toIterableFoo` does not recurse from one `A` to the
-  next, so it can walk a list of any length.
+  next, so it can walk a list of any length. It still overflows when the
+  structure is nested that deeply before its next `A`, as in a list that is
+  `{ init: List<A>; last: A }`.
 - The generated code rebuilds an object with a spread, so the result is a
   plain object. An instance of a class loses its prototype.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.
@@ -957,9 +960,6 @@ Limitations
 - The tool rejects `A` in two type arguments of a type that is not yours, as
   in `Map<A, A>`.
 - The tool does not derive Applicative or Monad.
-- On TypeScript 5.9 and 6.0, the `cata` and `ana` of a large family (around
-  150 types) fail to compile with TS2321, "Excessive stack depth comparing
-  types". TypeScript 7 compiles them.
 
 Developing
 ----------

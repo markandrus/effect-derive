@@ -436,7 +436,7 @@ function traverseShapeF_Fn<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(
         (self.params === null
-          ? F.of<Array<ShapeF_Param<B>> | null, R, O, E>(null)
+          ? F.of<Array<ShapeF_Param<B>> | null>(null)
           : (x1 => (traverseArrayF(
               x1,
               x2 => traverseShapeF_Param(F)<X, B, R, O, E>(x2, f)
@@ -452,9 +452,9 @@ export function traverseShapeF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: ShapeF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ShapeF<B>> {
     switch (self.kind) {
       case "Const":
-        return F.of<ShapeF<B>, R, O, E>(self)
+        return F.of<ShapeF<B>>(self)
       case "TypeParam":
-        return F.of<ShapeF<B>, R, O, E>(self)
+        return F.of<ShapeF<B>>(self)
       case "Struct":
         return (traverseShapeF_Struct(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, ShapeF<B>>)
       case "Tuple":
@@ -490,15 +490,14 @@ export function zygoShape<H, B>(
   )[1]
 }
 
-export function histoShape<B>(
-  self: Shape,
-  alg: (layer: ShapeF<Cofree<ShapeFTypeLambda, never, never, never, B>>) => B
-): B {
-  const go = (child: Shape): Cofree<ShapeFTypeLambda, never, never, never, B> => {
-    const layer = mapShapeF<Shape, Cofree<ShapeFTypeLambda, never, never, never, B>>(child, go)
-    return [alg(layer), layer]
+export type ShapeCofree<B> = Cofree<ShapeFTypeLambda, never, never, never, B>
+
+export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) => B): B {
+  const go = (child: Shape): ShapeCofree<B> => {
+    const tail = mapShapeF<Shape, ShapeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
   }
-  return go(self)[0]
+  return go(self).head
 }
 
 export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {

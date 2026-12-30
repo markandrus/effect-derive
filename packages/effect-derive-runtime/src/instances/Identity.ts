@@ -4,8 +4,7 @@
  * A traversal with `IdentityApplicative` has no effect to combine, so it is the same as `map`.
  */
 import type { TypeLambda } from '../HKT.ts'
-import type { Applicative as Applicative_ } from '../typeclass/Applicative.ts'
-import { make } from '../typeclass/Covariant.ts'
+import { type Applicative, make } from '../typeclass/Applicative.ts'
 
 /** The TypeLambda for Identity. Applying it to a type gives that type back. */
 export interface IdentityTypeLambda extends TypeLambda {
@@ -18,8 +17,8 @@ export interface IdentityTypeLambda extends TypeLambda {
  *
  *     traverseFoo(IdentityApplicative)(foo, f) // the same result as mapFoo(foo, f)
  */
-export const IdentityApplicative: Applicative_<IdentityTypeLambda> = {
-  ...make<IdentityTypeLambda>((self, f) => f(self)),
+export const IdentityApplicative: Applicative<IdentityTypeLambda> = make<IdentityTypeLambda>({
+  map: (self, f) => f(self),
   of: a => a,
   product: (self, that) => [self, that]
-}
+})

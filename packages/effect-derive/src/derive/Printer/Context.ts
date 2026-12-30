@@ -462,12 +462,10 @@ export class Context {
    * A `traverse` of the runtime or of a supplied instance is applied to the applicative once, in a constant (see
    * {@link Context.hoisted}), and the name of the constant is returned.
    *
-   * A supplied instance may be one from `@effect/typeclass`. Its `traverse` takes Effect's `Applicative`, which has
-   * three methods more than the applicative that a generated `traverse` takes, so the applicative is completed first
-   * (see `complete` in the runtime's `typeclass/Applicative`). The type argument is written out, because TypeScript
-   * cannot infer it for an instance of `@effect/typeclass`:
+   * A supplied instance may be one from `@effect/typeclass`. For such an instance, TypeScript cannot infer the type
+   * argument of `traverse` (see `HKT` in the runtime), so the type argument is written out for every supplied instance:
    *
-   *     const traverseChunkF = Traversable.traverse<F>(completeApplicative(F))
+   *     const traverseChunkF = Traversable.traverse<F>(F)
    *
    * Throws when no instance is known for the type.
    */
@@ -482,7 +480,7 @@ export class Context {
         const name = this.hoisted.get(id)?.name ?? this.emitter.out.reserve(`traverse${target.typeName}F`, names)
         this.hoisted.set(id, {
           name,
-          traversal: resolved.supplied ? [fn, `<${this.F}>(`, this.complete(), '(F))'] : [fn, '(F)']
+          traversal: resolved.supplied ? [fn, `<${this.F}>(F)`] : [fn, '(F)']
         })
         return name
       }
@@ -496,12 +494,6 @@ export class Context {
       case 'unknown':
         throw resolved.error
     }
-  }
-
-  /** Imports `complete` from the runtime's `typeclass/Applicative` as `completeApplicative`, and returns that name. */
-  private complete(): string {
-    this.emitter.out.addNamed(this.emitter.runtime('typeclass/Applicative'), 'complete', 'completeApplicative')
-    return 'completeApplicative'
   }
 
   /**

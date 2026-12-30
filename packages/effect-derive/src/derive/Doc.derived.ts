@@ -176,7 +176,7 @@ export function traverseDocF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseReadonlyArrayF = traverseReadonlyArray(F)
   return function go<X, B, R, O, E>(self: DocF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, DocF<B>> {
     return (typeof self === "string"
-      ? F.of<DocF<B>, R, O, E>(self)
+      ? F.of<DocF<B>>(self)
       : isArray(self)
       ? (traverseReadonlyArrayF(self, f) as Kind<F, R, O, E, DocF<B>>)
       : (self.kind === "cell"
@@ -187,7 +187,7 @@ export function traverseDocF<F extends TypeLambda>(F: Applicative<F>) {
           ? (traverseDocF_Indent(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, DocF<B>>)
           : self.kind === "late"
           ? (traverseDocF_Late(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, DocF<B>>)
-          : F.of<DocF<B>, R, O, E>(self)))
+          : F.of<DocF<B>>(self)))
   }
 }
 
@@ -206,12 +206,14 @@ export function zygoDoc<H, B>(self: Doc, helper: (layer: DocF<H>) => H, main: (l
   )[1]
 }
 
-export function histoDoc<B>(self: Doc, alg: (layer: DocF<Cofree<DocFTypeLambda, never, never, never, B>>) => B): B {
-  const go = (child: Doc): Cofree<DocFTypeLambda, never, never, never, B> => {
-    const layer = mapDocF<Doc, Cofree<DocFTypeLambda, never, never, never, B>>(child, go)
-    return [alg(layer), layer]
+export type DocCofree<B> = Cofree<DocFTypeLambda, never, never, never, B>
+
+export function histoDoc<B>(self: Doc, alg: (layer: DocF<DocCofree<B>>) => B): B {
+  const go = (child: Doc): DocCofree<B> => {
+    const tail = mapDocF<Doc, DocCofree<B>>(child, go)
+    return { head: alg(tail), tail }
   }
-  return go(self)[0]
+  return go(self).head
 }
 
 export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): B {

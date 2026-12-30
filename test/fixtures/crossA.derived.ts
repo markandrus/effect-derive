@@ -23,7 +23,7 @@ export function traversePing<F extends TypeLambda>(F: Applicative<F>) {
       F.product(
         f(self.value),
         (self.next === null
-          ? F.of<Pong<B> | null, R, O, E>(null)
+          ? F.of<Pong<B> | null>(null)
           : (traversePong(F)<A, B, R, O, E>(self.next, f) as Kind<F, R, O, E, Pong<B> | null>))
       ),
       ([v1, v3]): Ping<B> => ({ ...self, value: v1, next: v3 })

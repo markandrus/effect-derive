@@ -1,12 +1,12 @@
 import * as assert from 'node:assert'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { type Applicative, make as makeApplicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
 import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { ana, type Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { ana as anaFamily, type CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
-import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import type { Covariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import type { Carriers, Layer } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
@@ -26,21 +26,21 @@ import * as fc from 'fast-check'
  * The Applicative of Effect's `Option`, written with Effect's own functions. The `product` of two Options is a `Some`
  * only when both are. A traversal with this applicative therefore returns `None` when any call of its function does.
  */
-export const OptionApplicative: Applicative<Option.OptionTypeLambda> = {
+export const OptionApplicative: Applicative<Option.OptionTypeLambda> = makeApplicative<Option.OptionTypeLambda>({
   map: Option.map,
   of: Option.some,
   product: Option.product
-}
+})
 
 /**
  * The Applicative of Effect's `Effect`, written with Effect's own functions. `Effect.zip` runs two effects one after
  * the other, so a traversal with this applicative runs its effects in order and stops at the first failure.
  */
-export const EffectApplicative: Applicative<Effect.EffectTypeLambda> = {
+export const EffectApplicative: Applicative<Effect.EffectTypeLambda> = makeApplicative<Effect.EffectTypeLambda>({
   map: Effect.map,
   of: Effect.succeed,
   product: Effect.zip
-}
+})
 
 /**
  * An applicative that only collects values in an array and computes no result. A traversal with it returns the
@@ -51,11 +51,11 @@ interface CollectTypeLambda extends TypeLambda {
   readonly type: ReadonlyArray<this['Out1']>
 }
 
-const CollectApplicative: Applicative<CollectTypeLambda> = {
-  ...makeCovariant<CollectTypeLambda>(self => self),
+const CollectApplicative: Applicative<CollectTypeLambda> = makeApplicative<CollectTypeLambda>({
+  map: self => self,
   of: () => [],
   product: (self, that) => [...self, ...that]
-}
+})
 
 /**
  * The list applicative. The `product` of two lists has every pair of an element of the first list and an element of
@@ -65,11 +65,11 @@ interface ListTypeLambda extends TypeLambda {
   readonly type: ReadonlyArray<this['Target']>
 }
 
-const ListApplicative: Applicative<ListTypeLambda> = {
-  ...makeCovariant<ListTypeLambda>((self, f) => self.map(a => f(a))),
+const ListApplicative: Applicative<ListTypeLambda> = makeApplicative<ListTypeLambda>({
+  map: (self, f) => self.map(a => f(a)),
   of: a => [a],
   product: (self, that) => self.flatMap(a => that.map((b): [typeof a, typeof b] => [a, b]))
-}
+})
 
 /**
  * The composition of two applicatives, here an Option inside an Option. The composition law of Traversable is
@@ -81,11 +81,11 @@ interface OptionOptionTypeLambda extends TypeLambda {
 
 const { map: mapOption, product: productOption } = OptionApplicative
 
-const OptionOptionApplicative: Applicative<OptionOptionTypeLambda> = {
-  ...makeCovariant<OptionOptionTypeLambda>((self, f) => mapOption(self, inner => mapOption(inner, f))),
+const OptionOptionApplicative: Applicative<OptionOptionTypeLambda> = makeApplicative<OptionOptionTypeLambda>({
+  map: (self, f) => mapOption(self, inner => mapOption(inner, f)),
   of: a => Option.some(Option.some(a)),
   product: (self, that) => mapOption(productOption(self, that), ([a, b]) => productOption(a, b))
-}
+})
 
 /**
  * Converts an Option to a list. This is an applicative transformation: it preserves `of` and `product`. The
@@ -472,11 +472,11 @@ interface ArbitraryTypeLambda extends TypeLambda {
   readonly type: fc.Arbitrary<this['Target']>
 }
 
-const ArbitraryApplicative: Applicative<ArbitraryTypeLambda> = {
-  ...makeCovariant<ArbitraryTypeLambda>((self, f) => self.map(f)),
+const ArbitraryApplicative: Applicative<ArbitraryTypeLambda> = makeApplicative<ArbitraryTypeLambda>({
+  map: (self, f) => self.map(f),
   of: a => fc.constant(a),
   product: (self, that) => fc.tuple(self, that)
-}
+})
 
 /**
  * Builds a fast-check generator for a recursive type. `coalg` takes a seed and generates one layer whose children

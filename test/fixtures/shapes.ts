@@ -1,6 +1,7 @@
 // Each type or field in this file covers one shape of data that the generator handles in its own way.
 
 import type { Effect, Option } from 'effect'
+import type { Option as LocalOption } from './reexport.ts'
 
 export type Box<T> = { value: T }
 
@@ -174,6 +175,14 @@ export type Tied<A> = { tie: A; back: Knot<A> | null }
  */
 // @derive Covariant, Foldable, Traversable
 export type Maybe<A> = { one: Option.Option<A>; many: Option.Option<A[]>; last: [...string[], Option.Option<A>] }
+
+/**
+ * A built-in type is recognised by the package that declares it, and not by the module that the source imports it
+ * from. This `Option` is imported from a local module that re-exports Effect's, under another name, and the generated
+ * code still calls Effect's functions for it.
+ */
+// @derive Functor, Foldable, Traversable
+export type Reexported<A> = { one: LocalOption.Option<A> }
 
 /** Effect's `Effect` is built in too. It is Covariant only, over the value that it succeeds with: `Effect.map`. */
 // @derive Covariant

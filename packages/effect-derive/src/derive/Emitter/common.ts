@@ -11,12 +11,12 @@ export function generic(name: string, args: ReadonlyArray<string>): string {
 /**
  * Returns the type arguments that fill `In`, `Out2` and `Out1` of the TypeLambda of a base functor, for a type with the
  * type parameters `params`. The last type parameter fills `Out1`, and the one before it fills `Out2`. Every position
- * that is left is `never`:
+ * that is left is `never`. For `Expr<Ann>` they are `never`, `never` and `Ann`:
  *
  *     Cofree<ExprFTypeLambda, never, never, Ann, B>
  */
-export function filled(params: ReadonlyArray<string>): string {
-  return ['never', 'never', 'never', ...params.slice(-2)].slice(-3).join(', ')
+export function filled(params: ReadonlyArray<string>): Array<string> {
+  return ['never', 'never', 'never', ...params.slice(-2)].slice(-3)
 }
 
 /**

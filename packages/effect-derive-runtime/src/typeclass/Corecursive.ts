@@ -54,6 +54,6 @@ export const futu =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (a: A) => Kind<F, R, O, E, Free<F, R, O, E, A>>): ((a: A) => T) => {
     const layer = (fa: Kind<F, R, O, E, Free<F, R, O, E, A>>): T => T.embed(T.F.map(fa, unfold))
-    const unfold = (free: Free<F, R, O, E, A>): T => (free.type === 'Pure' ? layer(coalg(free.a)) : layer(free.fa))
+    const unfold = (free: Free<F, R, O, E, A>): T => layer(free.type === 'Pure' ? coalg(free.value) : free.layer)
     return a => layer(coalg(a))
   }

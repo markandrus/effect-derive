@@ -8,18 +8,25 @@ import type * as EffectApplicative from '@effect/typeclass/Applicative'
 import type * as EffectBicovariant from '@effect/typeclass/Bicovariant'
 import type * as EffectContravariant from '@effect/typeclass/Contravariant'
 import type * as EffectCovariant from '@effect/typeclass/Covariant'
+import * as EitherInstances from '@effect/typeclass/data/Either'
 import * as OptionInstances from '@effect/typeclass/data/Option'
+import * as EffectPredicateInstances from '@effect/typeclass/data/Predicate'
 import * as Foldable from '@effect/typeclass/Foldable'
 import type * as EffectInvariant from '@effect/typeclass/Invariant'
 import type * as EffectTraversable from '@effect/typeclass/Traversable'
 import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { ArrayTraversable } from '@markandrus/effect-derive-runtime/instances/Array'
-import { type Applicative, complete } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { PromiseApplicative, type PromiseTypeLambda } from '@markandrus/effect-derive-runtime/instances/Promise'
+import type { Applicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
+import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import type { Covariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import type { Foldable as OurFoldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
-import { make as makeTraversable, type Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import type { Traversable } from '@markandrus/effect-derive-runtime/typeclass/Traversable'
+import type * as Either from 'effect/Either'
 import * as Option from 'effect/Option'
+import type * as Predicate from 'effect/Predicate'
 import {
   CodecInstances,
   type CodecTypeLambda,
@@ -33,7 +40,8 @@ import { TheseInstances, type TheseTypeLambda } from '../example/These.derived.t
 declare const expr: Expr<number>
 const show = (n: number): Option.Option<string> => Option.some(String(n))
 
-// A generated instance is an instance of the class of the same name in `@effect/typeclass`.
+// A generated instance, or one of the runtime's, is an instance of the class of the same name in
+// `@effect/typeclass`.
 export const covariantOfExpr: EffectCovariant.Covariant<ExprTypeLambda> = ExprInstances.Covariant
 export const foldableOfExpr: Foldable.Foldable<ExprTypeLambda> = ExprInstances.Foldable
 export const traversableOfExpr: EffectTraversable.Traversable<ExprTypeLambda> = ExprInstances.Traversable
@@ -41,26 +49,27 @@ export const invariantOfCodec: EffectInvariant.Invariant<CodecTypeLambda> = Code
 export const contravariantOfPredicate: EffectContravariant.Contravariant<PredicateTypeLambda> =
   PredicateInstances.Contravariant
 export const bicovariantOfThese: EffectBicovariant.Bicovariant<TheseTypeLambda> = TheseInstances.Bicovariant
+export const applicativeOfPromise: EffectApplicative.Applicative<PromiseTypeLambda> = PromiseApplicative
 
 // An instance from `@effect/typeclass` is an instance of the runtime's class of the same name.
-export const applicative: Applicative<Option.OptionTypeLambda> = OptionInstances.Applicative
 export const covariant: Covariant<Option.OptionTypeLambda> = OptionInstances.Covariant
 export const foldable: OurFoldable<Option.OptionTypeLambda> = OptionInstances.Foldable
+export const traversable: Traversable<Option.OptionTypeLambda> = OptionInstances.Traversable
 export const invariant: Invariant<Option.OptionTypeLambda> = OptionInstances.Invariant
+export const contravariant: Contravariant<Predicate.PredicateTypeLambda> = EffectPredicateInstances.Contravariant
+export const bicovariant: Bicovariant<Either.EitherTypeLambda> = EitherInstances.Bicovariant
+export const applicative: Applicative<Option.OptionTypeLambda> = OptionInstances.Applicative
 
-// Traversable is the exception. The `traverse` of Effect's instance takes Effect's `Applicative`, which has three
-// methods more than the runtime's, so the instance cannot be given an applicative that has only `map`, `of` and
-// `product`.
-// @ts-expect-error the runtime's `Applicative` has no `imap`, `productMany` and `productAll`
-export const notTraversable: Traversable<Option.OptionTypeLambda> = OptionInstances.Traversable
-// `complete` adds the three methods, and Effect's `traverse` accepts its result without a cast. This is the code
-// that a generated `traverse` writes for an instance from an `@instance` directive.
-export const traversable: Traversable<Option.OptionTypeLambda> = makeTraversable<Option.OptionTypeLambda>(
-  <F extends TypeLambda>(F: Applicative<F>) => OptionInstances.Traversable.traverse<F>(complete(F))
-)
-export const completed: EffectApplicative.Applicative<Option.OptionTypeLambda> = complete<Option.OptionTypeLambda>(
-  OptionInstances.Applicative
-)
+// Applicative and Traversable are the same interfaces as Effect's for every TypeLambda, and not only for the ones
+// above.
+export const applicatives = <F extends TypeLambda>(
+  ours: Applicative<F>,
+  theirs: EffectApplicative.Applicative<F>
+): [EffectApplicative.Applicative<F>, Applicative<F>] => [ours, theirs]
+export const traversables = <T extends TypeLambda>(
+  ours: Traversable<T>,
+  theirs: EffectTraversable.Traversable<T>
+): [EffectTraversable.Traversable<T>, Traversable<T>] => [ours, theirs]
 
 // Passing one to a generated function or to a runtime instance needs the type argument written out. The compiler
 // infers `F` from a property whose key is Effect's `URI` symbol, and the runtime's classes use their own `URI`.

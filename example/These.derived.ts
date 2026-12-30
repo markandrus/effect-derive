@@ -99,7 +99,7 @@ export function traverseThese<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R, O, E, These<A, B1>> {
     switch (self.type) {
       case "This":
-        return F.of<These<A, B1>, R, O, E>(self)
+        return F.of<These<A, B1>>(self)
       case "That":
         return (traverseThat(F)<B, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<A, B1>>)
       case "Both":
@@ -197,7 +197,7 @@ export function traverseTheseLeft<F extends TypeLambda>(F: Applicative<F>) {
       case "This":
         return (traverseThis(F)<A, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<B1, B>>)
       case "That":
-        return F.of<These<B1, B>, R, O, E>(self)
+        return F.of<These<B1, B>>(self)
       case "Both":
         return (traverseBothOverA(F)<A, B, B1, R, O, E>(self, f) as Kind<F, R, O, E, These<B1, B>>)
     }

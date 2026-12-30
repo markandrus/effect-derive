@@ -110,14 +110,9 @@ export function reduceRightLazySyntaxExprF<R extends SyntaxSorts, B>(
   }
 }
 
-export function toIterableSyntaxExprF<R extends SyntaxSorts>(
-  self: SyntaxExprF<R>
-): Iterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]> {
-  return lazyIterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>(
-    (b, f) => reduceRightLazySyntaxExprF<
-      R,
-      LazyList<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>
-    >(self, b, { Expr: (rest, a) => f(rest, ["Expr", a]), Stmt: (rest, a) => f(rest, ["Stmt", a]) })
+export function toIterableSyntaxExprF<R extends SyntaxSorts>(self: SyntaxExprF<R>): Iterable<R[keyof SyntaxSorts]> {
+  return lazyIterable<R[keyof SyntaxSorts]>(
+    (b, f) => reduceRightLazySyntaxExprF<R, LazyList<R[keyof SyntaxSorts]>>(self, b, { Expr: f, Stmt: f })
   )
 }
 
@@ -161,14 +156,9 @@ export function reduceRightLazySyntaxStmtF<R extends SyntaxSorts, B>(
   }
 }
 
-export function toIterableSyntaxStmtF<R extends SyntaxSorts>(
-  self: SyntaxStmtF<R>
-): Iterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]> {
-  return lazyIterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>(
-    (b, f) => reduceRightLazySyntaxStmtF<
-      R,
-      LazyList<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>
-    >(self, b, { Expr: (rest, a) => f(rest, ["Expr", a]), Stmt: (rest, a) => f(rest, ["Stmt", a]) })
+export function toIterableSyntaxStmtF<R extends SyntaxSorts>(self: SyntaxStmtF<R>): Iterable<R[keyof SyntaxSorts]> {
+  return lazyIterable<R[keyof SyntaxSorts]>(
+    (b, f) => reduceRightLazySyntaxStmtF<R, LazyList<R[keyof SyntaxSorts]>>(self, b, { Expr: f, Stmt: f })
   )
 }
 
@@ -180,9 +170,9 @@ export function traverseSyntaxExprF<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R1, O, E, SyntaxExprF<R2>> {
     switch (self.type) {
       case "Lit":
-        return F.of<SyntaxExprF<R2>, R1, O, E>(self)
+        return F.of<SyntaxExprF<R2>>(self)
       case "Var":
-        return F.of<SyntaxExprF<R2>, R1, O, E>(self)
+        return F.of<SyntaxExprF<R2>>(self)
       case "Add":
         return F.map(
           F.product(f.Expr(self.left), f.Expr(self.right)),
@@ -289,32 +279,29 @@ export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper:
   }
 }
 
+export type SyntaxCofree<R extends SyntaxSorts> =
+  CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
+
 export function histoSyntax<R extends SyntaxSorts>(algs: {
-  Expr: (layer: SyntaxExprF<CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>) => R["Stmt"]
+  Expr: (layer: SyntaxExprF<SyntaxCofree<R>>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<SyntaxCofree<R>>) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
   const fold = {
-    Expr: (self: Expr): CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Expr"] => {
-      const layer = mapSyntaxExprF<Syntax, CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>(
-        self,
-        fold
-      )
-      return [algs.Expr(layer), layer]
+    Expr: (self: Expr): SyntaxCofree<R>["Expr"] => {
+      const tail = mapSyntaxExprF<Syntax, SyntaxCofree<R>>(self, fold)
+      return { head: algs.Expr(tail), tail }
     },
-    Stmt: (self: Stmt): CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Stmt"] => {
-      const layer = mapSyntaxStmtF<Syntax, CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>(
-        self,
-        fold
-      )
-      return [algs.Stmt(layer), layer]
+    Stmt: (self: Stmt): SyntaxCofree<R>["Stmt"] => {
+      const tail = mapSyntaxStmtF<Syntax, SyntaxCofree<R>>(self, fold)
+      return { head: algs.Stmt(tail), tail }
     }
   }
   return {
-    Expr: (self: Expr): R["Expr"] => fold.Expr(self)[0],
-    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self)[0]
+    Expr: (self: Expr): R["Expr"] => fold.Expr(self).head,
+    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self).head
   }
 }
 
@@ -356,26 +343,28 @@ export function apoSyntax<R extends SyntaxSorts>(coalgs: {
   return unfold
 }
 
+export type SyntaxFree<R extends SyntaxSorts> = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
+
 export function futuSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: (seed: R["Expr"]) => SyntaxExprF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>
-  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>
+  Expr: (seed: R["Expr"]) => SyntaxExprF<SyntaxFree<R>>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<SyntaxFree<R>>
 }): {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
   const unfold = {
-    Expr: (free: FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Expr"]): Expr => mapSyntaxExprF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>, Syntax>(
-      free.type === "Pure" ? coalgs.Expr(free.a) : free.fa,
+    Expr: (free: SyntaxFree<R>["Expr"]): Expr => mapSyntaxExprF<SyntaxFree<R>, Syntax>(
+      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer,
       unfold
     ),
-    Stmt: (free: FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Stmt"]): Stmt => mapSyntaxStmtF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>, Syntax>(
-      free.type === "Pure" ? coalgs.Stmt(free.a) : free.fa,
+    Stmt: (free: SyntaxFree<R>["Stmt"]): Stmt => mapSyntaxStmtF<SyntaxFree<R>, Syntax>(
+      free.type === "Pure" ? coalgs.Stmt(free.value) : free.layer,
       unfold
     )
   }
   return {
-    Expr: (seed: R["Expr"]): Expr => unfold.Expr({ type: "Pure", a: seed }),
-    Stmt: (seed: R["Stmt"]): Stmt => unfold.Stmt({ type: "Pure", a: seed })
+    Expr: (seed: R["Expr"]): Expr => unfold.Expr({ type: "Pure", value: seed }),
+    Stmt: (seed: R["Stmt"]): Stmt => unfold.Stmt({ type: "Pure", value: seed })
   }
 }
 
