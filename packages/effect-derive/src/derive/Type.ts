@@ -60,10 +60,14 @@ export type Type =
    * inside it. `texts` are the pieces of text and `types` are the types between them, so `texts` has one more entry
    * than `types`: for `keyof A` they are `['keyof ', '']` and `[A]`.
    *
-   * `levels[i]` is how tightly `types[i]` binds as it is written (see `levelOf` in `lower.ts`). A type that is put in
-   * place of `types[i]` needs parentheses when it binds less tightly than that.
+   * `level` is how tightly the whole type binds (see `levelOf` in `lower.ts`): 3 for `keyof A`, so it is written as
+   * `(keyof A)[]` in an array. The level is stored here and not read from `node`, because a type that replaces a type
+   * parameter gets the `node` of that type parameter.
+   *
+   * `levels[i]` is how tightly `types[i]` binds as it is written. A type that is put in place of `types[i]` needs
+   * parentheses when it binds less tightly than that.
    */
-  | { kind: 'Opaque'; node: Node; texts: Array<string>; types: Array<Type>; levels: Array<number> }
+  | { kind: 'Opaque'; node: Node; level: number; texts: Array<string>; types: Array<Type>; levels: Array<number> }
 
 export type Member =
   /**

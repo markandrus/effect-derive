@@ -305,7 +305,7 @@ function layerOf(node: Node): Layer {
   // A parameter is the child of a function type when it is written without a type (see `fnParamLayer`).
   if (Node.isParameterDeclaration(node)) return { kind: 'Keyword', node, text: 'any' }
   if (node.getChildCount() === 0) return { kind: 'Keyword', node, text: node.getText() }
-  return { kind: 'Opaque', node, ...pieces(node) }
+  return { kind: 'Opaque', node, level: syntaxLevel(node), ...pieces(node) }
 }
 
 function elemLayer(node: Node): TypeF_Elem<Node> {
@@ -395,7 +395,7 @@ export function levelOf(type: Type): number {
     case 'Tuple':
       return type.readonly ? 3 : 4
     case 'Opaque':
-      return syntaxLevel(type.node)
+      return type.level
     default:
       return 4
   }
@@ -695,9 +695,11 @@ export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefin
       case 'Object':
         return atom(layer.members.length === 0 ? '{}' : braces(layer.members.map(printMember)))
       case 'Tuple': {
-        const elems = layer.elems.map(({ label, rest, optional, type: { doc } }) => {
+        const elems = layer.elems.map(({ label, rest, optional, type }) => {
           const dots = rest ? '...' : ''
-          return label === '' ? [dots, doc, optional ? '?' : ''] : [`${dots}${label}${optional ? '?' : ''}: `, doc]
+          if (label !== '') return [`${dots}${label}${optional ? '?' : ''}: `, type.doc]
+          // The `?` of an optional element binds tightly: `[(A | B)?]`.
+          return optional ? [dots, fit(type, 4), '?'] : [dots, type.doc]
         })
         return { doc: [layer.readonly ? 'readonly ' : '', list('[', elems, ']')], level: layer.readonly ? 3 : 4 }
       }
@@ -727,7 +729,7 @@ export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefin
         return atom(layer.text)
       case 'Opaque': {
         const types = layer.types.map((inner, i) => fit(inner, layer.levels[i]))
-        return { doc: weave(layer.texts, types), level: syntaxLevel(layer.node) }
+        return { doc: weave(layer.texts, types), level: layer.level }
       }
     }
   })

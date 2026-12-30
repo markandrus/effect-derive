@@ -794,6 +794,39 @@ export function hyloE<S, B>(seed: S, alg: (layer: EF<B>) => B, coalg: (seed: S) 
   return alg(mapEF<S, B>(coalg(seed), next => hyloE<S, B>(next, alg, coalg)))
 }
 
+export type KeyedF<A, X> = { all: (keyof A)[]; first: [(keyof A)?]; rest: X[] }
+
+export interface KeyedFTypeLambda extends TypeLambda {
+  readonly type: KeyedF<this["Out1"], this["Target"]>
+}
+
+export function mapKeyedF<A, X, B>(self: KeyedF<A, X>, f: (a: X) => B): KeyedF<A, B> {
+  return { ...self, rest: self.rest.map<B>(a => f(a)) }
+}
+
+export function reduceKeyedF<A, X, B>(self: KeyedF<A, X>, b: B, f: (b: B, a: X) => B): B {
+  for (const a of self.rest) b = f(b, a)
+  return b
+}
+
+export function reduceRightLazyKeyedF<A, X, B>(self: KeyedF<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
+  return reduceRightLazyArray(self.rest, b, f)
+}
+
+export function traverseKeyedF<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseArrayF = traverseArray(F)
+  return function go<A, X, B, R, O, E>(
+    self: KeyedF<A, X>,
+    f: (a: X) => Kind<F, R, O, E, B>
+  ): Kind<F, R, O, E, KeyedF<A, B>> {
+    return F.map(traverseArrayF(self.rest, f), (v1): KeyedF<A, B> => ({ ...self, rest: v1 }))
+  }
+}
+
+export function hyloKeyed<A, S, B>(seed: S, alg: (layer: KeyedF<A, B>) => B, coalg: (seed: S) => KeyedF<A, S>): B {
+  return alg(mapKeyedF<A, S, B>(coalg(seed), next => hyloKeyed<A, S, B>(next, alg, coalg)))
+}
+
 export const JsonFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"Target", "NewTarget">),
@@ -861,5 +894,16 @@ export const EFInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<EFTypeLambda>(reduceEF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<EFTypeLambda>(
     F => traverseEF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const KeyedFInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<KeyedFTypeLambda>(mapKeyedF<"Out1", "Target", "TargetB">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KeyedFTypeLambda>(
+    reduceKeyedF<"Out1", "Target", "TargetB">,
+    reduceRightLazyKeyedF<"Out1", "Target", "TargetB">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<KeyedFTypeLambda>(
+    F => traverseKeyedF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
   )
 }

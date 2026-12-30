@@ -97,3 +97,14 @@ export type E =
   /** JSDoc on a member. */
   | Add // a trailing comment
   | Mul
+
+interface Listed<X> {
+  all: X[]
+  first: [X?]
+}
+
+/** A type argument that is put in place of a type parameter gets parentheses where it needs them. */
+// @derive BaseFunctor
+export interface Keyed<A> extends Listed<keyof A> {
+  rest: Keyed<A>[]
+}
