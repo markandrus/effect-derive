@@ -2,13 +2,14 @@
 
 import type { Holder, Holders, Opaque, Phase, Tree } from "./family.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import {
   makeAt as makeCovariantFamilyAt,
   type Markers
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
-import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
+import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SqlSorts = { DataType: unknown; Expr: unknown }
 
@@ -201,6 +202,28 @@ export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Ph
   _g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlExprF<P1, R2> {
   return { ...self, column: f.Column(self.column) }
+}
+
+export function hyloSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(algs: {
+  DataType: (layer: SqlDataTypeF<P, R2>) => R2["DataType"]
+  Expr: (layer: SqlExprF<P, R2>) => R2["Expr"]
+}, coalgs: {
+  DataType: (seed: R["DataType"]) => SqlDataTypeF<P, R>
+  Expr: (seed: R["Expr"]) => SqlExprF<P, R>
+}): {
+  DataType: (seed: R["DataType"]) => R2["DataType"]
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+} {
+  const refold = {
+    DataType: (seed: R["DataType"]): R2["DataType"] => algs.DataType(
+      mapSqlDataTypeF<P, R, R2>(coalgs.DataType(seed), children)
+    ),
+    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSqlExprF<P, R, R2>(coalgs.Expr(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+  return refold
 }
 
 export type QueriesSorts = { Col: unknown; Query: unknown; Limit: unknown }
@@ -473,6 +496,30 @@ export function bimapQueriesLimitF<P extends Phase, R extends QueriesSorts, P1 e
   return { ...self, rows: f.Column(self.rows) }
 }
 
+export function hyloQueries<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(algs: {
+  Col: (layer: QueriesColF<P, R2>) => R2["Col"]
+  Query: (layer: QueriesQueryF<P, R2>) => R2["Query"]
+  Limit: (layer: QueriesLimitF<P, R2>) => R2["Limit"]
+}, coalgs: {
+  Col: (seed: R["Col"]) => QueriesColF<P, R>
+  Query: (seed: R["Query"]) => QueriesQueryF<P, R>
+  Limit: (seed: R["Limit"]) => QueriesLimitF<P, R>
+}): {
+  Col: (seed: R["Col"]) => R2["Col"]
+  Query: (seed: R["Query"]) => R2["Query"]
+  Limit: (seed: R["Limit"]) => R2["Limit"]
+} {
+  const refold = {
+    Col: (seed: R["Col"]): R2["Col"] => algs.Col(mapQueriesColF<P, R, R2>(coalgs.Col(seed), children)),
+    Query: (seed: R["Query"]): R2["Query"] => algs.Query(mapQueriesQueryF<P, R, R2>(coalgs.Query(seed), children)),
+    Limit: (seed: R["Limit"]): R2["Limit"] => algs.Limit(mapQueriesLimitF<P, R, R2>(coalgs.Limit(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
+  return refold
+}
+
 export type ListsSorts = { Item: unknown; List: unknown }
 
 export type ListsItemF<A extends string, B, R extends ListsSorts> = { a: A; b: B; lists: R["List"][] }
@@ -553,6 +600,26 @@ export function traverseListsListF<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R1, O, E, ListsListF<A, B, R2>> {
     return F.map(f.Item(self.item), (v1): ListsListF<A, B, R2> => ({ ...self, item: v1 }))
   }
+}
+
+export function hyloLists<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(algs: {
+  Item: (layer: ListsItemF<A, B, R2>) => R2["Item"]
+  List: (layer: ListsListF<A, B, R2>) => R2["List"]
+}, coalgs: {
+  Item: (seed: R["Item"]) => ListsItemF<A, B, R>
+  List: (seed: R["List"]) => ListsListF<A, B, R>
+}): {
+  Item: (seed: R["Item"]) => R2["Item"]
+  List: (seed: R["List"]) => R2["List"]
+} {
+  const refold = {
+    Item: (seed: R["Item"]): R2["Item"] => algs.Item(mapListsItemF<A, B, R, R2>(coalgs.Item(seed), children)),
+    List: (seed: R["List"]): R2["List"] => algs.List(mapListsListF<A, B, R, R2>(coalgs.List(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
+  return refold
 }
 
 export type HoldersSorts = { Opaque: unknown; Holder: unknown }
@@ -676,6 +743,90 @@ export function paraHolders<A, R extends HoldersSorts>(algs: {
   return fold
 }
 
+export function zygoHolders<A, H extends HoldersSorts, R extends HoldersSorts>(helper: {
+  Opaque: (layer: HoldersOpaqueF<A, H>) => H["Opaque"]
+  Holder: (layer: HoldersHolderF<A, H>) => H["Holder"]
+}, main: {
+  Opaque: (layer: HoldersOpaqueF<A, Zipped<keyof HoldersSorts, H, R>>) => R["Opaque"]
+  Holder: (layer: HoldersHolderF<A, Zipped<keyof HoldersSorts, H, R>>) => R["Holder"]
+}): {
+  Opaque: (self: Opaque<A>) => R["Opaque"]
+  Holder: (self: Holder<A>) => R["Holder"]
+} {
+  const first = {
+    Opaque: (pair: readonly [H["Opaque"], R["Opaque"]]): H["Opaque"] => pair[0],
+    Holder: (pair: readonly [H["Holder"], R["Holder"]]): H["Holder"] => pair[0]
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const firsts = first as { [K in keyof H & keyof HoldersSorts]: (a: Zipped<keyof HoldersSorts, H, R>[K]) => H[K] }
+  const fold = cataHolders<A, Zipped<keyof HoldersSorts, H, R>>({
+    Opaque: (layer: HoldersOpaqueF<A, Zipped<keyof HoldersSorts, H, R>>): readonly [H["Opaque"], R["Opaque"]] => [
+      helper.Opaque(mapHoldersOpaqueF<A, Zipped<keyof HoldersSorts, H, R>, H>(layer, firsts)),
+      main.Opaque(layer)
+    ],
+    Holder: (layer: HoldersHolderF<A, Zipped<keyof HoldersSorts, H, R>>): readonly [H["Holder"], R["Holder"]] => [
+      helper.Holder(mapHoldersHolderF<A, Zipped<keyof HoldersSorts, H, R>, H>(layer, firsts)),
+      main.Holder(layer)
+    ]
+  })
+  return {
+    Opaque: (self: Opaque<A>): R["Opaque"] => fold.Opaque(self)[1],
+    Holder: (self: Holder<A>): R["Holder"] => fold.Holder(self)[1]
+  }
+}
+
+export function histoHolders<A, R extends HoldersSorts>(algs: {
+  Opaque: (layer: HoldersOpaqueF<A, CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>>) => R["Opaque"]
+  Holder: (layer: HoldersHolderF<A, CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>>) => R["Holder"]
+}): {
+  Opaque: (self: Opaque<A>) => R["Opaque"]
+  Holder: (self: Holder<A>) => R["Holder"]
+} {
+  const fold = {
+    Opaque: (self: Opaque<A>): CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>["Opaque"] => {
+      const layer = mapHoldersOpaqueF<A, Holders<A>, CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>>(
+        self,
+        fold
+      )
+      return [algs.Opaque(layer), layer]
+    },
+    Holder: (self: Holder<A>): CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>["Holder"] => {
+      const layer = mapHoldersHolderF<A, Holders<A>, CofreeFamily<HoldersFTypeLambda, never, never, A, keyof HoldersSorts, R>>(
+        self,
+        fold
+      )
+      return [algs.Holder(layer), layer]
+    }
+  }
+  return {
+    Opaque: (self: Opaque<A>): R["Opaque"] => fold.Opaque(self)[0],
+    Holder: (self: Holder<A>): R["Holder"] => fold.Holder(self)[0]
+  }
+}
+
+export function hyloHolders<A, R extends HoldersSorts, R2 extends HoldersSorts>(algs: {
+  Opaque: (layer: HoldersOpaqueF<A, R2>) => R2["Opaque"]
+  Holder: (layer: HoldersHolderF<A, R2>) => R2["Holder"]
+}, coalgs: {
+  Opaque: (seed: R["Opaque"]) => HoldersOpaqueF<A, R>
+  Holder: (seed: R["Holder"]) => HoldersHolderF<A, R>
+}): {
+  Opaque: (seed: R["Opaque"]) => R2["Opaque"]
+  Holder: (seed: R["Holder"]) => R2["Holder"]
+} {
+  const refold = {
+    Opaque: (seed: R["Opaque"]): R2["Opaque"] => algs.Opaque(
+      mapHoldersOpaqueF<A, R, R2>(coalgs.Opaque(seed), children)
+    ),
+    Holder: (seed: R["Holder"]): R2["Holder"] => algs.Holder(mapHoldersHolderF<A, R, R2>(coalgs.Holder(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof HoldersSorts]: (a: R[K]) => R2[K] }
+  return refold
+}
+
 export type ThunksSorts = { Thunk: unknown; Chain: unknown }
 
 export type ThunksThunkF<R extends ThunksSorts> = { t: 'a'; f: (n: number) => R["Chain"] }
@@ -741,6 +892,26 @@ export function traverseThunksChainF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function hyloThunks<R extends ThunksSorts, R2 extends ThunksSorts>(algs: {
+  Thunk: (layer: ThunksThunkF<R2>) => R2["Thunk"]
+  Chain: (layer: ThunksChainF<R2>) => R2["Chain"]
+}, coalgs: {
+  Thunk: (seed: R["Thunk"]) => ThunksThunkF<R>
+  Chain: (seed: R["Chain"]) => ThunksChainF<R>
+}): {
+  Thunk: (seed: R["Thunk"]) => R2["Thunk"]
+  Chain: (seed: R["Chain"]) => R2["Chain"]
+} {
+  const refold = {
+    Thunk: (seed: R["Thunk"]): R2["Thunk"] => algs.Thunk(mapThunksThunkF<R, R2>(coalgs.Thunk(seed), children)),
+    Chain: (seed: R["Chain"]): R2["Chain"] => algs.Chain(mapThunksChainF<R, R2>(coalgs.Chain(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof ThunksSorts]: (a: R[K]) => R2[K] }
+  return refold
+}
+
 export type RoseSorts = { Forest: unknown }
 
 export type RoseForestF<R extends RoseSorts> = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: R["Forest"] }
@@ -804,6 +975,22 @@ export function traverseRoseForestF<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(f.Forest(self.tail), (v1): RoseForestF<R2> => ({ ...self, tail: v1 }))
     }
   }
+}
+
+export function hyloRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
+  Forest: (layer: RoseForestF<R2>) => R2["Forest"]
+}, coalgs: {
+  Forest: (seed: R["Forest"]) => RoseForestF<R>
+}): {
+  Forest: (seed: R["Forest"]) => R2["Forest"]
+} {
+  const refold = {
+    Forest: (seed: R["Forest"]): R2["Forest"] => algs.Forest(mapRoseForestF<R, R2>(coalgs.Forest(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
+  return refold
 }
 
 export const SqlFInstances = {

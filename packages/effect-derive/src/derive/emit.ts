@@ -12,6 +12,7 @@ import {
   type Doc,
   group,
   indent,
+  join,
   line,
   list,
   signature,
@@ -167,6 +168,14 @@ const applied = ['"FIn"', '"FOut2"', '"FOut1"']
 /** A type applied to type arguments, when it has any. */
 function generic(name: string, args: ReadonlyArray<string>): string {
   return args.length === 0 ? name : `${name}<${args.join(', ')}>`
+}
+
+/**
+ * What fills `In`, `Out2` and `Out1` of the TypeLambda of a base functor, for a type with the type parameters
+ * `params`: the last two of them in its `Out2` and `Out1`, and nothing in the rest.
+ */
+function filled(params: ReadonlyArray<string>): string {
+  return ['never', 'never', 'never', ...params.slice(-2)].slice(-3).join(', ')
 }
 
 /** The names in a type as text, outside its string literals: a name that the generator makes up is none of them. */
@@ -975,8 +984,7 @@ export class Emitter {
   ): void {
     const params = owner.params.map(p => p.name)
     const declared = this.declared(owner.params)
-    // The parameters that the TypeLambda of the base functor has in its `Out2` and `Out1`, after none in its `In`.
-    const fill = params.length === 0 ? '' : `, ${['never', 'never', ...params.slice(-2)].slice(-3).join(', ')}`
+    const fill = params.length === 0 ? '' : `, ${filled(params)}`
     const type = [
       this.runtimeType(`typeclass/${cls}${family}`, `${cls}${family}`),
       `<${generic(owner.name, params)}, ${lambda.ref}${fill}>`
@@ -1048,18 +1056,18 @@ export class Emitter {
       this.bimapOf(d.declared, over, params.length, name)
     }
 
-    if (!wants.recursive && !wants.corecursive) return
-
-    this.importDecl(declared)
     const typeParams = this.declared(declared.params)
-    const lambda = this.typeLambda(d, name)
     const mapF = this.ensureFunction('map', d, true)
-    // The folds and the unfolds as plain functions, which are `cata`, `para`, `ana` and `apo` at the instances of the
-    // type.
+    const B = fresh('B', [...params, ...used])
+    const S = fresh('S', [...params, ...used, B])
+    const functor = (child: Doc): Doc => [`${name}<`, join(', ', [...params, child]), '>']
+    const map = (from: Doc, to: Doc): Doc => [`${mapF}<`, join(', ', [...params, from, to]), '>']
+    // The schemes as plain functions, which are those of the same names in the runtime at the instances of the type.
 
-    if (wants.recursive) {
+    if (wants.recursive || wants.corecursive) this.importDecl(declared)
+    const lambda = wants.recursive || wants.corecursive ? this.typeLambda(d, name) : undefined
+    if (wants.recursive && lambda != null) {
       this.fixpoint('Recursive', declared, lambda, covariant, 't => t')
-      const B = fresh('B', [...params, ...used])
       const again = `cata${typeName}<${[...params, B].join(', ')}>`
       const children = call(`${mapF}<${[...params, self, B].join(', ')}>`, [
         'self',
@@ -1078,10 +1086,31 @@ export class Emitter {
       ])
       const paraArgs = [`self: ${self}`, `alg: (layer: ${generic(name, [...params, pair])}) => ${B}`]
       this.fn(`para${typeName}`, signature([...typeParams, B], paraArgs, B), [['return ', call('alg', [paired])]])
+      // A fold to the pair of the helper's result and the main one's, of which the helper sees the first only.
+      const H = fresh('H', [...params, ...used, B])
+      const both = `readonly [${H}, ${B}]`
+      const zygoArgs = [
+        `self: ${self}`,
+        ['helper: (layer: ', functor(H), `) => ${H}`],
+        ['main: (layer: ', functor(both), `) => ${B}`]
+      ]
+      const step = list('[', [call('helper', [call(map(both, H), ['layer', 'pair => pair[0]'])]), 'main(layer)'], ']')
+      this.fn(`zygo${typeName}`, signature([...typeParams, H, B], zygoArgs, B), [
+        ['return ', call(`cata${typeName}<${[...params, both].join(', ')}>`, ['self', ['layer => ', step]]), '[1]']
+      ])
+      // A fold to each result together with the layer of results it was made from, which is what a step is handed.
+      const cofree = [this.runtimeType('data/Cofree', 'Cofree'), `<${lambda.ref}, ${filled(params)}, ${B}>`]
+      const histoArgs = [`self: ${self}`, ['alg: (layer: ', functor(cofree), `) => ${B}`]]
+      this.fn(`histo${typeName}`, signature([...typeParams, B], histoArgs, B), [
+        block(
+          [`const go = (child: ${self}): `, cofree, ' => {'],
+          [['const layer = ', call(map(self, cofree), ['child', 'go'])], 'return [alg(layer), layer]']
+        ),
+        'return go(self)[0]'
+      ])
     }
-    if (wants.corecursive) {
+    if (wants.corecursive && lambda != null) {
       this.fixpoint('Corecursive', declared, lambda, covariant, 't => t')
-      const S = fresh('S', [...params, ...used])
       const again = `ana${typeName}<${[...params, S].join(', ')}>`
       const layer = call(`${mapF}<${[...params, S, self].join(', ')}>`, [
         'coalg(seed)',
@@ -1098,7 +1127,25 @@ export class Emitter {
       ])
       const apoArgs = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, step])}`]
       this.fn(`apo${typeName}`, signature([...typeParams, S], apoArgs, self), [['return ', stepped]])
+      // The same, where a position of a layer may also be a further layer, whose positions are again one or the other.
+      const free = [this.runtimeType('data/Free', 'Free'), `<${lambda.ref}, ${filled(params)}, ${S}>`]
+      const futuArgs = [`seed: ${S}`, [`coalg: (seed: ${S}) => `, functor(free)]]
+      const built = call(map(free, self), ['fa', 'free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)'])
+      this.fn(`futu${typeName}`, signature([...typeParams, S], futuArgs, self), [
+        ['const layer = (fa: ', functor(free), `): ${self} =>`, group(indent([line, built]))],
+        'return layer(coalg(seed))'
+      ])
     }
+    // An unfold and then a fold, a layer at a time: it never has a value of the type, so the base functor is enough.
+    const refold = call(`hylo${typeName}<${[...params, S, B].join(', ')}>`, ['next', 'alg', 'coalg'])
+    const hyloArgs = [
+      `seed: ${S}`,
+      `alg: (layer: ${generic(name, [...params, B])}) => ${B}`,
+      `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`
+    ]
+    this.fn(`hylo${typeName}`, signature([...typeParams, S, B], hyloArgs, B), [
+      ['return ', call('alg', [call(map(S, B), ['coalg(seed)', ['next => ', refold]])])]
+    ])
   }
 
   /**
@@ -1282,10 +1329,10 @@ export class Emitter {
       if (mappable) for (const d of functors) this.bimapOf(d.declared, over, params.length, name)
     }
 
-    if (!wants.recursive && !wants.corecursive) return
-
-    this.importDecl(declared)
-    for (const sort of sorts) this.importDecl(sort.declared)
+    if (wants.recursive || wants.corecursive) {
+      this.importDecl(declared)
+      for (const sort of sorts) this.importDecl(sort.declared)
+    }
     const F = `${name}Instances.Covariant${lambda.apply}`
     const identity = list(
       '{',
@@ -1295,6 +1342,12 @@ export class Emitter {
     )
     const carrier = (sort: Sort): string => `${R}[${JSON.stringify(sort.key)}]`
     const functor = (sort: Sort, carriers = R): string => `${functorOf(sort.key)}<${[...params, carriers].join(', ')}>`
+    /** The same, at carriers that the runtime has a type for. */
+    const functorAt = (sort: Sort, carriers: Doc): Doc => [
+      `${functorOf(sort.key)}<`,
+      join(', ', [...params, carriers]),
+      '>'
+    ]
     const type = (sort: Sort): string => at(sort.declared.name)
     const K = fresh('K', [...params, R])
     /**
@@ -1317,6 +1370,42 @@ export class Emitter {
         [block(`const ${local} = {`, commas(made)), ...more, `return ${local}`]
       )
     }
+    /** A record with a function for each sort, from `from` to `result`, which is `value` of its argument `x`. */
+    const functions = (
+      head: Doc,
+      x: string,
+      [from, result]: Array<(sort: Sort) => Doc>,
+      value: (sort: Sort, i: number) => Doc
+    ): Doc =>
+      block(head, commas(each((sort, i) => [`(${x}: `, from(sort), '): ', result(sort), ' => ', value(sort, i)])))
+    /**
+     * One of the other schemes, declared as {@link scheme} declares one: it has the type parameters `declared`, takes
+     * a record for each of `args`, and returns a record with a function from `from` to `result` for each sort.
+     */
+    const declare = (
+      fn: string,
+      declared: ReadonlyArray<string>,
+      args: ReadonlyArray<[name: string, takes: (sort: Sort) => Doc]>,
+      [x, from, result]: [string, (sort: Sort) => string, (sort: Sort) => string],
+      lines: ReadonlyArray<Doc>
+    ): void => {
+      const taken = args.map(([arg, takes]) => [`${arg}: `, block('{', each(takes))])
+      const returns = each(sort => `(${x}: ${from(sort)}) => ${result(sort)}`)
+      this.fn(fn, [`<${declared.join(', ')}>(`, join(', ', taken), '): ', block('{', returns), ' {'], lines)
+    }
+    const own = this.declared(declared.params)
+    /** The map of a sort's base functor, from one record of carriers to another. */
+    const map = (i: number, from: Doc, to: Doc): Doc => [`${maps[i]}<`, join(', ', [...params, from, to]), '>']
+    /** A record of functions, typed as the map of a base functor takes one into a record that is a type parameter. */
+    const over = (from: Doc, to: string): Doc => [
+      `{ [${K} in keyof ${to} & keyof ${record}]: (a: `,
+      from,
+      `[${K}]) => ${to}[${K}] }`
+    ]
+    const widened = [
+      `// The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the`,
+      '// compiler does not work out.'
+    ]
 
     if (wants.recursive) {
       this.fixpoint('Recursive', declared, lambda, F, identity, 'Family')
@@ -1349,6 +1438,63 @@ export class Emitter {
           )
         ]
       )
+      // A fold to the pair of the helper's result and the main one's, for each sort, of which the helper sees the
+      // first only.
+      const H = fresh('H', [...params, R])
+      const zipped = [this.runtimeType('typeclass/RecursiveFamily', 'Zipped'), `<keyof ${record}, ${H}, ${R}>`]
+      const both = (sort: Sort): string => `readonly [${H}[${JSON.stringify(sort.key)}], ${carrier(sort)}]`
+      declare(
+        `zygo${typeName}`,
+        [...own, `${H} extends ${record}`, `${R} extends ${record}`],
+        [
+          ['helper', sort => `(layer: ${functor(sort, H)}) => ${H}[${JSON.stringify(sort.key)}]`],
+          ['main', sort => ['(layer: ', functorAt(sort, zipped), `) => ${carrier(sort)}`]]
+        ],
+        ['self', type, carrier],
+        [
+          functions('const first = {', 'pair', [both, sort => `${H}[${JSON.stringify(sort.key)}]`], () => 'pair[0]'),
+          ...widened,
+          ['const firsts = first as ', over(zipped, H)],
+          [
+            functions(
+              [`const fold = cata${typeName}<`, join(', ', [...params, zipped]), '>({'],
+              'layer',
+              [sort => functorAt(sort, zipped), both],
+              (sort, i) =>
+                list(
+                  '[',
+                  [
+                    call(`helper.${sort.key}`, [call(map(i, zipped, H), ['layer', 'firsts'])]),
+                    `main.${sort.key}(layer)`
+                  ],
+                  ']'
+                )
+            ),
+            ')'
+          ],
+          functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self)[1]`)
+        ]
+      )
+      // A fold to each result together with the layer of results it was made from, which is what a step is handed.
+      const cofree = [
+        this.runtimeType('data/Cofree', 'CofreeFamily'),
+        `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
+      ]
+      declare(
+        `histo${typeName}`,
+        [...own, `${R} extends ${record}`],
+        [['algs', sort => ['(layer: ', functorAt(sort, cofree), `) => ${carrier(sort)}`]]],
+        ['self', type, carrier],
+        [
+          functions('const fold = {', 'self', [type, sort => [cofree, `[${JSON.stringify(sort.key)}]`]], (sort, i) =>
+            block('{', [
+              ['const layer = ', call(map(i, self, cofree), ['self', 'fold'])],
+              `return [algs.${sort.key}(layer), layer]`
+            ])
+          ),
+          functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self)[0]`)
+        ]
+      )
     }
     if (wants.corecursive) {
       this.fixpoint('Corecursive', declared, lambda, F, identity, 'Family')
@@ -1378,7 +1524,45 @@ export class Emitter {
           )
         ]
       )
+      // A position of a layer is a seed of its sort, or a further layer, whose positions are again one or the other.
+      const free = [
+        this.runtimeType('data/Free', 'FreeFamily'),
+        `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
+      ]
+      declare(
+        `futu${typeName}`,
+        [...own, `${R} extends ${record}`],
+        [['coalgs', sort => [`(seed: ${carrier(sort)}) => `, functorAt(sort, free)]]],
+        ['seed', carrier, type],
+        [
+          functions('const unfold = {', 'free', [sort => [free, `[${JSON.stringify(sort.key)}]`], type], (sort, i) =>
+            call(map(i, free, self), [`free.type === "Pure" ? coalgs.${sort.key}(free.a) : free.fa`, 'unfold'])
+          ),
+          functions('return {', 'seed', [carrier, type], sort => `unfold.${sort.key}({ type: "Pure", a: seed })`)
+        ]
+      )
     }
+    // An unfold and then a fold of every sort, a layer at a time: it never has a value of a sort, so the base
+    // functors are enough.
+    const R2 = fresh(`${R}2`, [...params, R])
+    const result = (sort: Sort): string => `${R2}[${JSON.stringify(sort.key)}]`
+    declare(
+      `hylo${typeName}`,
+      [...own, `${R} extends ${record}`, `${R2} extends ${record}`],
+      [
+        ['algs', sort => `(layer: ${functor(sort, R2)}) => ${result(sort)}`],
+        ['coalgs', sort => `(seed: ${carrier(sort)}) => ${functor(sort)}`]
+      ],
+      ['seed', carrier, result],
+      [
+        functions('const refold = {', 'seed', [carrier, result], (sort, i) =>
+          call(`algs.${sort.key}`, [call(map(i, R, R2), [`coalgs.${sort.key}(seed)`, 'children'])])
+        ),
+        ...widened,
+        ['const children = refold as ', over(R, R2)],
+        'return refold'
+      ]
+    )
   }
 }
 

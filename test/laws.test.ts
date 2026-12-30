@@ -1,13 +1,25 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
+import type { Cofree } from '@markandrus/effect-derive-runtime/data/Cofree'
+import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { ana, apo } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
-import { ana as anaFamily, apo as apoFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import {
+  ana as anaFamily,
+  apo as apoFamily,
+  futu as futuFamily
+} from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata, para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
-import { cata as cataFamily, para as paraFamily } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { cata, histo, hylo, para, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import {
+  cata as cataFamily,
+  histo as histoFamily,
+  hylo as hyloFamily,
+  para as paraFamily,
+  zygo as zygoFamily
+} from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
@@ -27,23 +39,33 @@ import {
   anaPeano,
   apoPeano,
   cataPeano,
+  futuPeano,
+  histoPeano,
+  hyloPeano,
   type PeanoF,
   PeanoFInstances,
+  type PeanoFTypeLambda,
   PeanoInstances,
-  paraPeano
+  paraPeano,
+  zygoPeano
 } from '../example/Peano.derived.ts'
 import type { Peano } from '../example/Peano.ts'
 import {
   anaSyntax,
   apoSyntax,
   cataSyntax,
+  futuSyntax,
+  histoSyntax,
+  hyloSyntax,
   mapSyntaxExprF,
   mapSyntaxStmtF,
   paraSyntax,
   type SyntaxExprF,
+  SyntaxFInstances,
   type SyntaxFTypeLambda,
   SyntaxInstances,
-  type SyntaxStmtF
+  type SyntaxStmtF,
+  zygoSyntax
 } from '../example/Syntax.derived.ts'
 import type * as Syntax from '../example/Syntax.ts'
 import { TheseInstances, TheseLeftInstances } from '../example/These.derived.ts'
@@ -207,7 +229,7 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
 })
 
 describe('Recursive and Corecursive', () => {
-  test('Peano, and its generated cata, para, ana and apo are those of the runtime', () =>
+  test('Peano, and its generated schemes are those of the runtime', () =>
     fc.assert(
       fc.property(fc.nat({ max: 50 }), n => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
@@ -222,6 +244,32 @@ describe('Recursive and Corecursive', () => {
           m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
         assert.deepStrictEqual(apoPeano(n, stop), apo(PeanoInstances.Corecursive)(stop)(n))
         assert.deepStrictEqual(apoPeano(n, stop), peano(n))
+        // The odd numbers below, which takes knowing whether the number under each step is even.
+        const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
+        const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
+          layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
+        assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(PeanoInstances.Recursive)(even, odds)(peano(n)))
+        assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
+        // Fibonacci: each step sees the two results before it.
+        const fib = (layer: PeanoF<Cofree<PeanoFTypeLambda, never, never, never, number>>): number =>
+          layer.type === 'Z' ? 0 : layer.succ[1].type === 'Z' ? 1 : layer.succ[0] + layer.succ[1].succ[0]
+        assert.strictEqual(histoPeano(peano(n), fib), histo(PeanoInstances.Recursive)(fib)(peano(n)))
+        // Counts down two at a time, and makes both layers in one step.
+        const two = (m: number): PeanoF<Free<PeanoFTypeLambda, never, never, never, number>> =>
+          m <= 0
+            ? { type: 'Z' }
+            : {
+                type: 'S',
+                succ:
+                  m === 1
+                    ? { type: 'Pure', a: 0 }
+                    : { type: 'Free', fa: { type: 'S', succ: { type: 'Pure', a: m - 2 } } }
+              }
+        assert.deepStrictEqual(futuPeano(n, two), futu(PeanoInstances.Corecursive)(two)(n))
+        assert.deepStrictEqual(futuPeano(n, two), peano(n))
+        const refold = hylo(PeanoFInstances.Covariant)<number, number, never, never, never>(succ, pred)
+        assert.strictEqual(hyloPeano(n, succ, pred), refold(n))
+        assert.strictEqual(hyloPeano(n, succ, pred), n)
       })
     ))
 
@@ -278,7 +326,7 @@ describe('the Recursive and Corecursive of a family', () => {
           : { type: 'While', cond: h - 1, body: [h - 1] }
   }
 
-  test('Syntax, and its generated cata, para, ana and apo are those of the runtime', () =>
+  test('Syntax, and its generated schemes are those of the runtime', () =>
     fc.assert(
       fc.property(fc.nat({ max: 5 }), height => {
         const { Recursive, Corecursive } = SyntaxInstances
@@ -311,6 +359,36 @@ describe('the Recursive and Corecursive of a family', () => {
         }
         assert.deepStrictEqual(apoSyntax<Sizes>(stop).Stmt(height), stmt)
         assert.deepStrictEqual(apoFamily(Corecursive)<Sizes>(stop).Stmt(height), stmt)
+        // Each child as its size, with what was made of it.
+        assert.strictEqual(
+          zygoSyntax<Sizes, Shown>(size, shown).Stmt(stmt),
+          zygoFamily(Recursive)<Sizes, Shown>(size, shown).Stmt(stmt)
+        )
+        // The length of everything under a step: its children's results, and the layers those were made from.
+        const measure = (layer: unknown): number => JSON.stringify(layer).length
+        const measured = { Expr: measure, Stmt: measure }
+        assert.strictEqual(histoSyntax<Sizes>(measured).Stmt(stmt), histoFamily(Recursive)<Sizes>(measured).Stmt(stmt))
+        // An even seed comes with its layer already made, so its step makes two.
+        type Frees = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof Sizes, Sizes>
+        const pure = {
+          Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', a: h }),
+          Stmt: (h: number): Frees['Stmt'] => ({ type: 'Pure', a: h })
+        }
+        const ahead = {
+          Expr: (h: number): Frees['Expr'] =>
+            h % 2 === 0 ? { type: 'Free', fa: mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), pure) } : pure.Expr(h),
+          Stmt: (h: number): Frees['Stmt'] =>
+            h % 2 === 0 ? { type: 'Free', fa: mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), pure) } : pure.Stmt(h)
+        }
+        const two = {
+          Expr: (h: number) => mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), ahead),
+          Stmt: (h: number) => mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), ahead)
+        }
+        assert.deepStrictEqual(futuSyntax<Sizes>(two).Stmt(height), stmt)
+        assert.deepStrictEqual(futuFamily(Corecursive)<Sizes>(two).Stmt(height), stmt)
+        const refold = hyloFamily<SyntaxFTypeLambda, keyof Sizes>(SyntaxFInstances.Covariant)<Sizes, Sizes>(size, grow)
+        assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), refold.Expr(height))
+        assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), cataSyntax<Sizes>(size).Expr(expr))
       })
     ))
 })

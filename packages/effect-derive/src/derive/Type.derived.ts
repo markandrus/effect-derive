@@ -3,6 +3,7 @@
 import type { Type } from "./Type.ts"
 import type { Declared, TParam } from "./lower.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -331,6 +332,29 @@ export function cataType<B>(self: Type, alg: (layer: TypeF<B>) => B): B {
 
 export function paraType<B>(self: Type, alg: (layer: TypeF<[Type, B]>) => B): B {
   return alg(mapTypeF<Type, [Type, B]>(self, child => [child, paraType<B>(child, alg)]))
+}
+
+export function zygoType<H, B>(
+  self: Type,
+  helper: (layer: TypeF<H>) => H,
+  main: (layer: TypeF<readonly [H, B]>) => B
+): B {
+  return cataType<readonly [H, B]>(
+    self,
+    layer => [helper(mapTypeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export function histoType<B>(self: Type, alg: (layer: TypeF<Cofree<TypeFTypeLambda, never, never, never, B>>) => B): B {
+  const go = (child: Type): Cofree<TypeFTypeLambda, never, never, never, B> => {
+    const layer = mapTypeF<Type, Cofree<TypeFTypeLambda, never, never, never, B>>(child, go)
+    return [alg(layer), layer]
+  }
+  return go(self)[0]
+}
+
+export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (seed: S) => TypeF<S>): B {
+  return alg(mapTypeF<S, B>(coalg(seed), next => hyloType<S, B>(next, alg, coalg)))
 }
 
 export const TypeFInstances = {

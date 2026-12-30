@@ -2,6 +2,8 @@
 
 import type { Expr, Stmt, Syntax } from "./Syntax.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { FreeFamily } from "@markandrus/effect-derive-runtime/data/Free"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
@@ -9,7 +11,7 @@ import {
   makeAt as makeCovariantFamilyAt,
   type Markers
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
-import type { RecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
+import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
 
@@ -231,6 +233,68 @@ export function paraSyntax<R extends SyntaxSorts>(algs: {
   return fold
 }
 
+export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper: {
+  Expr: (layer: SyntaxExprF<H>) => H["Expr"]
+  Stmt: (layer: SyntaxStmtF<H>) => H["Stmt"]
+}, main: {
+  Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const first = {
+    Expr: (pair: readonly [H["Expr"], R["Expr"]]): H["Expr"] => pair[0],
+    Stmt: (pair: readonly [H["Stmt"], R["Stmt"]]): H["Stmt"] => pair[0]
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const firsts = first as { [K in keyof H & keyof SyntaxSorts]: (a: Zipped<keyof SyntaxSorts, H, R>[K]) => H[K] }
+  const fold = cataSyntax<Zipped<keyof SyntaxSorts, H, R>>({
+    Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Expr"], R["Expr"]] => [
+      helper.Expr(mapSyntaxExprF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
+      main.Expr(layer)
+    ],
+    Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Stmt"], R["Stmt"]] => [
+      helper.Stmt(mapSyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
+      main.Stmt(layer)
+    ]
+  })
+  return {
+    Expr: (self: Expr): R["Expr"] => fold.Expr(self)[1],
+    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self)[1]
+  }
+}
+
+export function histoSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const fold = {
+    Expr: (self: Expr): CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Expr"] => {
+      const layer = mapSyntaxExprF<Syntax, CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>(
+        self,
+        fold
+      )
+      return [algs.Expr(layer), layer]
+    },
+    Stmt: (self: Stmt): CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Stmt"] => {
+      const layer = mapSyntaxStmtF<Syntax, CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>(
+        self,
+        fold
+      )
+      return [algs.Stmt(layer), layer]
+    }
+  }
+  return {
+    Expr: (self: Expr): R["Expr"] => fold.Expr(self)[0],
+    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self)[0]
+  }
+}
+
 export function anaSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: (seed: R["Expr"]) => SyntaxExprF<R>
   Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
@@ -267,6 +331,49 @@ export function apoSyntax<R extends SyntaxSorts>(coalgs: {
     Stmt: (step: { seed: R["Stmt"] } | { done: Stmt }): Stmt => ("seed" in step ? unfold.Stmt(step.seed) : step.done)
   }
   return unfold
+}
+
+export function futuSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>>
+}): {
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
+} {
+  const unfold = {
+    Expr: (free: FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Expr"]): Expr => mapSyntaxExprF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>, Syntax>(
+      free.type === "Pure" ? coalgs.Expr(free.a) : free.fa,
+      unfold
+    ),
+    Stmt: (free: FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>["Stmt"]): Stmt => mapSyntaxStmtF<FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>, Syntax>(
+      free.type === "Pure" ? coalgs.Stmt(free.a) : free.fa,
+      unfold
+    )
+  }
+  return {
+    Expr: (seed: R["Expr"]): Expr => unfold.Expr({ type: "Pure", a: seed }),
+    Stmt: (seed: R["Stmt"]): Stmt => unfold.Stmt({ type: "Pure", a: seed })
+  }
+}
+
+export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<R2>) => R2["Expr"]
+  Stmt: (layer: SyntaxStmtF<R2>) => R2["Stmt"]
+}, coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<R>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
+}): {
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+  Stmt: (seed: R["Stmt"]) => R2["Stmt"]
+} {
+  const refold = {
+    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSyntaxExprF<R, R2>(coalgs.Expr(seed), children)),
+    Stmt: (seed: R["Stmt"]): R2["Stmt"] => algs.Stmt(mapSyntaxStmtF<R, R2>(coalgs.Stmt(seed), children))
+  }
+  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
+  // compiler does not work out.
+  const children = refold as { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }
+  return refold
 }
 
 export const SyntaxFInstances = {

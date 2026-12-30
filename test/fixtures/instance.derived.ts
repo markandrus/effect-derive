@@ -61,6 +61,14 @@ export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function hyloNonEmptyList<A, S, B>(
+  seed: S,
+  alg: (layer: NonEmptyListF<A, B>) => B,
+  coalg: (seed: S) => NonEmptyListF<A, S>
+): B {
+  return alg(mapNonEmptyListF<A, S, B>(coalg(seed), next => hyloNonEmptyList<A, S, B>(next, alg, coalg)))
+}
+
 export interface SinksTypeLambda extends TypeLambda {
   readonly type: Sinks<this["Target"]>
 }

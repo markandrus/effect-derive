@@ -2,6 +2,8 @@
 
 import type { Peano } from "./Peano.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -61,6 +63,28 @@ export function paraPeano<B>(self: Peano, alg: (layer: PeanoF<[Peano, B]>) => B)
   return alg(mapPeanoF<Peano, [Peano, B]>(self, child => [child, paraPeano<B>(child, alg)]))
 }
 
+export function zygoPeano<H, B>(
+  self: Peano,
+  helper: (layer: PeanoF<H>) => H,
+  main: (layer: PeanoF<readonly [H, B]>) => B
+): B {
+  return cataPeano<readonly [H, B]>(
+    self,
+    layer => [helper(mapPeanoF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export function histoPeano<B>(
+  self: Peano,
+  alg: (layer: PeanoF<Cofree<PeanoFTypeLambda, never, never, never, B>>) => B
+): B {
+  const go = (child: Peano): Cofree<PeanoFTypeLambda, never, never, never, B> => {
+    const layer = mapPeanoF<Peano, Cofree<PeanoFTypeLambda, never, never, never, B>>(child, go)
+    return [alg(layer), layer]
+  }
+  return go(self)[0]
+}
+
 export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
   return mapPeanoF<S, Peano>(coalg(seed), next => anaPeano<S>(next, coalg))
 }
@@ -70,6 +94,22 @@ export function apoPeano<S>(seed: S, coalg: (seed: S) => PeanoF<{ seed: S } | { 
     coalg(seed),
     next => ("seed" in next ? apoPeano<S>(next.seed, coalg) : next.done)
   )
+}
+
+export function futuPeano<S>(
+  seed: S,
+  coalg: (seed: S) => PeanoF<Free<PeanoFTypeLambda, never, never, never, S>>
+): Peano {
+  const layer = (fa: PeanoF<Free<PeanoFTypeLambda, never, never, never, S>>): Peano =>
+    mapPeanoF<Free<PeanoFTypeLambda, never, never, never, S>, Peano>(
+      fa,
+      free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)
+    )
+  return layer(coalg(seed))
+}
+
+export function hyloPeano<S, B>(seed: S, alg: (layer: PeanoF<B>) => B, coalg: (seed: S) => PeanoF<S>): B {
+  return alg(mapPeanoF<S, B>(coalg(seed), next => hyloPeano<S, B>(next, alg, coalg)))
 }
 
 export const PeanoFInstances = {

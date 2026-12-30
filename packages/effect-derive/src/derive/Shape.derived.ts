@@ -3,6 +3,7 @@
 import type { Const, Derivation, Group, Presence, RuntimeKind, Shape, Target, TypeParam } from "./Shape.ts"
 import type { FnParam, Type } from "./Type.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -468,6 +469,32 @@ export function cataShape<B>(self: Shape, alg: (layer: ShapeF<B>) => B): B {
 
 export function paraShape<B>(self: Shape, alg: (layer: ShapeF<[Shape, B]>) => B): B {
   return alg(mapShapeF<Shape, [Shape, B]>(self, child => [child, paraShape<B>(child, alg)]))
+}
+
+export function zygoShape<H, B>(
+  self: Shape,
+  helper: (layer: ShapeF<H>) => H,
+  main: (layer: ShapeF<readonly [H, B]>) => B
+): B {
+  return cataShape<readonly [H, B]>(
+    self,
+    layer => [helper(mapShapeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export function histoShape<B>(
+  self: Shape,
+  alg: (layer: ShapeF<Cofree<ShapeFTypeLambda, never, never, never, B>>) => B
+): B {
+  const go = (child: Shape): Cofree<ShapeFTypeLambda, never, never, never, B> => {
+    const layer = mapShapeF<Shape, Cofree<ShapeFTypeLambda, never, never, never, B>>(child, go)
+    return [alg(layer), layer]
+  }
+  return go(self)[0]
+}
+
+export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {
+  return alg(mapShapeF<S, B>(coalg(seed), next => hyloShape<S, B>(next, alg, coalg)))
 }
 
 export const ShapeFInstances = {

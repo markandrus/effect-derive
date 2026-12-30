@@ -17,8 +17,8 @@ The type classes are the ones you may know from Haskell, Scala or
 | [Invariant](#invariant) | `imapFoo` | [Invariant][h_invariant] | `invmap` |
 | <ul><li>[Bicovariant](#bicovariant)</li><li>Bifunctor</li></ul> | `bimapFoo` | [Bifunctor][h_bifunctor] | `bimap` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
-| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>`mapFooF`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | `fmap` |
-| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`</li><li>`anaFoo`, `apoFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`</li><li>`ana`, `apo`</li></ul> |
+| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>`mapFooF`</li><li>`hyloFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`</li></ul> |
+| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`</li><li>`ana`, `apo`, `futu`</li></ul> |
 
 Each class also gives you an instance in Effect's
 [encoding of higher-kinded types][hkt], for code written against the type
@@ -399,6 +399,31 @@ function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B
 Folds like `cataExpr`. Each child of the layer is a pair: the original
 child, and its result.
 
+#### `zygoFoo`
+
+```ts
+function zygoExpr<Ann, H, B>(
+  self: Expr<Ann>,
+  helper: (layer: ExprF<Ann, H>) => H,
+  main: (layer: ExprF<Ann, readonly [H, B]>) => B
+): B
+```
+
+Runs two folds in one walk and returns the result of `main`. Each child of
+its layer is a pair: the result of `helper`, and its own.
+
+#### `histoFoo`
+
+```ts
+function histoExpr<Ann, B>(
+  self: Expr<Ann>,
+  alg: (layer: ExprF<Ann, Cofree<ExprFTypeLambda, never, never, Ann, B>>) => B
+): B
+```
+
+Folds like `cataExpr`. Each child of the layer is a `Cofree`: its result,
+and the layer that result was made from, and so on down.
+
 #### `anaFoo`
 
 ```ts
@@ -420,17 +445,39 @@ function apoExpr<Ann, S>(
 Unfolds like `anaExpr`. Where each child goes, the layer has `{ seed }` to
 go on from, or `{ done }` with a finished child.
 
-#### The schemes
-
-`cataExpr`, `paraExpr`, `anaExpr` and `apoExpr` are `cata`, `para`, `ana`
-and `apo` written out for one type. The rest are functions of the
-instances, `ExprInstances.Recursive<Ann>()` and
-`ExprInstances.Corecursive<Ann>()`:
+#### `futuFoo`
 
 ```ts
-import { histo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+function futuExpr<Ann, S>(
+  seed: S,
+  coalg: (seed: S) => ExprF<Ann, Free<ExprFTypeLambda, never, never, Ann, S>>
+): Expr<Ann>
+```
 
-const show = histo(ExprInstances.Recursive<unknown>())<string>(layer => /* ... */)
+Unfolds like `anaExpr`. Where each child goes, the layer has a `Free`: a
+seed as `Pure`, or a further layer as `Free`, so one step can make several.
+
+#### `hyloFoo`
+
+```ts
+function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B
+```
+
+Unfolds from a seed and folds the result, a layer at a time: no `Expr` is
+built in between. It needs BaseFunctor alone.
+
+#### The schemes
+
+Each of these is the scheme of the same name, written out for one type.
+The runtime has them all as functions of the instances,
+`ExprInstances.Recursive<Ann>()` and `ExprInstances.Corecursive<Ann>()`.
+`zip` and `hoist` belong to no one type, so they are there only:
+
+```ts
+import { zip } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+
+// two algebras, in one walk
+const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))
 ```
 
 | Function | Module | What it does | recursion-schemes |
@@ -517,7 +564,7 @@ export type SyntaxExprF<R extends SyntaxSorts> =
 export type SyntaxStmtF<R extends SyntaxSorts> = /* ... */
 ```
 
-#### `cataFoo`, `paraFoo`, `anaFoo` and `apoFoo`, for a family
+#### The schemes, for a family
 
 `cataSyntax` takes an algebra for each sort and returns a fold for each.
 Say what each sort folds to, and the rest is inferred:
@@ -548,7 +595,8 @@ print.Stmt(stmt) // lines
 `anaSyntax` is the same for unfolds, with a coalgebra for each sort.
 `paraSyntax` and `apoSyntax` are `paraFoo` and `apoFoo` in the same way: a
 child of the sort `Expr` is `[Expr, R["Expr"]]`, or `{ seed }` or `{ done }`
-of that sort.
+of that sort. So are `zygoSyntax`, `histoSyntax`, `futuSyntax` and
+`hyloSyntax`, with `CofreeFamily` and `FreeFamily` for `Cofree` and `Free`.
 
 Each base functor has `mapSyntaxExprF`, `reduceSyntaxExprF` and so on, which
 take a function for each sort. The two records of result types are not

@@ -72,6 +72,10 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export function hyloJson<S, B>(seed: S, alg: (layer: JsonF<B>) => B, coalg: (seed: S) => JsonF<S>): B {
+  return alg(mapJsonF<S, B>(coalg(seed), next => hyloJson<S, B>(next, alg, coalg)))
+}
+
 export type SplitF<X> = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<X, X> }
 
 export interface SplitFTypeLambda extends TypeLambda {
@@ -145,6 +149,10 @@ export function traverseSplitF<F extends TypeLambda>(F: Applicative<F>) {
         )
     }
   }
+}
+
+export function hyloSplit<S, B>(seed: S, alg: (layer: SplitF<B>) => B, coalg: (seed: S) => SplitF<S>): B {
+  return alg(mapSplitF<S, B>(coalg(seed), next => hyloSplit<S, B>(next, alg, coalg)))
 }
 
 export interface EvenTypeLambda extends TypeLambda {
@@ -247,6 +255,10 @@ export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
         return F.map(traverseEvenF_Odd(F)<A, X, B, R, O, E>(self.tail, f), (v1): EvenF<A, B> => ({ ...self, tail: v1 }))
     }
   }
+}
+
+export function hyloEven<A, S, B>(seed: S, alg: (layer: EvenF<A, B>) => B, coalg: (seed: S) => EvenF<A, S>): B {
+  return alg(mapEvenF<A, S, B>(coalg(seed), next => hyloEven<A, S, B>(next, alg, coalg)))
 }
 
 export interface OddTypeLambda extends TypeLambda {
@@ -505,6 +517,14 @@ export function bimapEntriesF<A, B, X, A1, B2, B1>(
   }
 }
 
+export function hyloEntries<A, B, S, B1>(
+  seed: S,
+  alg: (layer: EntriesF<A, B, B1>) => B1,
+  coalg: (seed: S) => EntriesF<A, B, S>
+): B1 {
+  return alg(mapEntriesF<A, B, S, B1>(coalg(seed), next => hyloEntries<A, B, S, B1>(next, alg, coalg)))
+}
+
 export type DiscriminatedF<A, X> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A; next: X }
 
 export interface DiscriminatedFTypeLambda extends TypeLambda {
@@ -554,6 +574,14 @@ export function traverseDiscriminatedF<F extends TypeLambda>(F: Applicative<F>) 
         return F.map(f(self.next), (v1): DiscriminatedF<A, B> => ({ ...self, next: v1 }))
     }
   }
+}
+
+export function hyloDiscriminated<A, S, B>(
+  seed: S,
+  alg: (layer: DiscriminatedF<A, B>) => B,
+  coalg: (seed: S) => DiscriminatedF<A, S>
+): B {
+  return alg(mapDiscriminatedF<A, S, B>(coalg(seed), next => hyloDiscriminated<A, S, B>(next, alg, coalg)))
 }
 
 export interface TreeTypeLambda extends TypeLambda {
@@ -606,6 +634,10 @@ export function traverseCallF<F extends TypeLambda>(F: Applicative<F>) {
       })
     )
   }
+}
+
+export function hyloCall<S, B>(seed: S, alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): B {
+  return alg(mapCallF<S, B>(coalg(seed), next => hyloCall<S, B>(next, alg, coalg)))
 }
 
 export type EF<X> = EF_Neg<X> | EF_Add<X> | EF_Mul<X>
@@ -720,6 +752,10 @@ export function traverseEF<F extends TypeLambda>(F: Applicative<F>) {
         return (traverseEF_Mul(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, EF<B>>)
     }
   }
+}
+
+export function hyloE<S, B>(seed: S, alg: (layer: EF<B>) => B, coalg: (seed: S) => EF<S>): B {
+  return alg(mapEF<S, B>(coalg(seed), next => hyloE<S, B>(next, alg, coalg)))
 }
 
 export const JsonFInstances = {
