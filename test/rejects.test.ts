@@ -33,7 +33,15 @@ export type Foo<A> = { a: A; b: Missing<A> }`,
     'a type that is not exported',
     `// @derive Covariant
 type Foo<A> = { a: A }`,
-    /Foo must be exported so that the generated file can import it/
+    /Foo must be exported so that the generated file can import it$/m
+  ],
+  [
+    'a type that is not exported, and that a base functor refers to without copying it',
+    `interface Line { text: string }
+interface Wrap { e: Expr; line: Line }
+// @derive BaseFunctor
+export type Expr = { kind: 'A'; w: Wrap } | { kind: 'B' }`,
+    /Line must be exported so that the generated file can import it\. Only a type that the recursion goes through is copied into the generated file, and such a type does not need to be exported[\s\S]*\n {4}at \/Foo\.ts:1:1$/
   ],
   [
     'a class that does not exist',

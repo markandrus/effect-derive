@@ -329,9 +329,10 @@ export class Emitter {
 
   /**
    * Imports one of the user's declarations into `out`, under the name `name`. The import is type-only unless `typeOnly`
-   * is false. Throws when the declaration is not exported.
+   * is false. Throws when the declaration is not exported. `inCopy` says that the name is written in a copy that a base
+   * functor makes, and the error then explains which types need to be exported.
    */
-  private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true): void {
+  private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true, inCopy = false): void {
     const module = this.outputOf(decl.getSourceFile().getFilePath())
     // The name it is exported under: its own, "default", or another one from `export { T as U }`.
     const symbol = decl.getSymbol()
@@ -341,7 +342,10 @@ export class Emitter {
       .find(candidate => (candidate.getAliasedSymbol() ?? candidate) === symbol)
       ?.getName()
     if (exported == null) {
-      throw new DeriveError(`${name} must be exported so that the generated file can import it`, decl)
+      const copied = inCopy
+        ? '. Only a type that the recursion goes through is copied into the generated file, and such a type does not need to be exported'
+        : ''
+      throw new DeriveError(`${name} must be exported so that the generated file can import it${copied}`, decl)
     }
     if (exported === 'default') out.addDefault(module, name, typeOnly)
     else out.addNamed(module, exported, name, typeOnly)
@@ -379,11 +383,14 @@ export class Emitter {
     this.objects = new Map()
   }
 
-  /** Imports every name that a type mentions, so that the type can be written in the generated file. */
-  importNamesIn(type: Type, out = this.out): void {
+  /**
+   * Imports every name that a type mentions, so that the type can be written in the generated file. `inCopy` is true
+   * when the type is a copy that a base functor makes (see `Emitter/cut.ts`).
+   */
+  importNamesIn(type: Type, out = this.out, inCopy = false): void {
     cataType<void>(type, layer => {
-      if (layer.kind === 'Ref') this.importName(layer.id, out)
-      else if (Node.isTypeQuery(layer.node)) this.importName(leftmost(layer.node.getExprName()), out)
+      if (layer.kind === 'Ref') this.importName(layer.id, out, inCopy)
+      else if (Node.isTypeQuery(layer.node)) this.importName(leftmost(layer.node.getExprName()), out, inCopy)
     })
   }
 
@@ -393,7 +400,7 @@ export class Emitter {
    * from that file. Type parameters and names from outside the user's sources, such as the standard library, need no
    * import.
    */
-  private importName(id: Identifier | undefined, out: Out): void {
+  private importName(id: Identifier | undefined, out: Out, inCopy: boolean): void {
     const decl = id?.getSymbol()?.getDeclarations()[0]
     if (id == null || decl == null || Node.isTypeParameterDeclaration(decl)) return
     const from = id.getSourceFile()
@@ -410,7 +417,7 @@ export class Emitter {
     } else if (Node.isExportable(decl) && Node.isSourceFile(decl.getParent())) {
       const sourceFile = decl.getSourceFile()
       if (isExternal(sourceFile)) return
-      this.importExported(decl, id.getText(), out)
+      this.importExported(decl, id.getText(), out, true, inCopy)
     }
   }
 

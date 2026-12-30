@@ -175,7 +175,7 @@ export function cut(
  */
 export function declareCopies(emitter: Emitter, copies: ReadonlyArray<Declared>): void {
   for (const copy of copies) {
-    emitter.importNamesIn(copy.body)
+    emitter.importNamesIn(copy.body, emitter.out, true)
     const definition = typeText(copy.body)
     const names = copy.params.map(p => p.name)
     const taken = [...names, ...words(definition)]
