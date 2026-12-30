@@ -28,19 +28,19 @@ export interface DocFTypeLambda extends TypeLambda {
   readonly type: DocF<this["Target"]>
 }
 
-function mapDocF_Cell<X, B>(self: DocF_Cell<X>, f: (a: X) => B): DocF_Cell<B> {
+export function mapDocF_Cell<X, B>(self: DocF_Cell<X>, f: (a: X) => B): DocF_Cell<B> {
   return { ...self, doc: f(self.doc) }
 }
 
-function mapDocF_Group<X, B>(self: DocF_Group<X>, f: (a: X) => B): DocF_Group<B> {
+export function mapDocF_Group<X, B>(self: DocF_Group<X>, f: (a: X) => B): DocF_Group<B> {
   return { ...self, doc: f(self.doc) }
 }
 
-function mapDocF_Indent<X, B>(self: DocF_Indent<X>, f: (a: X) => B): DocF_Indent<B> {
+export function mapDocF_Indent<X, B>(self: DocF_Indent<X>, f: (a: X) => B): DocF_Indent<B> {
   return { ...self, doc: f(self.doc) }
 }
 
-function mapDocF_Late<X, B>(self: DocF_Late<X>, f: (a: X) => B): DocF_Late<B> {
+export function mapDocF_Late<X, B>(self: DocF_Late<X>, f: (a: X) => B): DocF_Late<B> {
   return { ...self, doc: f(self.doc) }
 }
 
@@ -60,19 +60,19 @@ export function mapDocF<X, B>(self: DocF<X>, f: (a: X) => B): DocF<B> {
         : self))
 }
 
-function reduceDocF_Cell<X, B>(self: DocF_Cell<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceDocF_Cell<X, B>(self: DocF_Cell<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceDocF_Group<X, B>(self: DocF_Group<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceDocF_Group<X, B>(self: DocF_Group<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceDocF_Indent<X, B>(self: DocF_Indent<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceDocF_Indent<X, B>(self: DocF_Indent<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceDocF_Late<X, B>(self: DocF_Late<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceDocF_Late<X, B>(self: DocF_Late<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.doc)
 }
 
@@ -100,19 +100,19 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
   return b
 }
 
-function reduceRightLazyDocF_Cell<X, B>(self: DocF_Cell<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyDocF_Cell<X, B>(self: DocF_Cell<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceRightLazyDocF_Group<X, B>(self: DocF_Group<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyDocF_Group<X, B>(self: DocF_Group<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceRightLazyDocF_Indent<X, B>(self: DocF_Indent<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyDocF_Indent<X, B>(self: DocF_Indent<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.doc)
 }
 
-function reduceRightLazyDocF_Late<X, B>(self: DocF_Late<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyDocF_Late<X, B>(self: DocF_Late<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.doc)
 }
 
@@ -136,7 +136,7 @@ export function toIterableDocF<X>(self: DocF<X>): Iterable<X> {
   return lazyIterable<X>((b, f) => reduceRightLazyDocF<X, LazyList<X>>(self, b, f))
 }
 
-function traverseDocF_Cell<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseDocF_Cell<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: DocF_Cell<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -145,7 +145,7 @@ function traverseDocF_Cell<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseDocF_Group<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseDocF_Group<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: DocF_Group<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -154,7 +154,7 @@ function traverseDocF_Group<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseDocF_Indent<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseDocF_Indent<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: DocF_Indent<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -163,7 +163,7 @@ function traverseDocF_Indent<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseDocF_Late<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseDocF_Late<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: DocF_Late<X>,
     f: (a: X) => Kind<F, R, O, E, B>

@@ -66,35 +66,35 @@ export interface ShapeFTypeLambda extends TypeLambda {
   readonly type: ShapeF<this["Target"]>
 }
 
-function mapShapeF_Field<X, B>(self: ShapeF_Field<X>, f: (a: X) => B): ShapeF_Field<B> {
+export function mapShapeF_Field<X, B>(self: ShapeF_Field<X>, f: (a: X) => B): ShapeF_Field<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_Struct<X, B>(self: ShapeF_Struct<X>, f: (a: X) => B): ShapeF_Struct<B> {
+export function mapShapeF_Struct<X, B>(self: ShapeF_Struct<X>, f: (a: X) => B): ShapeF_Struct<B> {
   return { ...self, fields: self.fields.map<ShapeF_Field<B>>(x1 => mapShapeF_Field<X, B>(x1, f)) }
 }
 
-function mapShapeF_Elem<X, B>(self: ShapeF_Elem<X>, f: (a: X) => B): ShapeF_Elem<B> {
+export function mapShapeF_Elem<X, B>(self: ShapeF_Elem<X>, f: (a: X) => B): ShapeF_Elem<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, f: (a: X) => B): ShapeF_Tuple<B> {
+export function mapShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, f: (a: X) => B): ShapeF_Tuple<B> {
   return { ...self, elems: self.elems.map<ShapeF_Elem<B>>(x1 => mapShapeF_Elem<X, B>(x1, f)) }
 }
 
-function mapShapeF_Case<X, B>(self: ShapeF_Case<X>, f: (a: X) => B): ShapeF_Case<B> {
+export function mapShapeF_Case<X, B>(self: ShapeF_Case<X>, f: (a: X) => B): ShapeF_Case<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_Union<X, B>(self: ShapeF_Union<X>, f: (a: X) => B): ShapeF_Union<B> {
+export function mapShapeF_Union<X, B>(self: ShapeF_Union<X>, f: (a: X) => B): ShapeF_Union<B> {
   return { ...self, cases: self.cases.map<ShapeF_Case<B>>(x1 => mapShapeF_Case<X, B>(x1, f)) }
 }
 
-function mapShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, f: (a: X) => B): ShapeF_Alternative<B> {
+export function mapShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, f: (a: X) => B): ShapeF_Alternative<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_Choice<X, B>(self: ShapeF_Choice<X>, f: (a: X) => B): ShapeF_Choice<B> {
+export function mapShapeF_Choice<X, B>(self: ShapeF_Choice<X>, f: (a: X) => B): ShapeF_Choice<B> {
   return {
     ...self,
     cases: self.cases.map<ShapeF_Alternative<B>>(x1 => mapShapeF_Alternative<X, B>(x1, f)),
@@ -102,19 +102,19 @@ function mapShapeF_Choice<X, B>(self: ShapeF_Choice<X>, f: (a: X) => B): ShapeF_
   }
 }
 
-function mapShapeF_Arg<X, B>(self: ShapeF_Arg<X>, f: (a: X) => B): ShapeF_Arg<B> {
+export function mapShapeF_Arg<X, B>(self: ShapeF_Arg<X>, f: (a: X) => B): ShapeF_Arg<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_App<X, B>(self: ShapeF_App<X>, f: (a: X) => B): ShapeF_App<B> {
+export function mapShapeF_App<X, B>(self: ShapeF_App<X>, f: (a: X) => B): ShapeF_App<B> {
   return { ...self, args: self.args.map<ShapeF_Arg<B>>(x1 => mapShapeF_Arg<X, B>(x1, f)) }
 }
 
-function mapShapeF_Param<X, B>(self: ShapeF_Param<X>, f: (a: X) => B): ShapeF_Param<B> {
+export function mapShapeF_Param<X, B>(self: ShapeF_Param<X>, f: (a: X) => B): ShapeF_Param<B> {
   return { ...self, shape: f(self.shape) }
 }
 
-function mapShapeF_Fn<X, B>(self: ShapeF_Fn<X>, f: (a: X) => B): ShapeF_Fn<B> {
+export function mapShapeF_Fn<X, B>(self: ShapeF_Fn<X>, f: (a: X) => B): ShapeF_Fn<B> {
   return {
     ...self,
     params: (self.params === null ? null : self.params.map<ShapeF_Param<B>>(x1 => mapShapeF_Param<X, B>(x1, f))),
@@ -143,56 +143,56 @@ export function mapShapeF<X, B>(self: ShapeF<X>, f: (a: X) => B): ShapeF<B> {
   }
 }
 
-function reduceShapeF_Field<X, B>(self: ShapeF_Field<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Field<X, B>(self: ShapeF_Field<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_Struct<X, B>(self: ShapeF_Struct<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Struct<X, B>(self: ShapeF_Struct<X>, b: B, f: (b: B, a: X) => B): B {
   for (const x1 of self.fields) b = reduceShapeF_Field<X, B>(x1, b, f)
   return b
 }
 
-function reduceShapeF_Elem<X, B>(self: ShapeF_Elem<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Elem<X, B>(self: ShapeF_Elem<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, b: B, f: (b: B, a: X) => B): B {
   for (const x1 of self.elems) b = reduceShapeF_Elem<X, B>(x1, b, f)
   return b
 }
 
-function reduceShapeF_Case<X, B>(self: ShapeF_Case<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Case<X, B>(self: ShapeF_Case<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_Union<X, B>(self: ShapeF_Union<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Union<X, B>(self: ShapeF_Union<X>, b: B, f: (b: B, a: X) => B): B {
   for (const x1 of self.cases) b = reduceShapeF_Case<X, B>(x1, b, f)
   return b
 }
 
-function reduceShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Alternative<X, B>(self: ShapeF_Alternative<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: B, f: (b: B, a: X) => B): B {
   for (const x1 of self.cases) b = reduceShapeF_Alternative<X, B>(x1, b, f)
   return f(b, self.rest)
 }
 
-function reduceShapeF_Arg<X, B>(self: ShapeF_Arg<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Arg<X, B>(self: ShapeF_Arg<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_App<X, B>(self: ShapeF_App<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_App<X, B>(self: ShapeF_App<X>, b: B, f: (b: B, a: X) => B): B {
   for (const x1 of self.args) b = reduceShapeF_Arg<X, B>(x1, b, f)
   return b
 }
 
-function reduceShapeF_Param<X, B>(self: ShapeF_Param<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Param<X, B>(self: ShapeF_Param<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceShapeF_Fn<X, B>(self: ShapeF_Fn<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceShapeF_Fn<X, B>(self: ShapeF_Fn<X>, b: B, f: (b: B, a: X) => B): B {
   if (self.params !== null) {
     for (const x1 of self.params) b = reduceShapeF_Param<X, B>(x1, b, f)
   }
@@ -220,31 +220,31 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
-function reduceRightLazyShapeF_Field<X, B>(self: ShapeF_Field<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Field<X, B>(self: ShapeF_Field<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_Struct<X, B>(self: ShapeF_Struct<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Struct<X, B>(self: ShapeF_Struct<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(self.fields, b, (rest1, x2) => reduceRightLazyShapeF_Field<X, B>(x2, rest1, f))
 }
 
-function reduceRightLazyShapeF_Elem<X, B>(self: ShapeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Elem<X, B>(self: ShapeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Tuple<X, B>(self: ShapeF_Tuple<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(self.elems, b, (rest1, x2) => reduceRightLazyShapeF_Elem<X, B>(x2, rest1, f))
 }
 
-function reduceRightLazyShapeF_Case<X, B>(self: ShapeF_Case<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Case<X, B>(self: ShapeF_Case<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_Union<X, B>(self: ShapeF_Union<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Union<X, B>(self: ShapeF_Union<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(self.cases, b, (rest1, x2) => reduceRightLazyShapeF_Case<X, B>(x2, rest1, f))
 }
 
-function reduceRightLazyShapeF_Alternative<X, B>(
+export function reduceRightLazyShapeF_Alternative<X, B>(
   self: ShapeF_Alternative<X>,
   b: () => B,
   f: (b: () => B, a: X) => B
@@ -252,7 +252,7 @@ function reduceRightLazyShapeF_Alternative<X, B>(
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(
     self.cases,
     () => f(b, self.rest),
@@ -260,19 +260,19 @@ function reduceRightLazyShapeF_Choice<X, B>(self: ShapeF_Choice<X>, b: () => B, 
   )
 }
 
-function reduceRightLazyShapeF_Arg<X, B>(self: ShapeF_Arg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Arg<X, B>(self: ShapeF_Arg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_App<X, B>(self: ShapeF_App<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_App<X, B>(self: ShapeF_App<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(self.args, b, (rest1, x2) => reduceRightLazyShapeF_Arg<X, B>(x2, rest1, f))
 }
 
-function reduceRightLazyShapeF_Param<X, B>(self: ShapeF_Param<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Param<X, B>(self: ShapeF_Param<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.shape)
 }
 
-function reduceRightLazyShapeF_Fn<X, B>(self: ShapeF_Fn<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyShapeF_Fn<X, B>(self: ShapeF_Fn<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   const rest1 = () => f(b, self.ret)
   return (self.params === null
     ? rest1()
@@ -308,7 +308,7 @@ export function toIterableShapeF<X>(self: ShapeF<X>): Iterable<X> {
   return lazyIterable<X>((b, f) => reduceRightLazyShapeF<X, LazyList<X>>(self, b, f))
 }
 
-function traverseShapeF_Field<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Field<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Field<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -317,7 +317,7 @@ function traverseShapeF_Field<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Struct<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Struct<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_Struct<X>,
@@ -330,7 +330,7 @@ function traverseShapeF_Struct<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Elem<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -339,7 +339,7 @@ function traverseShapeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Tuple<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Tuple<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_Tuple<X>,
@@ -352,7 +352,7 @@ function traverseShapeF_Tuple<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Case<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Case<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Case<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -361,7 +361,7 @@ function traverseShapeF_Case<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Union<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Union<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_Union<X>,
@@ -374,7 +374,7 @@ function traverseShapeF_Union<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Alternative<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Alternative<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Alternative<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -383,7 +383,7 @@ function traverseShapeF_Alternative<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Choice<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Choice<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_Choice<X>,
@@ -396,7 +396,7 @@ function traverseShapeF_Choice<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Arg<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Arg<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Arg<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -405,7 +405,7 @@ function traverseShapeF_Arg<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_App<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_App<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_App<X>,
@@ -418,7 +418,7 @@ function traverseShapeF_App<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Param<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Param<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Param<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -427,7 +427,7 @@ function traverseShapeF_Param<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseShapeF_Fn<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseShapeF_Fn<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: ShapeF_Fn<X>,

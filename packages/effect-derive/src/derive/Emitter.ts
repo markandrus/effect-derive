@@ -260,6 +260,8 @@ export class Emitter {
    * `undefined` for a function that has a name but is not written yet.
    */
   private readonly functions = new Map<string, Cell | undefined>()
+  /** The names of the generated functions that are exported. Some of them may not be written yet. */
+  private readonly exports = new Set<string>()
   /**
    * The exported objects that hold instances, by name (`ExprInstances`): the type that each object is for, and its
    * members so far.
@@ -741,9 +743,11 @@ export class Emitter {
   /**
    * Makes sure that the function for `method` of `d` exists, and returns its name.
    *
-   * The function is exported when `exported` is set, which it is for a function that a directive asks for. Otherwise
-   * the function is a helper of the file. When the type is declared in another file of the run, and that file derives
-   * the same class for it, the function is imported from that file's output and not written again.
+   * The function is exported when `exported` is set, which it is for a function that a directive asks for. It is also
+   * exported when it is for a copy that a base functor makes. Such a copy is a named part of the base functor, and its
+   * type is exported (`TypeF_Member`), so its functions are too (`mapTypeF_Member`). Any other function is a helper of
+   * the file. When the type is declared in another file of the run, and that file derives the same class for it, the
+   * function is imported from that file's output and not written again.
    *
    * A function that is asked for while another function is being written only gets its name at that point. It is
    * written when the other function is finished (see {@link Emitter.write}). Writing it straight away would nest the
@@ -773,10 +777,12 @@ export class Emitter {
       if (this.asked == null) this.write(name)
     }
 
-    const written = this.functions.get(name)
-    if (exported && written != null && written.doc === '') {
+    if ((exported || d.declared.origin != null) && !this.exports.has(name)) {
+      this.exports.add(name)
       this.out.export(name)
-      written.doc = 'export '
+      // A function that is not written yet gets its `export ` when it is written (see {@link Emitter.write}).
+      const written = this.functions.get(name)
+      if (written != null) written.doc = 'export '
     }
     return name
   }
@@ -812,7 +818,7 @@ export class Emitter {
       const callee = calls[top.next++]
       if (callee == null) {
         path.pop()
-        const exported = cell('')
+        const exported = cell(this.exports.has(top.name) ? 'export ' : '')
         this.functions.set(top.name, exported)
         this.out.chunks.push([exported, doc])
       } else if (written.has(callee) && !seen.has(callee)) {

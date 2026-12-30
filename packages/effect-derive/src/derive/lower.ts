@@ -16,6 +16,7 @@ import { DeriveError } from './errors.ts'
 import {
   anaType,
   cataType,
+  mapTypeF_Member,
   reduceTypeF,
   type TypeF,
   type TypeF_Elem,
@@ -487,14 +488,6 @@ export function withoutParens(type: Type): Type {
 }
 
 /**
- * Wraps a member in an object type that has only that member, so that a pass over a {@link Type} can be run on a
- * member.
- */
-export function holding(member: Member): Type {
-  return { kind: 'Object', node: member.node, members: [member] }
-}
-
-/**
  * Returns whether a type mentions one of the type parameters in `among`. Without `among`, returns whether it mentions
  * any type parameter at all.
  */
@@ -687,8 +680,13 @@ function printMember(member: TypeF_Member<Printed>): Doc {
  * return what to write for a type parameter in place of its name. A union that does not fit on one line is written with
  * one member to a line, each after a `|`.
  */
-export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): Doc {
-  const { doc } = cataType<Printed>(type, layer => {
+export function typeDoc(type: Type, rename?: (param: TParam) => Printed | undefined): Doc {
+  return late(printType(type, rename).doc)
+}
+
+/** Prints a type, and returns it with how tightly it binds. See {@link typeDoc} for `rename`. */
+function printType(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): Printed {
+  return cataType<Printed>(type, layer => {
     switch (layer.kind) {
       case 'Param':
         return rename(layer.param) ?? atom(layer.param.name)
@@ -739,7 +737,6 @@ export function typeDoc(type: Type, rename: (param: TParam) => Printed | undefin
       }
     }
   })
-  return late(doc)
 }
 
 /** Prints a type on one line. */
@@ -749,7 +746,7 @@ export function typeText(type: Type, rename?: (param: TParam) => Printed | undef
 
 /** Prints a member of an object type on one line, without a separator after it. */
 export function memberText(member: Member): string {
-  return typeText(holding(member)).slice(2, -2)
+  return text(printMember(mapTypeF_Member(member, type => printType(type))))
 }
 
 /** Prints a type parameter as it is declared, without its default: `K extends string`. */

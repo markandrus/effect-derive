@@ -278,7 +278,7 @@ export function mapQueriesColF<P extends Phase, R extends QueriesSorts, R2 exten
   }
 }
 
-function mapQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(
+export function mapQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(
   self: QueriesF_OrderBy<P, R>,
   f: { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
 ): QueriesF_OrderBy<P, R2> {
@@ -339,7 +339,7 @@ export function toIterableQueriesColF<P extends Phase, R extends QueriesSorts>(
   )
 }
 
-function reduceQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, B>(
+export function reduceQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, B>(
   self: QueriesF_OrderBy<P, R>,
   b: B,
   f: { [K in keyof QueriesSorts]?: (b: B, a: R[K]) => B }
@@ -359,7 +359,7 @@ export function reduceQueriesQueryF<P extends Phase, R extends QueriesSorts, B>(
   return b
 }
 
-function reduceRightLazyQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, B>(
+export function reduceRightLazyQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, B>(
   self: QueriesF_OrderBy<P, R>,
   b: () => B,
   f: { [K in keyof QueriesSorts]?: (b: () => B, a: R[K]) => B }
@@ -437,7 +437,7 @@ export function traverseQueriesColF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseQueriesF_OrderBy<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseQueriesF_OrderBy<F extends TypeLambda>(F: Applicative<F>) {
   return function go<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts, R1, O, E>(
     self: QueriesF_OrderBy<P, R>,
     f: { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => Kind<F, R1, O, E, R2[K]> }
@@ -506,7 +506,12 @@ export function mapQueriesQueryFOverP<P extends Phase, R extends QueriesSorts, P
   return self
 }
 
-function bimapQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, P1 extends Phase, R2 extends QueriesSorts>(
+export function bimapQueriesF_OrderBy<
+  P extends Phase,
+  R extends QueriesSorts,
+  P1 extends Phase,
+  R2 extends QueriesSorts
+>(
   self: QueriesF_OrderBy<P, R>,
   _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
   g: { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }

@@ -30,13 +30,15 @@ import {
   cataType,
   histoType,
   mapTypeF,
+  mapTypeF_FnParam,
+  mapTypeF_Member,
   reduceTypeF,
+  reduceTypeF_Member,
   type TypeCofree,
   type TypeF,
-  type TypeF_FnParam,
   type TypeF_Member
 } from './Type.derived.ts'
-import type { FnParam, Member, Type } from './Type.ts'
+import type { Member, Type } from './Type.ts'
 
 /** Returns the type alias or the interface that a node is written in, or `undefined` when it is in neither. */
 function ownerOf(node: Node): Decl | undefined {
@@ -366,19 +368,7 @@ const shapeOf = (node: AnalysedNode, ctx: Context): Shape => node.head.shape(ctx
 function plainMember(member: AnalysedProperty): Property
 function plainMember(member: AnalysedMember): Member
 function plainMember(member: AnalysedMember): Member {
-  switch (member.kind) {
-    case 'Property':
-      return { ...member, type: typeOf(member.type) }
-    case 'IndexSignature':
-      return { ...member, key: typeOf(member.key), type: typeOf(member.type) }
-    case 'Other':
-      return { ...member, types: member.types.map(typeOf) }
-  }
-}
-
-/** Returns a parameter of a function type as a plain parameter: its analysed type is replaced by its plain type. */
-function plainFnParam(param: TypeF_FnParam<AnalysedNode>): FnParam {
-  return { ...param, type: typeOf(param.type) }
+  return mapTypeF_Member(member, typeOf)
 }
 
 /** Returns an analysed node without the parentheses around it. It is `withoutParens` for an {@link AnalysedNode}. */
@@ -405,6 +395,14 @@ function analysedUnionMembers(node: AnalysedNode): Array<AnalysedNode> {
 /** The set for a node that mentions no type parameter. Every such node has this one set. */
 const noTypeParams: ReadonlySet<TParam> = new Set()
 
+/** Returns `all` with the type parameters that `child` mentions. It is the step of the two folds below. */
+function withMentioned(all: ReadonlySet<TParam>, child: AnalysedNode): ReadonlySet<TParam> {
+  const more = mentionedOf(child)
+  // Most layers have at most one child that mentions a type parameter, and they share the set of that child.
+  if (more.size === 0) return all
+  return all.size === 0 ? more : new Set([...all, ...more])
+}
+
 /**
  * Returns the type parameters that a layer mentions, given the type parameters that each of its children mentions. A
  * `Param` mentions its own type parameter. Any other layer mentions what its children mention:
@@ -415,17 +413,12 @@ const noTypeParams: ReadonlySet<TParam> = new Set()
  */
 function mentionedIn(layer: AnalysedLayer): ReadonlySet<TParam> {
   if (layer.kind === 'Param') return new Set([layer.param])
-  return reduceTypeF<AnalysedNode, ReadonlySet<TParam>>(layer, noTypeParams, (all, child) => {
-    const more = mentionedOf(child)
-    // Most layers have at most one child that mentions a type parameter, and they share the set of that child.
-    if (more.size === 0) return all
-    return all.size === 0 ? more : new Set([...all, ...more])
-  })
+  return reduceTypeF(layer, noTypeParams, withMentioned)
 }
 
 /** Returns the type parameters that a member of an object type mentions, in its type or in the type of its key. */
 function mentionedInMember(member: AnalysedMember): ReadonlySet<TParam> {
-  return mentionedIn({ kind: 'Object', node: member.node, members: [member] })
+  return reduceTypeF_Member(member, noTypeParams, withMentioned)
 }
 
 /** Returns whether one of `typeParams` is among `mentioned`, the type parameters that a type mentions. */
@@ -995,7 +988,7 @@ export class Analyzer {
           kind: 'Fn',
           type,
           params: named
-            ? layer.params.map(param => ({ param: plainFnParam(param), shape: shapeOf(param.type, ctx) }))
+            ? layer.params.map(param => ({ param: mapTypeF_FnParam(param, typeOf), shape: shapeOf(param.type, ctx) }))
             : null,
           ret: shapeOf(layer.ret, ctx)
         }

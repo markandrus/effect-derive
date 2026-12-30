@@ -211,7 +211,7 @@ export interface EvenFTypeLambda extends TypeLambda {
   readonly type: EvenF<this["Out1"], this["Target"]>
 }
 
-function mapEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, f: (a: X) => B): EvenF_Odd<A, B> {
+export function mapEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, f: (a: X) => B): EvenF_Odd<A, B> {
   return { ...self, tail: f(self.tail) }
 }
 
@@ -224,7 +224,7 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
   }
 }
 
-function reduceEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.tail)
 }
 
@@ -237,7 +237,7 @@ export function reduceEvenF<A, X, B>(self: EvenF<A, X>, b: B, f: (b: B, a: X) =>
   }
 }
 
-function reduceRightLazyEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.tail)
 }
 
@@ -254,7 +254,7 @@ export function toIterableEvenF<A, X>(self: EvenF<A, X>): Iterable<X> {
   return lazyIterable<X>((b, f) => reduceRightLazyEvenF<A, X, LazyList<X>>(self, b, f))
 }
 
-function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: EvenF_Odd<A, X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -363,7 +363,7 @@ function mapEither<L, R, B>(self: Either<L, R>, f: (a: R) => B): Either<L, B> {
   }
 }
 
-function mapEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, f: (a: X) => B1): EntriesF_Arm<A, B, B1> {
+export function mapEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, f: (a: X) => B1): EntriesF_Arm<A, B, B1> {
   return { ...self, rec: f(self.rec), e: mapEither<A, X, B1>(self.e, f) }
 }
 
@@ -384,7 +384,7 @@ function reduceEither<L, R, B>(self: Either<L, R>, b: B, f: (b: B, a: R) => B): 
   }
 }
 
-function reduceEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, b: B1, f: (b: B1, a: X) => B1): B1 {
+export function reduceEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, b: B1, f: (b: B1, a: X) => B1): B1 {
   b = f(b, self.rec)
   return reduceEither<A, X, B1>(self.e, b, f)
 }
@@ -407,7 +407,7 @@ function reduceRightLazyEither<L, R, B>(self: Either<L, R>, b: () => B, f: (b: (
   }
 }
 
-function reduceRightLazyEntriesF_Arm<A, B, X, B1>(
+export function reduceRightLazyEntriesF_Arm<A, B, X, B1>(
   self: EntriesF_Arm<A, B, X>,
   b: () => B1,
   f: (b: () => B1, a: X) => B1
@@ -445,7 +445,7 @@ function traverseEither<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseEntriesF_Arm<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseEntriesF_Arm<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, X, B1, R, O, E>(
     self: EntriesF_Arm<A, B, X>,
     f: (a: X) => Kind<F, R, O, E, B1>
@@ -482,7 +482,7 @@ function mapEitherOverL<L, R, B>(self: Either<L, R>, f: (a: L) => B): Either<B, 
   }
 }
 
-function mapEntriesF_ArmOverAB<A, B, X, A1, B2>(
+export function mapEntriesF_ArmOverAB<A, B, X, A1, B2>(
   self: EntriesF_Arm<A, B, X>,
   f: { A: (a: A) => A1; B: (a: B) => B2 }
 ): EntriesF_Arm<A1, B2, X> {
@@ -514,7 +514,7 @@ function bimapEither<L, R, C, D>(self: Either<L, R>, f: (a: L) => C, g: (b: R) =
   }
 }
 
-function bimapEntriesF_Arm<A, B, X, A1, B2, B1>(
+export function bimapEntriesF_Arm<A, B, X, A1, B2, B1>(
   self: EntriesF_Arm<A, B, X>,
   f: { A: (a: A) => A1; B: (a: B) => B2 },
   g: (a: X) => B1
@@ -682,15 +682,15 @@ export interface EFTypeLambda extends TypeLambda {
   readonly type: EF<this["Target"]>
 }
 
-function mapEF_Neg<X, B>(self: EF_Neg<X>, f: (a: X) => B): EF_Neg<B> {
+export function mapEF_Neg<X, B>(self: EF_Neg<X>, f: (a: X) => B): EF_Neg<B> {
   return { ...self, arg: f(self.arg) }
 }
 
-function mapEF_Add<X, B>(self: EF_Add<X>, f: (a: X) => B): EF_Add<B> {
+export function mapEF_Add<X, B>(self: EF_Add<X>, f: (a: X) => B): EF_Add<B> {
   return { ...self, right: f(self.right) }
 }
 
-function mapEF_Mul<X, B>(self: EF_Mul<X>, f: (a: X) => B): EF_Mul<B> {
+export function mapEF_Mul<X, B>(self: EF_Mul<X>, f: (a: X) => B): EF_Mul<B> {
   return { ...self, args: self.args.map<B>(a => f(a)) }
 }
 
@@ -705,15 +705,15 @@ export function mapEF<X, B>(self: EF<X>, f: (a: X) => B): EF<B> {
   }
 }
 
-function reduceEF_Neg<X, B>(self: EF_Neg<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceEF_Neg<X, B>(self: EF_Neg<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.arg)
 }
 
-function reduceEF_Add<X, B>(self: EF_Add<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceEF_Add<X, B>(self: EF_Add<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.right)
 }
 
-function reduceEF_Mul<X, B>(self: EF_Mul<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceEF_Mul<X, B>(self: EF_Mul<X>, b: B, f: (b: B, a: X) => B): B {
   for (const a of self.args) b = f(b, a)
   return b
 }
@@ -729,15 +729,15 @@ export function reduceEF<X, B>(self: EF<X>, b: B, f: (b: B, a: X) => B): B {
   }
 }
 
-function reduceRightLazyEF_Neg<X, B>(self: EF_Neg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyEF_Neg<X, B>(self: EF_Neg<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.arg)
 }
 
-function reduceRightLazyEF_Add<X, B>(self: EF_Add<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyEF_Add<X, B>(self: EF_Add<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.right)
 }
 
-function reduceRightLazyEF_Mul<X, B>(self: EF_Mul<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyEF_Mul<X, B>(self: EF_Mul<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return reduceRightLazyArray(self.args, b, f)
 }
 
@@ -756,19 +756,19 @@ export function toIterableEF<X>(self: EF<X>): Iterable<X> {
   return lazyIterable<X>((b, f) => reduceRightLazyEF<X, LazyList<X>>(self, b, f))
 }
 
-function traverseEF_Neg<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseEF_Neg<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: EF_Neg<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Neg<B>> {
     return F.map(f(self.arg), (v1): EF_Neg<B> => ({ ...self, arg: v1 }))
   }
 }
 
-function traverseEF_Add<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseEF_Add<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: EF_Add<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Add<B>> {
     return F.map(f(self.right), (v1): EF_Add<B> => ({ ...self, right: v1 }))
   }
 }
 
-function traverseEF_Mul<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseEF_Mul<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(self: EF_Mul<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Mul<B>> {
     return F.map(traverseArrayF(self.args, f), (v1): EF_Mul<B> => ({ ...self, args: v1 }))

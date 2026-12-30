@@ -72,7 +72,7 @@ export interface TypeFTypeLambda extends TypeLambda {
   readonly type: TypeF<this["Target"]>
 }
 
-function mapTypeF_Member<X, B>(self: TypeF_Member<X>, f: (a: X) => B): TypeF_Member<B> {
+export function mapTypeF_Member<X, B>(self: TypeF_Member<X>, f: (a: X) => B): TypeF_Member<B> {
   switch (self.kind) {
     case "Property":
       return { ...self, type: f(self.type) }
@@ -83,11 +83,11 @@ function mapTypeF_Member<X, B>(self: TypeF_Member<X>, f: (a: X) => B): TypeF_Mem
   }
 }
 
-function mapTypeF_Elem<X, B>(self: TypeF_Elem<X>, f: (a: X) => B): TypeF_Elem<B> {
+export function mapTypeF_Elem<X, B>(self: TypeF_Elem<X>, f: (a: X) => B): TypeF_Elem<B> {
   return { ...self, type: f(self.type) }
 }
 
-function mapTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, f: (a: X) => B): TypeF_FnParam<B> {
+export function mapTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, f: (a: X) => B): TypeF_FnParam<B> {
   return { ...self, type: f(self.type) }
 }
 
@@ -128,7 +128,7 @@ export function mapTypeF<X, B>(self: TypeF<X>, f: (a: X) => B): TypeF<B> {
   }
 }
 
-function reduceTypeF_Member<X, B>(self: TypeF_Member<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceTypeF_Member<X, B>(self: TypeF_Member<X>, b: B, f: (b: B, a: X) => B): B {
   switch (self.kind) {
     case "Property":
       return f(b, self.type)
@@ -141,11 +141,11 @@ function reduceTypeF_Member<X, B>(self: TypeF_Member<X>, b: B, f: (b: B, a: X) =
   }
 }
 
-function reduceTypeF_Elem<X, B>(self: TypeF_Elem<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceTypeF_Elem<X, B>(self: TypeF_Elem<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.type)
 }
 
-function reduceTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, b: B, f: (b: B, a: X) => B): B {
+export function reduceTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, b: B, f: (b: B, a: X) => B): B {
   return f(b, self.type)
 }
 
@@ -190,7 +190,7 @@ export function reduceTypeF<X, B>(self: TypeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-function reduceRightLazyTypeF_Member<X, B>(self: TypeF_Member<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyTypeF_Member<X, B>(self: TypeF_Member<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   switch (self.kind) {
     case "Property":
       return f(b, self.type)
@@ -201,11 +201,11 @@ function reduceRightLazyTypeF_Member<X, B>(self: TypeF_Member<X>, b: () => B, f:
   }
 }
 
-function reduceRightLazyTypeF_Elem<X, B>(self: TypeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyTypeF_Elem<X, B>(self: TypeF_Elem<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.type)
 }
 
-function reduceRightLazyTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, b: () => B, f: (b: () => B, a: X) => B): B {
+export function reduceRightLazyTypeF_FnParam<X, B>(self: TypeF_FnParam<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return f(b, self.type)
 }
 
@@ -250,7 +250,7 @@ export function toIterableTypeF<X>(self: TypeF<X>): Iterable<X> {
   return lazyIterable<X>((b, f) => reduceRightLazyTypeF<X, LazyList<X>>(self, b, f))
 }
 
-function traverseTypeF_Member<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseTypeF_Member<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
     self: TypeF_Member<X>,
@@ -270,7 +270,7 @@ function traverseTypeF_Member<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseTypeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseTypeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: TypeF_Elem<X>,
     f: (a: X) => Kind<F, R, O, E, B>
@@ -279,7 +279,7 @@ function traverseTypeF_Elem<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-function traverseTypeF_FnParam<F extends TypeLambda>(F: Applicative<F>) {
+export function traverseTypeF_FnParam<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: TypeF_FnParam<X>,
     f: (a: X) => Kind<F, R, O, E, B>

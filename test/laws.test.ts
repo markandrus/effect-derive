@@ -578,6 +578,12 @@ describe('the fixtures', () => {
       [1, 2]
     ])
     checkSamples(recursion.OddInstances, [{ type: 'SuccOdd', head: 1, tail: { type: 'Zero' } }, [1]])
+    // The functions of `EvenF_Odd`, the copy of `Odd` inside the base functor of `Even`, are exported.
+    const odd: recursion.EvenF_Odd<string, number> = { type: 'SuccOdd', head: 'a', tail: 1 }
+    assert.deepEqual(
+      recursion.mapEvenF_Odd(odd, n => n + 1),
+      { type: 'SuccOdd', head: 'a', tail: 2 }
+    )
     checkSamples(crossA.PingInstances, [
       { type: 'Ping', value: 1, next: { type: 'Pong', value: 2, next: null } },
       [1, 2]

@@ -415,8 +415,9 @@ function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): Expr
 A type can refer to itself through other types. For example, a `Term` can
 hold `Stmt`s that hold `Term`s. The base functor follows the recursion
 through type aliases and interfaces, and the generated file has a copy of
-each type on the way: `TermF_Stmt<X>`. All of them must have the same type
-parameters.
+each type on the way: `TermF_Stmt<X>`. The functions of each copy are
+exported with it, such as `mapTermF_Stmt`. All of them must have the same
+type parameters.
 
 The base functor does not look inside a class. If a reference to the type is
 not a child, such as a pointer to the parent, hold it in a class, and the
