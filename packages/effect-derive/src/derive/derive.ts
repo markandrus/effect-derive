@@ -1,7 +1,7 @@
 import * as path from 'node:path'
 
 import { Project, type SourceFile, ts } from 'ts-morph'
-import { Analyzer } from './analyze.ts'
+import { Analyzer } from './Analyzer.ts'
 import {
   baseClasses,
   checkDirectives,
@@ -15,7 +15,7 @@ import {
   readDirectives,
   singleClasses
 } from './directives.ts'
-import { Emitter, relativeModule } from './emit.ts'
+import { Emitter, relativeModule } from './Emitter.ts'
 import { DeriveError, DeriveErrors } from './errors.ts'
 import { type Decl, declaredOf } from './lower.ts'
 
@@ -62,8 +62,11 @@ interface Resolved {
   over: Array<number> | undefined
   /** The two type parameters that the tag's Bicovariant and Profunctor are over, when it asks for either. */
   pair: [number, number] | undefined
-  /** The exported name of the instances over them, without its `Instances` or `TypeLambda` suffix. */
-  stem: string | undefined
+  /**
+   * The prefix of the names that are exported for the instances over them: `List` in `ListInstances` and
+   * `ListTypeLambda`. The functions are named after it too: `mapList`.
+   */
+  prefix: string | undefined
   /**
    * For a tag with "for": the classes it asks of the base functor, and the type's own parameters that its Bicovariant
    * is over, with the children.
@@ -76,7 +79,7 @@ function resolveTags(decl: Decl): Array<Resolved> {
   const typeParams = decl.getTypeParameters().map(p => p.getName())
   const name = decl.getName()
   /** The exported name of the instances over each type parameter, or several. The first gets the type's own name. */
-  const stems = new Map<string, string>()
+  const prefixes = new Map<string, string>()
   let first: Array<number> | undefined
   const fail = (reason: string): DeriveError => new DeriveError(reason, decl)
   const names = (indices: ReadonlyArray<number>, separator = ', '): string =>
@@ -93,7 +96,7 @@ function resolveTags(decl: Decl): Array<Resolved> {
     const base = `${name}F`
     if (readDirectives(decl, familyTag).length > 0) {
       throw fail(
-        `"for ${tag.for}" is not supported for a family, which ${name} is ("// @${familyTag}"); "for" names the base functor of a single type`
+        `"for ${tag.for}" is not supported for a family, and ${name} is one ("// @${familyTag}"); "for" names the base functor of a single type`
       )
     }
     if (!based) {
@@ -121,10 +124,10 @@ function resolveTags(decl: Decl): Array<Resolved> {
     const single = classes.filter(cls => cls !== 'Bicovariant')
     if (tag.over != null && single.length > 0) {
       throw fail(
-        `${single.join(', ')} for ${base} ${single.length > 1 ? 'are' : 'is'} over its children, and ${single.length > 1 ? 'take' : 'takes'} no "over"; Bicovariant does, which is over type parameters of ${name} and the children`
+        `${single.join(', ')} for ${base} ${single.length > 1 ? 'are' : 'is'} over its children, and ${single.length > 1 ? 'take' : 'takes'} no "over". Only Bicovariant takes one: it is over type parameters of ${name} and the children`
       )
     }
-    if (!double) return { tag, over: undefined, pair: undefined, stem: undefined, base: { classes, over: undefined } }
+    if (!double) return { tag, over: undefined, pair: undefined, prefix: undefined, base: { classes, over: undefined } }
     if (typeParams.length === 0) {
       throw fail(
         `${name} has no type parameters, so ${base} has only its children to map, and Bicovariant cannot be derived for it`
@@ -137,14 +140,14 @@ function resolveTags(decl: Decl): Array<Resolved> {
       const index = typeParams.indexOf(param)
       if (index < 0) {
         throw fail(
-          `${base} has no type parameter named ${param} for Bicovariant to be over, with the children; it has those of ${name}: ${typeParams.join(', ')}`
+          `Bicovariant for ${base} is over type parameters of ${name} and the children, and ${name} has no type parameter named ${param}. Its type parameters are: ${typeParams.join(', ')}`
         )
       }
       return index
     })
     if (new Set(over).size < over.length)
       throw fail(`Bicovariant for ${base} is over different type parameters of ${name}`)
-    return { tag, over: undefined, pair: undefined, stem: undefined, base: { classes, over } }
+    return { tag, over: undefined, pair: undefined, prefix: undefined, base: { classes, over } }
   }
 
   return tags.map(tag => {
@@ -156,7 +159,7 @@ function resolveTags(decl: Decl): Array<Resolved> {
     const said = tag.over?.join(', ')
     if (wanted.length === 0) {
       if (tag.over == null && tag.as == null) {
-        return { tag, over: undefined, pair: undefined, stem: undefined, base: undefined }
+        return { tag, over: undefined, pair: undefined, prefix: undefined, base: undefined }
       }
       throw fail(
         `${classes.join(', ')} ${classes.length > 1 ? 'take' : 'takes'} no "${tag.over != null ? 'over' : 'as'}": the base functor of ${name} is over its children, and is named ${name}F`
@@ -197,21 +200,21 @@ function resolveTags(decl: Decl): Array<Resolved> {
     const over = double.length > 0 ? indices.slice(-1) : indices
     const pair: [number, number] | undefined = double.length > 0 ? [indices[0], indices[1]] : undefined
 
-    const stem = stems.get(over.join()) ?? tag.as ?? (first == null ? name : undefined)
-    if (stem == null) {
+    const prefix = prefixes.get(over.join()) ?? tag.as ?? (first == null ? name : undefined)
+    if (prefix == null) {
       throw fail(
         `${name} already has instances over ${names(first ?? [])}; name the ones over ${names(over)} with "as", for example:\n` +
           `    // @derive ${classes.join(', ')} over ${names(indices)} as ${name}Over${names(over, '')}`
       )
     }
-    if (tag.as != null && tag.as !== stem) {
+    if (tag.as != null && tag.as !== prefix) {
       throw fail(
-        `${name}'s instances over ${names(over)} are already named ${stem}; they cannot also be named ${tag.as}`
+        `${name}'s instances over ${names(over)} are already named ${prefix}; they cannot also be named ${tag.as}`
       )
     }
     first ??= over
-    stems.set(over.join(), stem)
-    return { tag, over, pair, stem, base: undefined }
+    prefixes.set(over.join(), prefix)
+    return { tag, over, pair, prefix, base: undefined }
   })
 }
 
@@ -300,8 +303,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
           ({ tag, over, pair }) =>
             tag.classes.includes(cls) && (pairClasses.includes(cls) ? pair : over)?.join() === indices.join()
         )
-        if (theirs?.stem == null) return undefined
-        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), stem: theirs.stem }
+        if (theirs?.prefix == null) return undefined
+        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), prefix: theirs.prefix }
       }
     })
 
@@ -310,28 +313,29 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
     for (const decl of roots) {
       attempt(decl, () => {
         const tags = resolveTags(decl)
-        for (const { over, stem } of tags) if (over != null && stem != null) analyzer.name(declaredOf(decl), over, stem)
+        for (const { over, prefix } of tags)
+          if (over != null && prefix != null) analyzer.name(declaredOf(decl), over, prefix)
         resolved.set(decl, tags)
       })
     }
 
     for (const decl of roots) {
       attempt(decl, () => {
-        for (const { tag, over, pair, stem } of resolved.get(decl) ?? []) {
+        for (const { tag, over, pair, prefix } of resolved.get(decl) ?? []) {
           const single = tag.classes.filter(cls => singleClasses.includes(cls))
-          if (over != null && stem != null && single.length > 0) {
+          if (over != null && prefix != null && single.length > 0) {
             const d = analyzer.derivation(declaredOf(decl), over)
             if (d.groups[0].kind !== 'one') {
               for (const cls of single) emitter.functionOf(cls, d)
             } else {
-              emitter.typeLambda(d, stem)
-              for (const cls of single) if (cls !== 'TypeLambda') emitter.instanceOf(cls, d, stem)
+              emitter.typeLambda(d, prefix)
+              for (const cls of single) if (cls !== 'TypeLambda') emitter.instanceOf(cls, d, prefix)
             }
           }
-          if (pair != null && stem != null) {
+          if (pair != null && prefix != null) {
             for (const cls of tag.classes) {
               if (cls === 'Bicovariant' || cls === 'Profunctor')
-                emitter.instanceOfTwo(cls, declaredOf(decl), pair, stem)
+                emitter.instanceOfTwo(cls, declaredOf(decl), pair, prefix)
             }
           }
         }

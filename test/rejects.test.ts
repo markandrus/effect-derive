@@ -77,13 +77,13 @@ export type T<A> = { p: Map<A, A> }`,
     'Traversable through a Set',
     `// @derive Traversable
 export type Foo<A> = { a: Set<A> }`,
-    /No Traversable instance for Set\. A Set cannot be mapped lawfully, so it/
+    /Traversable cannot be derived for a Set, because a Set cannot be mapped lawfully\. A Set is Foldable only\. Use an array instead\. To use an instance of your own, supply it with:\n {4}\/\/ @instance Traversable Set from/
   ],
   [
     'Foldable through a Promise',
     `// @derive Foldable
 export type Foo<A> = { a: Promise<A> }`,
-    /No Foldable instance for Promise\. What a Promise resolves to is not there to/
+    /Foldable cannot be derived for a Promise, because the value that the Promise resolves to is only available asynchronously\. A Promise is Covariant only\./
   ],
   [
     'a type that no instance is known for',
@@ -167,7 +167,7 @@ export type Foo<A> = { p: NonNullable<A> }`,
     'Covariant through a Set',
     `// @derive Covariant
 export type Foo<A> = { a: ReadonlySet<A> }`,
-    /No Covariant instance for ReadonlySet\. A Set merges elements that are equal,/
+    /Covariant cannot be derived for a Set, because a Set merges equal elements:[\s\S]*\n {4}\/\/ @instance Covariant ReadonlySet from/
   ],
   [
     'Foldable over a consumed type parameter',
@@ -297,7 +297,7 @@ export type Foo<A, B> = { a: A | { x: number }; b: B }`,
     'an untagged union that only the type parameter tells apart',
     `// @derive Covariant
 export type Foo<A> = { a: A; b?: never } | { b: A; a?: never }`,
-    /In Foo, field "a": "a: A" is all that tells this member of the union from the/
+    /In Foo, field "a": The property "a: A" is the only thing that distinguishes this member of the union from the/
   ],
   [
     'a second derivation without "as"',
@@ -389,7 +389,7 @@ export interface Expr extends Base { args: Expr[] }`,
 // @instance Functr Box from "./x.ts#x"
 // @derive Functor
 export type T<A> = { b: Box<A> }`,
-    /Unknown class "Functr" in @instance\. An instance can be supplied of/
+    /Unknown class "Functr" in @instance\. An instance can be supplied for/
   ],
   [
     'an @instance that nothing refers to',
@@ -418,7 +418,7 @@ export type T<P extends Phase> = { ps: Array<P> }`,
     `export interface Phase { Column: unknown; Table: unknown }
 // @derive Functor
 export type T<P extends Phase> = { x: P['Colum'] }`,
-    /"P\['Colum'\]" is not one of the properties of P\. They are those of what P is/
+    /"P\['Colum'\]" is not a property of P\. The properties of P are the properties of its constraint,/
   ],
   [
     'a sort next to an object type',
@@ -475,7 +475,7 @@ export type S<A> = { e: E<A> }
 // @family
 // @derive BaseFunctor
 export type Fam<A> = { E: E<A>; S: S<A> }`,
-    /The family Fam has S at its own type parameters, and it is used here at/
+    /The family Fam lists S at the family's own type parameters, but S is used here at other type arguments/
   ],
   [
     'a sort that is not written at the type parameters of the family',
@@ -491,7 +491,7 @@ export type Fam<A> = { E: E<A>; S: S<string> }`,
     `export interface Phase { Column: unknown; Table: unknown }
 // @derive Functor
 export type T<P extends Phase> = { x: T<{ Column: P['Column']; Table: string }> }`,
-    /T takes a record parameter, its type parameter P, which "\{ Column:/
+    /The type parameter P of T is a record parameter, and "\{ Column:/
   ],
   [
     'a record parameter handed to a type that takes none',
@@ -517,7 +517,7 @@ export type Fam<A> = { E: E<A>; S: S<A> }`,
 export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
 // @family
 export type Syntax = { Expr: Expr; Stmt: Stmt }`,
-    /"\/\/ @family" above Syntax does nothing by itself: it says that the record is/
+    /"\/\/ @family" above Syntax does nothing by itself\. It tells the line "\/\/ @derive BaseFunctor"/
   ],
   [
     'a family that is not a record',
@@ -526,7 +526,7 @@ export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; 
 // @family
 // @derive BaseFunctor
 export type Syntax = Expr | Stmt`,
-    /It is not an object type with properties, written out \(and not an interface/
+    /It must be an object type whose properties are written out, and not an interface/
   ],
   [
     'a family with a property that is not a type of the user',
@@ -544,7 +544,7 @@ export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; 
 // @family
 // @derive BaseFunctor
 export type Syntax = { Expr: Expr; Stmt?: Stmt }`,
-    /"Stmt\?: Stmt" is not a property with a plain name that is always there/
+    /"Stmt\?: Stmt" must be a required property with a plain name/
   ],
   [
     'a family with one type as two sorts',
@@ -620,7 +620,7 @@ export type Foo<A> = { w?: Id<A> }`,
     'a base functor whose members only its children tell apart',
     `// @derive BaseFunctor
 export type Foo = { tail: Foo; end?: never } | { end: Foo; tail?: never }`,
-    /In the base functor of Foo, field "tail": "tail: Foo" is all that tells this/
+    /In the base functor of Foo, field "tail": The property "tail: Foo" is the only thing that distinguishes this/
   ],
   [
     'the type parameter next to a primitive',
@@ -703,7 +703,7 @@ export type T<A> = { a: A; next: T<A>[] }`,
 // @derive BaseFunctor
 // @derive Foldable for FTF
 export type F<A> = { T: T<A> }`,
-    /"for FTF" is not supported for a family, which F is \("\/\/ @family"\)/
+    /"for FTF" is not supported for a family, and F is one \("\/\/ @family"\)/
   ],
   [
     'a class asked for with "for" that the base functor cannot have',
@@ -724,7 +724,7 @@ export type T<A> = { a: (a: A) => void; next: T<A>[] }`,
     `// @derive BaseFunctor
 // @derive Bifunctor for TF over B
 export type T<A> = { a: A; next: T<A>[] }`,
-    /TF has no type parameter named B for Bicovariant to be over, with the children; it has those of T: A/
+    /Bicovariant for TF is over type parameters of T and the children, and T has no type parameter named B\. Its type parameters are: A/
   ],
   [
     '"for" with "over" the same type parameter twice',
@@ -738,7 +738,7 @@ export type T<A> = { a: A; next: T<A>[] }`,
     `// @derive BaseFunctor
 // @derive Foldable for TF over A
 export type T<A> = { a: A; next: T<A>[] }`,
-    /Foldable for TF is over its children, and takes no "over"; Bicovariant does/
+    /Foldable for TF is over its children, and takes no "over"\. Only Bicovariant takes one/
   ],
   [
     '"for" with "as"',

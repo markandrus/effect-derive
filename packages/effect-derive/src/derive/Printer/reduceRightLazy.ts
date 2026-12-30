@@ -15,8 +15,19 @@
 import { call, cell, cond, count, type Doc } from '../Doc.ts'
 import { mapShapeF } from '../Shape.derived.ts'
 import type { Shape } from '../Shape.ts'
-import { access, bind, body, folded, inert, isName, type Layer, once, type Part, shapeOf } from './common.ts'
-import type { Context } from './context.ts'
+import type { Context } from './Context.ts'
+import {
+  access,
+  arrowBody,
+  bind,
+  foldShape,
+  isName,
+  type Layer,
+  mentionsValueOnce,
+  nothingToVisit,
+  type Part,
+  shapeOf
+} from './common.ts'
 
 /**
  * What folds the rest of a value in `reduceRightLazy`: a function without parameters, and its value. They are kept
@@ -27,63 +38,63 @@ interface Rest {
   value: Doc
 }
 
-const named = (name: string): Rest => ({ fn: name, value: `${name}()` })
-const lazy = (value: Doc): Rest => ({ fn: ['() => ', body(value)], value: body(value) })
+const namedRest = (name: string): Rest => ({ fn: name, value: `${name}()` })
+const lazyRest = (value: Doc): Rest => ({ fn: ['() => ', arrowBody(value)], value: arrowBody(value) })
 
 /** `(x, rest)`: the value, and what folds the values after it. */
-type Right = (x: Doc, rest: Rest) => Doc | null
+type ReduceRightLazy = (x: Doc, rest: Rest) => Doc | null
 
 /**
  * An expression for the lazy right fold of the type parameters in `x`, or `null` when it has none. `rest` is
  * an expression for the function that folds what comes after `x`; nothing after one is looked at until `f` calls it.
  */
-function right(ctx: Context): (shape: Shape) => Right {
-  return folded<Right>(layer => (x, rest) => {
+function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
+  return foldShape<ReduceRightLazy>(layer => (x, rest) => {
     switch (layer.kind) {
       case 'Const':
         return null
 
       case 'TypeParam': {
-        const f = ctx.f(layer)
+        const f = ctx.functionFor(layer)
         if (!ctx.keyed(layer.index)) return call(f, [rest.fn, x])
         // One that the record has no function for is passed over.
-        return shared(ctx, rest, k => cond([[f, ' === undefined']], [k.value], call(f, [k.fn, x])))
+        return shareRest(ctx, rest, k => cond([[f, ' === undefined']], [k.value], call(f, [k.fn, x])))
       }
 
       case 'Struct':
       case 'Tuple':
-        return sequence(parts(ctx, layer, x), rest)
+        return sequence(foldsOfParts(ctx, layer, x), rest)
 
       case 'Choice':
-        return shared(ctx, rest, k =>
+        return shareRest(ctx, rest, k =>
           ctx.choice(
             layer,
             x,
-            ([, right]) => ctx.narrowed(x, y => right(y, k)),
+            ([, reduceRightLazy]) => ctx.narrowed(x, y => reduceRightLazy(y, k)),
             () => k.value
           )
         )
 
       case 'Union':
-        return shared(ctx, rest, k =>
+        return shareRest(ctx, rest, k =>
           ctx.union(
             layer,
             x,
-            ([, right], y) => right(y, k),
+            ([, reduceRightLazy], y) => reduceRightLazy(y, k),
             () => k.value
           )
         )
 
       case 'App':
-        if (inert(shapeOf(layer))) return null
-        return ctx.delegate('reduceRightLazy', layer, x, [rest.fn], arg => righter(ctx, arg.shape))
+        if (nothingToVisit(shapeOf(layer))) return null
+        return ctx.delegate('reduceRightLazy', layer, x, [rest.fn], arg => reduceRightLazyCallback(ctx, arg.shape))
 
       case 'Fn': {
         if (layer.params?.length !== 0) throw ctx.needsArguments('Foldable', layer)
-        const [ret, right] = layer.ret
-        if (once(ret)) return right([x, '()'], rest)
-        const r = ctx.local('r')
-        const e = right(r, rest)
+        const [ret, reduceRightLazy] = layer.ret
+        if (mentionsValueOnce(ret)) return reduceRightLazy([x, '()'], rest)
+        const r = ctx.freshLocal('r')
+        const e = reduceRightLazy(r, rest)
         return e == null ? null : bind(r, e, [x, '()'])
       }
     }
@@ -95,49 +106,51 @@ function right(ctx: Context): (shape: Shape) => Right {
  * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent, or its function may
  * be, and so needs what follows it twice, the folds get names instead, last field first.
  */
-export function steps(ctx: Context, shape: Shape, x: Doc): Array<Doc> {
-  // With anything to fold, `self` is used.
-  const or = (e: Doc | null, otherwise: Doc): Doc => {
-    if (e != null) ctx.uses('self')
-    return e ?? otherwise
+export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<Doc> {
+  // An expression that folds anything reads `self`, so `self` is marked as used. Without one, `fallback` is returned.
+  const orElse = (e: Doc | null, fallback: Doc): Doc => {
+    if (e != null) ctx.useParam('self')
+    return e ?? fallback
   }
-  const fold = right(ctx)
+  const fold = reduceRightLazy(ctx)
   // The top of the shape is written here; the parts under it are folded as anywhere else.
-  const layer = mapShapeF<Shape, Part<Right>>(shape, part => [part, fold(part)])
-  if (layer.kind !== 'Struct' && layer.kind !== 'Tuple') return [['return ', or(fold(shape)(x, named('b')), 'b()')]]
+  const layer = mapShapeF<Shape, Part<ReduceRightLazy>>(shape, part => [part, fold(part)])
+  if (layer.kind !== 'Struct' && layer.kind !== 'Tuple')
+    return [['return ', orElse(fold(shape)(x, namedRest('b')), 'b()')]]
   const inner = layer.kind === 'Struct' ? layer.fields : layer.elems.filter(elem => elem.shape[0].kind !== 'Const')
   // The last one is followed by `b`, which has a name already.
-  const twice = inner.slice(0, -1).some(part => {
-    const [of] = part.shape
+  const needsRestTwice = inner.slice(0, -1).some(part => {
+    const [partShape] = part.shape
     return (
       ('optional' in part && part.optional) ||
-      of.kind === 'Choice' ||
-      of.kind === 'Union' ||
-      (of.kind === 'TypeParam' && ctx.keyed(of.index))
+      partShape.kind === 'Choice' ||
+      partShape.kind === 'Union' ||
+      (partShape.kind === 'TypeParam' && ctx.keyed(partShape.index))
     )
   })
-  if (inner.length <= 3 && !twice) return [['return ', or(sequence(parts(ctx, layer, x), named('b')), 'b()')]]
+  if (inner.length <= 3 && !needsRestTwice)
+    return [['return ', orElse(sequence(foldsOfParts(ctx, layer, x), namedRest('b')), 'b()')]]
 
   const lines: Array<Doc> = []
   let rest = 'b'
   let e: Doc | null = null
-  for (const part of parts(ctx, layer, x).toReversed()) {
+  for (const part of foldsOfParts(ctx, layer, x).toReversed()) {
     if (e != null) {
-      rest = ctx.local('rest')
-      lines.push(['const ', rest, ' = () => ', body(e)])
+      rest = ctx.freshLocal('rest')
+      lines.push(['const ', rest, ' = () => ', arrowBody(e)])
     }
-    e = part(named(rest))
+    e = part(namedRest(rest))
   }
-  return [...lines, ['return ', or(e, `${rest}()`)]]
+  return [...lines, ['return ', orElse(e, `${rest}()`)]]
 }
 
 /**
  * `rest` is written out where it is used. One that is not a name, and is used more than once, is given a name
  * first, so that the generated code does not double with every optional field.
  */
-function shared(ctx: Context, rest: Rest, write: (rest: Rest) => Doc | null): Doc | null {
+function shareRest(ctx: Context, rest: Rest, write: (rest: Rest) => Doc | null): Doc | null {
   if (isName(rest.fn)) return write(rest)
-  const name = ctx.local('rest')
+  const name = ctx.freshLocal('rest')
   const at = { fn: cell(name), value: cell(`${name}()`) }
   const doc = write(at)
   if (doc == null) return null
@@ -148,20 +161,24 @@ function shared(ctx: Context, rest: Rest, write: (rest: Rest) => Doc | null): Do
 }
 
 /** The fields of an object, or the elements of a tuple, each as a fold that is given what folds those after it. */
-function parts(ctx: Context, shape: Layer<'Struct' | 'Tuple', Right>, x: Doc): Array<(rest: Rest) => Doc | null> {
+function foldsOfParts(
+  ctx: Context,
+  shape: Layer<'Struct' | 'Tuple', ReduceRightLazy>,
+  x: Doc
+): Array<(rest: Rest) => Doc | null> {
   if (shape.kind === 'Tuple') {
     const xs = ctx.elems(shape, x)
     return shape.elems.map(
-      ({ shape: [, right] }, i) =>
+      ({ shape: [, reduceRightLazy] }, i) =>
         (rest: Rest) =>
-          right(xs[i], rest)
+          reduceRightLazy(xs[i], rest)
     )
   }
-  return shape.fields.map(({ name, optional, shape: [, right] }) => (rest: Rest) => {
+  return shape.fields.map(({ name, optional, shape: [, reduceRightLazy] }) => (rest: Rest) => {
     const fx = name == null ? x : access(x, name)
-    if (!optional) return right(fx, rest)
-    return shared(ctx, rest, k => {
-      const e = ctx.narrowed(fx, y => right(y, k))
+    if (!optional) return reduceRightLazy(fx, rest)
+    return shareRest(ctx, rest, k => {
+      const e = ctx.narrowed(fx, y => reduceRightLazy(y, k))
       return e == null ? null : cond([[fx, ' === undefined']], [k.value], e)
     })
   })
@@ -170,14 +187,19 @@ function parts(ctx: Context, shape: Layer<'Struct' | 'Tuple', Right>, x: Doc): A
 /** Fold one part after the other, each with the fold of those after it as its `rest`. */
 function sequence(parts: Array<(rest: Rest) => Doc | null>, rest: Rest): Doc | null {
   let e: Doc | null = null
-  for (const part of parts.toReversed()) e = part(e == null ? rest : lazy(e)) ?? e
+  for (const part of parts.toReversed()) e = part(e == null ? rest : lazyRest(e)) ?? e
   return e
 }
 
-/** The function to hand to another type's `reduceRightLazy`: `f` itself, or one that folds what it is applied to. */
-function righter(ctx: Context, [arg, right]: Part<Right>): Doc {
-  if (arg.kind === 'TypeParam' && !ctx.keyed(arg.index)) return ctx.uses('f')
-  const k = ctx.local('rest')
-  const v = ctx.local('x')
-  return [`(${k}, ${v}) => `, right(v, named(k)) ?? `${k}()`]
+/**
+ * The callback that is passed to another type's `reduceRightLazy`. When the other type is applied to a type parameter,
+ * the callback is `f` itself. Otherwise it is a new function that folds one value of the type argument:
+ *
+ *     reduceRightLazyList(self.items, b, (rest1, x1) => reduceRightLazyExpr(x1, rest1, f))
+ */
+function reduceRightLazyCallback(ctx: Context, [arg, reduceRightLazy]: Part<ReduceRightLazy>): Doc {
+  if (arg.kind === 'TypeParam' && !ctx.keyed(arg.index)) return ctx.useParam('f')
+  const k = ctx.freshLocal('rest')
+  const v = ctx.freshLocal('x')
+  return [`(${k}, ${v}) => `, reduceRightLazy(v, namedRest(k)) ?? `${k}()`]
 }

@@ -1,13 +1,13 @@
 /**
- * What the four printers share that needs no state: how they fold a {@link Shape} ({@link Part}, {@link folded}), and
+ * What the four printers share that needs no state: how they fold a {@link Shape} ({@link Part}, {@link foldShape}), and
  * the small pieces of generated code that all of them write. For example:
  *
  *     self.a   self["my-field"]              access(x, name)
- *     { ...self, a: f(self.a) }              record(entries)
+ *     { ...self, a: f(self.a) }              objectLiteral(entries)
  *     (r1 => f(b, r1))(self.get())           bind(name, expr, value)
- *     if (self.a !== undefined) { ... }      when(test, lines)
+ *     if (self.a !== undefined) { ... }      ifStatement(test, lines)
  *
- * What depends on the function being written (its names, its type parameters, the emitter) is in `context.ts`.
+ * What depends on the function being written (its names, its type parameters, the emitter) is in `Context.ts`.
  */
 
 import { block, type Doc, hard, indent, isArray, join, line, list, text } from '../Doc.ts'
@@ -26,7 +26,7 @@ export function opposite(dir: Dir): Dir {
 
 /**
  * A part of a shape as an algebra sees it: the part itself, and what the fold made of it. Every function that is
- * generated is a fold of a {@link Shape} with {@link folded}; what it makes of a shape is a function of the value that
+ * generated is a fold of a {@link Shape} with {@link foldShape}; what it makes of a shape is a function of the value that
  * has the shape, and of whatever else the parts are told on the way down.
  */
 export type Part<R> = [shape: Shape, folded: R]
@@ -34,7 +34,7 @@ export type Part<R> = [shape: Shape, folded: R]
 /** One layer of a shape of the kinds `K`, with its parts folded. */
 export type Layer<K extends Shape['kind'], R = unknown> = Extract<ShapeF<Part<R>>, { kind: K }>
 
-export const folded =
+export const foldShape =
   <R>(alg: (layer: ShapeF<Part<R>>) => R) =>
   (shape: Shape): R =>
     paraShape<R>(shape, alg)
@@ -49,7 +49,7 @@ export function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {
  * the record parameter whole and has none of its properties, as a part of a base functor that has only children does,
  * or an array of those. Its value is then left as it is, and no function of the type is called.
  */
-export function inert(shape: Shape): boolean {
+export function nothingToVisit(shape: Shape): boolean {
   // Each part answers when asked, so that the derivation of another type is looked at only where the answer is still open.
   return cataShape<() => boolean>(shape, layer => () => {
     if (layer.kind === 'TypeParam' || layer.kind === 'Fn') return false
@@ -61,13 +61,13 @@ export function inert(shape: Shape): boolean {
 }
 
 /** The shape is converted by an expression that mentions the value once, so the value need not have a name. */
-export function once(shape: Shape): boolean {
+export function mentionsValueOnce(shape: Shape): boolean {
   return shape.kind === 'Const' || shape.kind === 'TypeParam' || shape.kind === 'App'
 }
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 
-/** Whether an expression is the name of a variable. A cell in the printers stands for one ({@link Context.given}). */
+/** Whether an expression is the name of a variable. A cell in the printers stands for one ({@link Context.nameOrInline}). */
 export function isName(expr: Doc): boolean {
   return typeof expr === 'string' ? identifier.test(expr) : !isArray(expr) && expr.kind === 'cell'
 }
@@ -82,7 +82,8 @@ export function key(name: string): string {
   return identifier.test(name) ? name : JSON.stringify(name)
 }
 
-export function body(expr: Doc): Doc {
+/** An expression as the body of an arrow function. An object literal gets parentheses: `x => ({ a: x })`. */
+export function arrowBody(expr: Doc): Doc {
   return text(expr).startsWith('{') ? ['(', expr, ')'] : expr
 }
 
@@ -91,7 +92,8 @@ export function bind(name: string, expr: Doc, value: Doc): Doc {
   return ['(', name, ' => ', expr, ')(', value, ')']
 }
 
-export function record(entries: ReadonlyArray<Doc>): Doc {
+/** An object literal with the given entries: `{ ...self, a: f(self.a) }`. */
+export function objectLiteral(entries: ReadonlyArray<Doc>): Doc {
   return list('{', entries, '}', line)
 }
 
@@ -107,6 +109,7 @@ export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<string
   )
 }
 
-export function when(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
+/** An `if` statement. `otherwise` is what closes it: `}`, or an `else` branch. */
+export function ifStatement(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
   return block(['if (', test, ') {'], lines, otherwise)
 }

@@ -1,6 +1,6 @@
 /**
  * The words that the printers and the rest of the generator share: the methods and their classes, variance, and what
- * stands behind a referenced type. Nothing here writes code. `print.ts` exports all of it again.
+ * stands behind a referenced type. Nothing here writes code. `Printer.ts` exports all of it again.
  */
 
 import type { Node } from 'ts-morph'

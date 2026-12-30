@@ -352,7 +352,7 @@ function wholeRecord(group: Group, how: string): string {
 /** A type parameter that is derived over has a constraint, and is no record parameter. */
 export function constrained(d: Declared, typeParam: TParam): DeriveError {
   return new DeriveError(
-    `${d.name}: the type parameter ${typeParam.name} is constrained (${typeParam.node?.getText() ?? paramText(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter that is derived over on its own may be constrained to an object type of yours: it is then a record parameter, and the derivation is over its properties, written ${typeParam.name}["..."])`,
+    `${d.name}: the type parameter ${typeParam.name} is constrained (${typeParam.node?.getText() ?? paramText(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter may be constrained to an object type of yours when the derivation is over that type parameter alone: it is then a record parameter, and the derivation is over its properties, written ${typeParam.name}["..."])`,
     typeParam.node ?? d.decl,
     d.origin
   )
@@ -361,7 +361,7 @@ export function constrained(d: Declared, typeParam: TParam): DeriveError {
 /** The type parameter at `at` shares the position `text` with values of `kinds`, which only `allowUnlawful` accepts. */
 function unlawful(text: string, node: Node, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
-  const value = isChild(at.type, ctx.origin) ? `what stands in for ${name}` : name
+  const value = isChild(at.type, ctx.origin) ? `the value that replaces ${name}` : name
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
     `"${text}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${directivePlace(node, ctx)} (--allow-unlawful does so for every type of a run)`,
@@ -433,10 +433,10 @@ function indistinct(reason: string, node: Node, ctx: Context): DeriveError {
  */
 function ambiguous(prop: Property, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
-  const value = isChild(at.type, ctx.origin) ? `what stands in for ${name}` : name
+  const value = isChild(at.type, ctx.origin) ? `the value that replaces ${name}` : name
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
-    `"${written(prop, ctx.origin)}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${directivePlace(prop.node, ctx)} (--allow-unlawful does so for every type of a run)`,
+    `The property "${written(prop, ctx.origin)}" is the only thing that distinguishes this member of the union from the others, where the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${directivePlace(prop.node, ctx)} (--allow-unlawful does so for every type of a run)`,
     prop.node,
     ctx
   )
@@ -625,7 +625,7 @@ export class Analyzer {
       if (index < 0) {
         const recordParam = group.over[0].name
         throw new DeriveError(
-          `"${written(type, ctx.origin)}" is not one of the properties of ${recordParam}. They are those of what ${recordParam} is constrained to, each written with its name: ${group.names.map(name => `${recordParam}[${JSON.stringify(name)}]`).join(', ')}`,
+          `"${written(type, ctx.origin)}" is not a property of ${recordParam}. The properties of ${recordParam} are the properties of its constraint, each written with its name: ${group.names.map(name => `${recordParam}[${JSON.stringify(name)}]`).join(', ')}`,
           type.node,
           ctx.origin
         )
@@ -808,7 +808,7 @@ export class Analyzer {
         const handed = recordParams.find(recordParam => recordParam.paramIndex === group.indices[0])
         if (handed == null) {
           if (group.kind !== 'recordParam') continue
-          return `${typeName} takes a record parameter, its type parameter ${group.over[0].name}, which "${written(args[group.indices[0]], ctx.origin)}" is not: give it a type parameter that is constrained to the same object type`
+          return `The type parameter ${group.over[0].name} of ${typeName} is a record parameter, and "${written(args[group.indices[0]], ctx.origin)}" is not one: pass a type parameter that is constrained to the same object type`
         }
         const ours = handed.group
         if (group.kind === 'recordParam' && group.names.join() === ours.names.join()) continue

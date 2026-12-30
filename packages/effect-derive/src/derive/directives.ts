@@ -117,7 +117,7 @@ export function parseInstanceTag(text: string, at: Place): Array<InstanceTag> {
     const cls = aliases[name] ?? name
     if (!instanceClasses.includes(cls)) {
       throw new DeriveError(
-        `Unknown class "${name}" in @instance. An instance can be supplied of ${instanceClasses.join(', ')}`,
+        `Unknown class "${name}" in @instance. An instance can be supplied for ${instanceClasses.join(', ')}`,
         at
       )
     }
@@ -190,7 +190,7 @@ export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Dec
     if (family != null && !base) {
       errors.push(
         new DeriveError(
-          `"// @${familyTag}" above ${decl.getName()} does nothing by itself: it says that the record is a family for the line "// @derive BaseFunctor" (with Recursive and Corecursive, if wanted), which is missing`,
+          `"// @${familyTag}" above ${decl.getName()} does nothing by itself. It tells the line "// @derive BaseFunctor" (with Recursive and Corecursive, if wanted) that the record is a family, and that line is missing`,
           family
         )
       )

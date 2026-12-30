@@ -7,21 +7,21 @@
  *         case "Lit":
  *           return ...
  *
- * What is returned in each member is written by one of four printers, each an algebra over `ShapeF` that `paraShape`
- * folds: `print/convert.ts` (`map`, `contramap`, `imap`, `bimap`, `dimap`), `print/reduce.ts`, `print/right.ts`
- * (`reduceRightLazy`) and `print/traverse.ts`. They share `print/context.ts`, the function being written, and
- * `print/common.ts`.
+ * One of four modules in `Printer/` writes what each member returns. Each module is an algebra over `ShapeF` that
+ * `paraShape` folds, and is named for the method it writes: `map.ts` (which also writes `contramap`, `imap`, `bimap`
+ * and `dimap`), `reduce.ts`, `reduceRightLazy.ts` and `traverse.ts`. They share `Context.ts`, which holds the state
+ * of the function being written, and `common.ts`.
  */
 
 import { block, braces, type Doc, hard, join, signature, text } from './Doc.ts'
-import type { Emitter } from './emit.ts'
-import { access, key, switchOn, when } from './print/common.ts'
-import { Context } from './print/context.ts'
-import { convert } from './print/convert.ts'
-import { reduce, returning } from './print/reduce.ts'
-import { steps } from './print/right.ts'
-import { of, traverse } from './print/traverse.ts'
-import type { Method } from './print/vocabulary.ts'
+import type { Emitter } from './Emitter.ts'
+import { Context } from './Printer/Context.ts'
+import { access, ifStatement, key, switchOn } from './Printer/common.ts'
+import { convert } from './Printer/map.ts'
+import { reduce, splitReturn } from './Printer/reduce.ts'
+import { reduceRightLazyBody } from './Printer/reduceRightLazy.ts'
+import { applicativeOf, traverse } from './Printer/traverse.ts'
+import type { Method } from './Printer/vocabulary.ts'
 import { type Case, type Derivation, type Group, groupAt, type Shape } from './Shape.ts'
 
 export {
@@ -37,7 +37,7 @@ export {
   type Resolved,
   through,
   type Variance
-} from './print/vocabulary.ts'
+} from './Printer/vocabulary.ts'
 
 /**
  * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `bimap`, `dimap`,
@@ -59,17 +59,17 @@ export class Printer {
    * The type of the record for a group: under the name of each type parameter, the function type that `fn` gives for
    * it and for what the output type has in its place.
    */
-  private record(group: Group, fn: (a: string, out: string) => Doc, optional = false): Doc {
+  private recordType(group: Group, fn: (a: string, out: string) => Doc, optional = false): Doc {
     const { ctx } = this
-    const out = (i: number): string => ctx.outs[ctx.d.over.indexOf(group.over[i])]
+    const out = (i: number): string => ctx.outputTypeParams[ctx.d.over.indexOf(group.over[i])]
     if (group.kind !== 'recordParam') {
       return braces(group.names.map((name, i) => [`${key(name)}${optional ? '?' : ''}: `, fn(name, out(i))]))
     }
     const param = group.over[0].name
     const constraint = group.over[0].constraint!
-    const written = ctx.inDoc(constraint)
+    const written = ctx.inputType(constraint)
     const keys = ['keyof ', constraint.kind === 'Ref' || constraint.kind === 'Object' ? written : ['(', written, ')']]
-    this.K ??= ctx.typeParam('K')
+    this.K ??= ctx.freshTypeParam('K')
     if (optional) return [`{ [${this.K} in `, keys, ']?: ', fn(`${param}[${this.K}]`, ''), ' }']
     // Mapped over the keys of the new record, TypeScript infers that record from what the functions return.
     const mapped = fn(`${param}[${this.K}]`, `${out(0)}[${this.K}]`)
@@ -80,28 +80,28 @@ export class Printer {
    * Settle what `method` puts in place of each type parameter that it is over. Returns those type parameters as the
    * function declares them: a record parameter has the constraint of the one it replaces.
    */
-  private begin(method: Method): Array<Doc> {
+  private declareOutputTypeParams(method: Method): Array<Doc> {
     const { ctx } = this
     const { d } = ctx
     // Two type parameters with a function each are named as Bicovariant and Profunctor name them.
     if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
-      ctx.outs = [ctx.typeParam('C'), ctx.typeParam('D')]
+      ctx.outputTypeParams = [ctx.freshTypeParam('C'), ctx.freshTypeParam('D')]
     } else if (!ctx.keyed() || method === 'map' || method === 'traverse' || method === 'bimap') {
-      ctx.outs = d.groups.flatMap(group =>
-        group.kind === 'one' ? [ctx.B] : group.over.map(typeParam => ctx.typeParam(typeParam.name))
+      ctx.outputTypeParams = d.groups.flatMap(group =>
+        group.kind === 'one' ? [ctx.B] : group.over.map(typeParam => ctx.freshTypeParam(typeParam.name))
       )
     }
-    return ctx.outs.map((out, i) => {
+    return ctx.outputTypeParams.map((out, i) => {
       const recordParam = d.groups.some(group => group.kind === 'recordParam' && group.over[0] === d.over[i])
-      return recordParam ? [out, ' extends ', ctx.outDoc(d.over[i].constraint!)] : out
+      return recordParam ? [out, ' extends ', ctx.outputType(d.over[i].constraint!)] : out
     })
   }
 
   /** The type of the argument for a group in `map` and `bimap`: a function, whose parameter is `a`, or a record of them. */
-  private mapping(group: Group, a = 'a'): Doc {
+  private mapArgumentType(group: Group, a = 'a'): Doc {
     const { ctx } = this
-    if (group.kind !== 'one') return this.record(group, (from, out) => `(a: ${from}) => ${out}`)
-    return `(${a}: ${group.names[0]}) => ${ctx.outs[ctx.d.over.indexOf(group.over[0])]}`
+    if (group.kind !== 'one') return this.recordType(group, (from, out) => `(a: ${from}) => ${out}`)
+    return `(${a}: ${group.names[0]}) => ${ctx.outputTypeParams[ctx.d.over.indexOf(group.over[0])]}`
   }
 
   /**
@@ -119,28 +119,28 @@ export class Printer {
     return block([head, signature(typeParams, declared, result)], lines)
   }
 
-  emit(method: Method): Doc {
+  print(method: Method): Doc {
     const { ctx } = this
     const { d, B } = ctx
     const input = `${d.typeName}<${d.params.join(', ')}>`
     const [A, A2] = d.indices.map(i => d.params[i])
-    const declared = ctx.e.declared(d.declared.params)
+    const declared = ctx.emitter.declared(d.declared.params)
     // The type parameters of the type, and those of the output type.
-    const params = [...declared, ...this.begin(method)]
-    const [C, D] = ctx.outs
-    const output = `${d.typeName}<${d.params.map((param, i) => ctx.outs[d.indices.indexOf(i)] ?? param).join(', ')}>`
+    const params = [...declared, ...this.declareOutputTypeParams(method)]
+    const [C, D] = ctx.outputTypeParams
+    const output = `${d.typeName}<${d.params.map((param, i) => ctx.outputTypeParams[d.indices.indexOf(i)] ?? param).join(', ')}>`
     const [first, second] = d.groups
     const head = `function ${this.name}`
 
-    const converted = (args: Array<[name: string, type: Doc]>, fns: Context['fns']): Doc => {
-      ctx.fns = fns
-      const lines = this.root(d.shape, (shape, x) => [['return ', convert(ctx)(shape)(x, 'to') ?? x]])
-      ctx.uses('self')
+    const converted = (args: Array<[name: string, type: Doc]>, fns: Context['converters']): Doc => {
+      ctx.converters = fns
+      const lines = this.functionBody(d.shape, (shape, x) => [['return ', convert(ctx)(shape)(x, 'to') ?? x]])
+      ctx.useParam('self')
       return this.declaration(head, params, [['self', input], ...args], output, lines)
     }
     const fold = (b: string, lines: Array<Doc>): Doc => {
       const fn = (a: string): string => `(b: ${b}, a: ${a}) => ${B}`
-      const f = ctx.keyed() ? this.record(first, fn, true) : fn(A)
+      const f = ctx.keyed() ? this.recordType(first, fn, true) : fn(A)
       ctx.used.add('b')
       const args: Array<[string, Doc]> = [
         ['self', input],
@@ -153,7 +153,7 @@ export class Printer {
     switch (method) {
       case 'map':
         return converted(
-          [['f', this.mapping(first)]],
+          [['f', this.mapArgumentType(first)]],
           d.names.map(() => ({ to: 'f' }))
         )
       case 'contramap':
@@ -169,10 +169,10 @@ export class Printer {
       case 'bimap':
         return converted(
           [
-            ['f', this.mapping(first)],
-            ['g', this.mapping(second, first.kind === 'one' && second.kind === 'one' ? 'b' : 'a')]
+            ['f', this.mapArgumentType(first)],
+            ['g', this.mapArgumentType(second, first.kind === 'one' && second.kind === 'one' ? 'b' : 'a')]
           ],
-          d.names.map((_, index) => ({ to: ctx.holders[d.groups.indexOf(groupAt(d, index))] }))
+          d.names.map((_, index) => ({ to: ctx.groupParams[d.groups.indexOf(groupAt(d, index))] }))
         )
       case 'dimap':
         return converted(
@@ -185,28 +185,28 @@ export class Printer {
       case 'reduce':
         return fold(
           B,
-          this.root(d.shape, (shape, x) => {
+          this.functionBody(d.shape, (shape, x) => {
             const lines = reduce(ctx)(shape)(x, 'b')
             // With anything to fold, `self` is used.
-            if (lines.length > 0) ctx.uses('self')
-            const { before, value } = returning(lines, 'b')
+            if (lines.length > 0) ctx.useParam('self')
+            const { before, value } = splitReturn(lines, 'b')
             return [...before, ['return ', value]]
           })
         )
       case 'reduceRightLazy':
         return fold(
           `() => ${B}`,
-          this.root(d.shape, (shape, x) => steps(ctx, shape, x))
+          this.functionBody(d.shape, (shape, x) => reduceRightLazyBody(ctx, shape, x))
         )
       case 'traverse': {
-        const applicative = ctx.e.runtimeType('typeclass/Applicative', 'Applicative')
-        const typeLambda = ctx.e.runtimeType('HKT', 'TypeLambda')
-        const lines = this.root(d.shape, (shape, x) => [
-          ['return ', traverse(ctx)(shape)(x, output) ?? of(ctx, output, x)]
+        const applicative = ctx.emitter.runtimeType('typeclass/Applicative', 'Applicative')
+        const typeLambda = ctx.emitter.runtimeType('HKT', 'TypeLambda')
+        const lines = this.functionBody(d.shape, (shape, x) => [
+          ['return ', traverse(ctx)(shape)(x, output) ?? applicativeOf(ctx, output, x)]
         ])
-        ctx.uses('self')
-        const fn = (a: string, out: string): Doc => [`(a: ${a}) => `, ctx.kind(out)]
-        const f = ctx.keyed() ? this.record(first, fn) : fn(A, B)
+        ctx.useParam('self')
+        const fn = (a: string, out: string): Doc => [`(a: ${a}) => `, ctx.kindOf(out)]
+        const f = ctx.keyed() ? this.recordType(first, fn) : fn(A, B)
         const go = this.declaration(
           'return function go',
           [...params, ctx.R, ctx.O, ctx.E],
@@ -214,7 +214,7 @@ export class Printer {
             ['self', input],
             ['f', f]
           ],
-          ctx.kind(output),
+          ctx.kindOf(output),
           lines
         )
         return block(
@@ -230,14 +230,14 @@ export class Printer {
    * member but the last, which returns; and otherwise the statements for the type. They are given the name of the
    * value, which is `self` except in a member that it has to be cast to.
    */
-  private root(shape: Shape, statements: (shape: Shape, x: string) => Array<Doc>): Array<Doc> {
+  private functionBody(shape: Shape, statements: (shape: Shape, x: string) => Array<Doc>): Array<Doc> {
     const { ctx } = this
     if (shape.kind !== 'Union') return statements(shape, 'self')
     const member = (c: Case): Array<Doc> => {
       // A name for it, since the statements mention it more than once.
       if (c.cast == null) return statements(c.shape, 'self')
-      const x = ctx.local('self')
-      return [['const ', x, ' = ', ctx.uses('self'), ' as ', ctx.inDoc(c.cast)], ...statements(c.shape, x)]
+      const x = ctx.freshLocal('self')
+      return [['const ', x, ' = ', ctx.useParam('self'), ' as ', ctx.inputType(c.cast)], ...statements(c.shape, x)]
     }
     if (shape.tag == null) {
       const members = shape.cases.map(member)
@@ -245,9 +245,12 @@ export class Printer {
       // A test that comes to the same either way is left out, with those before it that are only there for it.
       const tested = members.slice(0, -1)
       while (tested.length > 0 && text(join(hard, tested.at(-1)!)) === text(join(hard, last))) tested.pop()
-      return [...tested.map((lines, i) => when(ctx.test(ctx.uses('self'), shape, shape.cases[i]), lines)), ...last]
+      return [
+        ...tested.map((lines, i) => ifStatement(ctx.memberTest(ctx.useParam('self'), shape, shape.cases[i]), lines)),
+        ...last
+      ]
     }
     const members = shape.cases.map(c => ({ lines: member(c), labels: ctx.labels(shape, c.values) }))
-    return [switchOn(access(ctx.uses('self'), shape.tag), members)]
+    return [switchOn(access(ctx.useParam('self'), shape.tag), members)]
   }
 }

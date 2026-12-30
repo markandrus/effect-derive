@@ -1,43 +1,77 @@
 /**
- * Generated code before it is laid out: text, and the places where a line may end (Wadler's "A prettier printer",
- * as Prettier has it). A `group` is written on one line when that fits in the width, and otherwise every `line`
- * directly inside it ends one. A `cell` is text that is settled after the code around it is written: the local name
- * of an import, or a variable that turns out to be used once and gives way to its value. What is `late` is the last
- * to have its lines end: a group before it is on one line only when that is so with the late part on that line too.
- * Types are late, so that `f(x) as Kind<F, R>` ends lines between the arguments of `f` before those of `Kind`.
+ * Generated code before it is laid out. A `Doc` is text together with the places where a line may end, and
+ * {@link render} decides which of those lines do end so that the code fits the width. The design is Wadler's
+ * "A prettier printer", in the form that Prettier uses.
+ *
+ * A string is text that is written as it is, and an array is its documents one after the other. The other cases are
+ * described on {@link Cell}, {@link Group}, {@link Indent}, {@link Late} and {@link Line}.
  */
 export type Doc = string | ReadonlyArray<Doc> | Cell | Group | Indent | Late | Line
 
+/**
+ * Text that is decided after the code around it has been written. Assigning to `doc` changes what is rendered. The
+ * generator uses a cell for the local name of an import, and for a variable that turns out to be used only once and
+ * is then replaced by its value.
+ */
 export interface Cell {
   kind: 'cell'
   doc: Doc
 }
+
+/**
+ * A part of the code that is written on one line when it fits in the width. When it does not fit, every {@link Line}
+ * directly inside the group ends its line. A line inside a nested group is decided by that group.
+ */
 interface Group {
   kind: 'group'
   doc: Doc
 }
+
+/** A part of the code whose lines, after the first, start two columns further in. */
 interface Indent {
   kind: 'indent'
   doc: Doc
 }
+
+/**
+ * A part of the code that breaks its lines only after the code before it has broken its own. When {@link render}
+ * checks whether a group fits on one line, it measures the late part that follows the group as if it were on that
+ * line too.
+ *
+ * Types are late. In `f(x) as Kind<F, R>`, the lines end between the arguments of `f` before they end between the
+ * arguments of `Kind`.
+ */
 interface Late {
   kind: 'late'
   doc: Doc
 }
-/** `flat` is what stands on one line, and `null` where the line always ends; `broken` is the line break and what is around it. */
+
+/**
+ * A place where a line may end. `flat` is the text that is written when the line does not end there, and it is `null`
+ * for a line that always ends. `broken` is the text that is written when the line does end: the line break, with
+ * whatever comes before and after it.
+ */
 interface Line {
   kind: 'line'
   flat: string | null
   broken: string
 }
 
+/** A {@link Cell} that starts out as `doc`. */
 export const cell = (doc: Doc): Cell => ({ kind: 'cell', doc })
+/** A {@link Group}: `doc` on one line when it fits. */
 export const group = (doc: Doc): Doc => ({ kind: 'group', doc })
+/** An {@link Indent}: `doc` with its later lines indented by two columns. */
 export const indent = (doc: Doc): Doc => ({ kind: 'indent', doc })
+/** A {@link Late} part: `doc` breaks its lines after the code before it does. */
 export const late = (doc: Doc): Doc => ({ kind: 'late', doc })
+/** A {@link Line} that is written as `flat` when the line does not end, and as `broken` when it does. */
 export const sep = (flat: string | null, broken = '\n'): Doc => ({ kind: 'line', flat, broken })
+/** A space, or a line break. */
 export const line = sep(' ')
+/** Nothing, or a line break. */
 export const soft = sep('')
+/** A line break, always. */
 export const hard = sep(null)
 /** Between the members of an object type and the statements of a block: a line break separates as well as a `;`. */
 export const semi = sep('; ')
@@ -128,6 +162,7 @@ function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
   return false
 }
 
+/** Lays a document out as text. A group is written on one line when that fits in `width` columns. */
 export function render(doc: Doc, width = 120): string {
   let out = ''
   let column = 0
