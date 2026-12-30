@@ -18,6 +18,7 @@ import {
 import { Emitter, relativeModule } from './Emitter.ts'
 import { DeriveError, DeriveErrors } from './errors.ts'
 import { type Decl, declaredOf } from './lower.ts'
+import { vendor } from './vendor.ts'
 
 export interface Options {
   /**
@@ -53,6 +54,12 @@ export interface Options {
    * directive.
    */
   allowUnlawful?: boolean
+  /**
+   * A directory that holds the modules of the runtime as source files. The generated file then imports them from there
+   * by relative path, with the same extension as its imports of your sources, and not from the package
+   * `@markandrus/effect-derive-runtime`. Nothing is copied: the `vendor` option of {@link deriveFiles} does that.
+   */
+  runtime?: string
   /**
    * The source files that are derived in the same run, with the same options. Suppose a property refers to a type that
    * one of these files declares, and that type has a `@derive` directive for the class and the type parameter that are
@@ -309,12 +316,21 @@ function importExtensionOf(sourceFile: SourceFile): string {
  */
 export function deriveSourceFile(sourceFile: SourceFile, options: Options = {}): string | null {
   const errors: Array<DeriveError> = []
-  const contents = deriveOne(sourceFile, options, errors)
+  const derived = deriveOne(sourceFile, options, errors)
   if (errors.length > 0) throw new DeriveErrors(errors)
-  return contents
+  return derived?.contents ?? null
 }
 
-function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<DeriveError>): string | null {
+/** The generated file of one source file. */
+interface Derived {
+  contents: string
+  /** The extension that the file's relative imports end in. */
+  extension: string
+  /** The modules of the runtime that the file imports, such as `typeclass/Covariant`. */
+  modules: Array<string>
+}
+
+function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<DeriveError>): Derived | null {
   const decls: Array<Decl> = [...sourceFile.getTypeAliases(), ...sourceFile.getInterfaces()].sort(
     (a, b) => a.getStart() - b.getStart()
   )
@@ -339,11 +355,13 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       readDirectives(decl, 'instance').flatMap(text => parseInstanceTag(text, decl).map(tag => ({ decl, tag })))
     )
     const analyzer = new Analyzer(options.allowUnlawful)
+    const extension = options.importExtension ?? importExtensionOf(sourceFile)
     const emitter = new Emitter(analyzer, {
       outDir,
       inputFile: sourceFile,
       instanceTags: instances.map(({ tag }) => tag),
-      importExtension: options.importExtension ?? importExtensionOf(sourceFile),
+      importExtension: extension,
+      runtimeDir: options.runtime == null ? undefined : path.resolve(options.runtime),
       exported: (decl, indices, cls) => {
         if (!files.has(decl.getSourceFile())) return undefined
         const theirs = resolveTags(decl).find(
@@ -416,8 +434,10 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
         )
       }
     }
-    if (found.length === 0)
-      return emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()), options.header)
+    if (found.length === 0) {
+      const contents = emitter.out.toString(relativeModule(outDir, sourceFile.getFilePath()), options.header)
+      return { contents, extension, modules: emitter.runtimeModules() }
+    }
   }
 
   // Report every error once. An error in a type that two declarations refer to is found twice.
@@ -448,42 +468,89 @@ export function createProject(tsConfigFilePath?: string): Project {
   })
 }
 
+/** Returns whether `file` is in the directory `dir`, at any depth. Both are absolute paths. */
+function isInside(dir: string, file: string): boolean {
+  const relative = path.relative(dir, file)
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
 /**
  * Derives for files on disk. Returns the path and the contents of each file to write, and writes nothing itself. A path
  * that matches the output pattern is skipped, so generated files can be among `filePaths`. Throws a
  * {@link DeriveErrors} with every error that is found in any of the files.
+ *
+ * With the `vendor` option, the generated files import the runtime from that directory (see {@link Options.runtime}),
+ * and the result also has a copy of each module of the runtime that they need, and of the runtime's licence, to write
+ * into the directory. A path in the directory of `vendor` or `runtime` is skipped as well.
  */
 export function deriveFiles(
   filePaths: Array<string>,
-  options: Options & { tsConfigFilePath?: string } = {}
+  options: Options & { tsConfigFilePath?: string; vendor?: string } = {}
 ): Array<{ path: string; contents: string }> {
+  if (options.vendor != null && options.runtime != null) {
+    throw new DeriveErrors([
+      new DeriveError(
+        'The options "vendor" and "runtime" both name the directory that generated files import the runtime from; give one of them'
+      )
+    ])
+  }
+  const vendorDir = options.vendor == null ? undefined : path.resolve(options.vendor)
+  const runtimeDir = vendorDir ?? (options.runtime == null ? undefined : path.resolve(options.runtime))
   const project = createProject(options.tsConfigFilePath)
-  const inputs = new Set(filePaths.filter(filePath => !isOutput(filePath, options.out)).map(file => path.resolve(file)))
+  const inputs = new Set(
+    filePaths
+      .map(file => path.resolve(file))
+      .filter(file => !isOutput(file, options.out) && !(runtimeDir != null && isInside(runtimeDir, file)))
+  )
   const sourceFiles = [...inputs].map(filePath => project.addSourceFileAtPath(filePath))
   project.resolveSourceFileDependencies()
 
   const errors: Array<DeriveError> = []
+  const relative = (file: string): string => path.relative(process.cwd(), file)
   /**
    * The source file of each output path. It is used to find two source files that would be written to the same output.
    */
   const sources = new Map<string, string>()
+  /** The modules of the runtime that the generated files import. */
+  const modules = new Set<string>()
+  /** A source file for each extension that the generated files import with. */
+  const extensions = new Map<string, string>()
   const outputs = sourceFiles.flatMap(sourceFile => {
-    const contents = deriveOne(sourceFile, { ...options, files: sourceFiles }, errors)
-    if (contents == null) return []
+    const derived = deriveOne(sourceFile, { ...options, runtime: runtimeDir, files: sourceFiles }, errors)
+    if (derived == null) return []
     const source = sourceFile.getFilePath()
     const output = outputPath(source, options.out)
     const other = sources.get(output)
     if (other != null) {
-      const [first, second] = [other, source].map(file => path.relative(process.cwd(), file))
       errors.push(
         new DeriveError(
-          `${first} and ${second} would both be written to ${path.relative(process.cwd(), output)}; give an output pattern that keeps them apart, with {dir} and {name}`
+          `${relative(other)} and ${relative(source)} would both be written to ${relative(output)}; give an output pattern that keeps them apart, with {dir} and {name}`
+        )
+      )
+    }
+    if (vendorDir != null && isInside(vendorDir, output)) {
+      errors.push(
+        new DeriveError(
+          `${relative(source)} would be written to ${relative(output)}, which is in the directory that the runtime is copied into; give that directory to no other file`
         )
       )
     }
     sources.set(output, source)
-    return [{ path: output, contents }]
+    for (const module of derived.modules) modules.add(module)
+    if (!extensions.has(derived.extension)) extensions.set(derived.extension, source)
+    return [{ path: output, contents: derived.contents }]
   })
+  // The copied modules import each other with one extension, the same one as the generated files import them with.
+  if (vendorDir != null && extensions.size > 1) {
+    const each = [...extensions].map(([extension, source]) => `${relative(source)} gives "${extension}"`)
+    errors.push(
+      new DeriveError(
+        `The files of this run import with different extensions (${each.join(', ')}), and the copy of the runtime can have only one; give the "importExtension" option (--import-extension)`
+      )
+    )
+  }
   if (errors.length > 0) throw new DeriveErrors(errors)
-  return outputs
+  if (vendorDir == null) return outputs
+  const [extension = ''] = extensions.keys()
+  return [...outputs, ...vendor([...modules], { dir: vendorDir, extension, header: options.header })]
 }

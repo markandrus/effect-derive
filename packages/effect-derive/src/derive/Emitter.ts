@@ -57,6 +57,12 @@ export interface EmitOptions {
   /** The file extension that the generated file uses when it imports the user's own source files, for example `.ts`. */
   importExtension: string
   /**
+   * The absolute path of a directory that holds the modules of the runtime as source files. The generated file then
+   * imports them by relative path, with `importExtension`: `../runtime/typeclass/Covariant.js`. When it is not set, the
+   * generated file imports them from the runtime package.
+   */
+  runtimeDir?: string
+  /**
    * Looks up whether another source file of the same run derives the class `cls` for the type `decl`, over the type
    * parameters at `indices`. If one does, the generated file imports that function from the other file's output and
    * does not write it again.
@@ -71,7 +77,7 @@ export interface EmitOptions {
  * The package that generated code imports the type classes from, and the functions for the built-in types of the
  * standard library.
  */
-const runtime = '@markandrus/effect-derive-runtime'
+export const runtimePackage = '@markandrus/effect-derive-runtime'
 
 /**
  * A built-in type: a type that the generator knows how to map, fold and traverse without looking at its declaration.
@@ -243,6 +249,8 @@ export class Emitter {
   readonly out = new Out()
   /** Keys for the instances and base functors that have been written already, so that each is written once. */
   private readonly done = new Set<string>()
+  /** The module of the runtime that each specifier from {@link Emitter.runtime} stands for. */
+  private readonly runtimeSpecifiers = new Map<string, string>()
   /**
    * The generated functions, by name. The value is a placeholder in front of the text of the function. It is empty, and
    * becomes `export ` when the function is exported, which can happen after the function is written. The value is
@@ -294,9 +302,26 @@ export class Emitter {
 
   // Imports -----------------------------------------------------------------------------------------------------------
 
-  /** Returns the module specifier for a module of the runtime package. */
+  /**
+   * Returns the module specifier for a module of the runtime, such as `typeclass/Covariant`. It is a path in the
+   * runtime package, or a relative path into the directory of the `runtimeDir` option.
+   */
   runtime(module: string): string {
-    return `${runtime}/${module}`
+    const { runtimeDir, outDir, importExtension } = this.options
+    const specifier =
+      runtimeDir == null
+        ? `${runtimePackage}/${module}`
+        : relativeModule(outDir, path.join(runtimeDir, module) + importExtension)
+    this.runtimeSpecifiers.set(specifier, module)
+    return specifier
+  }
+
+  /**
+   * Returns the modules of the runtime that the finished file imports, such as `typeclass/Covariant`. Call it after
+   * the text of the file is written, because that is when the imports are settled.
+   */
+  runtimeModules(): Array<string> {
+    return this.out.modulesImported().flatMap(specifier => this.runtimeSpecifiers.get(specifier) ?? [])
   }
 
   /**

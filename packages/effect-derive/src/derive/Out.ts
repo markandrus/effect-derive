@@ -185,6 +185,11 @@ export class Out {
     existing.typeOnly &&= binding.typeOnly
   }
 
+  /** Returns the specifier of every module that the file imports. It is complete once {@link Out.toString} has run. */
+  modulesImported(): Array<string> {
+    return [...new Set([...this.bindings.values()].map(binding => binding.module))]
+  }
+
   private imports(): Array<Doc> {
     const byModule = new Map<string, Array<[string, Binding]>>()
     for (const entry of this.bindings) {

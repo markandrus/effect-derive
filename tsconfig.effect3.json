@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": [],
+  "exclude": ["packages/effect-derive/src/runtime"],
   "compilerOptions": {
     "paths": {
       "effect": ["./node_modules/effect-3"],

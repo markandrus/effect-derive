@@ -4,6 +4,7 @@ import * as url from 'node:url'
 import * as util from 'node:util'
 import { deriveFiles, generated, outputPath } from './derive/derive.ts'
 import { DeriveErrors } from './derive/errors.ts'
+import { isVendored } from './derive/vendor.ts'
 
 const usage = `\
 Usage: effect-derive [options] <file.ts>...
@@ -19,7 +20,10 @@ Options:
                              of the source file's own relative imports, or else the one your tsconfig.json needs)
   --out <pattern>            The path of the generated file, with {dir} and {name} for the directory and the name
                              of the source file (default "{dir}/{name}.derived.ts")
+  --runtime <dir>            Import the runtime from this directory, by relative path, and not from the package
   --tsconfig <path>          The tsconfig.json whose compiler options resolve imports (default: the nearest one)
+  --vendor <dir>             Copy the modules of the runtime that the generated files import into this directory,
+                             as TypeScript sources, and import them from there by relative path
   --help                     Print this
   --version                  Print the version
 `
@@ -35,7 +39,9 @@ const parse = (args: Array<string>) =>
       help: { type: 'boolean', short: 'h' },
       'import-extension': { type: 'string' },
       out: { type: 'string' },
+      runtime: { type: 'string' },
       tsconfig: { type: 'string' },
+      vendor: { type: 'string' },
       version: { type: 'boolean' }
     }
   })
@@ -74,6 +80,20 @@ function nearestTsconfig(from: string): string | undefined {
 /** Returns whether a file starts with the first line that this tool writes. */
 const isGenerated = (file: string): boolean => fs.readFileSync(file, 'utf8').startsWith(generated)
 
+/**
+ * Returns the files in the directory of `--vendor` that an earlier run copied there, at any depth. Any other file in
+ * the directory is the user's own, and the tool leaves it alone.
+ */
+function vendoredIn(dir: string): Array<string> {
+  if (!fs.existsSync(dir)) return []
+  return fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .filter(file => isVendored(fs.readFileSync(file, 'utf8')))
+    .sort()
+}
+
 const relative = (file: string): string => path.relative(process.cwd(), file) || '.'
 
 function run(argv: Array<string>): number {
@@ -106,26 +126,54 @@ function run(argv: Array<string>): number {
     throw new UsageError(`No such file: ${values.tsconfig}`)
   }
 
+  if (values.vendor != null && values.runtime != null) {
+    throw new UsageError('--vendor and --runtime both name the directory of the runtime; give one of them')
+  }
+  if (values.runtime != null && !fs.statSync(values.runtime, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new UsageError(
+      `No such directory: ${values.runtime}; --vendor <dir> creates it and copies the runtime into it`
+    )
+  }
+  const vendorDir = values.vendor == null ? undefined : path.resolve(values.vendor)
+  if (vendorDir != null && fs.statSync(vendorDir, { throwIfNoEntry: false })?.isFile()) {
+    throw new UsageError(`${values.vendor} is a file; --vendor takes a directory`)
+  }
+
   const files = expand(positionals)
   const results = deriveFiles(files, {
     importExtension: extension === 'none' ? '' : extension,
     allowUnlawful: values['allow-unlawful'],
     header: values.header,
     out: values.out,
-    tsConfigFilePath: values.tsconfig ?? nearestTsconfig(process.cwd())
+    runtime: values.runtime,
+    tsConfigFilePath: values.tsconfig ?? nearestTsconfig(process.cwd()),
+    vendor: values.vendor
   })
+  const written = new Set(results.map(result => result.path))
+  /** Returns whether a result is a copy of a file of the runtime, and not a generated file. */
+  const isCopy = (file: string): boolean => vendorDir != null && !path.relative(vendorDir, file).startsWith('..')
 
-  // Outputs of an earlier run for files that have no directive any more. They are removed, or reported by `--check`.
-  const leftOver = files
-    .map(file => outputPath(file, values.out))
-    .filter(output => !results.some(result => result.path === output))
-    .filter(output => fs.existsSync(output) && isGenerated(output))
+  // Files of an earlier run that this run does not write: the output of a source that has no directive any more, and
+  // a copy of a runtime module that no generated file needs any more. They are removed, or reported by `--check`.
+  const leftOver = [
+    ...files
+      .map(file => outputPath(file, values.out))
+      .filter(output => !written.has(output) && fs.existsSync(output) && isGenerated(output)),
+    ...(vendorDir == null ? [] : vendoredIn(vendorDir).filter(file => !written.has(file)))
+  ]
 
-  const foreign = results.find(result => fs.existsSync(result.path) && !isGenerated(result.path))
-  if (foreign != null) {
-    throw new UsageError(
-      `${relative(foreign.path)} exists and was not written by this tool, so it is not overwritten; move it, or write somewhere else with --out`
-    )
+  for (const { path: file } of results) {
+    if (!fs.existsSync(file)) continue
+    if (isCopy(file) && !isVendored(fs.readFileSync(file, 'utf8'))) {
+      throw new UsageError(
+        `${relative(file)} exists and was not copied there by --vendor, so it is not overwritten; move it, or give --vendor another directory`
+      )
+    }
+    if (!isCopy(file) && !isGenerated(file)) {
+      throw new UsageError(
+        `${relative(file)} exists and was not written by this tool, so it is not overwritten; move it, or write somewhere else with --out`
+      )
+    }
   }
 
   if (values.check) {

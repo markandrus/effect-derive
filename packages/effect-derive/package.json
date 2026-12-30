@@ -24,7 +24,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node ../../scripts/remove.js lib && tsc",
+    "build": "node ../../scripts/remove.js lib && node ../../scripts/copy-runtime.js && tsc",
     "prepack": "pnpm build && node ../../scripts/copy.js ../../README.md README.md"
   },
   "keywords": [
@@ -41,7 +41,6 @@
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
   "license": "MIT",
   "dependencies": {
-    "@markandrus/effect-derive-runtime": "workspace:*",
     "ts-morph": "^29.1.1"
   }
 }

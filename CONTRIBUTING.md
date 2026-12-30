@@ -13,7 +13,7 @@
 # Commands
 
 ```
-pnpm install
+pnpm install            # also copies the runtime's sources into the generator (see below)
 pnpm generate           # regenerate example/, test/fixtures/ and the generator's own *.derived.ts
 pnpm generate:check     # fail if any of those files is stale
 pnpm typecheck          # type-check everything, with stricter options for the runtime, examples and fixtures
@@ -29,6 +29,30 @@ Node.js runs the TypeScript sources directly. The custom export condition
 `effect-derive-source` makes imports of the runtime resolve to its sources.
 You can therefore run the tool and the tests from a checkout without building
 anything.
+
+The runtime's sources are in git once, in `packages/effect-derive-runtime/src`.
+`scripts/copy-runtime.js` copies them, with the runtime's `LICENSE.md`, to
+`packages/effect-derive/src/runtime`. Git ignores the copy, and so do Biome
+and the root `tsconfig.json`. The generator uses the copy for two things:
+
+- Its own generated files import it by relative path (they are generated
+  with `--runtime packages/effect-derive/src/runtime`). The generator
+  therefore has no dependency on the runtime package, and the build compiles
+  the copy into `lib/runtime`.
+- `--vendor` copies from it into a user's project. The published package
+  contains it, because `src` is published.
+
+Never edit the copy. `pnpm install` makes it (the root `prepare` script), and
+so does every command above that needs it, so the commands also work after
+`pnpm install --ignore-scripts`, and the copy is fresh after you change the
+runtime. `pnpm generate:check` fails when the copy differs from the runtime's
+sources, and makes the copy when there is none. If you run the tool or one test file by hand after you changed the
+runtime, run `node scripts/copy-runtime.js` first.
+
+`scripts/generate.js` is what `pnpm generate` runs. It makes the copy first,
+because the generator cannot start without it. It then runs the tool twice:
+once for the examples and the fixtures, which import the runtime package as a
+user's files do, and once for the generator's own three files.
 
 After you change the generator, run `pnpm generate` and read the diff of the
 generated files. The diff shows what your change does to the output.
@@ -139,4 +163,7 @@ fast-check 5 is asynchronous: return or await `fc.assert`.
 
 Both packages have the same version. Publish each package from its own
 directory with `pnpm publish`, the runtime first. `prepack` builds `lib`. For
-the tool, it also copies the root README into the package.
+the tool, it also makes the copy of the runtime in `src/runtime`, and copies
+the root README into the package. Neither package has a script that runs when
+a user installs it. The first line of a file that `--vendor` writes has the
+version of the tool.

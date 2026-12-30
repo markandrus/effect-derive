@@ -25,3 +25,39 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Code adapted from Effect
+
+The runtime is shipped in this package under `src/runtime/`. Parts of it are adapted from [Effect](https://github.com/Effect-TS/effect) and its
+`@effect/typeclass` package, which are released under the MIT License:
+
+- `src/runtime/HKT.ts` is adapted from `effect/HKT`.
+- `src/runtime/dual.ts` is adapted from `dual` in `effect/Function`.
+- The interfaces `Covariant`, `Contravariant`, `Invariant`, `Bicovariant`, `Foldable`, `Traversable` and
+  `Applicative` in `src/runtime/typeclass/` repeat the method signatures of the interfaces of the same names in
+  `@effect/typeclass`, so that an instance from either library can be used with the other. `combineMap` in
+  `src/runtime/typeclass/Foldable.ts` is adapted from `@effect/typeclass/Foldable`.
+
+```
+MIT License
+
+Copyright (c) 2023 Effectful Technologies Inc
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
