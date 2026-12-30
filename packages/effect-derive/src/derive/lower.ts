@@ -189,6 +189,10 @@ export function lower(node: Node): Type {
   if (Node.isThisTypeNode(node)) return { kind: 'This', node }
   if (Node.isTypeReference(node)) {
     const decl = declarationOf(node.getTypeName())
+    // The compiler would report it too, but only once the generated file exists and fails to compile.
+    if (decl == null && (leftmost(node.getTypeName())?.getSymbol()?.getDeclarations().length ?? 0) === 0) {
+      throw new DeriveError(`Cannot find the type ${node.getTypeName().getText()}`, node)
+    }
     const args = node.getTypeArguments().map(lower)
     if (Node.isTypeParameterDeclaration(decl) && args.length === 0) return { kind: 'Param', node, param: paramOf(decl) }
     return ref(node, node.getTypeName(), decl, args)
@@ -212,7 +216,9 @@ export function lower(node: Node): Type {
   }
   if (Node.isLiteralTypeNode(node)) {
     const literal = node.getLiteral()
-    const value = Node.isStringLiteral(literal) ? literal.getLiteralValue() : undefined
+    // A template without substitutions is a string literal: `a` is 'a'.
+    const isString = Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal)
+    const value = isString ? literal.getLiteralValue() : undefined
     return { kind: 'Literal', node, text: node.getText(), value }
   }
   if (node.getChildCount() === 0) return { kind: 'Keyword', node, text: node.getText() }

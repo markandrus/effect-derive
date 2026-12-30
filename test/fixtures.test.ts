@@ -50,6 +50,11 @@ describe('the generated files of example and test/fixtures', () => {
     assert.match(out ?? '', /^export function cataN</m)
   })
 
+  test('a template literal without substitutions is a string, where union members are told apart', () => {
+    const out = derive('// @derive Covariant\nexport type T<A> = `a` | { a: A }\n')
+    assert.match(out ?? '', /typeof self === "string"/)
+  })
+
   test('a source file without a directive has no generated file', () => {
     assert.strictEqual(derive('export type Plain<A> = { a: A }\n'), null)
     assert.match(derive('// @derive Covariant\nexport type Good<A> = { a: A }\n') ?? '', /^export function mapGood</m)

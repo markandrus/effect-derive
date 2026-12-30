@@ -13,6 +13,12 @@ export type Foo<A> = { a: A }`,
     /^Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>,[\s\S]*\n {4}at \/Foo\.ts:1:1$/
   ],
   [
+    'a type that does not exist',
+    `// @derive Covariant
+export type Foo<A> = { a: A; b: Missing<A> }`,
+    /Cannot find the type Missing[\s\S]*\n {4}at \/Foo\.ts:2:33$/
+  ],
+  [
     'a type that is not exported',
     `// @derive Covariant
 type Foo<A> = { a: A }`,
