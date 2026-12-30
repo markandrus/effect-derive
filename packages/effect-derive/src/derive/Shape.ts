@@ -7,10 +7,15 @@ import type { FnParam, Type } from './Type.ts'
  * fields of a record parameter (see {@link Derivation}). This is the only thing the code generators look at: `map`, `reduce` and
  * `traverse` are folds over a Shape.
  *
+ * The generator derives the base functor of this type with itself (`Shape.derived.ts`), as it does for `Type`, and
+ * writes those folds as algebras for it. The base functor has the shapes directly inside a shape as its children,
+ * and nothing that is behind a {@link Derivation}.
+ *
  * It mirrors the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A Shape does not
  * say whether a type parameter is produced or consumed: that follows from how many function parameters it is
  * inside, which the generators count as they go (see "Polarity" in CONTRIBUTING.md).
  */
+// @derive BaseFunctor, Recursive
 export type Shape = Const | TypeParam | Struct | Tuple | Union | Choice | App | Fn
 
 /** None of the type parameters occurs. */
@@ -186,23 +191,6 @@ export interface Group {
   start: number
 }
 
-/** The shapes directly inside one that is made of others. */
-export function partsOf(shape: Const | TypeParam | Struct | Tuple | Union | Choice): Array<Shape> {
-  switch (shape.kind) {
-    case 'Const':
-    case 'TypeParam':
-      return []
-    case 'Struct':
-      return shape.fields.map(field => field.shape)
-    case 'Tuple':
-      return shape.elems.map(elem => elem.shape)
-    case 'Union':
-      return shape.cases.map(c => c.shape)
-    case 'Choice':
-      return [shape.rest, ...shape.cases.map(c => c.shape)]
-  }
-}
-
 /** The group that the name at `index` of {@link Derivation.names} is in. */
 export function groupAt(d: Derivation, index: number): Group {
   return d.groups.findLast(group => group.start <= index)!
@@ -217,19 +205,36 @@ export function nameIndex(d: Derivation, paramIndex: number): number {
 /**
  * A declaration analysed with respect to the type parameters that a derivation is over, in groups: one group for
  * `map`, with one type parameter or several; two for `bimap` and `dimap`, each with an argument of its own.
+ *
+ * It is a class because it has an identity: there is one for a declaration and its groups, and the functions
+ * generated from it are found by it. That is also what keeps the base functor of {@link Shape} to one shape: an
+ * {@link App} refers to the derivation of another type, which has a shape of its own, and a fold of the one does not
+ * go into the other.
  */
-export interface Derivation {
-  declared: Declared
-  groups: Array<Group>
+export class Derivation {
+  readonly declared: Declared
+  readonly groups: Array<Group>
   /** The type parameters of every group, in that order, and where each is among those of the type. */
-  over: Array<TParam>
-  indices: Array<number>
+  readonly over: Array<TParam>
+  readonly indices: Array<number>
   /** The names of every group, in that order. A {@link TypeParam} is one of them. */
-  names: Array<string>
+  readonly names: Array<string>
   /** Unique suffix for generated identifiers, for example `List`, `EitherOverL` or `BothOverAB`. */
-  name: string
-  typeName: string
+  readonly name: string
+  readonly typeName: string
   /** The names of the type parameters of the type. */
-  params: Array<string>
-  shape: Shape
+  readonly params: Array<string>
+  /** `Const` until the declaration is analysed, which is after a reference from inside it can find the derivation. */
+  shape: Shape = { kind: 'Const' }
+
+  constructor(declared: Declared, groups: Array<Group>, name: string) {
+    this.declared = declared
+    this.groups = groups
+    this.over = groups.flatMap(group => group.over)
+    this.indices = groups.flatMap(group => group.indices)
+    this.names = groups.flatMap(group => group.names)
+    this.name = name
+    this.typeName = declared.name
+    this.params = declared.params.map(param => param.name)
+  }
 }

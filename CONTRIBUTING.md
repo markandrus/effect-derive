@@ -12,7 +12,7 @@
 
 ```
 pnpm install
-pnpm generate          # regenerate example/, test/fixtures/ and the generator's own Type.derived.ts
+pnpm generate          # regenerate example/, test/fixtures/ and the generator's own *.derived.ts
 pnpm generate:check    # fail if any of them is stale
 pnpm typecheck         # also under exactOptionalPropertyTypes and noUncheckedIndexedAccess
 pnpm typecheck:effect3 # the same against Effect 3
@@ -46,10 +46,14 @@ All of it is in `packages/effect-derive/src/derive`.
 6. `derive.ts` drives the above for a file, or for several files that may
    import from each other's output.
 
-The generator uses itself: `Type.ts` has `// @derive BaseFunctor, Recursive`,
-and passes over a `Type` (substitution, "does it mention this parameter",
-printing) are algebras for the generated `cataType`. `Type.derived.ts` is
-committed. If you break it, `git checkout` it and run `pnpm generate`.
+The generator uses itself. `Type.ts` and `Shape.ts` have
+`// @derive BaseFunctor, Recursive`. Passes over a `Type` (substitution,
+"does it mention this parameter", printing) are algebras for the generated
+`cataType`, and the four printers of `print.ts` are algebras over `ShapeF`,
+folded by `para`. `Type.derived.ts` and `Shape.derived.ts` are committed. If
+you break one, `git checkout` it and run `pnpm generate`. When you remove an
+export from `Type.ts` or `Shape.ts`, regenerate before deleting its last use:
+the tool imports those files to run.
 
 Design notes are next to the code they explain, as comments.
 

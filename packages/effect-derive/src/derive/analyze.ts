@@ -16,18 +16,18 @@ import {
   TParam,
   typeText
 } from './lower.ts'
-import type {
-  Case,
-  Choice,
+import {
+  type Case,
+  type Choice,
   Derivation,
-  Elem,
-  Field,
-  Group,
-  Presence,
-  RuntimeKind,
-  Shape,
-  Target,
-  TypeParam
+  type Elem,
+  type Field,
+  type Group,
+  type Presence,
+  type RuntimeKind,
+  type Shape,
+  type Target,
+  type TypeParam
 } from './Shape.ts'
 import type { Member, Type } from './Type.ts'
 
@@ -572,17 +572,7 @@ export class Analyzer {
     })
     const over = made.flatMap(group => group.over)
 
-    const derivation: Derivation = {
-      declared,
-      groups: made,
-      over,
-      indices: groups.flat(),
-      names: made.flatMap(group => group.names),
-      name: this.nameOf(declared, groups.flat()),
-      typeName,
-      params: typeParams.map(p => p.name),
-      shape: { kind: 'Const' }
-    }
+    const derivation = new Derivation(declared, made, this.nameOf(declared, groups.flat()))
     // Register before analysing the body, so that recursive references find this entry.
     byIndices.set(id, derivation)
 

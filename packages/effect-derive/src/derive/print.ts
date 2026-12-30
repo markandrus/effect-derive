@@ -1,3 +1,4 @@
+import { para } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import { type Node, SyntaxKind } from 'ts-morph'
 import { overNames } from './analyze.ts'
 import {
@@ -23,22 +24,27 @@ import type { Emitter } from './emit.ts'
 import { DeriveError, Unsupported } from './errors.ts'
 import { bare, type Origin, typeDoc, typeText } from './lower.ts'
 import {
-  type App,
-  type Arg,
+  cataShape,
+  mapShapeF,
+  reduceShapeF,
+  type ShapeF,
+  type ShapeF_App,
+  type ShapeF_Arg,
+  type ShapeF_Case,
+  type ShapeF_Tuple,
+  type ShapeF_Union,
+  ShapeInstances
+} from './Shape.derived.ts'
+import {
   type Case,
-  type Choice,
   type Derivation,
   type Group,
   groupAt,
   nameIndex,
-  partsOf,
   type RuntimeKind,
   type Shape,
-  type Struct,
   type Target,
-  type Tuple,
-  type TypeParam,
-  type Union
+  type TypeParam
 } from './Shape.ts'
 import type { Type } from './Type.ts'
 
@@ -223,12 +229,41 @@ function when(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
  * or an array of those. Its value is then left as it is, and no function of the type is called.
  */
 function inert(shape: Shape): boolean {
-  if (shape.kind === 'TypeParam' || shape.kind === 'Fn') return false
-  if (shape.kind !== 'App') return partsOf(shape).every(inert)
-  return shape.recordParams.length > 0
-    ? shape.together?.().shape.kind === 'Const'
-    : shape.args.every(arg => inert(arg.shape))
+  // Each part answers when asked, so that the derivation of another type is looked at only where the answer is still open.
+  return cataShape<() => boolean>(shape, layer => () => {
+    if (layer.kind === 'TypeParam' || layer.kind === 'Fn') return false
+    if (layer.kind !== 'App') return reduceShapeF(layer, true, (all, part) => all && part())
+    return layer.recordParams.length > 0
+      ? layer.together?.().shape.kind === 'Const'
+      : layer.args.every(arg => arg.shape())
+  })()
 }
+
+/**
+ * A part of a shape as an algebra sees it: the part itself, and what the fold made of it. Every function that is
+ * generated is a fold of a {@link Shape} with {@link folded}; what it makes of a shape is a function of the value that
+ * has the shape, and of whatever else the parts are told on the way down.
+ */
+type Part<R> = [shape: Shape, folded: R]
+
+/** One layer of a shape of the kinds `K`, with its parts folded. */
+type Layer<K extends Shape['kind'], R = unknown> = Extract<ShapeF<Part<R>>, { kind: K }>
+
+const folded = para(ShapeInstances.Recursive)
+
+/** The shape that a layer is of. */
+function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {
+  return mapShapeF(layer, ([shape]) => shape)
+}
+
+/** `(x, dir)`: the value, and which way it is converted. */
+type Convert = (x: Doc, dir: Dir) => Doc | null
+/** `(x, b)`: the value, and the name of the accumulator. */
+type Reduce = (x: Doc, b: string) => Array<Doc>
+/** `(x, rest)`: the value, and what folds the values after it. */
+type Right = (x: Doc, rest: Rest) => Doc | null
+/** `(x, type)`: the value, and the type that the expression must have exactly, when it is not that of the shape. */
+type Traverse = (x: Doc, type: Doc | null) => Doc | null
 
 /** The longest element type that is written as the type argument of an array's `map`. */
 const maxElement = 60
@@ -416,7 +451,7 @@ export class Printer {
 
     const convert = (args: Array<[name: string, type: Doc]>, fns: Printer['fns']): Doc => {
       this.fns = fns
-      const lines = this.root(d.shape, (shape, x) => [['return ', this.convert(shape, x, 'to') ?? x]])
+      const lines = this.root(d.shape, (shape, x) => [['return ', this.convert(shape)(x, 'to') ?? x]])
       this.uses('self')
       return this.declaration(head, params, [['self', input], ...args], output, lines)
     }
@@ -468,7 +503,7 @@ export class Printer {
         return fold(
           B,
           this.root(d.shape, (shape, x) => {
-            const lines = this.reduce(shape, x, 'b')
+            const lines = this.reduce(shape)(x, 'b')
             // With anything to fold, `self` is used.
             if (lines.length > 0) this.uses('self')
             const { before, value } = returning(lines, 'b')
@@ -484,7 +519,7 @@ export class Printer {
         const applicative = this.e.runtimeType('typeclass/Applicative', 'Applicative')
         const typeLambda = this.e.runtimeType('HKT', 'TypeLambda')
         const lines = this.root(d.shape, (shape, x) => [
-          ['return ', this.traverse(shape, x, output) ?? this.of(output, x)]
+          ['return ', this.traverse(shape)(x, output) ?? this.of(output, x)]
         ])
         this.uses('self')
         const fn = (a: string, out: string): Doc => [`(a: ${a}) => `, this.kind(out)]
@@ -550,12 +585,12 @@ export class Printer {
    * what the type is applied to: the type's own function over all of its arguments at once ({@link whole}), or the
    * function over its one argument.
    */
-  private delegate(
+  private delegate<R>(
     method: 'reduce' | 'reduceRightLazy' | 'traverse',
-    shape: App,
+    shape: Layer<'App', R>,
     x: Doc,
     acc: ReadonlyArray<Doc>,
-    fn: (arg: Arg) => Doc
+    fn: (arg: ShapeF_Arg<Part<R>>) => Doc
   ): Doc {
     const all = this.whole(classOf[method], shape)
     const [arg] = shape.args
@@ -589,13 +624,13 @@ export class Printer {
   }
 
   /** The `case` labels of one member of a union, or `default` for the member that is whatever the others are not. */
-  private labels(shape: Union, values: Array<string>): Array<string> {
+  private labels(shape: ShapeF_Union<unknown>, values: Array<string>): Array<string> {
     for (const decl of shape.enums) this.e.importEnum(decl)
     return values.length === 0 ? ['default:'] : values.map(v => `case ${v}:`)
   }
 
   /** The test for `x` being the member `c` of a union; with `negate`, and without a tag, for its being a later one. */
-  private test(x: Doc, shape: Union, c: Case, negate = false): Doc {
+  private test(x: Doc, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Doc {
     if (c.when != null) return this.is(access(x, c.when.prop), c.when.kinds, c.when.present !== negate)
     const tests = c.values.map(v => [access(x, shape.tag!), ' === ', v])
     return tests.length === 1 ? tests[0] : ['(', join(' || ', tests), ')']
@@ -623,7 +658,7 @@ export class Printer {
   }
 
   /** What `k` writes for a member of a union that TypeScript does not narrow `x` to, given `x` cast to the member. */
-  private cast(c: Case, x: Doc, k: (x: Doc) => Doc | null, type = this.inDoc): Doc | null {
+  private cast(c: ShapeF_Case<unknown>, x: Doc, k: (x: Doc) => Doc | null, type = this.inDoc): Doc | null {
     const as = [x, ' as ', type(c.cast!)]
     return this.given(as, k, (doc, uses) => uses > 1 || closes(doc), ['(', as, ')'])
   }
@@ -633,10 +668,10 @@ export class Printer {
    * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
    * keeping the old value.
    */
-  private spread(shape: Struct, x: Doc, type = this.inDoc): Doc {
+  private spread(shape: Layer<'Struct'>, x: Doc, type = this.inDoc): Doc {
     const rebuilt = shape.fields.flatMap((field): Array<Doc> => {
       if (field.name == null) return [['keyof ', type(field.type)]]
-      return field.optional && field.shape.kind !== 'Const' ? [JSON.stringify(field.name)] : []
+      return field.optional && field.shape[0].kind !== 'Const' ? [JSON.stringify(field.name)] : []
     })
     return rebuilt.length === 0 ? x : ['(', x, ' as Omit<typeof ', x, ', ', join(' | ', rebuilt), '>)']
   }
@@ -666,16 +701,16 @@ export class Printer {
    * Next to a type parameter itself (only with `allowUnlawful`), TypeScript narrows a member that stays as it is as
    * well, to `A & string` for one, which a literal type such as `'none'` does not accept; so it is cast to `type`.
    */
-  private choice(
-    shape: Choice,
+  private choice<R>(
+    shape: Layer<'Choice', R>,
     x: Doc,
-    member: (inner: Shape, i: number) => Doc | null,
+    member: (inner: Part<R>, i: number) => Doc | null,
     otherwise: (value: Doc) => Doc,
     type?: () => Doc
   ): Doc | null {
     const [rest, ...branches] = [shape.rest, ...shape.cases.map(c => c.shape)].map(member)
     if (rest == null && branches.every(e => e == null)) return null
-    const same = type != null && shape.rest.kind === 'TypeParam' ? ['(', x, ' as ', type(), ')'] : x
+    const same = type != null && shape.rest[0].kind === 'TypeParam' ? ['(', x, ' as ', type(), ')'] : x
     return cond(
       shape.cases.map(c => this.is(x, c.kinds)),
       shape.cases.map((c, i) => branches[i] ?? otherwise(unchanged(same, c.kinds))),
@@ -688,10 +723,10 @@ export class Printer {
    * the value, or `otherwise`. `null` when `member` writes nothing at all. `narrow` is how the value is handed on
    * in a member that TypeScript narrows `x` to; one that it does not is cast, to a type that `type` writes.
    */
-  private union(
-    shape: Union,
+  private union<R>(
+    shape: Layer<'Union', R>,
     x: Doc,
-    member: (inner: Shape, y: Doc) => Doc | null,
+    member: (inner: Part<R>, y: Doc) => Doc | null,
     otherwise: () => Doc,
     narrow = (y: Doc, k: (y: Doc) => Doc | null): Doc | null => this.narrowed(y, k),
     type = this.inDoc
@@ -718,7 +753,7 @@ export class Printer {
    * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
    * needs to be told their types again.
    */
-  private elems(shape: Tuple, x: Doc, type = this.inDoc): Array<Doc> {
+  private elems(shape: ShapeF_Tuple<unknown>, x: Doc, type = this.inDoc): Array<Doc> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
     return shape.elems.map((elem, i) => {
@@ -796,59 +831,61 @@ export class Printer {
    * direction `to`, `x` is of the type as written and the result has them replaced; `from` is the other way around.
    * The parameters of a function are converted in the opposite direction to the function itself.
    */
-  private convert(shape: Shape, x: Doc, dir: Dir): Doc | null {
+  private readonly convert = folded<Convert>(layer => (x, dir) => {
     const from = (type: Type): Doc => this.side(type, dir, false)
-    switch (shape.kind) {
+    switch (layer.kind) {
       case 'Const':
         return null
 
       case 'TypeParam':
-        return [this.fn(dir, shape), '(', x, ')']
+        return [this.fn(dir, layer), '(', x, ')']
 
       case 'Struct': {
         const parts: Array<Doc> = []
-        for (const field of shape.fields) {
-          if (field.name == null) {
-            parts.push(['...', this.convert(field.shape, x, dir) ?? x])
+        for (const {
+          name,
+          optional,
+          shape: [, convert]
+        } of layer.fields) {
+          if (name == null) {
+            parts.push(['...', convert(x, dir) ?? x])
             continue
           }
-          const fx = access(x, field.name)
-          const e = field.optional
-            ? this.testing(fx, () => this.convert(field.shape, fx, dir))
-            : this.convert(field.shape, fx, dir)
+          const fx = access(x, name)
+          const e = optional ? this.testing(fx, () => convert(fx, dir)) : convert(fx, dir)
           if (e == null) continue
-          const entry = [key(field.name), ': ', e]
-          parts.push(field.optional ? ['...', cond([[fx, ' === undefined']], ['{}'], record([entry]))] : entry)
+          const entry = [key(name), ': ', e]
+          parts.push(optional ? ['...', cond([[fx, ' === undefined']], ['{}'], record([entry]))] : entry)
         }
         if (parts.length === 0) return null
-        return record([['...', this.spread(shape, x, from)], ...parts])
+        return record([['...', this.spread(layer, x, from)], ...parts])
       }
 
       case 'Tuple': {
-        const xs = this.elems(shape, x, from)
-        const elems = shape.elems.map((elem, i) => this.convert(elem.shape, xs[i], dir))
+        const xs = this.elems(layer, x, from)
+        const elems = layer.elems.map(({ shape: [, convert] }, i) => convert(xs[i], dir))
         if (elems.every(e => e == null)) return null
-        const items = elems.map((e, i) => [shape.elems[i].rest ? '...' : '', e ?? xs[i]])
-        return ['(', list('[', items, ']'), ' satisfies ', this.side(shape.type, dir, true), ')']
+        const items = elems.map((e, i) => [layer.elems[i].rest ? '...' : '', e ?? xs[i]])
+        return ['(', list('[', items, ']'), ' satisfies ', this.side(layer.type, dir, true), ')']
       }
 
       case 'Choice':
         return this.testing(x, () =>
           this.choice(
-            shape,
+            layer,
             x,
-            inner => this.branch(this.convert(inner, x, dir)),
+            ([, convert]) => this.branch(convert(x, dir)),
             value => value,
-            () => this.side(shape.type, dir, true)
+            () => this.side(layer.type, dir, true)
           )
         )
 
       case 'Union':
         return this.testing(x, () =>
           this.union(
-            shape,
+            layer,
             x,
-            (inner, y) => this.convert(inner, y, dir),
+            ([, convert], y) => convert(y, dir),
             () => x,
             (y, k) => k(y),
             from
@@ -856,18 +893,18 @@ export class Printer {
         )
 
       case 'App':
-        if (inert(shape)) return null
+        if (inert(shapeOf(layer))) return null
         // Without a function of the type over all of its arguments, one argument after the other.
         return (
-          this.together(shape, x, dir) ??
-          shape.args.reduce(
+          this.together(layer, x, dir) ??
+          layer.args.reduce(
             (e, arg, i) =>
               this.apply(
-                shape.type,
+                layer.type,
                 arg,
                 e,
                 dir,
-                shape.args.slice(0, i).map(earlier => earlier.target.paramIndex)
+                layer.args.slice(0, i).map(earlier => earlier.target.paramIndex)
               ),
             x
           )
@@ -878,31 +915,31 @@ export class Printer {
         const narrowed = this.tested.some(path => text(x).includes(path))
         const y = narrowed ? this.local('x') : x
         let fn: Doc
-        if (shape.params == null) {
-          fn = this.returns(shape, [y, '(...args)'], dir, [['...args: Parameters<', this.inDoc(shape.type), '>']])
+        if (layer.params == null) {
+          fn = this.returns(layer.ret, [y, '(...args)'], dir, [['...args: Parameters<', this.inDoc(layer.type), '>']])
         } else {
-          const names = shape.params.map(({ param }) => this.param(param.name))
+          const names = layer.params.map(({ param }) => this.param(param.name))
           this.scope.push(...names)
-          const params = shape.params.map(({ param }, i) => [
+          const params = layer.params.map(({ param }, i) => [
             `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
             this.side(param.type, dir, true)
           ])
-          const args = shape.params.map(({ param, shape: inner }, i) => [
+          const args = layer.params.map(({ param, shape: [, convert] }, i) => [
             param.rest ? '...' : '',
-            this.convert(inner, names[i], opposite(dir)) ?? names[i]
+            convert(names[i], opposite(dir)) ?? names[i]
           ])
-          fn = this.returns(shape, [y, list('(', args, ')')], dir, params)
+          fn = this.returns(layer.ret, [y, list('(', args, ')')], dir, params)
           this.scope.length -= names.length
         }
         return narrowed ? ['(', y, ' => ', fn, ')(', x, ')'] : fn
       }
     }
-  }
+  })
 
-  /** The new function for a function field, given the call of the old one. */
-  private returns(shape: Extract<Shape, { kind: 'Fn' }>, called: Doc, dir: Dir, params: Array<Doc>): Doc {
-    const r = once(shape.ret) ? called : this.local('r')
-    const e = this.convert(shape.ret, r, dir) ?? r
+  /** The new function for a function field, given its result and the call of the old one. */
+  private returns([ret, convert]: Part<Convert>, called: Doc, dir: Dir, params: Array<Doc>): Doc {
+    const r = once(ret) ? called : this.local('r')
+    const e = convert(r, dir) ?? r
     const statements = [
       ['const ', r, ' = ', called],
       ['return ', e]
@@ -917,23 +954,25 @@ export class Printer {
    * `contramap` when it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing,
    * it is whichever the functions at hand allow.
    */
-  private apply(type: Type, { target, shape: arg, type: argType }: Arg, x: Doc, dir: Dir, done: Array<number>): Doc {
+  private apply(type: Type, arg: ShapeF_Arg<Part<Convert>>, x: Doc, dir: Dir, done: Array<number>): Doc {
+    const { target, shape: part } = arg
     let v = this.e.through(target)
-    if (v === 0) v = this.can(arg, dir) ? produced : this.can(arg, opposite(dir)) ? consumed : produced | consumed
+    if (v === 0)
+      v = this.can(part[0], dir) ? produced : this.can(part[0], opposite(dir)) ? consumed : produced | consumed
     switch (v) {
       case produced:
         // Never `f` itself: `Array.prototype.map` would hand it the index too.
         if (this.isArray('Covariant', target, type)) {
-          return call([x, '.map', this.elementArg(argType, dir)], [this.mapper(arg, dir, true)])
+          return call([x, '.map', this.elementArg(arg.type, dir)], [this.mapper(part, dir, true)])
         }
-        return call(this.callee('map', target, type, dir, done), [x, this.mapper(arg, dir)])
+        return call(this.callee('map', target, type, dir, done), [x, this.mapper(part, dir)])
       case consumed:
-        return call(this.callee('contramap', target, type, dir, done), [x, this.mapper(arg, opposite(dir))])
+        return call(this.callee('contramap', target, type, dir, done), [x, this.mapper(part, opposite(dir))])
       default:
         return call(this.callee('imap', target, type, dir, done), [
           x,
-          this.mapper(arg, dir),
-          this.mapper(arg, opposite(dir))
+          this.mapper(part, dir),
+          this.mapper(part, opposite(dir))
         ])
     }
   }
@@ -942,7 +981,7 @@ export class Printer {
    * The derivation of a type over all of its arguments at once, unless `@instance` directives say what the type has.
    * Those are about one type parameter each, and so never about a type that is given a record parameter whole.
    */
-  private joint(shape: App): Derivation | null {
+  private joint(shape: ShapeF_App<unknown>): Derivation | null {
     const tagged = shape.recordParams.length === 0 && shape.args.some(arg => this.e.supplied(arg.target))
     return shape.together == null || tagged ? null : shape.together()
   }
@@ -954,12 +993,12 @@ export class Printer {
    * that converts what it is applied to; for several, a record of those. Two type parameters with a function each
    * are `bimap`, or `dimap` for a type that consumes the first.
    */
-  private together(shape: App, x: Doc, dir: Dir): Doc | null {
+  private together(shape: Layer<'App', Convert>, x: Doc, dir: Dir): Doc | null {
     const ours = this.d
     const d = this.joint(shape)
     if (d == null || d.groups.length > 2) return null
     const vs = this.e.varianceOf(d)
-    const at = (arg: Arg): number => nameIndex(d, arg.target.paramIndex)
+    const at = (arg: ShapeF_Arg<unknown>): number => nameIndex(d, arg.target.paramIndex)
     for (const { group, paramIndex } of shape.recordParams) {
       // Nothing else converts a record parameter, so this is where a type that is not Covariant in its fields is found out.
       const start = nameIndex(d, paramIndex)
@@ -967,7 +1006,7 @@ export class Printer {
       if (index >= 0) this.fn('from', { type: shape.type, index: group.start + index })
     }
     const typeArgs = this.typeArgs('map', shape.type, d, dir)
-    const argsOf = (group: Group): Array<Arg> => shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
+    const argsOf = (group: Group) => shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
 
     if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
       if ((vs[1] & consumed) !== 0 || vs[0] === (produced | consumed)) return null
@@ -1046,15 +1085,19 @@ export class Printer {
    * one for each of `args`. It is the record at hand itself where they are its type parameters under the same names,
    * and for a type that is given the record parameter whole, which has no `args`.
    */
-  private functions(args: ReadonlyArray<Arg>, names: ReadonlyArray<string>, write: (arg: Arg) => Doc): Doc {
+  private functions<R>(
+    args: ReadonlyArray<ShapeF_Arg<Part<R>>>,
+    names: ReadonlyArray<string>,
+    write: (arg: ShapeF_Arg<Part<R>>) => Doc
+  ): Doc {
     const ours = this.d
     if (args.length === 0) return this.uses('f')
-    const [first] = args
-    const group = first.shape.kind === 'TypeParam' ? groupAt(ours, first.shape.index) : undefined
+    const [first] = args[0].shape
+    const group = first.kind === 'TypeParam' ? groupAt(ours, first.index) : undefined
     const same =
       group?.kind === 'several' &&
       args.every(
-        ({ shape }, i) =>
+        ({ shape: [shape] }, i) =>
           shape.kind === 'TypeParam' && groupAt(ours, shape.index) === group && ours.names[shape.index] === names[i]
       )
     if (same) return this.uses(this.holders[ours.groups.indexOf(group)])
@@ -1070,105 +1113,109 @@ export class Printer {
    * The function to hand to another type's `map`, `contramap` or `imap`: the one at hand itself, unless it has to
    * be `wrapped`, or one that converts what that type is applied to.
    */
-  private mapper(arg: Shape, dir: Dir, wrapped = false): Doc {
+  private mapper([arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Doc {
     if (arg.kind === 'TypeParam') {
       const fn = this.fn(dir, arg)
       return wrapped ? ['a => ', fn, '(a)'] : fn
     }
     const v = this.local('x')
-    return [v, ' => ', body(this.convert(arg, v, dir) ?? v)]
+    return [v, ' => ', body(convert(v, dir) ?? v)]
   }
 
   // reduce ------------------------------------------------------------------------------------------------------------
 
   /** Statements that fold every type parameter in `x` into the accumulator variable `b`, left to right. */
-  private reduce(shape: Shape, x: Doc, b: string): Array<Doc> {
-    switch (shape.kind) {
+  private readonly reduce = folded<Reduce>(layer => (x, b) => {
+    switch (layer.kind) {
       case 'Const':
         return []
 
       case 'TypeParam': {
-        const f = this.f(shape)
+        const f = this.f(layer)
         const set = [b, ' = ', [f, '(', b, ', ', x, ')']]
         // One that the record has no function for is passed over.
-        return [this.keyed(shape.index) ? ['if (', f, ' !== undefined) ', set] : set]
+        return [this.keyed(layer.index) ? ['if (', f, ' !== undefined) ', set] : set]
       }
 
       case 'Struct':
-        return shape.fields.flatMap(field => {
-          const fx = field.name == null ? x : access(x, field.name)
-          const lines = this.reduce(field.shape, fx, b)
-          return field.optional && lines.length > 0 ? [when([fx, ' !== undefined'], lines)] : lines
+        return layer.fields.flatMap(({ name, optional, shape: [, reduce] }) => {
+          const fx = name == null ? x : access(x, name)
+          const lines = reduce(fx, b)
+          return optional && lines.length > 0 ? [when([fx, ' !== undefined'], lines)] : lines
         })
 
       case 'Tuple': {
-        const xs = this.elems(shape, x)
-        return shape.elems.flatMap((elem, i) => this.reduce(elem.shape, xs[i], b))
+        const xs = this.elems(layer, x)
+        return layer.elems.flatMap(({ shape: [, reduce] }, i) => reduce(xs[i], b))
       }
 
       case 'Choice': {
-        let lines = this.reduce(shape.rest, x, b)
-        for (const c of shape.cases.toReversed()) {
-          const inner = this.reduce(c.shape, x, b)
+        let lines = layer.rest[1](x, b)
+        for (const {
+          kinds,
+          shape: [, reduce]
+        } of layer.cases.toReversed()) {
+          const inner = reduce(x, b)
           if (inner.length > 0) {
-            lines = [when(this.is(x, c.kinds), inner, lines.length === 0 ? '}' : block('} else {', lines))]
+            lines = [when(this.is(x, kinds), inner, lines.length === 0 ? '}' : block('} else {', lines))]
           } else if (lines.length > 0) {
-            lines = [when(this.is(x, c.kinds, true), lines)]
+            lines = [when(this.is(x, kinds, true), lines)]
           }
         }
         return lines
       }
 
       case 'Union': {
-        const member = (c: Case): Array<Doc> =>
-          this.reduce(c.shape, c.cast == null ? x : ['(', x, ' as ', this.inDoc(c.cast), ')'], b)
-        if (shape.tag == null) {
+        const member = (c: ShapeF_Case<Part<Reduce>>): Array<Doc> =>
+          c.shape[1](c.cast == null ? x : ['(', x, ' as ', this.inDoc(c.cast), ')'], b)
+        if (layer.tag == null) {
           // From the last member back: each test has those of the members after it as what it does otherwise.
           let lines: Array<Doc> = []
-          for (const c of shape.cases.toReversed()) {
+          for (const c of layer.cases.toReversed()) {
             const inner = member(c)
             if (c.when == null) lines = inner
             else if (inner.length === 0) {
-              if (lines.length > 0) lines = [when(this.test(x, shape, c, true), lines)]
+              if (lines.length > 0) lines = [when(this.test(x, layer, c, true), lines)]
             } else {
-              const chained = lines.length > 0 && c !== shape.cases.at(-2)
+              const chained = lines.length > 0 && c !== layer.cases.at(-2)
               const otherwise = lines.length === 0 ? '}' : chained ? ['} else ', lines] : block('} else {', lines)
-              lines = [when(this.test(x, shape, c), inner, otherwise)]
+              lines = [when(this.test(x, layer, c), inner, otherwise)]
             }
           }
           return lines
         }
-        const members = shape.cases.flatMap(c => {
+        const members = layer.cases.flatMap(c => {
           const lines = member(c)
-          return lines.length === 0 ? [] : [{ labels: this.labels(shape, c.values), lines: [...lines, 'break'] }]
+          return lines.length === 0 ? [] : [{ labels: this.labels(layer, c.values), lines: [...lines, 'break'] }]
         })
-        return members.length === 0 ? [] : [switchOn(access(x, shape.tag), members)]
+        return members.length === 0 ? [] : [switchOn(access(x, layer.tag), members)]
       }
 
       case 'App': {
-        if (inert(shape)) return []
-        const only = this.whole('Foldable', shape) == null ? shape.args[0] : undefined
-        if (only != null && this.isArray('Foldable', only.target, shape.type)) {
-          const v = only.shape.kind === 'TypeParam' ? 'a' : this.local('x')
-          const lines = this.reduce(only.shape, v, b)
+        if (inert(shapeOf(layer))) return []
+        const only = this.whole('Foldable', layer) == null ? layer.args[0] : undefined
+        if (only != null && this.isArray('Foldable', only.target, layer.type)) {
+          const [elem, reduce] = only.shape
+          const v = elem.kind === 'TypeParam' ? 'a' : this.local('x')
+          const lines = reduce(v, b)
           const head = ['for (const ', v, ' of ', x, ')']
           if (lines.length === 1 && !breaks(lines[0])) return [[head, ' ', lines[0]]]
           return lines.length === 0 ? [] : [block([head, ' {'], lines)]
         }
-        return [[b, ' = ', this.delegate('reduce', shape, x, [b], inner => this.reducer(inner.shape))]]
+        return [[b, ' = ', this.delegate('reduce', layer, x, [b], arg => this.reducer(arg.shape))]]
       }
 
       case 'Fn': {
-        if (shape.params?.length !== 0) throw this.needsArguments('Foldable', shape)
+        if (layer.params?.length !== 0) throw this.needsArguments('Foldable', layer)
         const r = this.local('r')
-        const lines = this.reduce(shape.ret, r, b)
+        const lines = layer.ret[1](r, b)
         return lines.length === 0 ? [] : [block('{', [['const ', r, ' = ', x, '()'], ...lines])]
       }
     }
-  }
+  })
 
   /** The function to hand to another type's `reduce`: `f` itself, or one that folds what it is applied to. */
-  private reducer(arg: Shape): Doc {
+  private reducer([arg, reduce]: Part<Reduce>): Doc {
     if (arg.kind === 'TypeParam' && !this.keyed(arg.index)) return this.uses('f')
     const b1 = this.local('b')
     const x1 = this.local('x')
@@ -1177,14 +1224,14 @@ export class Printer {
       const f = this.f(arg)
       return [head, cond([[f, ' === undefined']], [b1], [f, `(${b1}, ${x1})`])]
     }
-    const { before, value } = returning(this.reduce(arg, x1, b1), b1)
+    const { before, value } = returning(reduce(x1, b1), b1)
     if (before.length === 0 && !breaks(value)) return [head, value]
     return block([head, '{'], [...before, ['return ', value]])
   }
 
-  private needsArguments(cls: Class, shape: Extract<Shape, { kind: 'Fn' }>): Unsupported {
+  private needsArguments(cls: Class, shape: Layer<'Fn'>): Unsupported {
     const name = overNames(this.origin, ...this.d.over)
-    const where = shape.params?.some(param => param.shape.kind !== 'Const')
+    const where = shape.params?.some(param => param.shape[0].kind !== 'Const')
       ? 'a function parameter (a contravariant position)'
       : 'the result of a function that takes parameters'
     return new Unsupported(`${name} occurs in ${where}; ${cls} cannot be derived`, shape.type.node, this.origin)
@@ -1209,16 +1256,20 @@ export class Printer {
   }
 
   /** The fields of an object, or the elements of a tuple, each as a fold that is given what folds those after it. */
-  private parts(shape: Struct | Tuple, x: Doc): Array<(rest: Rest) => Doc | null> {
+  private parts(shape: Layer<'Struct' | 'Tuple', Right>, x: Doc): Array<(rest: Rest) => Doc | null> {
     if (shape.kind === 'Tuple') {
       const xs = this.elems(shape, x)
-      return shape.elems.map((elem, i) => (rest: Rest) => this.right(elem.shape, xs[i], rest))
+      return shape.elems.map(
+        ({ shape: [, right] }, i) =>
+          (rest: Rest) =>
+            right(xs[i], rest)
+      )
     }
-    return shape.fields.map(field => (rest: Rest) => {
-      const fx = field.name == null ? x : access(x, field.name)
-      if (!field.optional) return this.right(field.shape, fx, rest)
+    return shape.fields.map(({ name, optional, shape: [, right] }) => (rest: Rest) => {
+      const fx = name == null ? x : access(x, name)
+      if (!optional) return right(fx, rest)
       return this.shared(rest, k => {
-        const e = this.narrowed(fx, y => this.right(field.shape, y, k))
+        const e = this.narrowed(fx, y => right(y, k))
         return e == null ? null : cond([[fx, ' === undefined']], [k.value], e)
       })
     })
@@ -1242,25 +1293,27 @@ export class Printer {
       if (e != null) this.uses('self')
       return e ?? otherwise
     }
-    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple')
-      return [['return ', or(this.right(shape, x, named('b')), 'b()')]]
-    const inner = shape.kind === 'Struct' ? shape.fields : shape.elems.filter(elem => elem.shape.kind !== 'Const')
+    // The top of the shape is written here; the parts under it are folded as anywhere else.
+    const layer = mapShapeF<Shape, Part<Right>>(shape, part => [part, this.right(part)])
+    if (layer.kind !== 'Struct' && layer.kind !== 'Tuple')
+      return [['return ', or(this.right(shape)(x, named('b')), 'b()')]]
+    const inner = layer.kind === 'Struct' ? layer.fields : layer.elems.filter(elem => elem.shape[0].kind !== 'Const')
     // The last one is followed by `b`, which has a name already.
-    const twice = inner
-      .slice(0, -1)
-      .some(
-        part =>
-          ('optional' in part && part.optional) ||
-          part.shape.kind === 'Choice' ||
-          part.shape.kind === 'Union' ||
-          (part.shape.kind === 'TypeParam' && this.keyed(part.shape.index))
+    const twice = inner.slice(0, -1).some(part => {
+      const [of] = part.shape
+      return (
+        ('optional' in part && part.optional) ||
+        of.kind === 'Choice' ||
+        of.kind === 'Union' ||
+        (of.kind === 'TypeParam' && this.keyed(of.index))
       )
-    if (inner.length <= 3 && !twice) return [['return ', or(this.sequence(this.parts(shape, x), named('b')), 'b()')]]
+    })
+    if (inner.length <= 3 && !twice) return [['return ', or(this.sequence(this.parts(layer, x), named('b')), 'b()')]]
 
     const lines: Array<Doc> = []
     let rest = 'b'
     let e: Doc | null = null
-    for (const part of this.parts(shape, x).toReversed()) {
+    for (const part of this.parts(layer, x).toReversed()) {
       if (e != null) {
         rest = this.local('rest')
         lines.push(['const ', rest, ' = () => ', body(e)])
@@ -1274,28 +1327,28 @@ export class Printer {
    * An expression for the lazy right fold of the type parameters in `x`, or `null` when it has none. `rest` is
    * an expression for the function that folds what comes after `x`; nothing after one is looked at until `f` calls it.
    */
-  private right(shape: Shape, x: Doc, rest: Rest): Doc | null {
-    switch (shape.kind) {
+  private readonly right = folded<Right>(layer => (x, rest) => {
+    switch (layer.kind) {
       case 'Const':
         return null
 
       case 'TypeParam': {
-        const f = this.f(shape)
-        if (!this.keyed(shape.index)) return call(f, [rest.fn, x])
+        const f = this.f(layer)
+        if (!this.keyed(layer.index)) return call(f, [rest.fn, x])
         // One that the record has no function for is passed over.
         return this.shared(rest, k => cond([[f, ' === undefined']], [k.value], call(f, [k.fn, x])))
       }
 
       case 'Struct':
       case 'Tuple':
-        return this.sequence(this.parts(shape, x), rest)
+        return this.sequence(this.parts(layer, x), rest)
 
       case 'Choice':
         return this.shared(rest, k =>
           this.choice(
-            shape,
+            layer,
             x,
-            inner => this.narrowed(x, y => this.right(inner, y, k)),
+            ([, right]) => this.narrowed(x, y => right(y, k)),
             () => k.value
           )
         )
@@ -1303,33 +1356,34 @@ export class Printer {
       case 'Union':
         return this.shared(rest, k =>
           this.union(
-            shape,
+            layer,
             x,
-            (inner, y) => this.right(inner, y, k),
+            ([, right], y) => right(y, k),
             () => k.value
           )
         )
 
       case 'App':
-        if (inert(shape)) return null
-        return this.delegate('reduceRightLazy', shape, x, [rest.fn], arg => this.righter(arg.shape))
+        if (inert(shapeOf(layer))) return null
+        return this.delegate('reduceRightLazy', layer, x, [rest.fn], arg => this.righter(arg.shape))
 
       case 'Fn': {
-        if (shape.params?.length !== 0) throw this.needsArguments('Foldable', shape)
-        if (once(shape.ret)) return this.right(shape.ret, [x, '()'], rest)
+        if (layer.params?.length !== 0) throw this.needsArguments('Foldable', layer)
+        const [ret, right] = layer.ret
+        if (once(ret)) return right([x, '()'], rest)
         const r = this.local('r')
-        const e = this.right(shape.ret, r, rest)
+        const e = right(r, rest)
         return e == null ? null : bind(r, e, [x, '()'])
       }
     }
-  }
+  })
 
   /** The function to hand to another type's `reduceRightLazy`: `f` itself, or one that folds what it is applied to. */
-  private righter(arg: Shape): Doc {
+  private righter([arg, right]: Part<Right>): Doc {
     if (arg.kind === 'TypeParam' && !this.keyed(arg.index)) return this.uses('f')
     const k = this.local('rest')
     const v = this.local('x')
-    return [`(${k}, ${v}) => `, this.right(arg, v, named(k)) ?? `${k}()`]
+    return [`(${k}, ${v}) => `, right(v, named(k)) ?? `${k}()`]
   }
 
   // traverse ----------------------------------------------------------------------------------------------------------
@@ -1343,7 +1397,7 @@ export class Printer {
    * of its result. `map` is what `build` rebuilds from the results, inside the applicative, or `null` without any
    * effect; its type is `type`, or the mapped type of the shape.
    */
-  private effects(shape: Struct | Tuple, type: Doc | null) {
+  private effects(shape: Layer<'Struct' | 'Tuple'>, type: Doc | null) {
     const effects: Array<Doc> = []
     const vars: Array<string> = []
     return {
@@ -1368,33 +1422,34 @@ export class Printer {
    * `type` when given, otherwise the mapped type of the shape's own syntax node. Where an expression is of a
    * narrower type than asked for, such as one member of a union, it is cast: every applicative is covariant.
    */
-  private traverse(shape: Shape, x: Doc, type: Doc | null): Doc | null {
+  private readonly traverse = folded<Traverse>(layer => (x, type) => {
     const exact = (e: Doc): Doc => (type == null ? e : ['(', e, ' as ', this.kind(type), ')'])
-    switch (shape.kind) {
+    switch (layer.kind) {
       case 'Const':
         return null
 
       case 'TypeParam':
-        return exact([this.f(shape), '(', x, ')'])
+        return exact([this.f(layer), '(', x, ')'])
 
       case 'Struct': {
-        const effects = this.effects(shape, type)
+        const effects = this.effects(layer, type)
         const parts: Array<Doc> = []
-        for (const field of shape.fields) {
+        for (const field of layer.fields) {
+          const [, traverse] = field.shape
           if (field.name == null) {
-            const e = this.traverse(field.shape, x, null) ?? this.of(this.outDoc(field.type), x)
+            const e = traverse(x, null) ?? this.of(this.outDoc(field.type), x)
             parts.push(`...${effects.bind(e)}`)
             continue
           }
           const fx = access(x, field.name)
           if (!field.optional) {
-            const e = this.traverse(field.shape, fx, null)
+            const e = traverse(fx, null)
             if (e != null) parts.push(`${key(field.name)}: ${effects.bind(e)}`)
             continue
           }
           const present = this.outDoc(field.type)
           const optional = orUndefined(present)
-          const e = this.narrowed(fx, y => this.traverse(field.shape, y, optional))
+          const e = this.narrowed(fx, y => traverse(y, optional))
           if (e == null) continue
           const absent = [fx, ' === undefined']
           const v = effects.bind(cond([absent], [this.of(optional, 'undefined')], e))
@@ -1402,69 +1457,69 @@ export class Printer {
           // result is said to be what it is when the property is there, which exactOptionalPropertyTypes asks for.
           parts.push(['...', cond([absent], ['{}'], record([[`${key(field.name)}: ${v} as `, present]]))])
         }
-        return effects.map(() => record([['...', this.spread(shape, x)], ...parts]))
+        return effects.map(() => record([['...', this.spread(layer, x)], ...parts]))
       }
 
       case 'Tuple': {
-        const effects = this.effects(shape, type)
-        const xs = this.elems(shape, x)
-        const elems = shape.elems.map((elem, i) => {
-          const e = this.traverse(elem.shape, xs[i], null)
-          return [elem.rest ? '...' : '', e == null ? xs[i] : effects.bind(e)]
+        const effects = this.effects(layer, type)
+        const xs = this.elems(layer, x)
+        const elems = layer.elems.map(({ rest, shape: [, traverse] }, i) => {
+          const e = traverse(xs[i], null)
+          return [rest ? '...' : '', e == null ? xs[i] : effects.bind(e)]
         })
         return effects.map(() => list('[', elems, ']'))
       }
 
       case 'Choice': {
-        const wide = type ?? this.outDoc(shape.type)
+        const wide = type ?? this.outDoc(layer.type)
         return this.choice(
-          shape,
+          layer,
           x,
-          (inner, i) => (i > 0 && inner.kind === 'Const' ? null : this.narrowed(x, y => this.traverse(inner, y, wide))),
+          ([inner, traverse], i) => (i > 0 && inner.kind === 'Const' ? null : this.narrowed(x, y => traverse(y, wide))),
           value => this.of(wide, value),
           () => wide
         )
       }
 
       case 'Union': {
-        const wide = type ?? this.outDoc(shape.type)
+        const wide = type ?? this.outDoc(layer.type)
         return this.union(
-          shape,
+          layer,
           x,
-          (inner, y) => this.traverse(inner, y, wide),
+          ([, traverse], y) => traverse(y, wide),
           () => this.of(wide, x)
         )
       }
 
       case 'App':
-        if (inert(shape)) return null
-        return exact(this.delegate('traverse', shape, x, [], arg => this.traverser(arg)))
+        if (inert(shapeOf(layer))) return null
+        return exact(this.delegate('traverse', layer, x, [], arg => this.traverser(arg)))
 
       case 'Fn': {
-        if (shape.params?.length !== 0) throw this.needsArguments('Traversable', shape)
+        if (layer.params?.length !== 0) throw this.needsArguments('Traversable', layer)
         const r = this.local('r')
-        const e = this.traverse(shape.ret, r, null)
+        const e = layer.ret[1](r, null)
         if (e == null) return null
         // Run the function now, and hand back one that returns the traversed result.
         const v = this.local('v')
-        const result = type ?? ['(', this.outDoc(shape.type), ')']
+        const result = type ?? ['(', this.outDoc(layer.type), ')']
         return bind(r, call('F.map', [e, [`(${v}): `, result, ` => () => ${v}`]]), [x, '()'])
       }
     }
-  }
+  })
 
   /** The function to hand to another type's `traverse`: the one for a type parameter itself, or one that traverses what it is applied to. */
-  private traverser(arg: Arg): Doc {
-    if (arg.shape.kind === 'TypeParam') return this.f(arg.shape)
+  private traverser({ type, shape: [arg, traverse] }: ShapeF_Arg<Part<Traverse>>): Doc {
+    if (arg.kind === 'TypeParam') return this.f(arg)
     const v = this.local('x')
-    return [v, ' => ', this.traverse(arg.shape, v, null) ?? this.of(this.outDoc(arg.type), v)]
+    return [v, ' => ', traverse(v, null) ?? this.of(this.outDoc(type), v)]
   }
 
   /**
    * The derivation of a type over all of its arguments that mention one, whose `reduce` or `traverse` is the only way
    * to fold or traverse several of them in the order of the fields; `null` for a type with one such argument.
    */
-  private whole(cls: Class, shape: App): Derivation | null {
+  private whole(cls: Class, shape: ShapeF_App<unknown>): Derivation | null {
     const all = this.joint(shape)
     if (all != null || shape.args.length === 1) return all
     const tagged = shape.args.some(arg => this.e.supplied(arg.target))

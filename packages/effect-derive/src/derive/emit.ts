@@ -50,8 +50,9 @@ import {
   through,
   type Variance
 } from './print.ts'
+import { cataShape, reduceShapeF } from './Shape.derived.ts'
 import type { Derivation, Shape, Target } from './Shape.ts'
-import { nameIndex, partsOf } from './Shape.ts'
+import { nameIndex } from './Shape.ts'
 import { cataType } from './Type.derived.ts'
 import type { Type } from './Type.ts'
 
@@ -452,33 +453,30 @@ export class Emitter {
   }
 
   variance(shape: Shape, index: number): Variance {
-    const any = (shapes: Array<Shape>): Variance => shapes.reduce((v, inner) => v | this.variance(inner, index), 0)
-    switch (shape.kind) {
-      case 'TypeParam':
-        return shape.index === index ? produced : 0
-      case 'Fn':
-        return this.variance(shape.ret, index) | flip(any((shape.params ?? []).map(param => param.shape)))
-      case 'App': {
-        const whole = shape.together?.()
-        const vs = whole == null ? undefined : this.varianceOf(whole)
-        // A type that is given a record parameter whole has the same properties, in the same order.
-        const given = shape.recordParams.find(
-          ({ group }) => group.start <= index && index < group.start + group.names.length
-        )
-        const own = given == null ? 0 : vs![nameIndex(whole!, given.paramIndex) + index - given.group.start]
-        return shape.args.reduce(
-          (v, arg) =>
-            v |
-            through(
-              vs?.[nameIndex(whole!, arg.target.paramIndex)] ?? this.through(arg.target),
-              this.variance(arg.shape, index)
-            ),
-          own
-        )
+    return cataShape<Variance>(shape, layer => {
+      switch (layer.kind) {
+        case 'TypeParam':
+          return layer.index === index ? produced : 0
+        case 'Fn':
+          return layer.ret | flip((layer.params ?? []).reduce((v, param) => v | param.shape, 0))
+        case 'App': {
+          const whole = layer.together?.()
+          const vs = whole == null ? undefined : this.varianceOf(whole)
+          // A type that is given a record parameter whole has the same properties, in the same order.
+          const given = layer.recordParams.find(
+            ({ group }) => group.start <= index && index < group.start + group.names.length
+          )
+          const own = given == null ? 0 : vs![nameIndex(whole!, given.paramIndex) + index - given.group.start]
+          return layer.args.reduce(
+            (v, arg) =>
+              v | through(vs?.[nameIndex(whole!, arg.target.paramIndex)] ?? this.through(arg.target), arg.shape),
+            own
+          )
+        }
+        default:
+          return reduceShapeF(layer, 0, (v, part) => v | part)
       }
-      default:
-        return any(partsOf(shape))
-    }
+    })
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------
