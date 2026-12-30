@@ -33,7 +33,11 @@ import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import { isArray, reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -89,6 +93,10 @@ export function reduceRightLazyFields<A, B>(self: Fields<A>, b: () => B, f: (b: 
   )
   const rest9 = () => (self["$&"] === undefined ? rest7() : f(rest7, self["$&"].$1))
   return f(rest9, self["quoted-name"])
+}
+
+export function toIterableFields<A>(self: Fields<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyFields<A, LazyList<A>>(self, b, f))
 }
 
 function traverseBox<F extends TypeLambda>(F: Applicative<F>) {
@@ -206,6 +214,10 @@ export function reduceRightLazyMiddle<A, B>(self: Middle<A>, b: () => B, f: (b: 
   return f(() => reduceRightLazyArray((self.slice(1, -1) as A[]), b, f), self[0])
 }
 
+export function toIterableMiddle<A>(self: Middle<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyMiddle<A, LazyList<A>>(self, b, f))
+}
+
 export interface ManyValuedTypeLambda extends TypeLambda {
   readonly type: ManyValued<this["Target"]>
 }
@@ -315,6 +327,10 @@ export function reduceRightLazyXor<A, B>(self: Xor<A>, b: () => B, f: (b: () => 
     : reduceRightLazyArray(self.r.c, b, f))
 }
 
+export function toIterableXor<A>(self: Xor<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyXor<A, LazyList<A>>(self, b, f))
+}
+
 export interface XorOnceTypeLambda extends TypeLambda {
   readonly type: XorOnce<this["Target"]>
 }
@@ -332,6 +348,10 @@ export function reduceRightLazyXorOnce<A, B>(self: XorOnce<A>, b: () => B, f: (b
     return reduceRightLazyArray(self.a, b, f)
   }
   return b()
+}
+
+export function toIterableXorOnce<A>(self: XorOnce<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyXorOnce<A, LazyList<A>>(self, b, f))
 }
 
 export interface InheritedTypeLambda extends TypeLambda {
@@ -471,6 +491,10 @@ export function reduceRightLazyUnlawfulNames<A, B>(self: UnlawfulNames<A>, b: ()
     : f(b, (self.v as { x1: A; b?: never }).x1))
 }
 
+export function toIterableUnlawfulNames<A>(self: UnlawfulNames<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyUnlawfulNames<A, LazyList<A>>(self, b, f))
+}
+
 export function traverseUnlawfulNames<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(
     self: UnlawfulNames<A>,
@@ -590,6 +614,10 @@ export function reduceRightLazyKnot<A, B>(self: Knot<A>, b: () => B, f: (b: () =
   ))
 }
 
+export function toIterableKnot<A>(self: Knot<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyKnot<A, LazyList<A>>(self, b, f))
+}
+
 export interface MaybeTypeLambda extends TypeLambda {
   readonly type: Maybe<this["Target"]>
 }
@@ -622,6 +650,10 @@ export function reduceRightLazyMaybe<A, B>(self: Maybe<A>, b: () => B, f: (b: ()
     : b()))((self.last[self.last.length - 1] as Option.Option<A>))
   const rest4 = () => (Option.isSome(self.many) ? reduceRightLazyArray(self.many.value, rest2, f) : rest2())
   return (Option.isSome(self.one) ? f(rest4, self.one.value) : rest4())
+}
+
+export function toIterableMaybe<A>(self: Maybe<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyMaybe<A, LazyList<A>>(self, b, f))
 }
 
 export function traverseMaybe<F extends TypeLambda>(F: Applicative<F>) {
@@ -658,10 +690,7 @@ export function mapDeferred<A, B>(self: Deferred<A>, f: (a: A) => B): Deferred<B
 }
 
 export const FieldsInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<FieldsTypeLambda>(
-    reduceFields<"Target", "NewTarget">,
-    reduceRightLazyFields<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<FieldsTypeLambda>(reduceFields<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<FieldsTypeLambda>(
     F => traverseFields(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -678,10 +707,7 @@ export const ProtoInstances = {
 }
 
 export const MiddleInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<MiddleTypeLambda>(
-    reduceMiddle<"Target", "NewTarget">,
-    reduceRightLazyMiddle<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<MiddleTypeLambda>(reduceMiddle<"Target", "NewTarget">)
 }
 
 export const ManyValuedInstances = {
@@ -711,17 +737,11 @@ export const ByAbsenceInstances = {
 }
 
 export const XorInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<XorTypeLambda>(
-    reduceXor<"Target", "NewTarget">,
-    reduceRightLazyXor<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<XorTypeLambda>(reduceXor<"Target", "NewTarget">)
 }
 
 export const XorOnceInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<XorOnceTypeLambda>(
-    reduceXorOnce<"Target", "NewTarget">,
-    reduceRightLazyXorOnce<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<XorOnceTypeLambda>(reduceXorOnce<"Target", "NewTarget">)
 }
 
 export const InheritedInstances = {
@@ -754,10 +774,7 @@ export const UnlawfulXorInstances = {
 
 export const UnlawfulNamesInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<UnlawfulNamesTypeLambda>(mapUnlawfulNames<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<UnlawfulNamesTypeLambda>(
-    reduceUnlawfulNames<"Target", "NewTarget">,
-    reduceRightLazyUnlawfulNames<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<UnlawfulNamesTypeLambda>(reduceUnlawfulNames<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<UnlawfulNamesTypeLambda>(
     F => traverseUnlawfulNames(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -771,18 +788,12 @@ export const NonregularInstances = {
 
 export const KnotInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<KnotTypeLambda>(mapKnot<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(
-    reduceKnot<"Target", "NewTarget">,
-    reduceRightLazyKnot<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<KnotTypeLambda>(reduceKnot<"Target", "NewTarget">)
 }
 
 export const MaybeInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<MaybeTypeLambda>(mapMaybe<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<MaybeTypeLambda>(
-    reduceMaybe<"Target", "NewTarget">,
-    reduceRightLazyMaybe<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<MaybeTypeLambda>(reduceMaybe<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<MaybeTypeLambda>(
     F => traverseMaybe(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )

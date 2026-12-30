@@ -6,8 +6,9 @@
  * The key type is a type parameter of the TypeLambda, so each instance is a function that you call with the key
  * type: `RecordCovariant<'a' | 'b'>()`.
  *
- * The module also exports the plain functions that the instances are built from (`mapRecord`, `reduceRecord`,
- * `reduceRightLazyRecord`, `traverseRecord`). Generated code calls these directly.
+ * The module also exports the plain functions that generated code calls directly: `mapRecord`, `reduceRecord` and
+ * `traverseRecord`, which the instances are built from, and `reduceRightLazyRecord`, the lazy fold that a generated
+ * `toIterableFoo` uses for a record.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Applicative } from '../typeclass/Applicative.ts'
@@ -61,7 +62,7 @@ export const reduceRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, b:
 
 /**
  * A lazy right fold over the values, in the order of `Object.keys`. `f` receives the current value and a function
- * that folds the values after it. See `reduceRightLazy` in `typeclass/Foldable`.
+ * that folds the values after it.
  */
 export const reduceRightLazyRecord = <K extends PropertyKey, A, B>(
   self: Record<K, A>,
@@ -100,7 +101,7 @@ export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<Rec
   makeCovariant<RecordTypeLambda<K>>(mapRecord)
 /** The Foldable instance for `Record<K, _>`. It folds the values in the order of `Object.keys`. */
 export const RecordFoldable = <K extends PropertyKey = string>(): Foldable<RecordTypeLambda<K>> =>
-  makeFoldable<RecordTypeLambda<K>>(reduceRecord, reduceRightLazyRecord)
+  makeFoldable<RecordTypeLambda<K>>(reduceRecord)
 /** The Traversable instance for `Record<K, _>`. See {@link traverseRecord}. */
 export const RecordTraversable = <K extends PropertyKey = string>(): Traversable<RecordTypeLambda<K>> =>
   makeTraversable<RecordTypeLambda<K>>(traverseRecord)

@@ -7,8 +7,8 @@
  * gives one element. Mapping it once with their composition gives two. Traversable needs Covariant, so there is no
  * Traversable instance either.
  *
- * The module also exports the plain functions that the instances are built from (`reduceSet`,
- * `reduceRightLazySet`). Generated code calls these directly.
+ * The module also exports the plain functions that generated code calls directly: `reduceSet`, which the instances
+ * are built from, and `reduceRightLazySet`, the lazy fold that a generated `toIterableFoo` uses for a Set.
  */
 import type { TypeLambda } from '../HKT.ts'
 import { reduceRightLazyIterable } from '../internal/iterable.ts'
@@ -32,17 +32,13 @@ export const reduceSet = <A, B>(self: ReadonlySet<A>, b: B, f: (b: B, a: A) => B
 
 /**
  * A lazy right fold over the elements, in the order in which they were added. `f` receives the current element and
- * a function that folds the elements after it. An element is only read from the Set when the fold reaches it. See
- * `reduceRightLazy` in `typeclass/Foldable`.
+ * a function that folds the elements after it. An element is only read from the Set when the fold reaches it.
  */
 export const reduceRightLazySet: <A, B>(self: ReadonlySet<A>, b: () => B, f: (b: () => B, a: A) => B) => B =
   reduceRightLazyIterable
 
 /** The Foldable instance for `Set`. There is no Covariant or Traversable instance: see the top of this module. */
-export const SetFoldable: Foldable<SetTypeLambda> = makeFoldable<SetTypeLambda>(reduceSet, reduceRightLazySet)
+export const SetFoldable: Foldable<SetTypeLambda> = makeFoldable<SetTypeLambda>(reduceSet)
 
 /** The same as {@link SetFoldable}, for `ReadonlySet`. */
-export const ReadonlySetFoldable: Foldable<ReadonlySetTypeLambda> = makeFoldable<ReadonlySetTypeLambda>(
-  reduceSet,
-  reduceRightLazySet
-)
+export const ReadonlySetFoldable: Foldable<ReadonlySetTypeLambda> = makeFoldable<ReadonlySetTypeLambda>(reduceSet)

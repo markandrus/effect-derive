@@ -2,6 +2,9 @@
  * Writes the body of `reduceRightLazy`: one expression that passes `f` each value of a type parameter, together with a
  * function that folds the values after it. Nothing after a value is looked at until `f` calls that function.
  *
+ * `reduceRightLazy` is not a method of Foldable. It is generated because `toIterable` is written with it (see
+ * `Printer.ts`), and the `toIterable` of a type calls the `reduceRightLazy` of the types in its fields.
+ *
  *     return f(() => reduceRightLazyExpr<Ann, B>(self.arg, b, f), self.ann)
  *
  * A nested expression like this one is hard to read for a type with many fields. It can also become very large. A field
@@ -14,7 +17,7 @@
  *     return (f.X === undefined ? rest2() : f.X(rest2, self.x))
  */
 
-import { call, cell, cond, count, type Doc } from '../Doc.ts'
+import { call, cell, cond, count, type Doc, list } from '../Doc.ts'
 import { mapShapeF } from '../Shape.derived.ts'
 import type { Shape } from '../Shape.ts'
 import type { Context } from './Context.ts'
@@ -110,7 +113,10 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
             })
           )
         }
-        return ctx.delegate('reduceRightLazy', layer, x, [rest.fn], arg => reduceRightLazyCallback(ctx, arg.shape))
+        return (
+          suppliedFold(ctx, layer, x, rest) ??
+          ctx.delegate('reduceRightLazy', layer, x, [rest.fn], arg => reduceRightLazyCallback(ctx, arg.shape))
+        )
       }
 
       case 'Fn': {
@@ -123,6 +129,38 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
       }
     }
   })
+}
+
+/**
+ * Writes the lazy fold of a value whose Foldable instance comes from an `@instance` directive. Returns `null` for any
+ * other type.
+ *
+ * A Foldable instance has `reduce` and no lazy fold. The type checker decides, when the code is generated, which of two
+ * functions of the runtime is called. When the value is an iterable of its elements, the iterable is folded, and
+ * the fold stays lazy:
+ *
+ *     reduceRightLazyIterable<A, B>(self.items, b, f)
+ *
+ * Otherwise the elements are first collected into an array with the `reduce` of the instance, and the array is folded.
+ * The fold then visits every element of this one value as soon as it reaches the value:
+ *
+ *     reduceRightLazyFromReduce<A, B>((b1, f2) => BoxFoldable.reduce(self.box, b1, f2), b, f)
+ */
+function suppliedFold(ctx: Context, layer: Layer<'App', ReduceRightLazy>, x: Doc, rest: Rest): Doc | null {
+  if (ctx.requireJointDerivation('Foldable', layer) != null) return null
+  const [arg] = layer.args
+  const resolved = ctx.emitter.resolve('Foldable', arg.target, layer.type, ctx.origin)
+  if (resolved.kind !== 'instance' || !resolved.supplied) return null
+  const runtime = (name: string): Doc =>
+    ctx.emitter.out.addRuntime(ctx.emitter.runtime('typeclass/Foldable'), name, false)
+  const callback = reduceRightLazyCallback(ctx, arg.shape)
+  const typeArgs = list('<', [ctx.inputType(arg.type), ctx.B], '>')
+  if (ctx.emitter.iterates(layer.type, arg.target.paramIndex)) {
+    return call([runtime('reduceRightLazyIterable'), typeArgs], [x, rest.fn, callback])
+  }
+  const [acc, push] = [ctx.freshLocal('b'), ctx.freshLocal('f')]
+  const collect = [`(${acc}, ${push}) => `, call(resolved.fn('reduce'), [x, acc, push])]
+  return call([runtime('reduceRightLazyFromReduce'), typeArgs], [collect, rest.fn, callback])
 }
 
 /**

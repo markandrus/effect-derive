@@ -1,98 +1,50 @@
 /**
- * The Foldable type class: a type whose elements can be combined into one value. It has a strict left fold,
- * `reduce`, and a lazy right fold, `reduceRightLazy`.
+ * The Foldable type class: a type whose elements can be combined into one value with `reduce`.
  *
- * The module also exports functions that work with any Foldable instance: `toArray`, `combineMap`, `toIterable`,
- * `find`, `some`, `every` and `head`.
+ * The module also exports two functions that work with any Foldable instance: `toArray` and `combineMap`.
  *
- * Use `make` to write an instance by hand. Generated code uses `makeAt`.
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`. To visit elements lazily, use the
+ * `toIterableFoo` function that is generated next to each instance.
  */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
+import { reduceRightLazyArray } from '../internal/iterable.ts'
+
+export { reduceRightLazyIterable } from '../internal/iterable.ts'
 
 /**
- * A type class for types whose elements can be combined into one value. It has two folds: `reduce` is strict and
- * starts from the left, and `reduceRightLazy` is lazy and starts from the right. The two folds of an instance must
- * visit the same elements in the same order.
+ * A type class for types whose elements can be combined into one value. `reduce` is a strict left fold. It visits
+ * every element, in order, and passes the result so far to `f` as `b`.
  *
- * Both folds take the structure first or last: `F.reduce(self, b, f)` or `F.reduce(b, f)(self)`.
+ *     ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n) // 6
  *
- * `reduce` has the same type as in `Foldable` from `@effect/typeclass`. That interface has no `reduceRightLazy`.
+ * `reduce` takes the structure first or last: `F.reduce(self, b, f)` or `F.reduce(b, f)(self)`.
+ *
+ * This is the same interface as `Foldable` from `@effect/typeclass`.
  */
 export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
-  /**
-   * A strict left fold. It visits every element, in order, and passes the result so far to `f` as `b`.
-   *
-   *     ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n) // 6
-   */
   readonly reduce: {
     <A, B>(b: B, f: (b: B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B): B
-  }
-  /**
-   * A lazy right fold, like Haskell's `foldr` and Cats' `foldRight`.
-   *
-   * `f` receives a function that folds the rest of the structure, and the current element. The rest is only visited
-   * if `f` calls that function, so a fold can stop early and can run on an infinite structure. The fold calls the
-   * initial `b` when it reaches the end.
-   *
-   *     // The first negative number. Nothing after it is visited.
-   *     F.reduceRightLazy(numbers, () => undefined, (rest, n) => (n < 0 ? n : rest()))
-   *
-   * The accumulator comes first in `f`, as in `reduce` and in JavaScript's `reduceRight`.
-   *
-   * This fold is not stack-safe when `f` calls `rest` before it returns: the calls then nest as deep as the
-   * structure is long. Use `reduce` to visit every element, or {@link toIterable} to visit elements lazily in a
-   * loop.
-   */
-  readonly reduceRightLazy: {
-    <A, B>(b: () => B, f: (b: () => B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
-    <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B
   }
 }
 
 type Reduce<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B) => B
 
-type ReduceRightLazy<F extends TypeLambda> = <R, O, E, A, B>(
-  self: Kind<F, R, O, E, A>,
-  b: () => B,
-  f: (b: () => B, a: A) => B
-) => B
-
 /**
- * Builds a {@link Foldable} from a `reduce` and, optionally, a `reduceRightLazy`. Both take the structure first.
- * Use this to write an instance by hand:
+ * Builds a {@link Foldable} from a `reduce` that takes the structure first. Use this to write an instance by hand:
  *
  *     const BoxFoldable = make<BoxTypeLambda>((self, b, f) => f(b, self.value))
- *
- * Without a `reduceRightLazy`, the instance gets one that first collects every element into an array with `reduce`.
- * That version returns the right result, but it is not lazy: it always visits the whole structure.
  */
-export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: ReduceRightLazy<F>): Foldable<F> => {
-  const F: Foldable<F> = {
-    reduce: dual(3, reduce),
-    reduceRightLazy: dual(
-      3,
-      reduceRightLazy ??
-        // Collect the elements, then build the fold from the last element back to the first. Each step is a
-        // function that receives the fold of the elements after it as `rest`.
-        (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
-          toArray(F)(self).reduceRight<() => B>((rest, a) => () => f(rest, a), b)())
-    )
-  }
-  return F
-}
+export const make = <F extends TypeLambda>(reduce: Reduce<F>): Foldable<F> => ({ reduce: dual(3, reduce) })
 
 /**
  * Builds a {@link Foldable} for generated code. Use {@link make} for an instance that you write by hand.
  *
- * `makeAt` takes a `reduce` and a `reduceRightLazy` whose type arguments are already filled in with placeholder types.
- * A placeholder type is a string literal type that stands for any type. Generated code fills them in like this:
+ * `makeAt` takes a `reduce` whose type arguments are already filled in with placeholder types. A placeholder type is a
+ * string literal type that stands for any type. Generated code fills them in like this:
  *
- *     makeAt<ListTypeLambda>(
- *       reduceList<"Target", "NewTarget">,
- *       reduceRightLazyList<"Target", "NewTarget">
- *     )
+ *     makeAt<ListTypeLambda>(reduceList<"Target", "NewTarget">)
  *
  * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
  * keeps large generated files quick to type-check. See "Generated files" in the README.
@@ -107,16 +59,11 @@ export const makeAt = <F extends TypeLambda>(
     self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
     b: 'NewTarget',
     f: (b: 'NewTarget', a: 'Target') => 'NewTarget'
-  ) => 'NewTarget',
-  reduceRightLazy: (
-    self: Kind<F, 'In', 'Out2', 'Out1', 'Target'>,
-    b: () => 'NewTarget',
-    f: (b: () => 'NewTarget', a: 'Target') => 'NewTarget'
   ) => 'NewTarget'
 ): Foldable<F> =>
-  // The casts are safe. Generated code passes generic functions with the placeholder types filled in, and a generic
+  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
-  make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
+  make<F>(reduce as Reduce<F>)
 
 /**
  * The two members of a monoid that `combineMap` uses: the `empty` value and `combine`. A `Monoid` from
@@ -129,7 +76,7 @@ export interface Monoid<M> {
 
 /**
  * Maps every element into a monoid and combines the results, in order. This is Haskell's `foldMap`. It has the name
- * and the arguments of `combineMap` in `@effect/typeclass`.
+ * and the type of `combineMap` in `@effect/typeclass`.
  *
  *     const Sum = { empty: 0, combine: (a: number, b: number) => a + b }
  *     combineMap(ArrayFoldable)(Sum)(['a', 'bcd'], s => s.length) // 4
@@ -149,7 +96,7 @@ export const combineMap =
         F.reduce(self, M.empty, (m, a) => M.combine(m, f(a)))
     )
 
-/** Collects the elements into an array, in order. */
+/** Collects the elements into an array, in order. It has the name and the type of `toArray` in `@effect/typeclass`. */
 export const toArray =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>): Array<A> => {
@@ -158,79 +105,61 @@ export const toArray =
     return as
   }
 
-/** A cell of a lazy list: the first element, and a function that computes the cell for the rest. */
-type Cell<A> = { head: A; tail: () => Cell<A> } | null
+/**
+ * A lazy list: `null` when it is empty, or else the first element and a function that computes the list of the
+ * elements after it. A generated `toIterableFoo` builds one with the generated `reduceRightLazyFoo`.
+ *
+ * @internal
+ */
+export type LazyList<A> = { readonly head: A; readonly tail: () => LazyList<A> } | null
 
 /**
- * Returns the elements as a lazy iterable. Each element is computed when the loop asks for it, so a loop can stop
- * early and the structure can be infinite.
+ * Returns a lazy iterable from a lazy right fold. Generated code calls it with the fold of one structure:
  *
- *     for (const a of toIterable(F)(structure)) if (isWanted(a)) break
+ *     export function toIterableList<A>(self: List<A>): Iterable<A> {
+ *       return lazyIterable<A>((b, f) => reduceRightLazyList<A, LazyList<A>>(self, b, f))
+ *     }
  *
- * Unlike `reduceRightLazy`, this is stack-safe on long structures. Moving to the next element uses stack in
- * proportion to how deeply the structure is nested at that point, not to the number of elements before it.
+ * The fold stops at the first element, because the step function returns a list cell without calling `rest`. The
+ * iterator calls `rest` from a loop when the caller asks for the next element. Moving to the next element therefore
+ * uses stack in proportion to how deeply the structure is nested at that point, and not to the number of elements
+ * before it.
+ *
+ * Each call of `[Symbol.iterator]` starts the fold again, so the iterable can be walked more than once.
+ *
+ * @internal
  */
-export const toIterable =
-  <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>): Iterable<A> => ({
-    *[Symbol.iterator]() {
-      const first = (): Cell<A> =>
-        F.reduceRightLazy(
-          self,
-          (): Cell<A> => null,
-          (tail, head: A) => ({ head, tail })
-        )
-      for (let cell = first(); cell !== null; cell = cell.tail()) yield cell.head
-    }
-  })
+export const lazyIterable = <A>(
+  fold: (b: () => LazyList<A>, f: (rest: () => LazyList<A>, a: A) => LazyList<A>) => LazyList<A>
+): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    const first = fold(
+      () => null,
+      (tail, head) => ({ head, tail })
+    )
+    for (let cell = first; cell !== null; cell = cell.tail()) yield cell.head
+  }
+})
 
 /**
- * Returns the first element that satisfies `predicate`, or `undefined` when there is none. The elements after it are
- * not visited.
+ * A lazy right fold for a structure that only has a strict `reduce`. It first collects every element into an array
+ * with `reduce`, and then folds the array lazily. Generated code calls it for a field whose Foldable instance comes
+ * from an `@instance` directive, when the field is not an iterable of its elements:
  *
- * Like the methods of an instance, `find`, {@link some} and {@link every} take the structure first, or the predicate
- * first and the structure in a second call:
+ *     reduceRightLazyFromReduce<A, B>((as, push) => BoxFoldable.reduce(self.box, as, push), b, f)
  *
- *     find(ArrayFoldable)([1, 2, 3], n => n > 1) // 2
- *     find(ArrayFoldable)((n: number) => n > 1)([1, 2, 3]) // 2
+ * @internal
  */
-export const find = <F extends TypeLambda>(
-  F: Foldable<F>
-): {
-  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => A | undefined
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined
-} =>
-  dual(2, <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): A | undefined => {
-    for (const a of toIterable(F)(self)) if (predicate(a)) return a
-    return undefined
-  })
-
-/** Returns whether any element satisfies `predicate`. The elements after the first one that does are not visited. */
-export const some = <F extends TypeLambda>(
-  F: Foldable<F>
-): {
-  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => boolean
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean
-} =>
-  dual(2, <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => {
-    for (const a of toIterable(F)(self)) if (predicate(a)) return true
-    return false
-  })
-
-/** Returns whether every element satisfies `predicate`. The elements after the first one that fails are not visited. */
-export const every = <F extends TypeLambda>(
-  F: Foldable<F>
-): {
-  <A>(predicate: (a: A) => boolean): <R, O, E>(self: Kind<F, R, O, E, A>) => boolean
-  <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean
-} =>
-  dual(
-    2,
-    <R, O, E, A>(self: Kind<F, R, O, E, A>, predicate: (a: A) => boolean): boolean => !some(F)(self, a => !predicate(a))
+export const reduceRightLazyFromReduce = <A, B>(
+  reduce: (b: Array<A>, f: (b: Array<A>, a: A) => Array<A>) => Array<A>,
+  b: () => B,
+  f: (b: () => B, a: A) => B
+): B =>
+  reduceRightLazyArray(
+    reduce([], (as, a) => {
+      as.push(a)
+      return as
+    }),
+    b,
+    f
   )
-
-/** Returns the first element, or `undefined` when there is none. The other elements are not visited. */
-export const head =
-  <F extends TypeLambda>(F: Foldable<F>) =>
-  <R, O, E, A>(self: Kind<F, R, O, E, A>): A | undefined =>
-    find(F)(self, () => true)

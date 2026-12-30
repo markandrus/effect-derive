@@ -6,7 +6,11 @@ import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { isArray, reduceRightLazyArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -128,6 +132,10 @@ export function reduceRightLazyDocF<X, B>(self: DocF<X>, b: () => B, f: (b: () =
         : b()))
 }
 
+export function toIterableDocF<X>(self: DocF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyDocF<X, LazyList<X>>(self, b, f))
+}
+
 function traverseDocF_Cell<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: DocF_Cell<X>,
@@ -212,10 +220,7 @@ export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed:
 
 export const DocFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<DocFTypeLambda>(mapDocF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<DocFTypeLambda>(
-    reduceDocF<"Target", "NewTarget">,
-    reduceRightLazyDocF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<DocFTypeLambda>(reduceDocF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<DocFTypeLambda>(
     F => traverseDocF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )

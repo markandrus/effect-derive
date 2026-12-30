@@ -13,14 +13,17 @@
  * `map.ts` (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`, `reduceRightLazy.ts` and
  * `traverse.ts`. Each one is an algebra over `ShapeF`, and `paraShape` folds the shape with it.
  *
+ * `toIterable` needs no module. Its body is one call of the type's `reduceRightLazy`, and this file writes it (see
+ * {@link Printer.toIterable}).
+ *
  * See `Printer/Context.ts` for the state of the function being written, and `Printer/common.ts` for the helpers that
  * the four modules share.
  */
 
-import { block, braces, type Doc, hard, join, signature, text } from './Doc.ts'
+import { block, braces, call, type Doc, hard, join, list, signature, text } from './Doc.ts'
 import type { Emitter } from './Emitter.ts'
 import { Context } from './Printer/Context.ts'
-import { access, ifStatement, key, switchOn } from './Printer/common.ts'
+import { access, ifStatement, key, objectLiteral, switchOn } from './Printer/common.ts'
 import { convert } from './Printer/map.ts'
 import { reduce, splitReturn } from './Printer/reduce.ts'
 import { reduceRightLazyBody } from './Printer/reduceRightLazy.ts'
@@ -34,6 +37,7 @@ export {
   consumed,
   flip,
   fresh,
+  instanceMethodsOf,
   type Method,
   Mismatch,
   methodsOf,
@@ -46,7 +50,8 @@ export {
 /**
  * Writes one generated function of one type, as a fold over the {@link Shape} of the type. The body of `reduce` is a
  * list of statements that update an accumulator. The body of every other method (`map`, `contramap`, `imap`, `bimap`,
- * `dimap`, `reduceRightLazy` and `traverse`) is one expression.
+ * `dimap`, `reduceRightLazy` and `traverse`) is one expression. `toIterable` is not a fold over the shape: it calls
+ * `reduceRightLazy`.
  */
 export class Printer {
   /** The name of the function: `mapList`. */
@@ -80,15 +85,76 @@ export class Printer {
       return braces(group.names.map((name, i) => [`${key(name)}${optional ? '?' : ''}: `, fn(name, out(i))]))
     }
     const param = group.over[0].name
-    const constraint = group.over[0].constraint!
-    const written = ctx.inputType(constraint)
-    const keys = ['keyof ', constraint.kind === 'Ref' || constraint.kind === 'Object' ? written : ['(', written, ')']]
+    const keys = this.keysOf(group)
     this.K ??= ctx.freshTypeParam('K')
     if (optional) return [`{ [${this.K} in `, keys, ']?: ', fn(`${param}[${this.K}]`, ''), ' }']
     // The mapped type ranges over the keys of the output record (`R2` above), so TypeScript can infer the output record
     // from what the functions return.
     const mapped = fn(`${param}[${this.K}]`, `${out(0)}[${this.K}]`)
     return [`{ [${this.K} in keyof ${out(0)} & `, keys, ']: ', mapped, ' }']
+  }
+
+  /** Writes the type of the keys of a record parameter, from its constraint: `keyof SyntaxSorts`. */
+  private keysOf(group: Group): Doc {
+    const constraint = group.over[0].constraint!
+    const written = this.ctx.inputType(constraint)
+    return ['keyof ', constraint.kind === 'Ref' || constraint.kind === 'Object' ? written : ['(', written, ')']]
+  }
+
+  /**
+   * Writes `toIterable`, which returns the values of a type parameter as a lazy iterable. The body gives the type's
+   * `reduceRightLazy` to `lazyIterable` of the runtime, which turns the lazy fold into an iterable:
+   *
+   *     export function toIterableExpr<Ann>(self: Expr<Ann>): Iterable<Ann> {
+   *       return lazyIterable<Ann>((b, f) => reduceRightLazyExpr<Ann, LazyList<Ann>>(self, b, f))
+   *     }
+   *
+   * A derivation over several type parameters, or over a record parameter, has values of several types. Its iterable
+   * yields each value in a pair with the name of its type parameter or property, so that the caller can tell the
+   * values apart:
+   *
+   *     export function toIterableBothOverAB<A, B>(self: Both<A, B>): Iterable<readonly ["A", A] | readonly ["B", B]> {
+   *       return lazyIterable<readonly ["A", A] | readonly ["B", B]>(
+   *         (b, f) =>
+   *           reduceRightLazyBothOverAB<A, B, LazyList<readonly ["A", A] | readonly ["B", B]>>(
+   *             self, b, { A: (rest, a) => f(rest, ["A", a]), B: (rest, a) => f(rest, ["B", a]) }
+   *           )
+   *       )
+   *     }
+   *
+   * For a record parameter, the type of the pairs is written from the constraint:
+   * `{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]`.
+   */
+  private toIterable(head: string, input: string, declared: ReadonlyArray<string>): Doc {
+    const { ctx } = this
+    const { d } = ctx
+    const [group] = d.groups
+    const foldable = ctx.emitter.runtime('typeclass/Foldable')
+    const lazyList = ctx.emitter.out.addRuntime(foldable, 'LazyList')
+    const lazyIterable = ctx.emitter.out.addRuntime(foldable, 'lazyIterable', false)
+    const fold = ctx.emitter.ensureFunction('reduceRightLazy', d)
+    const pair = (name: string, value: string): string => `readonly [${name}, ${value}]`
+    let element: Doc = group.names[0]
+    if (group.kind === 'several')
+      element = join(
+        ' | ',
+        group.names.map(name => pair(JSON.stringify(name), name))
+      )
+    if (group.kind === 'recordParam') {
+      const keys = this.keysOf(group)
+      this.K ??= ctx.freshTypeParam('K')
+      element = [`{ [${this.K} in `, keys, `]: ${pair(this.K, `${group.over[0].name}[${this.K}]`)} }[`, keys, ']']
+    }
+    const fns =
+      group.kind === 'one'
+        ? 'f'
+        : objectLiteral(group.names.map(name => `${key(name)}: (rest, a) => f(rest, [${JSON.stringify(name)}, a])`))
+    const folded = call(
+      [fold, list('<', [...d.params, [lazyList, list('<', [element], '>')]], '>')],
+      [ctx.useParam('self'), 'b', fns]
+    )
+    const body = ['return ', call([lazyIterable, list('<', [element], '>')], [['(b, f) => ', folded]])]
+    return this.declaration(head, declared, [['self', input]], ['Iterable<', element, '>'], [body])
   }
 
   /**
@@ -154,6 +220,7 @@ export class Printer {
     const output = `${d.typeName}<${d.params.map((param, i) => ctx.outputTypeParams[d.indices.indexOf(i)] ?? param).join(', ')}>`
     const [first, second] = d.groups
     const head = `function ${this.name}`
+    if (method === 'toIterable') return this.toIterable(head, input, declared)
 
     const converted = (args: Array<[name: string, type: Doc]>, fns: Context['converters']): Doc => {
       ctx.converters = fns

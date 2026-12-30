@@ -65,6 +65,13 @@ interface EffectsCovariant<F extends Effects.TypeLambda> extends Effects.TypeCla
     <A, B>(f: (a: A) => B): <R, O, E>(self: Effects.Kind<F, R, O, E, A>) => Effects.Kind<F, R, O, E, B>
     <R, O, E, A, B>(self: Effects.Kind<F, R, O, E, A>, f: (a: A) => B): Effects.Kind<F, R, O, E, B>
   }
+  readonly imap: {
+    <A, B>(
+      to: (a: A) => B,
+      from: (b: B) => A
+    ): <R, O, E>(self: Effects.Kind<F, R, O, E, A>) => Effects.Kind<F, R, O, E, B>
+    <R, O, E, A, B>(self: Effects.Kind<F, R, O, E, A>, to: (a: A) => B, from: (b: B) => A): Effects.Kind<F, R, O, E, B>
+  }
 }
 declare const theirs: EffectsCovariant<OptionTypeLambda>
 declare function takesOurs<F extends Ours.TypeLambda>(F: Covariant<F>): F

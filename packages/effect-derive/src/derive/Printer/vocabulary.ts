@@ -21,8 +21,11 @@ import type { Derivation } from '../Shape.ts'
  *     mapBothOverAB(self, { A: f1, B: f2 })     several type parameters
  *
  * `bimap` and `dimap` are over two groups and take `f` and `g`. The other methods are over one group and take `f`,
- * except `imap`, which takes the two functions `to` and `from`. `contramap`, `imap` and `dimap` are only generated for
- * a single type parameter, never for a record.
+ * except `imap`, which takes the two functions `to` and `from`, and `toIterable`, which takes no function.
+ * `contramap`, `imap` and `dimap` are only generated for a single type parameter, never for a record.
+ *
+ * Foldable has three functions. `reduce` is the method of the instance. `toIterable` is the lazy way to visit the
+ * values, and it is written with `reduceRightLazy`, which is generated for that purpose only.
  */
 export const classOf = {
   map: 'Covariant',
@@ -30,6 +33,7 @@ export const classOf = {
   imap: 'Invariant',
   reduce: 'Foldable',
   reduceRightLazy: 'Foldable',
+  toIterable: 'Foldable',
   traverse: 'Traversable',
   bimap: 'Bicovariant',
   dimap: 'Profunctor'
@@ -41,9 +45,17 @@ export type Class = (typeof classOf)[Method]
 // `classOf` is an object literal, so its keys are exactly the methods.
 const methods = Object.keys(classOf) as Array<Method>
 
-/** The methods of a class, in the order that its `makeAt` takes them. */
+/** The functions that are generated for a class: `reduce`, `reduceRightLazy` and `toIterable` for Foldable. */
 export function methodsOf(cls: string): Array<Method> {
   return methods.filter(method => classOf[method] === cls)
+}
+
+/**
+ * The methods that the instance of a class has, in the order that its `makeAt` takes them. For Foldable that is
+ * `reduce` alone: `reduceRightLazy` and `toIterable` are plain functions, and no instance holds them.
+ */
+export function instanceMethodsOf(cls: string): Array<Method> {
+  return methodsOf(cls).filter(method => method !== 'reduceRightLazy' && method !== 'toIterable')
 }
 
 /**
@@ -89,8 +101,12 @@ export type Resolved =
    * The type has an instance: one that an `@instance` directive supplies, the functions of the runtime for a type of
    * the standard library, or the functions of Effect for its `Effect` type. `fn` returns an expression for a method of
    * the instance, and adds the import that the expression needs. `array` is true for a built-in array.
+   *
+   * `supplied` is true for an instance from an `@instance` directive. Such an instance is only known to have the
+   * methods of its class, so it has no `reduceRightLazy` (see `suppliedFold` in `Printer/reduceRightLazy.ts`), and its
+   * `traverse` may need the larger applicative of `@effect/typeclass` (see `Context.callee`).
    */
-  | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean }
+  | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean; supplied: boolean }
   /**
    * The type is Effect's `Option`, and no `@instance` directive is about it. The printers write the code for an
    * `Option` themselves, with the functions of `effect/Option`. `fn` returns an expression for one of those functions,

@@ -215,7 +215,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
   const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
   emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
-  // Each base functor gets `reduce` and `reduceRightLazy`, and `traverse`, when its own shape allows them.
+  // Each base functor gets `reduce`, `reduceRightLazy` and `toIterable`, and `traverse`, when its own shape allows
+  // them.
   for (const cls of ['Foldable', 'Traversable']) {
     for (const d of functors) {
       const methods = methodsOf(cls)

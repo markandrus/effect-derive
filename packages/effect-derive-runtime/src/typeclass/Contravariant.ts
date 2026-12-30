@@ -5,7 +5,8 @@
  * Use `make` to write an instance by hand. Generated code uses `makeAt`.
  */
 import { dual } from '../dual.ts'
-import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
+import type { Invariant } from './Invariant.ts'
 
 /**
  * A type class for types that take values of their type parameter in. `contramap(self, f)` returns a structure that
@@ -20,10 +21,12 @@ import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
  * - Identity: `contramap(x, a => a)` equals `x`.
  * - Composition, in reverse: `contramap(contramap(x, f), g)` equals `contramap(x, b => f(g(b)))`.
  *
- * `contramap` has the same type as in `Contravariant` from `@effect/typeclass`. That interface also requires `imap`,
- * and this one does not.
+ * Every Contravariant is also an {@link Invariant}. Its `imap(self, to, from)` is `contramap(self, from)`, and `to`
+ * is not used.
+ *
+ * This is the same interface as `Contravariant` from `@effect/typeclass`.
  */
-export interface Contravariant<F extends TypeLambda> extends TypeClass<F> {
+export interface Contravariant<F extends TypeLambda> extends Invariant<F> {
   readonly contramap: {
     <B, A>(f: (b: B) => A): <R, O, E>(self: Kind<F, R, O, E, A>) => Kind<F, R, O, E, B>
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, f: (b: B) => A): Kind<F, R, O, E, B>
@@ -37,10 +40,24 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>
  * hand:
  *
  *     const PredicateContravariant = make<PredicateTypeLambda>((self, f) => ({ test: b => self.test(f(b)) }))
+ *
+ * The `imap` of the instance calls `contramap` with `from`.
  */
 export const make = <F extends TypeLambda>(contramap: DataFirst<F>): Contravariant<F> => ({
-  contramap: dual(2, contramap)
+  contramap: dual(2, contramap),
+  imap: imap(contramap)
 })
+
+/**
+ * Returns the `imap` of a Contravariant type, given its `contramap`: `imap(self, to, from)` is
+ * `contramap(self, from)`. It has the name and the type of `imap` in `@effect/typeclass/Contravariant`.
+ */
+export const imap = <F extends TypeLambda>(contramap: DataFirst<F>): Invariant<F>['imap'] =>
+  dual(
+    3,
+    <R, O, E, A, B>(self: Kind<F, R, O, E, A>, _to: (a: A) => B, from: (b: B) => A): Kind<F, R, O, E, B> =>
+      contramap(self, from)
+  )
 
 /**
  * Builds a {@link Contravariant} for generated code. Use {@link make} for an instance that you write by hand.

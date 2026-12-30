@@ -37,6 +37,26 @@ export const reduceRightLazyIterable = <A, B>(self: Iterable<A>, b: () => B, f: 
 }
 
 /**
+ * A lazy right fold over an array. `f` receives a function that folds the elements after the current one, and the
+ * current element. Those elements are only visited if `f` calls that function.
+ *
+ *     // The first negative number. Nothing after it is visited.
+ *     reduceRightLazyArray(numbers, () => undefined, (rest, n) => (n < 0 ? n : rest()))
+ *
+ * `instances/Array` exports this function for generated code.
+ *
+ * @internal
+ */
+export const reduceRightLazyArray = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (b: () => B, a: A) => B): B => {
+  // This reads by index instead of using `reduceRightLazyIterable`, which measured about three times slower on
+  // arrays.
+  // The cast is safe because `i` is in range. With `noUncheckedIndexedAccess`, the type of `self[i]` includes
+  // `undefined`.
+  const from = (i: number): B => (i < self.length ? f(() => from(i + 1), self[i] as A) : b())
+  return from(0)
+}
+
+/**
  * A linked list that grows at its end and shares everything before the end. `traverseIterable` collects its results
  * in one.
  */

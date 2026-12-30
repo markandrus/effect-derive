@@ -7,7 +7,11 @@ import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { EnumDeclaration } from "ts-morph"
@@ -300,6 +304,10 @@ export function reduceRightLazyShapeF<X, B>(self: ShapeF<X>, b: () => B, f: (b: 
   }
 }
 
+export function toIterableShapeF<X>(self: ShapeF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyShapeF<X, LazyList<X>>(self, b, f))
+}
+
 function traverseShapeF_Field<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(
     self: ShapeF_Field<X>,
@@ -499,10 +507,7 @@ export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (s
 
 export const ShapeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(mapShapeF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ShapeFTypeLambda>(
-    reduceShapeF<"Target", "NewTarget">,
-    reduceRightLazyShapeF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ShapeFTypeLambda>(reduceShapeF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<ShapeFTypeLambda>(
     F => traverseShapeF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )

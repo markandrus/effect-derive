@@ -5,8 +5,9 @@
  * The key type is a type parameter of the TypeLambda, so each instance is a function that you call with the key
  * type: `MapCovariant<string>()`.
  *
- * The module also exports the plain functions that the instances are built from (`mapMap`, `reduceMap`,
- * `reduceRightLazyMap`, `traverseMap`, `traverseReadonlyMap`). Generated code calls these directly.
+ * The module also exports the plain functions that generated code calls directly: `mapMap`, `reduceMap`,
+ * `traverseMap` and `traverseReadonlyMap`, which the instances are built from, and `reduceRightLazyMap`, the lazy
+ * fold that a generated `toIterableFoo` uses for a Map.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import { reduceRightLazyIterable, traverseIterable } from '../internal/iterable.ts'
@@ -40,7 +41,7 @@ export const reduceMap = <K, A, B>(self: ReadonlyMap<K, A>, b: B, f: (b: B, a: A
 
 /**
  * A lazy right fold over the values. `f` receives the current value and a function that folds the values after it.
- * An entry is only read from the Map when the fold reaches it. See `reduceRightLazy` in `typeclass/Foldable`.
+ * An entry is only read from the Map when the fold reaches it.
  */
 export const reduceRightLazyMap = <K, A, B>(self: ReadonlyMap<K, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
   reduceRightLazyIterable(self.values(), b, f)
@@ -72,8 +73,7 @@ export const traverseReadonlyMap =
 /** The Covariant instance for `Map<K, _>`. Call it with the key type: `MapCovariant<string>().map(map, f)`. */
 export const MapCovariant = <K>(): Covariant<MapTypeLambda<K>> => makeCovariant<MapTypeLambda<K>>(mapMap)
 /** The Foldable instance for `Map<K, _>`. It folds the values in the order of the Map's entries. */
-export const MapFoldable = <K>(): Foldable<MapTypeLambda<K>> =>
-  makeFoldable<MapTypeLambda<K>>(reduceMap, reduceRightLazyMap)
+export const MapFoldable = <K>(): Foldable<MapTypeLambda<K>> => makeFoldable<MapTypeLambda<K>>(reduceMap)
 /** The Traversable instance for `Map<K, _>`. See {@link traverseMap}. */
 export const MapTraversable = <K>(): Traversable<MapTypeLambda<K>> => makeTraversable<MapTypeLambda<K>>(traverseMap)
 
@@ -82,7 +82,7 @@ export const ReadonlyMapCovariant = <K>(): Covariant<ReadonlyMapTypeLambda<K>> =
   makeCovariant<ReadonlyMapTypeLambda<K>>(mapMap)
 /** The same as {@link MapFoldable}, for `ReadonlyMap`. */
 export const ReadonlyMapFoldable = <K>(): Foldable<ReadonlyMapTypeLambda<K>> =>
-  makeFoldable<ReadonlyMapTypeLambda<K>>(reduceMap, reduceRightLazyMap)
+  makeFoldable<ReadonlyMapTypeLambda<K>>(reduceMap)
 /** The same as {@link MapTraversable}, for `ReadonlyMap`. */
 export const ReadonlyMapTraversable = <K>(): Traversable<ReadonlyMapTypeLambda<K>> =>
   makeTraversable<ReadonlyMapTypeLambda<K>>(traverseReadonlyMap)

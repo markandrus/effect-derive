@@ -1,8 +1,9 @@
 /**
  * Covariant, Foldable and Traversable instances for `Array` and `ReadonlyArray`.
  *
- * The module also exports the plain functions that the instances are built from (`mapArray`, `reduceArray`,
- * `reduceRightLazyArray`, `traverseArray`). Generated code calls these directly.
+ * The module also exports the plain functions that generated code calls directly: `mapArray`, `reduceArray` and
+ * `traverseArray`, which the instances are built from, and `reduceRightLazyArray`, the lazy fold that a generated
+ * `toIterableFoo` uses for an array.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import { traverseIterable } from '../internal/iterable.ts'
@@ -42,18 +43,7 @@ export const reduceArray = <A, B>(self: ReadonlyArray<A>, b: B, f: (b: B, a: A) 
   return b
 }
 
-/**
- * A lazy right fold. `f` receives the current element and a function that folds the elements after it. Those
- * elements are only visited if `f` calls that function. See `reduceRightLazy` in `typeclass/Foldable`.
- */
-export const reduceRightLazyArray = <A, B>(self: ReadonlyArray<A>, b: () => B, f: (b: () => B, a: A) => B): B => {
-  // This reads by index instead of using `reduceRightLazyIterable`, which measured about three times slower on
-  // arrays.
-  // The cast is safe because `i` is in range. With `noUncheckedIndexedAccess`, the type of `self[i]` includes
-  // `undefined`.
-  const from = (i: number): B => (i < self.length ? f(() => from(i + 1), self[i] as A) : b())
-  return from(0)
-}
+export { reduceRightLazyArray } from '../internal/iterable.ts'
 
 /**
  * Calls `f` on every element, in order, and returns the array of the results inside the applicative `F`.
@@ -78,7 +68,7 @@ export const traverseReadonlyArray = traverseArray as <F extends TypeLambda>(
 /** `ArrayCovariant.map([1, 2], n => n + 1)` returns `[2, 3]`. */
 export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(mapArray)
 /** Folds the elements in order: `ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n)` returns `6`. */
-export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduceArray, reduceRightLazyArray)
+export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduceArray)
 /** Traverses the elements in order. See {@link traverseArray}. */
 export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverseArray)
 
@@ -86,10 +76,8 @@ export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<Ar
 export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> =
   makeCovariant<ReadonlyArrayTypeLambda>(mapArray)
 /** The same as {@link ArrayFoldable}, for `ReadonlyArray`. */
-export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> = makeFoldable<ReadonlyArrayTypeLambda>(
-  reduceArray,
-  reduceRightLazyArray
-)
+export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> =
+  makeFoldable<ReadonlyArrayTypeLambda>(reduceArray)
 /** The same as {@link ArrayTraversable}, for `ReadonlyArray`. The result is typed as a `ReadonlyArray`. */
 export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> =
   makeTraversable<ReadonlyArrayTypeLambda>(traverseReadonlyArray)

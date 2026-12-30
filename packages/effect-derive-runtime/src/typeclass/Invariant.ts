@@ -2,13 +2,11 @@
  * The Invariant type class: a type that both gives out and takes in values of its parameter, such as a codec.
  * `imap` changes the parameter, given a function in each direction.
  *
- * Use `make` to write an instance by hand. Generated code uses `makeAt`. `fromCovariant` and `fromContravariant`
- * turn an instance of those classes into an Invariant instance.
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`. Every Covariant instance and every
+ * Contravariant instance is also an Invariant instance.
  */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
-import type { Contravariant } from './Contravariant.ts'
-import type { Covariant } from './Covariant.ts'
 
 /**
  * A type class for types that both take in and give out values of their type parameter. `imap(self, to, from)`
@@ -74,17 +72,3 @@ export const makeAt = <F extends TypeLambda>(
   // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
   // function works the same way for every choice of type arguments.
   make<F>(imap as DataFirst<F>)
-
-/**
- * Turns a Covariant instance into an Invariant instance. The `imap` of the result calls `map` with `to` and ignores
- * `from`.
- */
-export const fromCovariant = <F extends TypeLambda>(F: Covariant<F>): Invariant<F> =>
-  make<F>((self, to) => F.map(self, to))
-
-/**
- * Turns a Contravariant instance into an Invariant instance. The `imap` of the result calls `contramap` with `from`
- * and ignores `to`.
- */
-export const fromContravariant = <F extends TypeLambda>(F: Contravariant<F>): Invariant<F> =>
-  make<F>((self, _, from) => F.contramap(self, from))

@@ -8,7 +8,7 @@ import { ana, type Corecursive } from '@markandrus/effect-derive-runtime/typecla
 import { ana as anaFamily, type CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import type { Carriers, Layer } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
-import { type Foldable, toIterable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import type { Foldable } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import type { Invariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import type { Profunctor } from '@markandrus/effect-derive-runtime/typeclass/Profunctor'
 import { cata, hoist, hylo, type Recursive } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
@@ -97,7 +97,15 @@ export interface Instances<F extends TypeLambda> {
   Covariant: Covariant<F>
   Foldable?: Foldable<F>
   Traversable?: Traversable<F>
+  /**
+   * The generated `toIterableFoo` of the type. It is a plain function and not a member of the generated
+   * `FooInstances`, so a test adds it: `{ ...ExprInstances, toIterable: toIterableExpr }`.
+   */
+  toIterable?: ToIterable<F>
 }
+
+/** The type of a generated `toIterableFoo`, in terms of the TypeLambda of `Foo`. */
+export type ToIterable<F extends TypeLambda> = <R, O, E, A>(self: Kind<F, R, O, E, A>) => Iterable<A>
 
 /**
  * Turns a structure into a value that `deepStrictEqual` can compare. A structure that holds functions needs a view
@@ -112,11 +120,11 @@ type View<F extends TypeLambda, R, O, E> = <A>(structure: Kind<F, R, O, E, A>) =
  * - the Covariant laws (identity and composition);
  * - the Traversable laws (identity, naturality and composition);
  * - that the instances agree with each other. `map` returns the same as `traverse` with the identity applicative.
- *   `reduce` visits the same elements as `traverse`, in the same order. `reduceRightLazy` visits the same elements
- *   as `reduce`.
+ *   `reduce` visits the same elements as `traverse`, in the same order. `toIterable` yields the same elements as
+ *   `reduce` visits, every time it is walked.
  */
 export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
-  { Covariant, Foldable, Traversable }: Instances<F>,
+  { Covariant, Foldable, Traversable, toIterable }: Instances<F>,
   sample: Kind<F, R, O, E, number>,
   view: View<F, R, O, E> = structure => structure,
   // The default `f` returns a string, so it only fits the default `T`. Pass both `f` and `g` when `T` is another
@@ -159,16 +167,10 @@ export function checkLaws<F extends TypeLambda, R, O, E, T = string>(
     )
   }
 
-  if (Foldable != null) {
+  if (Foldable != null && toIterable != null) {
     const visited = Foldable.reduce(sample, [] as Array<number>, (as, a) => [...as, a])
-    // The elements are read through `toIterable`, which calls `rest` from a loop. An `f` that called `rest` itself
-    // would recurse once for each element.
-    assert.deepStrictEqual([...toIterable(Foldable)(sample)], visited, 'reduceRightLazy visits what reduce visits')
-    const first = Foldable.reduceRightLazy(
-      (): Array<number> => [],
-      (_rest, a: number) => [a]
-    )(sample)
-    assert.deepStrictEqual(first, visited.slice(0, 1), 'data-last reduceRightLazy')
+    const elements = toIterable(sample)
+    assert.deepStrictEqual([[...elements], [...elements]], [visited, visited], 'toIterable yields what reduce visits')
   }
 
   if (Foldable != null && Traversable != null) {

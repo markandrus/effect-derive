@@ -9,7 +9,11 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -71,6 +75,10 @@ export function reduceRightLazyExpr<Ann, B>(self: Expr<Ann>, b: () => B, f: (b: 
         self.ann
       )
   }
+}
+
+export function toIterableExpr<Ann>(self: Expr<Ann>): Iterable<Ann> {
+  return lazyIterable<Ann>((b, f) => reduceRightLazyExpr<Ann, LazyList<Ann>>(self, b, f))
 }
 
 export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
@@ -156,6 +164,10 @@ export function reduceRightLazyExprF<Ann, X, B>(self: ExprF<Ann, X>, b: () => B,
     case "Let":
       return f(() => f(b, self.body), self.value)
   }
+}
+
+export function toIterableExprF<Ann, X>(self: ExprF<Ann, X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyExprF<Ann, X, LazyList<X>>(self, b, f))
 }
 
 export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
@@ -271,10 +283,7 @@ export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, c
 
 export const ExprFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(
-    reduceExprF<"Out1", "Target", "NewTarget">,
-    reduceRightLazyExprF<"Out1", "Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(reduceExprF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(
     F => traverseExprF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),
@@ -283,10 +292,7 @@ export const ExprFInstances = {
 
 export const ExprInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ExprTypeLambda>(mapExpr<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<ExprTypeLambda>(
-    reduceExpr<"Target", "NewTarget">,
-    reduceRightLazyExpr<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<ExprTypeLambda>(reduceExpr<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<ExprTypeLambda>(
     F => traverseExpr(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),

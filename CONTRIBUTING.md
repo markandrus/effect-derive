@@ -55,8 +55,9 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    the function itself, and one of four modules in `Printer/` writes the
    body. Each module is named after the method that it writes: `map.ts`
    (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`,
-   `reduceRightLazy.ts` and `traverse.ts`. The four modules share
-   `Printer/Context.ts`, which holds the state of the function being
+   `reduceRightLazy.ts` and `traverse.ts`. `Printer.ts` writes `toIterable`
+   itself, as one call of the type's `reduceRightLazy`. The four modules
+   share `Printer/Context.ts`, which holds the state of the function being
    written, and `Printer/common.ts`, which has the helpers that need no
    state.
 5. `Emitter.ts` decides what a generated file contains: names, imports,

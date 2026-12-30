@@ -16,7 +16,11 @@ import {
 } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export type JsonF<X> = null | boolean | number | string | X[] | { [key: string]: X }
@@ -56,6 +60,10 @@ export function reduceRightLazyJsonF<X, B>(self: JsonF<X>, b: () => B, f: (b: ()
         : isArray(self)
         ? reduceRightLazyArray(self, b, f)
         : reduceRightLazyRecord(self, b, f)))
+}
+
+export function toIterableJsonF<X>(self: JsonF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyJsonF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
@@ -128,6 +136,10 @@ export function reduceRightLazySplitF<X, B>(self: SplitF<X>, b: () => B, f: (b: 
   }
 }
 
+export function toIterableSplitF<X>(self: SplitF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazySplitF<X, LazyList<X>>(self, b, f))
+}
+
 function traversePairOverXY<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, Y, X1, Y1, R, O, E>(
     self: Pair<X, Y>,
@@ -187,6 +199,10 @@ export function reduceRightLazyEven<A, B>(self: Even<A>, b: () => B, f: (b: () =
   }
 }
 
+export function toIterableEven<A>(self: Even<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyEven<A, LazyList<A>>(self, b, f))
+}
+
 export type EvenF<A, X> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: EvenF_Odd<A, X> }
 
 export type EvenF_Odd<A, X> = { type: 'SuccOdd'; head: A; tail: X }
@@ -232,6 +248,10 @@ export function reduceRightLazyEvenF<A, X, B>(self: EvenF<A, X>, b: () => B, f: 
     case "SuccEven":
       return reduceRightLazyEvenF_Odd<A, X, B>(self.tail, b, f)
   }
+}
+
+export function toIterableEvenF<A, X>(self: EvenF<A, X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyEvenF<A, X, LazyList<X>>(self, b, f))
 }
 
 function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
@@ -407,6 +427,10 @@ export function reduceRightLazyEntriesF<A, B, X, B1>(
   )
 }
 
+export function toIterableEntriesF<A, B, X>(self: EntriesF<A, B, X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyEntriesF<A, B, X, LazyList<X>>(self, b, f))
+}
+
 function traverseEither<F extends TypeLambda>(F: Applicative<F>) {
   return function go<L, R, B, R1, O, E>(
     self: Either<L, R>,
@@ -562,6 +586,10 @@ export function reduceRightLazyDiscriminatedF<A, X, B>(
   }
 }
 
+export function toIterableDiscriminatedF<A, X>(self: DiscriminatedF<A, X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyDiscriminatedF<A, X, LazyList<X>>(self, b, f))
+}
+
 export function traverseDiscriminatedF<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: DiscriminatedF<A, X>,
@@ -620,6 +648,10 @@ export function reduceCallF<X, B>(self: CallF<X>, b: B, f: (b: B, a: X) => B): B
 
 export function reduceRightLazyCallF<X, B>(self: CallF<X>, b: () => B, f: (b: () => B, a: X) => B): B {
   return (self.alias === undefined ? b() : f(b, self.alias))
+}
+
+export function toIterableCallF<X>(self: CallF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyCallF<X, LazyList<X>>(self, b, f))
 }
 
 export function traverseCallF<F extends TypeLambda>(F: Applicative<F>) {
@@ -722,6 +754,10 @@ export function reduceRightLazyEF<X, B>(self: EF<X>, b: () => B, f: (b: () => B,
   }
 }
 
+export function toIterableEF<X>(self: EF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyEF<X, LazyList<X>>(self, b, f))
+}
+
 function traverseEF_Neg<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, B, R, O, E>(self: EF_Neg<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Neg<B>> {
     return F.map(f(self.arg), (v1): EF_Neg<B> => ({ ...self, arg: v1 }))
@@ -760,10 +796,7 @@ export function hyloE<S, B>(seed: S, alg: (layer: EF<B>) => B, coalg: (seed: S) 
 
 export const JsonFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(
-    reduceJsonF<"Target", "NewTarget">,
-    reduceRightLazyJsonF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(
     F => traverseJsonF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -771,28 +804,19 @@ export const JsonFInstances = {
 
 export const SplitFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(
-    reduceSplitF<"Target", "NewTarget">,
-    reduceRightLazySplitF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(reduceSplitF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<SplitFTypeLambda>(
     F => traverseSplitF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
 export const EvenInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(
-    reduceEven<"Target", "NewTarget">,
-    reduceRightLazyEven<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<EvenTypeLambda>(reduceEven<"Target", "NewTarget">)
 }
 
 export const EvenFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(
-    reduceEvenF<"Out1", "Target", "NewTarget">,
-    reduceRightLazyEvenF<"Out1", "Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(reduceEvenF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(
     F => traverseEvenF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -806,10 +830,7 @@ export const OddInstances = {
 
 export const EntriesFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"Out2", "Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EntriesFTypeLambda>(
-    reduceEntriesF<"Out2", "Out1", "Target", "NewTarget">,
-    reduceRightLazyEntriesF<"Out2", "Out1", "Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EntriesFTypeLambda>(reduceEntriesF<"Out2", "Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<EntriesFTypeLambda>(
     F => traverseEntriesF(F)<"Out2", "Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -817,10 +838,7 @@ export const EntriesFInstances = {
 
 export const DiscriminatedFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<DiscriminatedFTypeLambda>(
-    reduceDiscriminatedF<"Out1", "Target", "NewTarget">,
-    reduceRightLazyDiscriminatedF<"Out1", "Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<DiscriminatedFTypeLambda>(reduceDiscriminatedF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<DiscriminatedFTypeLambda>(
     F => traverseDiscriminatedF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -832,10 +850,7 @@ export const TreeInstances = {
 
 export const CallFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<CallFTypeLambda>(
-    reduceCallF<"Target", "NewTarget">,
-    reduceRightLazyCallF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<CallFTypeLambda>(reduceCallF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<CallFTypeLambda>(
     F => traverseCallF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -843,10 +858,7 @@ export const CallFInstances = {
 
 export const EFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<EFTypeLambda>(mapEF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EFTypeLambda>(
-    reduceEF<"Target", "NewTarget">,
-    reduceRightLazyEF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<EFTypeLambda>(reduceEF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<EFTypeLambda>(
     F => traverseEF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )

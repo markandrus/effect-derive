@@ -9,6 +9,7 @@ import {
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
+import { lazyIterable, type LazyList } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SqlSorts = { DataType: unknown; Expr: unknown }
@@ -90,6 +91,18 @@ export function reduceRightLazySqlDataTypeF<P extends Phase, R extends SqlSorts,
       ))(self.arguments))
 }
 
+export function toIterableSqlDataTypeF<P extends Phase, R extends SqlSorts>(
+  self: SqlDataTypeF<P, R>
+): Iterable<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]> {
+  return lazyIterable<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]>(
+    (b, f) => reduceRightLazySqlDataTypeF<
+      P,
+      R,
+      LazyList<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]>
+    >(self, b, { DataType: (rest, a) => f(rest, ["DataType", a]), Expr: (rest, a) => f(rest, ["Expr", a]) })
+  )
+}
+
 export function reduceSqlExprF<P extends Phase, R extends SqlSorts, B>(
   _self: SqlExprF<P, R>,
   b: B,
@@ -104,6 +117,18 @@ export function reduceRightLazySqlExprF<P extends Phase, R extends SqlSorts, B>(
   _f: { [K in keyof SqlSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
   return b()
+}
+
+export function toIterableSqlExprF<P extends Phase, R extends SqlSorts>(
+  self: SqlExprF<P, R>
+): Iterable<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]> {
+  return lazyIterable<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]>(
+    (b, f) => reduceRightLazySqlExprF<P, R, LazyList<{ [K in keyof SqlSorts]: readonly [K, R[K]] }[keyof SqlSorts]>>(
+      self,
+      b,
+      { DataType: (rest, a) => f(rest, ["DataType", a]), Expr: (rest, a) => f(rest, ["Expr", a]) }
+    )
+  )
 }
 
 export function traverseSqlDataTypeF<F extends TypeLambda>(F: Applicative<F>) {
@@ -317,6 +342,26 @@ export function reduceRightLazyQueriesColF<P extends Phase, R extends QueriesSor
   }
 }
 
+export function toIterableQueriesColF<P extends Phase, R extends QueriesSorts>(
+  self: QueriesColF<P, R>
+): Iterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]> {
+  return lazyIterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>(
+    (b, f) => reduceRightLazyQueriesColF<
+      P,
+      R,
+      LazyList<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>
+    >(
+      self,
+      b,
+      {
+        Col: (rest, a) => f(rest, ["Col", a]),
+        Query: (rest, a) => f(rest, ["Query", a]),
+        Limit: (rest, a) => f(rest, ["Limit", a])
+      }
+    )
+  )
+}
+
 function reduceQueriesF_OrderBy<P extends Phase, R extends QueriesSorts, B>(
   self: QueriesF_OrderBy<P, R>,
   b: B,
@@ -361,6 +406,26 @@ export function reduceRightLazyQueriesQueryF<P extends Phase, R extends QueriesS
   )
 }
 
+export function toIterableQueriesQueryF<P extends Phase, R extends QueriesSorts>(
+  self: QueriesQueryF<P, R>
+): Iterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]> {
+  return lazyIterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>(
+    (b, f) => reduceRightLazyQueriesQueryF<
+      P,
+      R,
+      LazyList<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>
+    >(
+      self,
+      b,
+      {
+        Col: (rest, a) => f(rest, ["Col", a]),
+        Query: (rest, a) => f(rest, ["Query", a]),
+        Limit: (rest, a) => f(rest, ["Limit", a])
+      }
+    )
+  )
+}
+
 export function reduceQueriesLimitF<P extends Phase, R extends QueriesSorts, B>(
   _self: QueriesLimitF<P, R>,
   b: B,
@@ -375,6 +440,26 @@ export function reduceRightLazyQueriesLimitF<P extends Phase, R extends QueriesS
   _f: { [K in keyof QueriesSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
   return b()
+}
+
+export function toIterableQueriesLimitF<P extends Phase, R extends QueriesSorts>(
+  self: QueriesLimitF<P, R>
+): Iterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]> {
+  return lazyIterable<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>(
+    (b, f) => reduceRightLazyQueriesLimitF<
+      P,
+      R,
+      LazyList<{ [K in keyof QueriesSorts]: readonly [K, R[K]] }[keyof QueriesSorts]>
+    >(
+      self,
+      b,
+      {
+        Col: (rest, a) => f(rest, ["Col", a]),
+        Query: (rest, a) => f(rest, ["Query", a]),
+        Limit: (rest, a) => f(rest, ["Limit", a])
+      }
+    )
+  )
 }
 
 export function traverseQueriesColF<F extends TypeLambda>(F: Applicative<F>) {
@@ -566,6 +651,19 @@ export function reduceRightLazyListsItemF<A extends string, B, R extends ListsSo
   return reduceRightLazyArray(self.lists, b, (rest1, x2) => (f.List === undefined ? rest1() : f.List(rest1, x2)))
 }
 
+export function toIterableListsItemF<A extends string, B, R extends ListsSorts>(
+  self: ListsItemF<A, B, R>
+): Iterable<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]> {
+  return lazyIterable<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]>(
+    (b, f) => reduceRightLazyListsItemF<
+      A,
+      B,
+      R,
+      LazyList<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]>
+    >(self, b, { Item: (rest, a) => f(rest, ["Item", a]), List: (rest, a) => f(rest, ["List", a]) })
+  )
+}
+
 export function reduceListsListF<A extends string, B, R extends ListsSorts, B1>(
   self: ListsListF<A, B, R>,
   b: B1,
@@ -581,6 +679,19 @@ export function reduceRightLazyListsListF<A extends string, B, R extends ListsSo
   f: { [K in keyof ListsSorts]?: (b: () => B1, a: R[K]) => B1 }
 ): B1 {
   return (f.Item === undefined ? b() : f.Item(b, self.item))
+}
+
+export function toIterableListsListF<A extends string, B, R extends ListsSorts>(
+  self: ListsListF<A, B, R>
+): Iterable<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]> {
+  return lazyIterable<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]>(
+    (b, f) => reduceRightLazyListsListF<
+      A,
+      B,
+      R,
+      LazyList<{ [K in keyof ListsSorts]: readonly [K, R[K]] }[keyof ListsSorts]>
+    >(self, b, { Item: (rest, a) => f(rest, ["Item", a]), List: (rest, a) => f(rest, ["List", a]) })
+  )
 }
 
 export function traverseListsItemF<F extends TypeLambda>(F: Applicative<F>) {
@@ -668,6 +779,18 @@ export function reduceRightLazyHoldersOpaqueF<A, R extends HoldersSorts, B>(
   return reduceRightLazyArray(self.holders, b, (rest1, x2) => (f.Holder === undefined ? rest1() : f.Holder(rest1, x2)))
 }
 
+export function toIterableHoldersOpaqueF<A, R extends HoldersSorts>(
+  self: HoldersOpaqueF<A, R>
+): Iterable<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]> {
+  return lazyIterable<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]>(
+    (b, f) => reduceRightLazyHoldersOpaqueF<
+      A,
+      R,
+      LazyList<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]>
+    >(self, b, { Opaque: (rest, a) => f(rest, ["Opaque", a]), Holder: (rest, a) => f(rest, ["Holder", a]) })
+  )
+}
+
 export function reduceHoldersHolderF<A, R extends HoldersSorts, B>(
   self: HoldersHolderF<A, R>,
   b: B,
@@ -683,6 +806,18 @@ export function reduceRightLazyHoldersHolderF<A, R extends HoldersSorts, B>(
   f: { [K in keyof HoldersSorts]?: (b: () => B, a: R[K]) => B }
 ): B {
   return (f.Opaque === undefined ? b() : f.Opaque(b, self.opaque))
+}
+
+export function toIterableHoldersHolderF<A, R extends HoldersSorts>(
+  self: HoldersHolderF<A, R>
+): Iterable<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]> {
+  return lazyIterable<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]>(
+    (b, f) => reduceRightLazyHoldersHolderF<
+      A,
+      R,
+      LazyList<{ [K in keyof HoldersSorts]: readonly [K, R[K]] }[keyof HoldersSorts]>
+    >(self, b, { Opaque: (rest, a) => f(rest, ["Opaque", a]), Holder: (rest, a) => f(rest, ["Holder", a]) })
+  )
 }
 
 export function traverseHoldersOpaqueF<F extends TypeLambda>(F: Applicative<F>) {
@@ -879,6 +1014,17 @@ export function reduceRightLazyThunksChainF<R extends ThunksSorts, B>(
   return (f.Thunk === undefined ? rest3() : f.Thunk(rest3, self.thunk))
 }
 
+export function toIterableThunksChainF<R extends ThunksSorts>(
+  self: ThunksChainF<R>
+): Iterable<{ [K in keyof ThunksSorts]: readonly [K, R[K]] }[keyof ThunksSorts]> {
+  return lazyIterable<{ [K in keyof ThunksSorts]: readonly [K, R[K]] }[keyof ThunksSorts]>(
+    (b, f) => reduceRightLazyThunksChainF<
+      R,
+      LazyList<{ [K in keyof ThunksSorts]: readonly [K, R[K]] }[keyof ThunksSorts]>
+    >(self, b, { Thunk: (rest, a) => f(rest, ["Thunk", a]), Chain: (rest, a) => f(rest, ["Chain", a]) })
+  )
+}
+
 export function traverseThunksChainF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<R extends ThunksSorts, R2 extends ThunksSorts, R1, O, E>(
@@ -961,6 +1107,18 @@ export function reduceRightLazyRoseForestF<R extends RoseSorts, B>(
     case "Cons":
       return (f.Forest === undefined ? b() : f.Forest(b, self.tail))
   }
+}
+
+export function toIterableRoseForestF<R extends RoseSorts>(
+  self: RoseForestF<R>
+): Iterable<{ [K in keyof RoseSorts]: readonly [K, R[K]] }[keyof RoseSorts]> {
+  return lazyIterable<{ [K in keyof RoseSorts]: readonly [K, R[K]] }[keyof RoseSorts]>(
+    (b, f) => reduceRightLazyRoseForestF<R, LazyList<{ [K in keyof RoseSorts]: readonly [K, R[K]] }[keyof RoseSorts]>>(
+      self,
+      b,
+      { Forest: (rest, a) => f(rest, ["Forest", a]) }
+    )
+  )
 }
 
 export function traverseRoseForestF<F extends TypeLambda>(F: Applicative<F>) {

@@ -4,7 +4,8 @@
  * Use `make` to write an instance by hand. Generated code uses `makeAt`.
  */
 import { dual } from '../dual.ts'
-import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
+import type { Kind, TypeLambda } from '../HKT.ts'
+import type { Invariant } from './Invariant.ts'
 
 /**
  * A type class for types that can be mapped. `map(self, f)` applies `f` to every `A` in `self` and returns a new
@@ -20,10 +21,12 @@ import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
  * - Identity: `map(x, a => a)` equals `x`.
  * - Composition: `map(map(x, f), g)` equals `map(x, a => g(f(a)))`.
  *
- * `map` has the same type as in `Covariant` from `@effect/typeclass`. That interface also requires `imap`, and this
- * one does not.
+ * Every Covariant is also an {@link Invariant}. Its `imap(self, to, from)` is `map(self, to)`, and `from` is not
+ * used.
+ *
+ * This is the same interface as `Covariant` from `@effect/typeclass`.
  */
-export interface Covariant<F extends TypeLambda> extends TypeClass<F> {
+export interface Covariant<F extends TypeLambda> extends Invariant<F> {
   readonly map: {
     <A, B>(f: (a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => Kind<F, R, O, E, B>
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, f: (a: A) => B): Kind<F, R, O, E, B>
@@ -37,9 +40,21 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>
  *
  *     const BoxCovariant = make<BoxTypeLambda>((self, f) => ({ value: f(self.value) }))
  *
- * The `map` of the instance can be called with the structure first or with the function first.
+ * The `map` of the instance can be called with the structure first or with the function first. The `imap` of the
+ * instance calls `map` with `to`.
  */
-export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => ({ map: dual(2, map) })
+export const make = <F extends TypeLambda>(map: DataFirst<F>): Covariant<F> => ({ map: dual(2, map), imap: imap(map) })
+
+/**
+ * Returns the `imap` of a Covariant type, given its `map`: `imap(self, to, from)` is `map(self, to)`. It has the name
+ * and the type of `imap` in `@effect/typeclass/Covariant`.
+ */
+export const imap = <F extends TypeLambda>(map: DataFirst<F>): Invariant<F>['imap'] =>
+  dual(
+    3,
+    <R, O, E, A, B>(self: Kind<F, R, O, E, A>, to: (a: A) => B, _from: (b: B) => A): Kind<F, R, O, E, B> =>
+      map(self, to)
+  )
 
 /**
  * Builds a {@link Covariant} for generated code. Use {@link make} for an instance that you write by hand.

@@ -6,11 +6,34 @@ import type * as O from 'effect/Option'
 /**
  * Effect's `Option` is built in, and an `@instance` directive comes before a built-in type. The generated code
  * therefore calls the hand-written instance in boxes.ts: `OptionInstance.map(self.tail, ...)`.
+ *
+ * A Foldable instance has no lazy fold, and an `Option` is not an iterable of its value. The generated
+ * `reduceRightLazyNonEmptyList` therefore collects the value of `tail` with `OptionInstance.reduce` first.
  */
 // @instance Covariant, Foldable, Traversable Option from "./boxes.ts#OptionInstance"
 // @derive Foldable
 // @derive BaseFunctor
 export type NonEmptyList<A> = { head: A; tail: O.Option<NonEmptyList<A>> }
+
+export class Bag<A> implements Iterable<A> {
+  readonly items: ReadonlyArray<A>
+
+  constructor(items: ReadonlyArray<A>) {
+    this.items = items
+  }
+
+  [Symbol.iterator](): Iterator<A> {
+    return this.items[Symbol.iterator]()
+  }
+}
+
+/**
+ * `Bag` is a class with a Foldable instance. A `Bag<A>` is also an iterable of its `A`s, so the generated
+ * `reduceRightLazyBags` iterates over `bag` and stays lazy. It does not call `BagFoldable.reduce`.
+ */
+// @derive Foldable
+// @instance Foldable Bag from "./boxes.ts#BagFoldable"
+export type Bags<A> = { first: A; bag: Bag<A>; last: A }
 
 export class Sink<A> {
   readonly put: (a: A) => void

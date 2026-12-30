@@ -9,7 +9,11 @@ import { reduceRightLazyArray, traverseArray } from "@markandrus/effect-derive-r
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type { Identifier, Node } from "ts-morph"
@@ -242,6 +246,10 @@ export function reduceRightLazyTypeF<X, B>(self: TypeF<X>, b: () => B, f: (b: ()
   }
 }
 
+export function toIterableTypeF<X>(self: TypeF<X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyTypeF<X, LazyList<X>>(self, b, f))
+}
+
 function traverseTypeF_Member<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<X, B, R, O, E>(
@@ -381,10 +389,7 @@ export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (see
 
 export const TypeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TypeFTypeLambda>(mapTypeF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<TypeFTypeLambda>(
-    reduceTypeF<"Target", "NewTarget">,
-    reduceRightLazyTypeF<"Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TypeFTypeLambda>(reduceTypeF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<TypeFTypeLambda>(
     F => traverseTypeF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )

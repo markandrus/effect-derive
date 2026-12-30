@@ -11,6 +11,7 @@ import {
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
+import { lazyIterable, type LazyList } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
@@ -109,6 +110,17 @@ export function reduceRightLazySyntaxExprF<R extends SyntaxSorts, B>(
   }
 }
 
+export function toIterableSyntaxExprF<R extends SyntaxSorts>(
+  self: SyntaxExprF<R>
+): Iterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]> {
+  return lazyIterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>(
+    (b, f) => reduceRightLazySyntaxExprF<
+      R,
+      LazyList<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>
+    >(self, b, { Expr: (rest, a) => f(rest, ["Expr", a]), Stmt: (rest, a) => f(rest, ["Stmt", a]) })
+  )
+}
+
 export function reduceSyntaxStmtF<R extends SyntaxSorts, B>(
   self: SyntaxStmtF<R>,
   b: B,
@@ -147,6 +159,17 @@ export function reduceRightLazySyntaxStmtF<R extends SyntaxSorts, B>(
       return (f.Expr === undefined ? rest3() : f.Expr(rest3, self.cond))
     }
   }
+}
+
+export function toIterableSyntaxStmtF<R extends SyntaxSorts>(
+  self: SyntaxStmtF<R>
+): Iterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]> {
+  return lazyIterable<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>(
+    (b, f) => reduceRightLazySyntaxStmtF<
+      R,
+      LazyList<{ [K in keyof SyntaxSorts]: readonly [K, R[K]] }[keyof SyntaxSorts]>
+    >(self, b, { Expr: (rest, a) => f(rest, ["Expr", a]), Stmt: (rest, a) => f(rest, ["Stmt", a]) })
+  )
 }
 
 export function traverseSyntaxExprF<F extends TypeLambda>(F: Applicative<F>) {

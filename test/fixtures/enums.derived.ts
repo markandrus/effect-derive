@@ -4,7 +4,11 @@ import { type ByEnum, type Handler, Kind } from "./enums.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import { reduceRightLazyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 
 export interface ByEnumTypeLambda extends TypeLambda {
   readonly type: ByEnum<this["Target"]>
@@ -29,6 +33,10 @@ export function reduceRightLazyByEnum<A, B>(self: ByEnum<A>, b: () => B, f: (b: 
   }
 }
 
+export function toIterableByEnum<A>(self: ByEnum<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyByEnum<A, LazyList<A>>(self, b, f))
+}
+
 export interface HandlerTypeLambda extends TypeLambda {
   readonly type: Handler<this["Target"]>
 }
@@ -43,10 +51,7 @@ export function contramapHandler<A, B>(self: Handler<A>, f: (b: B) => A): Handle
 }
 
 export const ByEnumInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<ByEnumTypeLambda>(
-    reduceByEnum<"Target", "NewTarget">,
-    reduceRightLazyByEnum<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<ByEnumTypeLambda>(reduceByEnum<"Target", "NewTarget">)
 }
 
 export const HandlerInstances = {

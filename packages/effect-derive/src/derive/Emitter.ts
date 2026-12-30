@@ -1,6 +1,15 @@
 import * as path from 'node:path'
 
-import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
+import {
+  type EnumDeclaration,
+  type ExportableNode,
+  type Identifier,
+  Node,
+  type SourceFile,
+  SyntaxKind,
+  type Symbol as TsSymbol,
+  type Type as TsType
+} from 'ts-morph'
 import { type Analyzer, constrained } from './Analyzer.ts'
 import { block, type Cell, cell, commas, type Doc, list, text } from './Doc.ts'
 import { type InstanceTag, keyedClasses } from './directives.ts'
@@ -9,6 +18,7 @@ import { generic, words } from './Emitter/common.ts'
 import { family, sortsOf } from './Emitter/family.ts'
 import { DeriveError, Unsupported } from './errors.ts'
 import {
+  bare,
   type Decl,
   type Declared,
   isExternal,
@@ -28,6 +38,7 @@ import {
   classOf,
   consumed,
   flip,
+  instanceMethodsOf,
   type Method,
   Mismatch,
   methodsOf,
@@ -508,7 +519,7 @@ export class Emitter {
         this.out.addNamed(module, root, local)
         return [local, ...rest, method].join('.')
       }
-      return { kind: 'instance', fn, array: false }
+      return { kind: 'instance', fn, array: false, supplied: true }
     }
 
     // A type that is declared in another file of the run needs no case of its own here. It is one of the user's types
@@ -535,7 +546,9 @@ export class Emitter {
         // own documentation does, and a function is written as a member of it: `Option.map`.
         const member = (name: string): Doc => [this.out.addModule(entry.module, typeName, root), '.', name]
         // An `Option` has code of its own in each printer. An `Effect` is Covariant only, so `map` is its one method.
-        return typeName === 'Option' ? { kind: 'option', fn: member } : { kind: 'instance', fn: member, array: false }
+        return typeName === 'Option'
+          ? { kind: 'option', fn: member }
+          : { kind: 'instance', fn: member, array: false, supplied: false }
       }
       // `mapArray` also takes a readonly array, so `Readonly` is left out of the name of the function. A traversal
       // returns the type that it is given, so `traverseReadonlyArray` is a function of its own.
@@ -545,7 +558,7 @@ export class Emitter {
           method === 'traverse' ? `traverse${typeName}` : `${method}${typeName.replace(/^Readonly/, '')}`,
           false
         )
-      return { kind: 'instance', fn, array: entry === array }
+      return { kind: 'instance', fn, array: entry === array, supplied: false }
     }
 
     if (target.local != null) return { kind: 'local', d: target.local() }
@@ -562,6 +575,45 @@ export class Emitter {
         origin
       )
     }
+  }
+
+  /**
+   * Returns whether a value of the referenced type `type` is an iterable of the values of its type argument at
+   * `paramIndex`, according to the type checker. A `Chunk<A>` is an iterable of its `A`s. A `HashMap<K, V>` is not an
+   * iterable of its `V`s, because it iterates over `[K, V]` pairs.
+   *
+   * `reduceRightLazy` asks this about a type whose Foldable instance comes from an `@instance` directive (see
+   * `suppliedFold` in `Printer/reduceRightLazy.ts`). The answer is `false` whenever the checker cannot tell, for
+   * example for a reference that leaves the type argument to its default.
+   */
+  iterates(type: Type, paramIndex: number): boolean {
+    const { node } = bare(type)
+    if (!Node.isTypeReference(node)) return false
+    const element = node.getTypeArguments()[paramIndex]?.getType()
+    // An iterable has a method under the well-known symbol `Symbol.iterator`, which returns an iterator. The `next`
+    // method of the iterator returns a union: the members with a `value` to yield, and the member that ends the
+    // iteration, whose `done` is `true`.
+    const typeOf = (symbol: TsSymbol | undefined): TsType | undefined => symbol?.getTypeAtLocation(node)
+    const returned = (method: TsType | undefined): TsType | undefined => method?.getCallSignatures()[0]?.getReturnType()
+    const iterator = returned(
+      typeOf(
+        node
+          .getType()
+          .getProperties()
+          .find(property => property.getName().startsWith('__@iterator'))
+      )
+    )
+    const result = returned(typeOf(iterator?.getProperty('next')))
+    if (element == null || result == null) return false
+    const yielded = (result.isUnion() ? result.getUnionTypes() : [result])
+      .filter(member => typeOf(member.getProperty('done'))?.getText() !== 'true')
+      .map(member => typeOf(member.getProperty('value')))
+    return (
+      yielded.length === 1 &&
+      yielded[0] != null &&
+      yielded[0].isAssignableTo(element) &&
+      element.isAssignableTo(yielded[0])
+    )
   }
 
   // Variance ----------------------------------------------------------------------------------------------------------
@@ -914,7 +966,7 @@ export class Emitter {
     const filled = lambda.args(member => of(member).out)
     const outs = d.indices.map(index => filled[index])
     const typeArgs =
-      method === 'reduce' || method === 'reduceRightLazy'
+      method === 'reduce'
         ? [...at, target.out]
         : method === 'traverse'
           ? [...at, ...outs, ...applied]
@@ -955,7 +1007,10 @@ export class Emitter {
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
     this.done.add(`${cls}Instance:${d.name}`)
 
-    const fns = methodsOf(cls).map((method): [Method, string] => [method, this.ensureFunction(method, d, true)])
+    // Every function of the class is exported. The instance is made from the methods that the class itself has: for
+    // Foldable, `reduce` goes into the instance, and `reduceRightLazy` and `toIterable` are plain functions.
+    const names = new Map(methodsOf(cls).map(method => [method, this.ensureFunction(method, d, true)]))
+    const fns = instanceMethodsOf(cls).map((method): [Method, string] => [method, names.get(method)!])
     this.addInstance(`${prefix}Instances`, d.declared, this.instance(cls, lambda, d, fns))
     return name
   }

@@ -28,7 +28,11 @@ import { mapMap, reduceMap, reduceRightLazyMap } from "@markandrus/effect-derive
 import { traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
@@ -101,6 +105,10 @@ export function reduceRightLazyDefaults<A, B>(self: Defaults<A>, b: () => B, f: 
   )
 }
 
+export function toIterableDefaults<A>(self: Defaults<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyDefaults<A, LazyList<A>>(self, b, f))
+}
+
 export interface DefaultFnsTypeLambda extends TypeLambda {
   readonly type: DefaultFns<this["Target"]>
 }
@@ -128,6 +136,10 @@ export function reduceInheriting<A, B>(self: Inheriting<A>, b: B, f: (b: B, a: A
 
 export function reduceRightLazyInheriting<A, B>(self: Inheriting<A>, b: () => B, f: (b: () => B, a: A) => B): B {
   return reduceRightLazyArray(self.first, () => f(b, self.own), (rest1, x2) => reduceRightLazyArray(x2, rest1, f))
+}
+
+export function toIterableInheriting<A>(self: Inheriting<A>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyInheriting<A, LazyList<A>>(self, b, f))
 }
 
 export interface SelfTypeLambda extends TypeLambda {
@@ -262,6 +274,20 @@ export function reduceRightLazyIndexed<A, P extends { X: object; 'a-b': object }
   )
 }
 
+export function toIterableIndexed<A, P extends { X: object; 'a-b': object }>(
+  self: Indexed<A, P>
+): Iterable<{ [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]> {
+  return lazyIterable<
+    { [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]
+  >(
+    (b, f) => reduceRightLazyIndexed<
+      A,
+      P,
+      LazyList<{ [K in keyof { X: object; 'a-b': object }]: readonly [K, P[K]] }[keyof { X: object; 'a-b': object }]>
+    >(self, b, { X: (rest, a) => f(rest, ["X", a]), "a-b": (rest, a) => f(rest, ["a-b", a]) })
+  )
+}
+
 export const ConstrainedInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ConstrainedTypeLambda>(
     F => traverseConstrained(F)<
@@ -277,10 +303,7 @@ export const ConstrainedInstances = {
 }
 
 export const DefaultsInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<DefaultsTypeLambda>(
-    reduceDefaults<"Target", "NewTarget">,
-    reduceRightLazyDefaults<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<DefaultsTypeLambda>(reduceDefaults<"Target", "NewTarget">)
 }
 
 export const DefaultFnsInstances = {
@@ -288,10 +311,7 @@ export const DefaultFnsInstances = {
 }
 
 export const InheritingInstances = {
-  Foldable: /*#__PURE__*/ makeFoldableAt<InheritingTypeLambda>(
-    reduceInheriting<"Target", "NewTarget">,
-    reduceRightLazyInheriting<"Target", "NewTarget">
-  )
+  Foldable: /*#__PURE__*/ makeFoldableAt<InheritingTypeLambda>(reduceInheriting<"Target", "NewTarget">)
 }
 
 export const SelfInstances = {

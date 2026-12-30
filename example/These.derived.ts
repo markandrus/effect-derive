@@ -5,7 +5,11 @@ import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
-import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import {
+  lazyIterable,
+  type LazyList,
+  makeAt as makeFoldableAt
+} from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export interface TheseTypeLambda extends TypeLambda {
@@ -67,6 +71,10 @@ export function reduceRightLazyThese<A, B, B1>(self: These<A, B>, b: () => B1, f
     case "Both":
       return reduceRightLazyBoth<A, B, B1>(self, b, f)
   }
+}
+
+export function toIterableThese<A, B>(self: These<A, B>): Iterable<B> {
+  return lazyIterable<B>((b, f) => reduceRightLazyThese<A, B, LazyList<B>>(self, b, f))
 }
 
 function traverseThat<F extends TypeLambda>(F: Applicative<F>) {
@@ -161,6 +169,10 @@ export function reduceRightLazyTheseLeft<A, B, B1>(self: These<A, B>, b: () => B
   }
 }
 
+export function toIterableTheseLeft<A, B>(self: These<A, B>): Iterable<A> {
+  return lazyIterable<A>((b, f) => reduceRightLazyTheseLeft<A, B, LazyList<A>>(self, b, f))
+}
+
 function traverseThis<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, B, R, O, E>(self: This<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, This<B>> {
     return F.map(f(self.a), (v1): This<B> => ({ ...self, a: v1 }))
@@ -209,10 +221,7 @@ export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b:
 
 export const TheseInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<TheseTypeLambda>(
-    reduceThese<"Out1", "Target", "NewTarget">,
-    reduceRightLazyThese<"Out1", "Target", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TheseTypeLambda>(reduceThese<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<TheseTypeLambda>(
     F => traverseThese(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),
@@ -221,10 +230,7 @@ export const TheseInstances = {
 
 export const TheseLeftInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TheseLeftTypeLambda>(mapTheseLeft<"Target", "Out1", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<TheseLeftTypeLambda>(
-    reduceTheseLeft<"Target", "Out1", "NewTarget">,
-    reduceRightLazyTheseLeft<"Target", "Out1", "NewTarget">
-  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<TheseLeftTypeLambda>(reduceTheseLeft<"Target", "Out1", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<TheseLeftTypeLambda>(
     F => traverseTheseLeft(F)<"Target", "Out1", "NewTarget", "FIn", "FOut2", "FOut1">
   )

@@ -10,11 +10,11 @@ import {
   ArrayCovariant,
   ArrayFoldable,
   ArrayTraversable,
-  type ArrayTypeLambda,
   isArray,
   ReadonlyArrayCovariant,
   ReadonlyArrayFoldable,
-  ReadonlyArrayTraversable
+  ReadonlyArrayTraversable,
+  reduceRightLazyArray
 } from '@markandrus/effect-derive-runtime/instances/Array'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import {
@@ -23,12 +23,14 @@ import {
   MapTraversable,
   ReadonlyMapCovariant,
   ReadonlyMapFoldable,
-  ReadonlyMapTraversable
+  ReadonlyMapTraversable,
+  reduceRightLazyMap
 } from '@markandrus/effect-derive-runtime/instances/Map'
 import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
-import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
+import { ReadonlySetFoldable, reduceRightLazySet, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
 import { type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
+import { complete } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { ana, apo, type Corecursive, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import * as CorecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
@@ -36,15 +38,10 @@ import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive
 import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import {
   combineMap,
-  every,
-  find,
-  head,
-  make as makeFoldable,
-  some,
-  toArray,
-  toIterable
+  lazyIterable,
+  reduceRightLazyFromReduce,
+  toArray
 } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { fromContravariant, fromCovariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
 import {
   cata,
   histo,
@@ -423,10 +420,10 @@ describe('the built-in instances', () => {
 
   test('Set and ReadonlySet fold in the order of insertion', () => {
     assert.deepStrictEqual(toArray(SetFoldable)(new Set(['b', 'a', 'b'])), ['b', 'a'])
-    assert.deepStrictEqual([...toIterable(ReadonlySetFoldable)(new Set([2, 1]))], [2, 1])
+    assert.deepStrictEqual(toArray(ReadonlySetFoldable)(new Set([2, 1])), [2, 1])
   })
 
-  test('reduceRightLazy of a Set and of a Map takes no more elements than f asks for', () => {
+  test('reduceRightLazySet and reduceRightLazyMap take no more elements than f asks for', () => {
     // `taken` counts the elements that a fold takes from the iterator of the Set or the Map below.
     let taken = 0
     const counted = <I extends Iterator<number, unknown, undefined>>(iterator: I): I => {
@@ -459,21 +456,21 @@ describe('the built-in instances', () => {
       return [n, ...rest()]
     }
     assert.deepStrictEqual(
-      SetFoldable.reduceRightLazy(set, () => [], firstOverTwo),
+      reduceRightLazySet(set, () => [], firstOverTwo),
       [1, 2, 3]
     )
     assert.strictEqual(taken, 3)
     taken = 0
     assert.deepStrictEqual(
-      MapFoldable<string>().reduceRightLazy(map, () => [], firstOverTwo),
+      reduceRightLazyMap(map, () => [], firstOverTwo),
       [1, 2, 3]
     )
     assert.strictEqual(taken, 3)
     // A fold that never calls `rest` takes one element, and a fold to the end reaches the initial value.
     taken = 0
-    assert.strictEqual(SetFoldable.reduceRightLazy(set, () => 0, (_, n) => n), 1) // biome-ignore format: short
+    assert.strictEqual(reduceRightLazySet(set, () => 0, (_, n) => n), 1) // biome-ignore format: short
     assert.strictEqual(taken, 1)
-    assert.strictEqual(SetFoldable.reduceRightLazy(set, () => 0, (rest, n) => n + rest()), 15) // biome-ignore format: short
+    assert.strictEqual(reduceRightLazySet(set, () => 0, (rest, n) => n + rest()), 15) // biome-ignore format: short
   })
 
   test('Promise: a traversal starts every call before any has finished, and the first rejection rejects it', async () => {
@@ -543,9 +540,10 @@ describe('the built-in instances', () => {
   })
 })
 
-describe('Foldable', () => {
+// A generated `toIterableFoo` is built from these functions. `test/laws.test.ts` tests the generated functions.
+describe('the lazy folds behind toIterable', () => {
   /**
-   * A step function for `reduceRightLazy` that records each element in `seen`. It stops at the first element over
+   * A step function for a lazy right fold that records each element in `seen`. It stops at the first element over
    * `limit`, and calls `rest` twice at every element before that one.
    */
   const firstOver =
@@ -557,53 +555,40 @@ describe('Foldable', () => {
       return rest()
     }
 
-  test('reduceRightLazy stops where f does not call rest, and folds the rest again each time it does', () => {
+  test('reduceRightLazyArray stops where f does not call rest, and folds the rest again each time it does', () => {
     const seen: Array<number> = []
     assert.strictEqual(
-      ArrayFoldable.reduceRightLazy([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
+      reduceRightLazyArray([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
       3
     )
     assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3])
   })
 
-  test('an instance made from reduce alone has a reduceRightLazy that folds an array of the elements', () => {
-    const viaReduce = makeFoldable<ArrayTypeLambda>((self, b, f) => self.reduce((acc, a) => f(acc, a), b))
+  test('reduceRightLazyFromReduce collects the elements with a strict reduce, then folds them lazily', () => {
     const seen: Array<number> = []
     assert.strictEqual(
-      viaReduce.reduceRightLazy([1, 2, 3, 4], () => undefined, firstOver(2, seen)),
+      reduceRightLazyFromReduce<number, number | undefined>(
+        (b, f) => ArrayFoldable.reduce([1, 2, 3, 4], b, f),
+        () => undefined,
+        firstOver(2, seen)
+      ),
       3
     )
     assert.deepStrictEqual(seen, [1, 2, 3, 3, 2, 3, 3])
   })
 
-  test('toIterable can be walked more than once, and is stack-safe on a long structure', () => {
-    const xs = toIterable(ArrayFoldable)([0, 1, 2])
+  test('lazyIterable can be walked more than once, and is stack-safe on a long structure', () => {
+    const iterate = (xs: ReadonlyArray<number>): Iterable<number> =>
+      lazyIterable((b, f) => reduceRightLazyArray(xs, b, f))
+    const xs = iterate([0, 1, 2])
     assert.deepStrictEqual([[...xs], [...xs]], [[0, 1, 2], [0, 1, 2]]) // biome-ignore format: short
     let count = 0
-    for (const _ of toIterable(ArrayFoldable)(Array.from({ length: 200_000 }, (_, i) => i))) count++
+    for (const _ of iterate(Array.from({ length: 200_000 }, (_, i) => i))) count++
     assert.strictEqual(count, 200_000)
   })
+})
 
-  test('find, some, every and head look no further than they have to', () => {
-    const visited: Array<number> = []
-    const visit =
-      (predicate: (n: number) => boolean) =>
-      (n: number): boolean => {
-        visited.push(n)
-        return predicate(n)
-      }
-    const F = ArrayFoldable
-    assert.strictEqual(find(F)([0, 1, 2, 3], visit(n => n === 1)), 1) // biome-ignore format: short
-    assert.strictEqual(find(F)(visit(n => n === 9))([0, 1]), undefined) // biome-ignore format: short
-    assert.strictEqual(some(F)([0, 1, 2, 3], visit(n => n === 1)), true) // biome-ignore format: short
-    assert.strictEqual(some(F)(visit(n => n === 9))([0, 1]), false) // biome-ignore format: short
-    assert.strictEqual(every(F)([0, 1, 2, 3], visit(n => n < 1)), false) // biome-ignore format: short
-    assert.strictEqual(every(F)(visit(n => n < 9))([0, 1]), true) // biome-ignore format: short
-    assert.deepStrictEqual(visited, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
-    assert.strictEqual(head(F)([5, 6]), 5)
-    assert.strictEqual(head(F)([]), undefined)
-  })
-
+describe('Foldable', () => {
   test('combineMap combines in order, from the empty value', () => {
     const text = combineMap(ArrayFoldable)({ empty: '', combine: (x: string, y: string) => x + y })
     assert.strictEqual(text([1, 2, 3], n => `<${n}>`), '<1><2><3>') // biome-ignore format: short
@@ -612,14 +597,27 @@ describe('Foldable', () => {
 })
 
 describe('Invariant', () => {
-  test('fromCovariant maps with `to`, and fromContravariant with `from`', () => {
-    assert.deepStrictEqual(fromCovariant(ArrayCovariant).imap([1, 2], n => `${n}`, s => s.length), ['1', '2']) // biome-ignore format: short
+  test('the imap of a Covariant instance maps with `to`, and that of a Contravariant instance with `from`', () => {
+    assert.deepStrictEqual(ArrayCovariant.imap([1, 2], n => `${n}`, s => s.length), ['1', '2']) // biome-ignore format: short
     interface PredicateTypeLambda extends TypeLambda {
       readonly type: (a: this['Target']) => boolean
     }
     const Predicate = makeContravariant<PredicateTypeLambda>((self, f) => b => self(f(b)))
-    const long = fromContravariant(Predicate).imap((n: number) => n > 2, n => `${n}`, s => s.length) // biome-ignore format: short
+    const long = Predicate.imap((n: number) => n > 2, n => `${n}`, s => s.length) // biome-ignore format: short
     assert.deepStrictEqual([long('ab'), long('abc')], [false, true])
+  })
+})
+
+describe('Applicative', () => {
+  test('complete adds imap, productMany and productAll, written with map, of and product', async () => {
+    const F = complete(PromiseApplicative)
+    const [one, two, three] = [1, 2, 3].map(n => Promise.resolve(n))
+    assert.deepStrictEqual(await F.productAll([one, two, three]), [1, 2, 3])
+    assert.deepStrictEqual(await F.productAll([]), [])
+    assert.deepStrictEqual(await F.productMany(one, [two, three]), [1, 2, 3])
+    assert.strictEqual(await F.imap(one, n => `${n}`, Number), '1')
+    // A method that the applicative already has is kept.
+    assert.strictEqual(complete(F).productAll, F.productAll)
   })
 })
 

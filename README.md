@@ -11,7 +11,7 @@ The type classes are the ones you may know from Haskell, Scala or
 | Type class | Functions | Haskell type class | Haskell functions |
 |:---------- |:--------- |:------------------ |:----------------- |
 | <ul><li>[Covariant](#covariant)</li><li>Functor</li></ul> | `mapFoo` | [Functor][h_functor] | `fmap` |
-| [Foldable](#foldable) | <ul><li>`reduceFoo`</li><li>`reduceRightLazyFoo`</li></ul> | [Foldable][h_foldable] | <ul><li>`foldl'`</li><li>`foldr`</li></ul> |
+| [Foldable](#foldable) | <ul><li>`reduceFoo`</li><li>`toIterableFoo`</li></ul> | [Foldable][h_foldable] | <ul><li>`foldl'`</li><li>`foldr`</li></ul> |
 | [Traversable](#traversable) | `traverseFoo` | [Traversable][h_traversable] | `traverse` |
 | [Contravariant](#contravariant) | `contramapFoo` | [Contravariant][h_contravariant] | `contramap` |
 | [Invariant](#invariant) | `imapFoo` | [Invariant][h_invariant] | `invmap` |
@@ -64,7 +64,7 @@ export function mapThese<A, B, B1>(self: These<A, B>, f: (a: B) => B1): These<A,
   }
 }
 
-// reduceThese, reduceRightLazyThese, traverseThese, TheseTypeLambda ...
+// reduceThese, toIterableThese, traverseThese, TheseTypeLambda ...
 
 export const TheseInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
@@ -85,8 +85,7 @@ TheseInstances.Covariant.map(these, n => n + 1) // or .map(n => n + 1)(these)
 The plain functions take the value first, both the generated ones and the
 runtime's (`mapArray`). The methods of an instance are in [`dual`][dual]
 form, as in Effect: they take the value first, or the other arguments first
-and the value in a second call. So are the runtime's functions that take an
-instance, such as `find` and `combineMap`.
+and the value in a second call.
 
 The generated file is plain TypeScript, and the compiler checks it like any
 other file. Commit it, and run the tool with `--check` in CI to catch a
@@ -101,11 +100,11 @@ generated file that is out of date (see [Generated files](#generated-files)).
   records, Map, Set, Promise and Task. It has no dependencies, and ships ES
   modules and CommonJS. Keep the two packages at the same version.
 
-The runtime does not import `effect`. It declares its own `TypeLambda` and
-`Kind`, with the same structure as the ones in `effect/HKT`, so a TypeLambda
-or an instance from either library works with the other. When you pass an
-instance from one library to a function from the other, write the type
-argument out, because the compiler does not infer it:
+The runtime does not import `effect`. Its `TypeLambda`, `Kind` and classes
+have the structure of the ones in `effect/HKT` and `@effect/typeclass`, so a
+generated instance is also an instance of Effect's class of the same name.
+When you pass an instance from one library to a function from the other,
+write the type argument out, because the compiler does not infer it:
 `traverseFoo<OptionTypeLambda>(Applicative)`. A generated file imports
 `effect` only when your type holds an `Option` or an `Effect`.
 
@@ -168,35 +167,31 @@ A type whose `A`s can be combined into one value.
 function reduceFoo<A, B>(self: Foo<A>, b: B, f: (b: B, a: A) => B): B
 ```
 
-A strict fold from the left. It visits every `A`.
+A strict fold from the left over every `A`. It is the instance's only method.
 
-#### `reduceRightLazyFoo`
-
-```ts
-function reduceRightLazyFoo<A, B>(self: Foo<A>, b: () => B, f: (rest: () => B, a: A) => B): B
-```
-
-A lazy fold from the right. `f` receives a function that folds the rest of
-the structure, and the current `A`. The rest is only visited if `f` calls
-that function, so a fold can stop early and can run on an infinite
-structure.
+#### `toIterableFoo`
 
 ```ts
-const firstNegative = reduceRightLazyFoo(foo, () => undefined, (rest, n) => (n < 0 ? n : rest()))
+function toIterableFoo<A>(self: Foo<A>): Iterable<A>
 ```
 
-| Library | Class | `reduce` | `reduceRightLazy` |
-|:------- |:----- |:-------- |:----------------- |
-| Effect | [`Foldable`][e_typeclass] | `reduce` | none |
-| Haskell | [`Foldable`][h_foldable] | `foldl'` | `foldr` |
-| Cats | `Foldable` | `foldLeft` | `foldRight` |
+The `A`s as a lazy iterable, in the order of `reduce` and `traverse`. An `A`
+is only reached when the loop asks for it, so a loop can stop early, and the
+structure can be infinite:
 
-The runtime module `typeclass/Foldable` has functions that work with any
-Foldable instance: `toArray`, `combineMap` (Haskell's `foldMap`), and the
-lazy `find`, `some`, `every`, `head` and `toIterable`.
+```ts
+const firstNegative = Iterator.from(toIterableFoo(foo)).find(n => n < 0)
+```
 
-Both folds visit the same `A`s in the same order. `traverse` visits them in
-that order too.
+| Library | Class | `reduce` | `toIterable` |
+|:------- |:----- |:-------- |:------------ |
+| Effect | [`Foldable`][e_typeclass] | `reduce` | none; Effect's collections are `Iterable` |
+| Haskell | [`Foldable`][h_foldable] | `foldl'` | the lazy `foldr`, `toList` |
+| Cats | `Foldable` | `foldLeft` | `foldRight`, which is lazy in `Eval` |
+
+`toIterableFoo` is written with the exported `reduceRightLazyFoo`, which is
+not part of the API. The runtime module `typeclass/Foldable` has Effect's
+`toArray` and `combineMap` (Haskell's `foldMap`), for any Foldable instance.
 
 ### Traversable
 
@@ -282,7 +277,8 @@ function imapFoo<A, B>(self: Foo<A>, to: (a: A) => B, from: (b: B) => A): Foo<B>
 | Haskell | [`Invariant`][h_invariant] | `invmap` |
 
 Laws: identity and composition. Two calls of `imap` equal one call with the
-two `to` functions composed and the two `from` functions composed.
+two `to` functions composed and the two `from` functions composed. As in
+Effect, a Covariant or Contravariant instance also has `imap`.
 
 ### Bicovariant
 
@@ -802,8 +798,8 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 mapTheseBoth(these, { A: a => a.length, B: b => b + 1 })
 ```
 
-You get the functions but no instances, because a type class instance is
-over one type parameter.[^several]
+You get the functions but no instances, because an instance is over one type
+parameter.[^several] `toIterableTheseBoth` yields `["A", a]` or `["B", b]`.
 
 #### Record parameters
 
@@ -841,11 +837,14 @@ export type Entry<A> = { key: string; values: Chunk.Chunk<A> }
 ```
 
 The export must be an object with the methods of every class that the
-directive names. A dotted path into an exported object also works:
-`"./Box.ts#Box.instance"`. A relative module path is resolved from the file
-that has the directive. The directive applies to every derivation in its
-file, and it comes before a built-in type such as `Option`. An `@instance`
-directive that no derivation uses is an error.
+directive names, such as `"@effect/typeclass/data/Either#Traversable"`. A
+dotted path into an exported object also works: `"./Box.ts#Box.instance"`. A
+relative module path is resolved from the file that has the directive. The
+directive applies to every derivation in its file, and it comes before a
+built-in type such as `Option`. An `@instance` directive that no derivation
+uses is an error. `toIterableFoo` iterates over such a field directly when
+its type is an `Iterable` of the `A`s, as `Chunk<A>` is. Otherwise it
+collects the `A`s of that field with `reduce`, so that field is not lazy.
 
 ### `@discriminator`
 
@@ -942,14 +941,15 @@ Limitations
   the default stack size, that happens somewhere between 1,250 and 9,000
   levels of nesting, depending on the function and the type. Only depth
   counts, not width. `node --stack-size` raises the limit. There is no
-  stack-safe mode.
+  stack-safe mode. Only `toIterableFoo` does not recurse from one `A` to the
+  next, so it can walk a list of any length.
 - The generated code rebuilds an object with a spread, so the result is a
   plain object. An instance of a class loses its prototype.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.
-- `reduce` and `traverse` call a function that has no parameters, to reach
-  the `A`s in its result. This is what makes lazy structures work
-  (`{ head: A; tail: () => Stream<A> }`). It also means that such a function
-  runs during a fold, with any side effects that it has.
+- `reduce`, `toIterableFoo` and `traverse` call a function that has no
+  parameters, to reach the `A`s in its result. This is what makes lazy
+  structures work (`{ head: A; tail: () => Stream<A> }`). It also means that
+  such a function runs during a fold, with any side effects that it has.
 - `map` over a `Promise<A>` is lawful only when `f` does not return a
   promise, because `then` flattens a promise that `f` returns.
 - Mapped types, conditional types and the utility types built from them
