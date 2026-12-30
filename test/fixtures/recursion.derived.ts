@@ -813,6 +813,10 @@ export function reduceRightLazyKeyedF<A, X, B>(self: KeyedF<A, X>, b: () => B, f
   return reduceRightLazyArray(self.rest, b, f)
 }
 
+export function toIterableKeyedF<A, X>(self: KeyedF<A, X>): Iterable<X> {
+  return lazyIterable<X>((b, f) => reduceRightLazyKeyedF<A, X, LazyList<X>>(self, b, f))
+}
+
 export function traverseKeyedF<F extends TypeLambda>(F: Applicative<F>) {
   const traverseArrayF = traverseArray(F)
   return function go<A, X, B, R, O, E>(
@@ -898,12 +902,9 @@ export const EFInstances = {
 }
 
 export const KeyedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<KeyedFTypeLambda>(mapKeyedF<"Out1", "Target", "TargetB">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<KeyedFTypeLambda>(
-    reduceKeyedF<"Out1", "Target", "TargetB">,
-    reduceRightLazyKeyedF<"Out1", "Target", "TargetB">
-  ),
+  Covariant: /*#__PURE__*/ makeCovariantAt<KeyedFTypeLambda>(mapKeyedF<"Out1", "Target", "NewTarget">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<KeyedFTypeLambda>(reduceKeyedF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<KeyedFTypeLambda>(
-    F => traverseKeyedF(F)<"Out1", "Target", "TargetB", "FIn", "FOut2", "FOut1">
+    F => traverseKeyedF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
