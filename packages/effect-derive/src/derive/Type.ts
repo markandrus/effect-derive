@@ -23,8 +23,10 @@ export type Type =
    * A reference to a type by name, with its type arguments: `Option<A>`.
    *
    * - `decl` is the declaration that the name resolves to.
-   * - `target` is set when that declaration is a type alias or an interface. It is also set for a reference to a copy
-   *   that a base functor makes.
+   * - `target` is set when that declaration is a type alias or an interface. It is also set for a reference to the
+   *   copy of a type that the recursion of a base functor goes through, such as `EvenF_Odd<A, X>` (see
+   *   `Emitter/cut.ts`). Such a reference has no `decl` and no `id`, because the generated file declares the copy
+   *   itself.
    * - `id` is the identifier to import for the name. For a qualified name it is the leftmost one: `O` in `O.Option<A>`.
    */
   | {

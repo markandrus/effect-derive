@@ -68,18 +68,23 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 6. `derive.ts` runs these steps for one file, or for several files whose
    generated files may import from each other.
 
-The generator derives parts of itself. `Type.ts` and `Shape.ts` have
-`// @derive BaseFunctor, Recursive`, and their generated files,
-`Type.derived.ts` and `Shape.derived.ts`, are committed. A pass over a `Type`
-(substitution, printing, checking whether a type mentions a parameter) is an
-algebra for the generated `cataType`. The four printers in `Printer/` are
-algebras over `ShapeF`, and the generated `paraShape` folds a `Shape` with
-them.
+The generator derives parts of itself. `Type.ts`, `Shape.ts` and `Doc.ts`
+have a `// @derive` directive, and their generated files (`Type.derived.ts`,
+`Shape.derived.ts` and `Doc.derived.ts`) are committed. The generator uses
+them like this:
 
-The tool imports those two generated files when it runs. If you break one,
+- `lower.ts` builds a `Type` with the generated `anaType`: it is an unfold
+  from a syntax node.
+- A pass over a `Type` (substitution, printing, checking whether a type
+  mentions a parameter) is an algebra for `cataType`.
+- The four printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
+  folds a `Shape` with them.
+- `text` and `count` in `Doc.ts` are algebras for `cataDoc` and `paraDoc`.
+
+The tool imports those three generated files when it runs. If you break one,
 restore it with `git checkout` and run `pnpm generate`. When you remove an
-export from `Type.ts` or `Shape.ts`, run `pnpm generate` before you delete
-the last use of that export.
+export from `Type.ts`, `Shape.ts` or `Doc.ts`, run `pnpm generate` before you
+delete the last use of that export.
 
 Design notes are in comments, next to the code that they explain.
 
