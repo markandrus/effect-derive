@@ -1143,18 +1143,28 @@ export class Analyzer {
      * own. The function gets that derivation from the memo table of {@link Analyzer.grouped}, which analyses the
      * declaration the first time. It is a function, and not the derivation, so that a recursive type does not ask
      * for its own derivation while that derivation is being made.
+     *
+     * The emitter calls the function many times. The record parameters of a derivation are checked the first time
+     * only, because the check compares every property name of each record parameter, and a family has one property
+     * for each of its types. A derivation that fails the check is not remembered, so every call throws.
      */
-    const local = (groups: ReadonlyArray<ReadonlyArray<number>>) => (): Derivation => {
-      if (!own) throw fail(`${typeName} is not declared in your sources`)
-      if (nested) {
-        throw fail(
-          `${written(type, ctx.origin)} is declared inside a namespace, where the generated file cannot reach it. Move ${typeName} to the top level of its file, or supply an instance with @instance`
-        )
+    const local = (groups: ReadonlyArray<ReadonlyArray<number>>): (() => Derivation) => {
+      let checked: Derivation | undefined
+      return () => {
+        if (!own) throw fail(`${typeName} is not declared in your sources`)
+        if (nested) {
+          throw fail(
+            `${written(type, ctx.origin)} is declared inside a namespace, where the generated file cannot reach it. Move ${typeName} to the top level of its file, or supply an instance with @instance`
+          )
+        }
+        const d = this.grouped(target, groups)
+        if (d !== checked) {
+          const wrong = check(d)
+          if (wrong != null) throw fail(wrong)
+          checked = d
+        }
+        return d
       }
-      const d = this.grouped(target, groups)
-      const wrong = check(d)
-      if (wrong != null) throw fail(wrong)
-      return d
     }
 
     const rest = indices.filter(i => !recordParams.some(recordParam => recordParam.paramIndex === i))

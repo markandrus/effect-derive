@@ -281,6 +281,13 @@ export class Emitter {
   private readonly variances = new Map<Derivation, Array<Variance>>()
   /** True while the loop in {@link Emitter.varianceOf} is running. */
   private settling = false
+  /**
+   * The derivations whose variances are not final yet: the ones that were first asked about since the last fixed point
+   * was reached. A fixed point is final. Computing it asks about every derivation that it depends on, so no derivation
+   * that is asked about later can change it. Each new fixed point is therefore computed over this list only, and not
+   * over every derivation again.
+   */
+  private unsettled: Array<Derivation> = []
   /** The TypeLambdas declared so far, by name and derivation. */
   private readonly lambdas = new Map<string, Lambda>()
   /**
@@ -656,21 +663,23 @@ export class Emitter {
         d,
         d.names.map(() => 0)
       )
+      this.unsettled.push(d)
       // A derivation that is first asked about while the loop is running starts at 0. The running loop picks it up,
-      // because the loop goes over every derivation in the map. A nested loop for it would recurse as deep as the chain
-      // of types that refer to one another.
+      // because the loop goes over every derivation that is added to the list. A nested loop for it would recurse as
+      // deep as the chain of types that refer to one another.
       if (this.settling) return this.variances.get(d)!
       this.settling = true
       try {
         for (let changed = true; changed; ) {
           changed = false
-          for (const [other, known] of this.variances) {
+          for (const other of this.unsettled) {
             const vs = other.names.map((_, index) => this.variance(other.shape, index))
-            if (vs.join() === known.join()) continue
+            if (vs.join() === this.variances.get(other)!.join()) continue
             this.variances.set(other, vs)
             changed = true
           }
         }
+        this.unsettled = []
       } finally {
         this.settling = false
       }

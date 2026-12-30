@@ -215,15 +215,21 @@ function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
   return false
 }
 
-/** Lays a document out as text. A group is written on one line when it fits in `width` columns. */
+/**
+ * Lays a document out as text. A group is written on one line when it fits in `width` columns.
+ *
+ * The text is kept as the lines that are finished and the line that is being written. A line break reads and cuts the
+ * end of the text, and on one string for a whole file that would copy the file at every line break.
+ */
 export function render(doc: Doc, width = 120): string {
-  let out = ''
+  const finished: Array<string> = []
+  let current = ''
   let column = 0
   const stack: Array<Item> = [[0, false, doc]]
   for (let item = stack.pop(); item != null; item = stack.pop()) {
     const [by, flat, doc] = item
     if (typeof doc === 'string') {
-      out += doc
+      current += doc
       column += doc.length
     } else if (isArray(doc)) {
       for (let i = doc.length - 1; i >= 0; i--) stack.push([by, flat, doc[i]])
@@ -234,16 +240,17 @@ export function render(doc: Doc, width = 120): string {
     } else if (doc.kind === 'group') {
       stack.push([by, flat || (!breaks(doc.doc) && fits([by, true, doc.doc], stack, width - column)), doc.doc])
     } else if (flat && doc.flat != null) {
-      out += doc.flat
+      current += doc.flat
       column += doc.flat.length
     } else {
       const [before, after] = doc.broken.split('\n')
       // Drop the spaces that would end up at the end of the line.
-      let end = out.length
-      while (out[end - 1] === ' ') end--
-      out = `${out.slice(0, end)}${before}\n${' '.repeat(by)}${after}`
+      let end = current.length
+      while (current[end - 1] === ' ') end--
+      finished.push(`${current.slice(0, end)}${before}\n`)
+      current = `${' '.repeat(by)}${after}`
       column = by + after.length
     }
   }
-  return out
+  return finished.join('') + current
 }
