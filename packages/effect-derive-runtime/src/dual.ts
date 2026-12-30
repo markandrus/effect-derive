@@ -1,16 +1,30 @@
+/**
+ * `dual` gives a function both a data-first and a data-last form, as in Effect.
+ *
+ * The package does not export this module.
+ *
+ * @internal
+ */
+
 // biome-ignore lint/suspicious/noExplicitAny: any function, as in Effect's own `dual`
 type Fn = (...args: Array<any>) => any
 
 /**
- * Give a data-first function of two or three arguments a data-last form as well: called with one argument fewer,
- * the result waits for the first. `map(self, f)` and `map(f)(self)` are then the same function.
+ * Makes a data-first function of two or three arguments callable in data-last form too. When the result is called
+ * with one argument fewer, it returns a function that takes the first argument:
  *
- * Adapted from the arity form of `dual` in `effect/Function`, so that the runtime does not need the `effect` package:
- * only `instances/Option` and `instances/Effect` import it. The arguments are counted, not collected in a rest
- * parameter, which measured about half the time per call.
+ *     const map = dual(2, (self, f) => self.map(f))
+ *     map([1, 2], n => n + 1) // data-first
+ *     map(n => n + 1)([1, 2]) // data-last
+ *
+ * This is adapted from the arity form of `dual` in `effect/Function`, so that the runtime works without the `effect`
+ * package. It checks `arguments.length` and does not use a rest parameter, which measured about twice as fast per
+ * call.
+ *
+ * @internal
  */
 export function dual<DataLast extends Fn, DataFirst extends Fn>(arity: 2 | 3, body: DataFirst): DataLast & DataFirst
-// Function declarations, not arrows: `arguments` has to be that of the call.
+// These are function declarations because an arrow function has no `arguments` object of its own.
 export function dual(arity: 2 | 3, body: Fn): Fn {
   function dual2(a: unknown, b: unknown) {
     // biome-ignore lint/complexity/noArguments: see above

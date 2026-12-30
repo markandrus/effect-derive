@@ -24,8 +24,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "rm -rf lib && tsc",
-    "prepack": "pnpm build && cp ../../README.md README.md"
+    "build": "node ../../scripts/remove.js lib && tsc",
+    "prepack": "pnpm build && node ../../scripts/copy.js ../../README.md README.md"
   },
   "keywords": [
     "effect",
@@ -39,7 +39,7 @@
     "recursion-schemes"
   ],
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "dependencies": {
     "@markandrus/effect-derive-runtime": "workspace:*",
     "ts-morph": "^29.1.1"

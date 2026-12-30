@@ -1,10 +1,16 @@
+/**
+ * The Applicative type class: a Covariant type whose values can be created from a plain value (`of`) and combined in
+ * pairs (`product`). `traverse` takes an Applicative to combine the effects of the function it is given.
+ *
+ * The runtime has instances in `instances/Promise`, `instances/Task`, `instances/Effect`, `instances/Option` and
+ * `instances/Identity`.
+ */
 import type { Kind, TypeLambda } from '../HKT.ts'
-
 import type { Covariant } from './Covariant.ts'
 
 /**
- * The minimum needed to traverse: `map`, `of` and `product`. Any `@effect/typeclass` Applicative satisfies this
- * interface structurally.
+ * The three methods that a traversal needs: `map`, `of` and `product`. An `Applicative` from `@effect/typeclass` has
+ * all three with the same types, so it can be used wherever this interface is expected.
  */
 export interface Applicative<F extends TypeLambda> extends Covariant<F> {
   readonly of: <A, R = unknown, O = never, E = never>(a: A) => Kind<F, R, O, E, A>

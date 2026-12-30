@@ -33,12 +33,15 @@ import {
   OptionInstance,
   OptionTraversable
 } from '@markandrus/effect-derive-runtime/instances/Option'
-import { PromiseApplicative, type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
 import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
 import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
+import { type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
 import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
-import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana, apo, type Corecursive, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import * as CorecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import {
   combineMap,
   every,
@@ -50,7 +53,16 @@ import {
   toIterable
 } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { fromContravariant, fromCovariant } from '@markandrus/effect-derive-runtime/typeclass/Invariant'
-import { cata, histo, hoist, hylo, para, zip, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import {
+  cata,
+  histo,
+  hoist,
+  hylo,
+  para,
+  type Recursive,
+  zip,
+  zygo
+} from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import * as RecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
@@ -58,25 +70,80 @@ import * as fc from 'fast-check'
 
 import { dual } from '../packages/effect-derive-runtime/src/dual.ts'
 import { checkLawsOn } from './laws.ts'
-import {
-  type Forest,
-  type ForestF,
-  forest,
-  fromArray,
-  type List,
-  ListCorecursive,
-  type ListF,
-  ListFCovariant,
-  type ListFTypeLambda,
-  ListRecursive,
-  RoseCorecursive,
-  RoseFCovariant,
-  type RoseFTypeLambda,
-  RoseRecursive,
-  type Tree,
-  type TreeF,
-  tree
-} from './samples.ts'
+
+// These tests do not use the generator. The two types below have instances that are written by hand: `List`, for
+// the schemes of one type, and the family `Rose`, for the schemes of a family.
+
+type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }
+
+type ListF<A, X> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: X }
+
+interface ListFTypeLambda extends TypeLambda {
+  readonly type: ListF<this['Out1'], this['Target']>
+}
+
+const ListFCovariant: Covariant<ListFTypeLambda> = makeCovariant<ListFTypeLambda>((self, f) =>
+  self.type === 'Nil' ? self : { type: 'Cons', head: self.head, tail: f(self.tail) }
+)
+
+const ListRecursive = <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({
+  F: ListFCovariant,
+  project: list => list
+})
+
+const ListCorecursive = <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({
+  F: ListFCovariant,
+  embed: listF => listF
+})
+
+const fromArray = <A>(as: ReadonlyArray<A>): List<A> =>
+  as.reduceRight<List<A>>((tail, head) => ({ type: 'Cons', head, tail }), { type: 'Nil' })
+
+/** A tree with any number of children. The children are a `Forest`, a list of trees, so the two types refer to each other. */
+type Tree = { label: number; children: Forest }
+type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
+
+type Rose = { Tree: Tree; Forest: Forest }
+
+type RoseSorts = { Tree: unknown; Forest: unknown }
+
+type TreeF<R extends RoseSorts> = { label: number; children: R['Forest'] }
+type ForestF<R extends RoseSorts> = { type: 'Nil' } | { type: 'Cons'; head: R['Tree']; tail: R['Forest'] }
+
+interface RoseF<R extends RoseSorts> {
+  Tree: TreeF<R>
+  Forest: ForestF<R>
+}
+
+interface RoseFTypeLambda extends TypeLambda {
+  readonly type: RoseF<this['Target'] & RoseSorts>
+}
+
+type Functions<A extends RoseSorts, B extends RoseSorts> = { [K in keyof B & keyof RoseSorts]: (a: A[K]) => B[K] }
+
+const RoseFCovariant = makeCovariantFamily<RoseFTypeLambda, keyof RoseSorts>({
+  Tree: <A extends RoseSorts, B extends RoseSorts>(self: TreeF<A>, f: Functions<A, B>): TreeF<B> => ({
+    label: self.label,
+    children: f.Forest(self.children)
+  }),
+  Forest: <A extends RoseSorts, B extends RoseSorts>(self: ForestF<A>, f: Functions<A, B>): ForestF<B> =>
+    self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
+})
+
+const RoseRecursive: RecursiveFamily.RecursiveFamily<Rose, RoseFTypeLambda> = {
+  F: RoseFCovariant,
+  project: { Tree: t => t, Forest: t => t }
+}
+
+const RoseCorecursive: CorecursiveFamily.CorecursiveFamily<Rose, RoseFTypeLambda> = {
+  F: RoseFCovariant,
+  embed: { Tree: t => t, Forest: t => t }
+}
+
+const tree = (label: number, ...children: ReadonlyArray<Tree>): Tree => ({ label, children: forest(children) })
+
+const forest = (trees: ReadonlyArray<Tree>): Forest =>
+  trees.reduceRight<Forest>((tail, head) => ({ type: 'Cons', head, tail }), { type: 'Nil' })
 
 const root = path.join(import.meta.dirname, '..')
 
@@ -359,6 +426,56 @@ describe('the built-in instances', () => {
     assert.deepStrictEqual([...toIterable(ReadonlySetFoldable)(new Set([2, 1]))], [2, 1])
   })
 
+  test('reduceRightLazy of a Set and of a Map takes no more elements than f asks for', () => {
+    // `taken` counts the elements that a fold takes from the iterator of the Set or the Map below.
+    let taken = 0
+    const counted = <I extends Iterator<number, unknown, undefined>>(iterator: I): I => {
+      const next = iterator.next.bind(iterator)
+      iterator.next = () => {
+        const result = next()
+        if (!result.done) taken++
+        return result
+      }
+      return iterator
+    }
+    class CountedSet extends Set<number> {
+      override [Symbol.iterator]() {
+        return counted(super[Symbol.iterator]())
+      }
+    }
+    class CountedMap extends Map<string, number> {
+      override values() {
+        return counted(super.values())
+      }
+    }
+    const set = new CountedSet([1, 2, 3, 4, 5])
+    const map = new CountedMap(Array.from(set, n => [`key ${n}`, n]))
+    taken = 0
+
+    // The fold stops at 3, and calls `rest` twice at 1 and at 2. Both calls give the same result.
+    const firstOverTwo = (rest: () => ReadonlyArray<number>, n: number): ReadonlyArray<number> => {
+      if (n > 2) return [n]
+      assert.deepStrictEqual(rest(), rest())
+      return [n, ...rest()]
+    }
+    assert.deepStrictEqual(
+      SetFoldable.reduceRightLazy(set, () => [], firstOverTwo),
+      [1, 2, 3]
+    )
+    assert.strictEqual(taken, 3)
+    taken = 0
+    assert.deepStrictEqual(
+      MapFoldable<string>().reduceRightLazy(map, () => [], firstOverTwo),
+      [1, 2, 3]
+    )
+    assert.strictEqual(taken, 3)
+    // A fold that never calls `rest` takes one element, and a fold to the end reaches the initial value.
+    taken = 0
+    assert.strictEqual(SetFoldable.reduceRightLazy(set, () => 0, (_, n) => n), 1) // biome-ignore format: short
+    assert.strictEqual(taken, 1)
+    assert.strictEqual(SetFoldable.reduceRightLazy(set, () => 0, (rest, n) => n + rest()), 15) // biome-ignore format: short
+  })
+
   test('Promise: a traversal starts every call before any has finished, and the first rejection rejects it', async () => {
     const events: Array<string> = []
     const result = ArrayTraversable.traverse(PromiseApplicative)([1, 2, 3], async n => {
@@ -568,9 +685,9 @@ describe('the packages', () => {
     })
   })
 
-  // `pnpm test:effect3` is only worth its name if its hook reaches the process of every test file.
-  test('effect is Effect 3 under test/effect3.ts and Effect 4 otherwise', () => {
-    const expected = process.execArgv.some(arg => arg.endsWith('effect3.ts')) ? '3' : '4'
+  // `pnpm test:effect3` only tests Effect 3 if its hook reaches the process that runs each test file.
+  test('effect is Effect 3 under scripts/use-effect3.js and Effect 4 otherwise', () => {
+    const expected = process.execArgv.some(arg => arg.endsWith('use-effect3.js')) ? '3' : '4'
     // Effect 3 has a package.json of one line in dist/esm, so go up to the one with a name.
     let dir = path.dirname(url.fileURLToPath(import.meta.resolve('effect/Option')))
     const manifest = (): { name?: string; version: string } | undefined =>

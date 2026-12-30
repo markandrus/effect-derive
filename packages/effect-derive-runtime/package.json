@@ -44,7 +44,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "rm -rf lib && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && echo '{ \"type\": \"commonjs\" }' > lib/cjs/package.json",
+    "build": "node ../../scripts/remove.js lib && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node ../../scripts/mark-commonjs.js lib/cjs",
     "prepack": "pnpm build"
   },
   "keywords": [
@@ -57,7 +57,7 @@
     "recursion-schemes"
   ],
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "peerDependencies": {
     "effect": ">=3.0.0 <5"
   },

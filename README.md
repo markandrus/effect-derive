@@ -92,8 +92,8 @@ Commit it, and run the tool with `--check` in CI to catch a stale file
 - `@markandrus/effect-derive` is the tool, a development dependency. It
   needs Node.js 22.
 - `@markandrus/effect-derive-runtime` is what generated code imports: the
-  type classes, instances for arrays, records, Map, Set and Promise, and the
-  recursion schemes. It has no dependencies and ships both ES modules and
+  type classes, instances for arrays, records, Map, Set, Promise and Task, and
+  the recursion schemes. It has no dependencies and ships both ES modules and
   CommonJS. Keep the two packages at the same version.
 
 Effect is an optional peer dependency (`>=3.0.0 <5`). The runtime declares
@@ -105,6 +105,7 @@ TypeLambda or an instance of one library is one of the other. Only
 
 - [example/These.ts](example/These.ts): Functor, Foldable, Traversable and Bifunctor.
 - [example/Codec.ts](example/Codec.ts): Contravariant, Invariant and Profunctor.
+- [example/Rule.ts](example/Rule.ts): a type that is Contravariant through a type from another file.
 - [example/Peano.ts](example/Peano.ts): the smallest recursive type, with its base functor.
 - [example/Expr.ts](example/Expr.ts): an annotated expression tree, mapped and folded.
 - [example/Syntax.ts](example/Syntax.ts): expressions and statements as a family of mutually recursive types.
@@ -211,13 +212,14 @@ An Applicative is an object with `map`, `of` and `product`; one from
 | Module | Applicative | Runs `f` | Stops |
 |:------ |:----------- |:-------- |:----- |
 | `instances/Promise` | `PromiseApplicative` | on every `A` at once, without a limit | never; the first rejection rejects the result |
-| `instances/Promise` | `TaskApplicative` | one at a time, in order | at the first rejection |
+| `instances/Task` | `TaskApplicative` | one at a time, in order | at the first rejection |
 | `instances/Effect` | `EffectApplicative` | one at a time, in order | at the first failure |
 | `instances/Option` | `OptionApplicative` | in order | never; the result is `none` if any is |
 | `instances/Identity` | `IdentityApplicative` | in order | never |
 
 ```ts
-import { PromiseApplicative, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { PromiseApplicative } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
 
 const users: Promise<Foo<User>> = traverseFoo(PromiseApplicative)(ids, fetchUser)
 // A Task is a Promise that has not started: () => Promise<A>.

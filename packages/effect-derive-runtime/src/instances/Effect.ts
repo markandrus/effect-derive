@@ -1,18 +1,20 @@
+/**
+ * Covariant and Applicative instances for Effect's `Effect`.
+ *
+ * This module imports the `effect` package, which is an optional peer dependency of the runtime. Install `effect`
+ * to use it.
+ */
 import * as Effect from 'effect/Effect'
-
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
-
-// Like `instances/Option`, this module is about a type of Effect's own, so it loads the `effect` package when it
-// is imported. Nothing else in the runtime imports it.
 
 export const EffectCovariant: Covariant<Effect.EffectTypeLambda> = makeCovariant<Effect.EffectTypeLambda>((self, f) =>
   Effect.map(self, f)
 )
 
 /**
- * Effects run one after the other, left to right, and the first failure stops the rest. Errors and requirements
- * accumulate in the type, as with `Effect.zip`.
+ * Runs effects one after the other, from left to right. The first failure stops the effects after it. The error and
+ * requirement types of the combined effect are the unions of the parts' types, as with `Effect.zip`.
  */
 export const EffectApplicative: Applicative<Effect.EffectTypeLambda> = {
   ...EffectCovariant,

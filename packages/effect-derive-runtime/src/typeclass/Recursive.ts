@@ -1,18 +1,28 @@
+/**
+ * The Recursive type class and the recursion schemes that fold: `cata`, `para`, `zygo`, `histo`, `zip`, `hoist` and
+ * `hylo`.
+ *
+ * A recursive type has a base functor: the same type with a type parameter in every place where it refers to
+ * itself. One value of the base functor is called a layer. A fold handles one layer at a time with a function
+ * called an algebra, which receives a layer whose children have already been folded.
+ *
+ * The names follow Edward Kmett's recursion-schemes library for Haskell.
+ */
 import { type Cofree, extract } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 
 /**
- * A type `T` that can be unrolled one layer into its base functor `F`. `R`, `O` and `E` fill the base functor's
- * remaining type parameters.
+ * A type `T` that can be taken apart one layer at a time. `project` turns a `T` into a layer of its base functor
+ * `F` whose children are `T`s. `R`, `O` and `E` are the base functor's other type parameters.
  */
 export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: Covariant<F>
   readonly project: (t: T) => Kind<F, R, O, E, T>
 }
 
-/** Fold a structure bottom-up. */
+/** Folds a structure from the bottom up. `alg` receives each layer after its children have been folded. */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, A>) => A): ((t: T) => A) =>
@@ -20,7 +30,7 @@ export const cata =
       return alg(T.F.map(T.project(t), go))
     }
 
-/** Like {@link cata}, but each step also sees the original substructure. */
+/** Folds like {@link cata}. Each child in the layer is a pair of the original child and its result. */
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, [T, A]>) => A): ((t: T) => A) =>
@@ -29,9 +39,11 @@ export const para =
     }
 
 /**
- * Two algebras as one, whose result is the pair of theirs: `cata(T)(zip(T)(a, b))` gives what `cata(T)(a)` and
- * `cata(T)(b)` do, in one walk. The result is an algebra like any other: it can be given to a generated `cata`, to
- * {@link zygo} or to another `zip`.
+ * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(a, b))` returns the results
+ * of `cata(T)(a)` and `cata(T)(b)`, and walks the structure once.
+ *
+ * The combined algebra is an ordinary algebra. You can pass it to a generated `cataFoo`, to {@link zygo} or to
+ * another `zip`.
  */
 export const zip =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
@@ -42,8 +54,9 @@ export const zip =
   layer => [a(T.F.map(layer, pair => pair[0])), b(T.F.map(layer, pair => pair[1]))]
 
 /**
- * Like {@link cata}, but each step also sees the results of a second fold, that of `helper`, which does not see those
- * of `main`: a child is `[H, A]`. Both run in one walk, and only the result of `main` is returned.
+ * Runs two folds in one walk and returns the result of `main`. Each child in the layer that `main` receives is a
+ * pair `[H, A]`: the result of `helper` for that child, and the result of `main`. `helper` only sees its own
+ * results.
  */
 export const zygo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
@@ -55,7 +68,11 @@ export const zygo =
     return t => go(t)[1]
   }
 
-/** Like {@link cata}, but each step also sees every earlier result. */
+/**
+ * Folds like {@link cata}. Each child in the layer is a `Cofree`: the child's result, together with the layer that
+ * the result was computed from. That layer's children are `Cofree`s too, so `alg` can look any number of layers
+ * down.
+ */
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => A): ((t: T) => A) => {
@@ -67,8 +84,10 @@ export const histo =
   }
 
 /**
- * Rebuild a structure of one type as one of another, a layer at a time: `to` takes a layer of the base functor `F` to
- * one of `G`, whatever the children are. `hoist(S, T)(to)` is `cata(S)` with `T.embed` after `to` as its algebra.
+ * Converts a structure of the type `S` into a structure of the type `T`, one layer at a time. `to` converts a layer
+ * of the base functor `F` into a layer of the base functor `G`, and must work for children of any type.
+ *
+ * `hoist(S, T)(to)` is the same as `cata(S)(layer => T.embed(to(layer)))`.
  */
 export const hoist =
   <S, F extends TypeLambda, R, O, E, T, G extends TypeLambda, R2, O2, E2>(
@@ -79,8 +98,11 @@ export const hoist =
     cata(S)<T>(layer => T.embed(to(layer)))
 
 /**
- * Unfold from a seed and fold the result, one layer at a time and without building the structure in between:
- * `hylo(F)(alg, coalg)` is `cata(alg)` after `ana(coalg)` for any type whose base functor is `F`.
+ * Unfolds a structure from a seed and folds it in the same pass, one layer at a time. The structure in between is
+ * never built.
+ *
+ * `hylo(F)(alg, coalg)` returns the same result as `ana(coalg)` followed by `cata(alg)`, for any type whose base
+ * functor is `F`. It only needs the base functor's Covariant instance.
  */
 export const hylo =
   <F extends TypeLambda>(F: Covariant<F>) =>

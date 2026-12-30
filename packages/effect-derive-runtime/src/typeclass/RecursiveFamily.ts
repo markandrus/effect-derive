@@ -1,3 +1,11 @@
+/**
+ * The Recursive type class for a family of mutually recursive types, and the recursion schemes that fold a family:
+ * `cata`, `para`, `zygo`, `histo`, `zip`, `hoist` and `hylo`.
+ *
+ * These work like the schemes in `typeclass/Recursive`, with one difference: every argument and result is a record
+ * with a property for each sort of the family. For example, `cata` takes an algebra for each sort and returns a fold
+ * for each sort. See `typeclass/CovariantFamily` for what a family, a sort and a layer are.
+ */
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
@@ -5,25 +13,26 @@ import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
- * A family of types `T`, a record from the name of each sort to its type, whose every sort can be unrolled one layer
- * into the family's functor `F`. `R`, `O` and `E` fill the functor's remaining type parameters.
+ * A family `T` whose sorts can each be taken apart one layer at a time. `T` is a record from the name of each sort
+ * to its type. `project` has a function for each sort that turns a value into a layer of the family's functor `F`.
+ * `R`, `O` and `E` are the functor's other type parameters.
  */
 export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
   readonly project: { readonly [K in keyof T]: (t: T[K]) => Layer<F, R, O, E, keyof T, T, K> }
 }
 
-/** An algebra for each sort of the family `T`, to what `A` has for the sort. */
+/** A record with an algebra for each sort of the family `T`. The algebra for the sort `K` returns an `A[K]`. */
 export type Algebras<T, F extends TypeLambda, R, O, E, A extends Carriers<keyof T>> = {
   readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K]
 }
 
-/** For each of the sorts `S`, what `A` has for it together with what `B` has: the carriers of {@link zip}. */
+/** A record with the pair `[A[K], B[K]]` for each sort `K`. These are the result types of {@link zip}. */
 export type Zipped<S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>> = {
   readonly [K in S]: readonly [A[K], B[K]]
 }
 
-/** Fold every sort bottom-up, with an algebra for each: the result type of a sort is what `A` has for it. */
+/** Folds every sort from the bottom up, with an algebra for each sort. The sort `K` folds to an `A[K]`. */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> => {
@@ -36,7 +45,10 @@ export const cata =
     return go
   }
 
-/** Like {@link cata}, but each step also sees the original substructures: a child of the sort `K` is `[T[K], A[K]]`. */
+/**
+ * Folds like {@link cata}. Each child in a layer is a pair of the original child and its result: a child of the
+ * sort `K` is `[T[K], A[K]]`.
+ */
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
@@ -59,9 +71,11 @@ export const para =
   }
 
 /**
- * Two algebras for each sort as one, whose result is the pair of theirs: `cata(T)(zip(T)<A, B>(a, b))` gives what
- * `cata(T)(a)` and `cata(T)(b)` do, in one walk. The two records of carriers are not inferred. The result is a record
- * of algebras like any other: it can be given to a generated `cata`, to {@link zygo} or to another `zip`.
+ * Combines two records of algebras into one whose algebras return both results as a pair.
+ * `cata(T)(zip(T)<A, B>(a, b))` returns the results of `cata(T)(a)` and `cata(T)(b)`, and walks the structure once.
+ *
+ * The compiler does not infer `A` and `B`, so write them out. The combined record is an ordinary record of
+ * algebras. You can pass it to a generated `cataFoo`, to {@link zygo} or to another `zip`.
  */
 export const zip =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -93,9 +107,11 @@ export const zip =
   }
 
 /**
- * Like {@link cata}, but each step also sees the results of a second fold, that of `helper`, which does not see those
- * of `main`: a child of the sort `K` is `[H[K], A[K]]`. Both run in one walk, and only the results of `main` are
- * returned. The two records of carriers are not inferred.
+ * Runs two folds in one walk and returns the results of `main`. Each child of the sort `K` in a layer that `main`
+ * receives is a pair `[H[K], A[K]]`: the result of `helper` for that child, and the result of `main`. `helper` only
+ * sees its own results.
+ *
+ * The compiler does not infer `H` and `A`, so write them out.
  */
 export const zygo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -131,8 +147,9 @@ export const zygo =
   }
 
 /**
- * Like {@link cata}, but each step also sees every earlier result: a child of the sort `K` is its result together
- * with the layer of children that the result was made from, and so on down (see {@link CofreeFamily}).
+ * Folds like {@link cata}. Each child in a layer is a pair of the child's result and the layer that the result was
+ * computed from. That layer's children are such pairs too, so an algebra can look any number of layers down. See
+ * {@link CofreeFamily}.
  */
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -158,9 +175,11 @@ export const histo =
   }
 
 /**
- * Rebuild every sort of one family as the same sort of another, a layer at a time: for each sort, `to` takes a layer
- * of the functor `F` to one of `G`, whatever the children are. `hoist(S, T)(to)` is `cata(S)` with `T.embed` after
- * `to` as the algebra of each sort.
+ * Converts every sort of the family `S` into the same sort of the family `T`, one layer at a time. For each sort,
+ * `to` converts a layer of the functor `F` into a layer of the functor `G`, and must work for children of any type.
+ *
+ * `hoist(S, T)(to)` is the same as `cata(S)` with the algebra `layer => T.embed[sort](to[sort](layer))` for each
+ * sort.
  */
 export const hoist =
   <S, F extends TypeLambda, R, O, E, T extends Carriers<keyof S>, G extends TypeLambda, R2, O2, E2>(
@@ -184,9 +203,12 @@ export const hoist =
     )
 
 /**
- * Unfold from a seed and fold the result, one layer at a time and without building the structure in between, for
- * every sort: `hylo(F)(algs, coalgs)` is `cata(algs)` after `ana(coalgs)` for any family whose functor is `F`. The
- * functor's remaining type parameters cannot be inferred from `F`; they are `never` unless given.
+ * Unfolds a structure from a seed and folds it in the same pass, one layer at a time, for every sort. The structure
+ * in between is never built.
+ *
+ * `hylo(F)(algs, coalgs)` returns the same results as `ana(coalgs)` followed by `cata(algs)`, for any family whose
+ * functor is `F`. The compiler cannot infer the functor's other type parameters `R`, `O` and `E` from `F`. They are
+ * `never` unless you write them out.
  */
 export const hylo =
   <F extends TypeLambda, S extends PropertyKey, R = never, O = never, E = never>(F: CovariantFamily<F, S>) =>

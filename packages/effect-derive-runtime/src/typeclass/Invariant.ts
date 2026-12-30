@@ -1,12 +1,16 @@
+/**
+ * The Invariant type class: a type that both gives out and takes in values of its parameter, such as a codec.
+ * `imap` changes the parameter, given a function in each direction.
+ *
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`. `fromCovariant` and `fromContravariant`
+ * turn an instance of those classes into an Invariant instance.
+ */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 import type { Contravariant } from './Contravariant.ts'
 import type { Covariant } from './Covariant.ts'
 
-/**
- * A type that both produces and consumes its parameter, such as a codec, so that changing the parameter takes a
- * function each way. As in `@effect/typeclass/Invariant`.
- */
+/** This is the same interface as `Invariant` from `@effect/typeclass`. */
 export interface Invariant<F extends TypeLambda> extends TypeClass<F> {
   readonly imap: {
     <A, B>(to: (a: A) => B, from: (b: B) => A): <R, O, E>(self: Kind<F, R, O, E, A>) => Kind<F, R, O, E, B>
@@ -20,13 +24,24 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(
   from: (b: B) => A
 ) => Kind<F, R, O, E, B>
 
-/** Build an {@link Invariant} from a data-first `imap`. This is the one to use for an instance written by hand. */
+/** Builds an {@link Invariant} from a data-first `imap`. Use this to write an instance by hand. */
 export const make = <F extends TypeLambda>(imap: DataFirst<F>): Invariant<F> => ({ imap: dual(3, imap) })
 
 /**
- * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
- * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
- * code writes type arguments out" in CONTRIBUTING.md.
+ * Builds an {@link Invariant} from a `imap` whose type arguments are fixed marker types. Generated code calls this
+ * function. Use {@link make} for an instance that you write by hand.
+ *
+ * Generated code passes its generic function at literal types that stand for any type:
+ *
+ *     makeAt<CodecTypeLambda>(imapCodec<"Target", "TargetB">)
+ *
+ * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
+ * quick to check. See "Generated files" in the README.
+ *
+ * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
+ * `"TargetB"` stands for the type that `to` returns and `from` takes.
+ *
+ * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   imap: (
@@ -35,13 +50,14 @@ export const makeAt = <F extends TypeLambda>(
     from: (b: 'TargetB') => 'Target'
   ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Invariant<F> =>
-  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  // The cast is safe. `imap` is a generic function that generated code passes at the marker types, and it works the
+  // same way at every other choice of type arguments.
   make<F>(imap as DataFirst<F>)
 
-/** Every Covariant is Invariant: its `imap` has no use for `from`. */
+/** Every Covariant type is also Invariant. Its `imap` maps with `to` and ignores `from`. */
 export const fromCovariant = <F extends TypeLambda>(F: Covariant<F>): Invariant<F> =>
   make<F>((self, to) => F.map(self, to))
 
-/** Every Contravariant is Invariant: its `imap` has no use for `to`. */
+/** Every Contravariant type is also Invariant. Its `imap` maps with `from` and ignores `to`. */
 export const fromContravariant = <F extends TypeLambda>(F: Contravariant<F>): Invariant<F> =>
   make<F>((self, _, from) => F.contramap(self, from))

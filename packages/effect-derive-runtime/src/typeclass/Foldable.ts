@@ -1,18 +1,38 @@
+/**
+ * The Foldable type class: a type whose elements can be combined into one value. It has a strict left fold,
+ * `reduce`, and a lazy right fold, `reduceRightLazy`.
+ *
+ * The module also exports functions that work with any Foldable instance: `toArray`, `combineMap`, `toIterable`,
+ * `find`, `some`, `every` and `head`.
+ *
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`.
+ */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
+/**
+ * `reduce` has the same type as in `Foldable` from `@effect/typeclass`. That interface has no `reduceRightLazy`.
+ */
 export interface Foldable<F extends TypeLambda> extends TypeClass<F> {
-  /** A strict left fold: every element, in order. */
+  /** A strict left fold. It visits every element, in order. */
   readonly reduce: {
     <A, B>(b: B, f: (b: B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
     <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: B, f: (b: B, a: A) => B): B
   }
   /**
-   * A right fold that is lazy in what follows: Haskell's `foldr` and Cats' `foldRight`, with the accumulator first
-   * as in `reduce` and in JavaScript's `reduceRight`. `f` gets an element and a function that folds the rest; the
-   * rest is only visited if `f` calls that function. The initial `b` is called once the fold reaches the end. A fold
-   * can therefore stop early, and can run on an infinite structure. An `f` that always calls its `b` recurses as
-   * deep as the structure is long, so it is not stack-safe; use `reduce` for that.
+   * A lazy right fold, like Haskell's `foldr` and Cats' `foldRight`.
+   *
+   * `f` receives a function that folds the rest of the structure, and the current element. The rest is only visited
+   * if `f` calls that function, so a fold can stop early and can run on an infinite structure. The fold calls the
+   * initial `b` when it reaches the end.
+   *
+   *     // The first negative number. Nothing after it is visited.
+   *     F.reduceRightLazy(numbers, () => undefined, (rest, n) => (n < 0 ? n : rest()))
+   *
+   * The accumulator comes first in `f`, as in `reduce` and in JavaScript's `reduceRight`.
+   *
+   * This fold is not stack-safe. If `f` always calls `rest`, the calls nest as deep as the structure is long. Use
+   * `reduce` to visit every element.
    */
   readonly reduceRightLazy: {
     <A, B>(b: () => B, f: (b: () => B, a: A) => B): <R, O, E>(self: Kind<F, R, O, E, A>) => B
@@ -29,9 +49,11 @@ type ReduceRightLazy<F extends TypeLambda> = <R, O, E, A, B>(
 ) => B
 
 /**
- * Build a {@link Foldable} from a data-first `reduce`, and a `reduceRightLazy` where there is one. Without,
- * `reduceRightLazy` first collects every element with `reduce`, so it is lazy in name only. This is the one to use
- * for an instance written by hand.
+ * Builds a {@link Foldable} from a data-first `reduce` and, optionally, a data-first `reduceRightLazy`. Use this to
+ * write an instance by hand.
+ *
+ * Without a `reduceRightLazy`, the instance gets one that first collects every element into an array with `reduce`.
+ * That version returns the right result, but it is not lazy: it always visits the whole structure.
  */
 export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: ReduceRightLazy<F>): Foldable<F> => {
   const F: Foldable<F> = {
@@ -39,7 +61,8 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
     reduceRightLazy: dual(
       3,
       reduceRightLazy ??
-        // From the last element back, each one's fold is a function that is given the fold of those after it.
+        // Collect the elements, then build the fold from the last element back to the first. Each step is a
+        // function that receives the fold of the elements after it as `rest`.
         (<R, O, E, A, B>(self: Kind<F, R, O, E, A>, b: () => B, f: (b: () => B, a: A) => B): B =>
           toArray(F)(self).reduceRight<() => B>((rest, a) => () => f(rest, a), b)())
     )
@@ -48,11 +71,20 @@ export const make = <F extends TypeLambda>(reduce: Reduce<F>, reduceRightLazy?: 
 }
 
 /**
- * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
- * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
- * code writes type arguments out" in CONTRIBUTING.md.
+ * Builds a {@link Foldable} from a `reduce` and a `reduceRightLazy` whose type arguments are fixed marker types.
+ * Generated code calls this function. Use {@link make} for an instance that you write by hand.
  *
- * `"TargetB"` is the accumulator.
+ * Generated code passes its generic functions at literal types that stand for any type:
+ *
+ *     makeAt<ListTypeLambda>(reduceList<"Target", "TargetB">, reduceRightLazyList<"Target", "TargetB">)
+ *
+ * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
+ * quick to check. See "Generated files" in the README.
+ *
+ * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
+ * `"TargetB"` stands for the type of the accumulator.
+ *
+ * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   reduce: (
@@ -66,12 +98,13 @@ export const makeAt = <F extends TypeLambda>(
     f: (b: () => 'TargetB', a: 'Target') => 'TargetB'
   ) => 'TargetB'
 ): Foldable<F> =>
-  // The functions are generic as they were written; what is passed is those functions, at one choice of type arguments.
+  // The casts are safe. Both are generic functions that generated code passes at the marker types, and they work the
+  // same way at every other choice of type arguments.
   make<F>(reduce as Reduce<F>, reduceRightLazy as ReduceRightLazy<F>)
 
 /**
- * What `combineMap` needs of a monoid: its `empty` value and its `combine`. A `Monoid` of `@effect/typeclass` is
- * one, and so is any object with these two members.
+ * The two members of a monoid that `combineMap` uses: the `empty` value and `combine`. A `Monoid` from
+ * `@effect/typeclass` has both, and so can any object of your own.
  */
 export interface Monoid<M> {
   readonly empty: M
@@ -79,8 +112,8 @@ export interface Monoid<M> {
 }
 
 /**
- * Map every element into a monoid and combine the results in order: Haskell's `foldMap`, under the name it has in
- * `@effect/typeclass`, and with the same arguments.
+ * Maps every element into a monoid and combines the results, in order. This is Haskell's `foldMap`. It has the name
+ * and the arguments of `combineMap` in `@effect/typeclass`.
  */
 export const combineMap =
   <F extends TypeLambda>(F: Foldable<F>) =>
@@ -96,6 +129,7 @@ export const combineMap =
         F.reduce(self, M.empty, (m, a) => M.combine(m, f(a)))
     )
 
+/** Collects the elements into an array, in order. */
 export const toArray =
   <F extends TypeLambda>(F: Foldable<F>) =>
   <R, O, E, A>(self: Kind<F, R, O, E, A>): Array<A> => {
@@ -104,13 +138,17 @@ export const toArray =
     return as
   }
 
-/** A lazy list cell: the first element, and a function that computes the cell for the rest. */
+/** A cell of a lazy list: the first element, and a function that computes the cell for the rest. */
 type Cell<A> = { head: A; tail: () => Cell<A> } | null
 
 /**
- * The elements as a lazy iterable: each element is computed only when the loop asks for it, so a loop may stop early
- * and the structure may be infinite. Stepping to the next element uses stack in proportion to how deeply the
- * structure is nested at that point, not to how many elements came before.
+ * Returns the elements as a lazy iterable. Each element is computed when the loop asks for it, so a loop can stop
+ * early and the structure can be infinite.
+ *
+ *     for (const a of toIterable(F)(structure)) if (isWanted(a)) break
+ *
+ * Unlike `reduceRightLazy`, this is safe on long structures. Moving to the next element uses stack in proportion
+ * to how deeply the structure is nested at that point, not to the number of elements before it.
  */
 export const toIterable =
   <F extends TypeLambda>(F: Foldable<F>) =>

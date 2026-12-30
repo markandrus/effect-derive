@@ -1,14 +1,24 @@
+/**
+ * The Corecursive type class and the recursion schemes that unfold: `ana`, `apo` and `futu`.
+ *
+ * An unfold builds a recursive structure from a seed. It makes one layer at a time with a function called a
+ * coalgebra, which receives a seed and returns a layer with a new seed in the place of each child. See
+ * `typeclass/Recursive` for folds.
+ */
 import type { Free } from '../data/Free.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Covariant } from './Covariant.ts'
 
-/** A type `T` that can be built one layer at a time from its base functor `F`. */
+/**
+ * A type `T` that can be built one layer at a time. `embed` turns a layer of the base functor `F` whose children
+ * are `T`s into a `T`. `R`, `O` and `E` are the base functor's other type parameters.
+ */
 export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: Covariant<F>
   readonly embed: (ft: Kind<F, R, O, E, T>) => T
 }
 
-/** Unfold a structure from a seed. */
+/** Unfolds a structure from a seed. `coalg` makes one layer, with a seed in the place of each child. */
 export const ana =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (a: A) => Kind<F, R, O, E, A>): ((a: A) => T) =>
@@ -17,8 +27,8 @@ export const ana =
     }
 
 /**
- * Like {@link ana}, but each position of a layer is either a seed to go on from or a finished substructure, as
- * `{ seed }` or `{ done }`. The dual of `para`.
+ * Unfolds like {@link ana}, and can stop early. In the place of each child, the layer has either `{ seed }` to
+ * continue unfolding from, or `{ done }` with a finished child. This is the dual of `para`.
  */
 export const apo =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
@@ -28,8 +38,8 @@ export const apo =
     }
 
 /**
- * Like {@link ana}, but the coalgebra may produce several layers at once: each position of a layer is a seed
- * (`Pure`) or a further layer (`Free`). The dual of `histo`.
+ * Unfolds like {@link ana}, and can make several layers in one step. In the place of each child, the layer has a
+ * `Free`: either a seed (`Pure`) or another layer (`Free`). This is the dual of `histo`.
  */
 export const futu =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>

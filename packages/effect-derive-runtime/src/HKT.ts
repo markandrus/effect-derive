@@ -1,11 +1,27 @@
 /**
- * The encoding of higher-kinded types that the classes of this package and the generated code are written in. It is
- * that of `effect/HKT`, declared again here so that neither needs `effect` to be installed. The two are the same
- * structurally, so a TypeLambda of either library is one of the other, and so is a `Kind`.
+ * The encoding of higher-kinded types that this package and generated code use: `TypeLambda`, `Kind` and
+ * `TypeClass`.
  *
- * `URI` is the one difference: a unique symbol of our own. It is the key of the property that the `F` of an instance
- * is inferred from, so an instance of `@effect/typeclass` that is passed to a function of ours, or the other way
- * around, needs its type argument written.
+ * TypeScript cannot abstract over a generic type such as `Array` without its type argument. A TypeLambda stands for
+ * such a type, and `Kind` applies it to type arguments: `Kind<ArrayTypeLambda, never, never, never, number>` is
+ * `Array<number>`.
+ *
+ * This module is adapted from `effect/HKT`, so that the runtime works without the `effect` package. The types have
+ * the same structure as Effect's. A TypeLambda or a `Kind` from either library can be used with the other.
+ *
+ * There is one difference. `URI` is declared here as a separate unique symbol, and TypeScript treats two unique
+ * symbols as different keys. The compiler infers the `F` of an instance from the property with that key. So when
+ * you pass an instance from `@effect/typeclass` to a function from this package, or the other way around, you have
+ * to write the type argument: `traverseFoo<OptionTypeLambda>(Applicative)`.
+ */
+
+/**
+ * The base interface of every TypeLambda. A TypeLambda extends it with a `type` property that is written in terms
+ * of `this['In']`, `this['Out2']`, `this['Out1']` and `this['Target']`:
+ *
+ *     interface ArrayTypeLambda extends TypeLambda {
+ *       readonly type: Array<this['Target']>
+ *     }
  */
 export interface TypeLambda {
   readonly In: unknown
@@ -15,8 +31,11 @@ export interface TypeLambda {
 }
 
 /**
- * `F` applied to its four type parameters. For a TypeLambda without a `type`, which is what a generic `F` is while a
- * function over it is checked, it is an object type in which each varies as it does in Effect's.
+ * Applies the TypeLambda `F` to four type arguments and returns its `type`.
+ *
+ * Inside a function that is generic in `F`, the TypeLambda has no `type` yet. `Kind` is then an opaque object type
+ * that keeps the four arguments. Each argument has the same variance as in Effect's `Kind`: `In` is contravariant,
+ * `Out2` and `Out1` are covariant, and `Target` is invariant.
  */
 export type Kind<F extends TypeLambda, In, Out2, Out1, Target> = F extends { readonly type: unknown }
   ? (F & { readonly In: In; readonly Out2: Out2; readonly Out1: Out1; readonly Target: Target })['type']
@@ -28,9 +47,10 @@ export type Kind<F extends TypeLambda, In, Out2, Out1, Target> = F extends { rea
       readonly Target: (_: Target) => Target
     }
 
+/** The key of the property that links a type class instance to its TypeLambda. It exists only in types. */
 export declare const URI: unique symbol
 
-/** What every class extends, so that the `F` of an instance can be inferred from it. */
+/** The base interface of every type class. The compiler infers the `F` of an instance from its optional property. */
 export interface TypeClass<F extends TypeLambda> {
   readonly [URI]?: F
 }

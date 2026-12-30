@@ -1,0 +1,37 @@
+/**
+ * Covariant and Applicative instances for `Task`. A Task is a function that starts a Promise when it is called:
+ * `() => Promise<A>`.
+ *
+ * Traversing with `TaskApplicative` runs one task at a time, in order. Use `PromiseApplicative` from
+ * `instances/Promise` to run everything at once.
+ */
+import type { TypeLambda } from '../HKT.ts'
+import type { Applicative } from '../typeclass/Applicative.ts'
+import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
+
+/** A Promise that has not been started. Call the function to start it. */
+export type Task<A> = () => Promise<A>
+
+export interface TaskTypeLambda extends TypeLambda {
+  readonly type: Task<this['Target']>
+}
+
+export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>((self, f) => () => self().then(f))
+
+/**
+ * Runs tasks one after the other, from left to right. When a task rejects, the tasks after it are not started.
+ *
+ * To use it, traverse with a function that returns a Task, then call the result once:
+ *
+ *     const users = await traverseFoo(TaskApplicative)(ids, id => () => fetchUser(id))()
+ */
+export const TaskApplicative: Applicative<TaskTypeLambda> = {
+  ...TaskCovariant,
+  of: a => () => Promise.resolve(a),
+  product:
+    <A, B>(self: Task<A>, that: Task<B>): Task<[A, B]> =>
+    async () => {
+      const a = await self()
+      return [a, await that()]
+    }
+}

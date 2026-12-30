@@ -1,10 +1,17 @@
+/**
+ * The Profunctor type class: a type that takes values of one parameter in and gives values of another out, like a
+ * function. `dimap` adapts both ends at once.
+ *
+ * Effect has no Profunctor class. The name comes from Haskell.
+ *
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`.
+ */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
- * A type that consumes one parameter and produces another, as a function does: `dimap` changes what goes in with
- * `f` and what comes out with `g`. The parameter it consumes is the `In` of its TypeLambda and the one it produces
- * the `Target`. Effect has no such class; the name is Haskell's.
+ * The input parameter is the `In` of the TypeLambda, and the output parameter is the `Target`. `dimap` changes the
+ * input with `f` and the output with `g`.
  */
 export interface Profunctor<F extends TypeLambda> extends TypeClass<F> {
   readonly dimap: {
@@ -19,15 +26,24 @@ type DataFirst<F extends TypeLambda> = <A, O, E, B, C, D>(
   g: (b: B) => D
 ) => Kind<F, C, O, E, D>
 
-/** Build a {@link Profunctor} from a data-first `dimap`. This is the one to use for an instance written by hand. */
+/** Builds a {@link Profunctor} from a data-first `dimap`. Use this to write an instance by hand. */
 export const make = <F extends TypeLambda>(dimap: DataFirst<F>): Profunctor<F> => ({ dimap: dual(3, dimap) })
 
 /**
- * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
- * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
- * code writes type arguments out" in CONTRIBUTING.md.
+ * Builds a {@link Profunctor} from a `dimap` whose type arguments are fixed marker types. Generated code calls this
+ * function. Use {@link make} for an instance that you write by hand.
  *
- * `"InB"` is what `f` takes.
+ * Generated code passes its generic function at literal types that stand for any type:
+ *
+ *     makeAt<HandlerProfunctorTypeLambda>(dimapHandler<"In", "Target", "InB", "TargetB">)
+ *
+ * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
+ * quick to check. See "Generated files" in the README.
+ *
+ * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
+ * `"InB"` stands for the type that `f` takes, and `"TargetB"` for the type that `g` returns.
+ *
+ * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   dimap: (
@@ -36,5 +52,6 @@ export const makeAt = <F extends TypeLambda>(
     g: (a: 'Target') => 'TargetB'
   ) => Kind<F, 'InB', 'Out2', 'Out1', 'TargetB'>
 ): Profunctor<F> =>
-  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  // The cast is safe. `dimap` is a generic function that generated code passes at the marker types, and it works the
+  // same way at every other choice of type arguments.
   make<F>(dimap as DataFirst<F>)

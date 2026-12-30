@@ -1,6 +1,14 @@
+/**
+ * Covariant, Foldable, Traversable and Applicative instances for Effect's `Option`.
+ *
+ * This module imports the `effect` package, which is an optional peer dependency of the runtime. Install `effect`
+ * to use it.
+ *
+ * The generator does not know about `Option`. A type that holds an `Option<A>` names `OptionInstance` from this
+ * module in an `@instance` directive.
+ */
 import * as O from 'effect/Option'
 import type { Kind, TypeLambda } from '../HKT.ts'
-
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 import { type Foldable, make as makeFoldable } from '../typeclass/Foldable.ts'
@@ -28,10 +36,9 @@ export const OptionApplicative: Applicative<O.OptionTypeLambda> = {
 }
 
 /**
- * Every instance above as one object, for a single `@instance` directive. The generator has no built-in instance for
- * Option, so a type that holds one names this, from `@markandrus/effect-derive-runtime/instances/Option`:
+ * All of the instances above in one object, so that a single `@instance` directive can name it:
  *
- *     // @instance Covariant, Foldable, Traversable Option from "<this module>#OptionInstance"
+ *     // @instance Covariant, Foldable, Traversable Option from "@markandrus/effect-derive-runtime/instances/Option#OptionInstance"
  */
 export const OptionInstance: Covariant<O.OptionTypeLambda> &
   Foldable<O.OptionTypeLambda> &

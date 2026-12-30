@@ -23,8 +23,8 @@ import {
 import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
-import { CodecInstances, HandlerInstances, PredicateInstances, RuleInstances } from '../example/Codec.derived.ts'
-import type { Codec, Handler, Predicate, Rule } from '../example/Codec.ts'
+import { CodecInstances, HandlerInstances, PredicateInstances } from '../example/Codec.derived.ts'
+import type { Codec, Handler, Predicate } from '../example/Codec.ts'
 import {
   anaExpr,
   cataExpr,
@@ -50,6 +50,8 @@ import {
   zygoPeano
 } from '../example/Peano.derived.ts'
 import type { Peano } from '../example/Peano.ts'
+import { RuleInstances } from '../example/Rule.derived.ts'
+import type { Rule } from '../example/Rule.ts'
 import {
   anaSyntax,
   apoSyntax,

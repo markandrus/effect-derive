@@ -1,9 +1,15 @@
+/**
+ * The Contravariant type class: a type that takes values of its parameter in, such as a predicate or an encoder.
+ * `contramap` adapts it to accept a different type, given a function from the new type to the old one.
+ *
+ * Use `make` to write an instance by hand. Generated code uses `makeAt`.
+ */
 import { dual } from '../dual.ts'
 import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
 
 /**
- * A type that consumes its parameter, such as a predicate or an encoder: a function into what it accepts makes it
- * accept something else. As in `@effect/typeclass/Contravariant`, minus `imap`.
+ * `contramap` has the same type as in `Contravariant` from `@effect/typeclass`. That interface also requires `imap`,
+ * and this one does not.
  */
 export interface Contravariant<F extends TypeLambda> extends TypeClass<F> {
   readonly contramap: {
@@ -14,17 +20,26 @@ export interface Contravariant<F extends TypeLambda> extends TypeClass<F> {
 
 type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>, f: (b: B) => A) => Kind<F, R, O, E, B>
 
-/** Build a {@link Contravariant} from a data-first `contramap`. This is the one to use for an instance written by hand. */
+/** Builds a {@link Contravariant} from a data-first `contramap`. Use this to write an instance by hand. */
 export const make = <F extends TypeLambda>(contramap: DataFirst<F>): Contravariant<F> => ({
   contramap: dual(2, contramap)
 })
 
 /**
- * {@link make} for generated code: it takes the generic function at fixed type arguments that stand for any type, so
- * the compiler compares two types and infers nothing. Use `make` for an instance written by hand. Why: "Why generated
- * code writes type arguments out" in CONTRIBUTING.md.
+ * Builds a {@link Contravariant} from a `contramap` whose type arguments are fixed marker types. Generated code calls this
+ * function. Use {@link make} for an instance that you write by hand.
  *
- * `"TargetB"` is what `f` takes.
+ * Generated code passes its generic function at literal types that stand for any type:
+ *
+ *     makeAt<PredicateTypeLambda>(contramapPredicate<"Target", "TargetB">)
+ *
+ * The compiler then compares two concrete function types and has nothing to infer, which keeps large generated files
+ * quick to check. See "Generated files" in the README.
+ *
+ * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
+ * `"TargetB"` stands for the type that `f` takes.
+ *
+ * @internal
  */
 export const makeAt = <F extends TypeLambda>(
   contramap: (
@@ -32,5 +47,6 @@ export const makeAt = <F extends TypeLambda>(
     f: (b: 'TargetB') => 'Target'
   ) => Kind<F, 'In', 'Out2', 'Out1', 'TargetB'>
 ): Contravariant<F> =>
-  // The function is generic as it was written; what is passed is that function, at one choice of type arguments.
+  // The cast is safe. `contramap` is a generic function that generated code passes at the marker types, and it works
+  // the same way at every other choice of type arguments.
   make<F>(contramap as DataFirst<F>)

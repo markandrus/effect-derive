@@ -1,5 +1,13 @@
+/**
+ * Covariant and Applicative instances for `Promise`.
+ *
+ * Traversing with `PromiseApplicative` starts every promise at once. Use `TaskApplicative` from `instances/Task` to
+ * run one at a time.
+ *
+ * The module also exports `mapPromise`, the plain function that the Covariant instance is built from. Generated code
+ * calls it directly.
+ */
 import type { TypeLambda } from '../HKT.ts'
-
 import type { Applicative } from '../typeclass/Applicative.ts'
 import { type Covariant, make as makeCovariant } from '../typeclass/Covariant.ts'
 
@@ -8,47 +16,26 @@ export interface PromiseTypeLambda extends TypeLambda {
 }
 
 /**
- * `then`. A Promise never resolves to another Promise, so the laws hold only for functions that do not return one
- * (or any other object with a `then` method): where `f` does, the next function is given what it resolves to.
- * Generated code calls this directly.
+ * Maps the value that a Promise resolves to, with `then`.
+ *
+ * The Covariant laws hold only when `f` does not return a Promise, or any other object with a `then` method. A
+ * Promise never resolves to another Promise: when `f` returns one, `then` waits for it, and the result resolves to
+ * its value instead.
  */
 export const mapPromise = <A, B>(self: Promise<A>, f: (a: A) => B): Promise<B> => self.then(f)
 
 export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<PromiseTypeLambda>(mapPromise)
 
 /**
- * Promises that are already running, combined with `Promise.all`. A traversal with this calls its function on every
- * element before any of the results is awaited: everything runs at once, without a limit, and the first rejection
- * rejects the whole. {@link TaskApplicative} runs one at a time.
+ * Combines promises that are already running, with `Promise.all`.
+ *
+ * A traversal with this applicative calls its function on every element before it awaits any result. Everything
+ * runs at once, with no limit on concurrency, and the first rejection rejects the result.
  */
 export const PromiseApplicative: Applicative<PromiseTypeLambda> = {
   ...PromiseCovariant,
   of: a => Promise.resolve(a),
-  // `Promise.all` gives `[Awaited<A>, Awaited<B>]`. A value that a Promise resolves to is never itself a thenable,
-  // so `Awaited<A>` is `A` here; the compiler cannot see that for a type parameter.
+  // `Promise.all` returns `Promise<[Awaited<A>, Awaited<B>]>`. A Promise never resolves to a thenable, so
+  // `Awaited<A>` is `A` here. The compiler cannot see that for a type parameter, and the cast says it.
   product: <A, B>(self: Promise<A>, that: Promise<B>) => Promise.all([self, that]) as Promise<[A, B]>
-}
-
-/** A Promise that has not been started: call it to run it. */
-export type Task<A> = () => Promise<A>
-
-export interface TaskTypeLambda extends TypeLambda {
-  readonly type: Task<this['Target']>
-}
-
-export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>((self, f) => () => self().then(f))
-
-/**
- * Tasks run one after the other, left to right; a rejection stops what has not started. Traverse with a function
- * that returns a Task, then call the result once.
- */
-export const TaskApplicative: Applicative<TaskTypeLambda> = {
-  ...TaskCovariant,
-  of: a => () => Promise.resolve(a),
-  product:
-    <A, B>(self: Task<A>, that: Task<B>): Task<[A, B]> =>
-    async () => {
-      const a = await self()
-      return [a, await that()]
-    }
 }
