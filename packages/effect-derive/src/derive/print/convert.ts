@@ -170,8 +170,12 @@ function fn(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): Doc 
       : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
   const { node } = at.type
   const where = `${overNames(origin, at.type)} occurs in ${position}`
-  if (origin != null) throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
-  const field = node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
+  // The children of a base functor: the type has none without them. One of its own type parameters is as in any type.
+  if (origin != null && d.declared.params[at.index] === origin.param) {
+    throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
+  }
+  // The message of an error in a base functor begins with the field already.
+  const field = origin != null ? undefined : node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
   const instead = ctx.e.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
   const reason = ctx.keyed(at.index)
     ? `a derivation over ${groupAt(d, at.index).kind === 'several' ? 'several type parameters at once is Covariant in each' : 'a record parameter is Covariant in each of its properties'}, and ${d.typeName} is not`

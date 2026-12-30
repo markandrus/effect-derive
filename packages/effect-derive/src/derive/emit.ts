@@ -124,8 +124,10 @@ interface Sort {
 export interface Wants {
   recursive: boolean
   corecursive: boolean
-  /** The type parameters that the `map` exported under the type's own name is over, when a directive of its asks for one. */
-  mapped: ReadonlyArray<number> | undefined
+  /** The classes that a directive with "for" asks of the base functor: it has them, or the run fails. */
+  asked: ReadonlyArray<string>
+  /** The type's own parameters that the Bicovariant of such a directive is over, with the children. */
+  bimapped: ReadonlyArray<number> | undefined
 }
 
 /** A TypeLambda that has been declared. */
@@ -820,10 +822,18 @@ export class Emitter {
    * parameters and leaves the children.
    */
   private bimapOf(alias: Declared, over: ReadonlyArray<number>, children: number, stem: string): void {
-    this.ensureFunction('map', this.analyzer.derivation(alias, over), true)
-    const d = this.analyzer.grouped(alias, [over, [children]])
-    if (d.groups.every(group => group.kind === 'one')) this.pair('Bicovariant', d, stem)
-    else this.ensureFunction('bimap', d, true)
+    try {
+      this.ensureFunction('map', this.analyzer.derivation(alias, over), true)
+      const d = this.analyzer.grouped(alias, [over, [children]])
+      if (d.groups.every(group => group.kind === 'one')) this.pair('Bicovariant', d, stem)
+      else this.ensureFunction('bimap', d, true)
+    } catch (error) {
+      if (!(error instanceof Mismatch)) throw error
+      throw new DeriveError(
+        `${error.reason.replace(/; derive \w+ instead$/, '')}. Bicovariant for ${stem} is Covariant over ${over.map(i => alias.params[i].name).join(', ')} and over the children`,
+        error.at
+      )
+    }
   }
 
   /**
@@ -1048,13 +1058,12 @@ export class Emitter {
     this.aliases(copies)
     const covariant = this.instanceOf('Covariant', d, name)
     for (const cls of ['Foldable', 'Traversable']) {
-      if (methodsOf(cls).every(method => this.writable(method, d))) this.instanceOf(cls, d, name)
+      // Asked for by name, it is written, or the run fails with the reason; otherwise it is there when the shape allows.
+      if (wants.asked.includes(cls) || methodsOf(cls).every(method => this.writable(method, d))) {
+        this.instanceOf(cls, d, name)
+      }
     }
-    // Over what the `map` under the type's own name is over, and left out when the base functor is not Covariant in it.
-    const over = wants.mapped
-    if (over != null && this.bimappable(d.declared, over, params.length)) {
-      this.bimapOf(d.declared, over, params.length, name)
-    }
+    if (wants.bimapped != null) this.bimapOf(d.declared, wants.bimapped, params.length, name)
 
     const typeParams = this.declared(declared.params)
     const mapF = this.ensureFunction('map', d, true)

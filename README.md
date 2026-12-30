@@ -358,11 +358,22 @@ export type ExprF<Ann, X> =
 ```
 
 `ExprF` is Covariant over `X`: you get `mapExprF`, `ExprFTypeLambda` and
-`ExprFInstances`. It is also Foldable and Traversable, unless `X` ends up in
-the parameter or the result of a function that takes arguments, which
-cannot be folded.
+`ExprFInstances`. It is also Foldable and Traversable when its shape
+allows: not when `X` ends up in the parameter or the result of a function
+that takes arguments, which cannot be folded. Ask for one by name and it is
+an error when the shape does not allow it:
 
-When the type also derives Functor, its base functor is Bicovariant:
+```ts
+// @derive BaseFunctor, Recursive, Corecursive
+// @derive Traversable for ExprF
+```
+
+Bifunctor is asked for in the same way. It is over one of the type's own
+parameters, the last unless `over` names another, and over `X`:
+
+```ts
+// @derive Bifunctor for ExprF over Ann
+```
 
 ```ts
 function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D>
@@ -370,9 +381,12 @@ function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): Expr
 ```
 
 A type may recur through other types (`Term` holds `Stmt`s that hold
-`Term`s). Its base functor then comes with a copy of each type on the way,
-`TermF_Stmt<X>`. They must all have the same type parameters. When you want
-to fold more than one of the types, declare a [family](#families) instead.
+`Term`s). The base functor goes through the type aliases and interfaces on
+the way, and comes with a copy of each, `TermF_Stmt<X>`. They must all have
+the same type parameters. It does not look inside a class. So a reference
+that is not a child, such as a pointer to the parent, stays as it is when a
+class holds it. When you want to fold more than one of the types, declare a
+[family](#families) instead.
 
 ### Recursive and Corecursive
 
@@ -476,6 +490,9 @@ The runtime has them all as functions of the instances,
 ```ts
 import { zip } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 
+const sizeAlg = (layer: ExprF<unknown, number>): number => reduceExprF(layer, 1, (total, child) => total + child)
+const depthAlg = (layer: ExprF<unknown, number>): number => 1 + reduceExprF(layer, 0, Math.max)
+
 // two algebras, in one walk
 const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))
 ```
@@ -498,7 +515,8 @@ const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(siz
 `data/Cofree` and `data/Free`.
 
 A fold after a `map` is one fold, with no tree in between: map the layer
-with `bimapExprF` before the algebra sees it.
+with `bimapExprF` (`// @derive Bifunctor for ExprF`) before the algebra
+sees it.
 
 ```ts
 // cataExpr(mapExpr(expr, f), alg), in one walk
@@ -673,11 +691,21 @@ A directive is a `//` comment on the lines directly above an exported type
 alias or interface, with no blank line in between. One that is misplaced or
 misspelt is an error.
 
-### `@derive`
+```ebnf
+directive     = "//" "@" ( derive | instance | discriminator | "allow-unlawful" | "family" ) ;
+derive        = "derive" classes [ "for" name ] [ "over" names ] [ "as" name ] ;
+instance      = "instance" classes name [ "over" name ] "from" quote module "#" export quote ;
+discriminator = "discriminator" property ;
+classes       = class { "," class } ;
+names         = name { "," name } ;
+export        = name { "." name } ;
+quote         = '"' | "'" ;
+```
 
-```
-// @derive <Class>, ... [over <Param>, ...] [as <Name>]
-```
+A `class` is one of the classes above, a `name` is an identifier, a
+`property` has no spaces, and a `module` has no quotes and no `#`.
+
+### `@derive`
 
 `over` names the type parameter, when it is not the last. The first
 derivation takes the type's name; another one for the same type needs `as`:
@@ -691,6 +719,17 @@ export type These<A, B> = This<A> | That<B> | Both<A, B>
 
 This exports `mapThese` and `TheseInstances` over `B`, `mapTheseLeft` and
 `TheseLeftInstances` over `A`, and `bimapThese`.
+
+`for` names the base functor of the type, and asks a class of it instead:
+Functor, Foldable, Traversable or Bifunctor. See
+[BaseFunctor](#basefunctor). It takes no `as`, and is not for a
+[family](#families).
+
+```ts
+// @derive BaseFunctor, Recursive
+// @derive Bifunctor for ExprF over Ann
+export type Expr<Ann> = /* ... */
+```
 
 #### Several type parameters at once
 
@@ -733,10 +772,6 @@ A record parameter may be passed on whole to another of your types
 
 ### `@instance`
 
-```
-// @instance <Class>, ... <Type> [over <Param>] from "<module>#<export>"
-```
-
 Registers an existing instance for a type that the tool cannot derive: a
 class, or a type from a package. The classes are Covariant, Contravariant,
 Invariant, Foldable and Traversable.
@@ -753,10 +788,6 @@ module is resolved from the annotated file. The directive applies to every
 derivation in its file. One that nothing uses is an error.
 
 ### `@discriminator`
-
-```
-// @discriminator <property>
-```
 
 Chooses the tag of a union, when several properties would do.
 
@@ -784,12 +815,8 @@ covers every type of a run.
 
 ### `@family`
 
-```
-// @family
-// @derive BaseFunctor[, Recursive][, Corecursive]
-```
-
-Says that the record below is a [family](#families) of types.
+Says that the record below is a [family](#families) of types. It goes with
+`// @derive BaseFunctor`, and Recursive and Corecursive when wanted.
 
 Command line
 ------------

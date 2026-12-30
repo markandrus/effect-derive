@@ -6,8 +6,9 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 
 export type Pair<X, Y = X> = { x: X; y: Y }
 
-/** Two children in one Pair, whose second type argument is left to its default. */
+/** Two children in one Pair, whose second type argument is left to its default. Its Traversable is asked for by name. */
 // @derive BaseFunctor
+// @derive Traversable for SplitF
 export type Split = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<Split> }
 
 // @derive Foldable
@@ -26,6 +27,7 @@ export type Arm<A, B> = { both: Both<A, B>; swapped: Both<B, A>; rec: Entries<A,
 /** Derived over both type parameters at once, so the `bimap` of its base functor takes a record for them. */
 // @derive Covariant over A, B
 // @derive BaseFunctor
+// @derive Bifunctor for EntriesF over A, B
 export type Entries<A, B> = { a: A; arms: ReadonlyArray<Arm<A, B>>; next: () => Entries<A, B> }
 
 /** The directive names the tag of the type, and so that of its base functor. */

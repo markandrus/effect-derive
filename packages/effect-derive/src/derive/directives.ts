@@ -36,6 +36,8 @@ export const instanceClasses = singleClasses.filter(cls => cls !== 'TypeLambda')
 export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
 export const pairClasses = ['Bicovariant', 'Profunctor']
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
+/** The classes that `for` can ask of a base functor: the first three over its children, the last over them and the type's own parameters. */
+export const forClasses = ['Covariant', 'Foldable', 'Traversable', 'Bicovariant']
 
 /** Other names a class may be asked for by. */
 const aliases: Record<string, string> = { Functor: 'Covariant', Bifunctor: 'Bicovariant' }
@@ -55,6 +57,8 @@ const literals = new Set<SyntaxKind | undefined>([
 
 export interface DeriveTag {
   classes: Array<string>
+  /** The generated type that the classes are for, in place of the declaration below: its base functor. */
+  for: string | undefined
   /** One type parameter, two for the classes that are over two, or several to derive over at once. */
   over: Array<string> | undefined
   as: string | undefined
@@ -71,10 +75,13 @@ export interface InstanceTag {
 
 /** `text` is what follows `@derive`. */
 export function parseDeriveTag(text: string, at: Place): DeriveTag {
-  const match = /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)*))?(?:\s+as\s+([\w$]+))?$/.exec(text)
+  const match =
+    /^([\w$]+(?:\s*,\s*[\w$]+)*)(?:\s+for\s+([\w$]+))?(?:\s+over\s+([\w$]+(?:\s*,\s*[\w$]+)*))?(?:\s+as\s+([\w$]+))?$/.exec(
+      text
+    )
   if (match == null) {
     throw new DeriveError(
-      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [over <Param>, ...] [as <Name>]`,
+      `Cannot parse "${`// @derive ${text}`.trim()}"; expected: // @derive <Class>, ... [for <Name>] [over <Param>, ...] [as <Name>]`,
       at
     )
   }
@@ -88,7 +95,7 @@ export function parseDeriveTag(text: string, at: Place): DeriveTag {
       at
     )
   }
-  return { classes, over: match[2]?.split(/\s*,\s*/), as: match[3] }
+  return { classes, for: match[2], over: match[3]?.split(/\s*,\s*/), as: match[4] }
 }
 
 /**

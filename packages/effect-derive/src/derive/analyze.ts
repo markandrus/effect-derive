@@ -303,14 +303,21 @@ const kindNames: Record<RuntimeKind | 'object', string> = {
 
 /**
  * What a derivation is over, as the user wrote it: a type parameter by its name and a property by its text,
- * or for a base functor the recursive reference that its type parameter stands in for.
+ * or for the new type parameter of a base functor the recursive reference that it stands in for. A base functor
+ * keeps the type's own parameters, which are named as they are.
  */
 export function overNames(origin: Origin | undefined, ...over: ReadonlyArray<TParam | Type>): string {
-  if (origin == null) return over.map(item => (item instanceof TParam ? item.name : typeText(item))).join(' or ')
-  const [first] = over
-  const type = first instanceof TParam ? undefined : bare(first)
-  const key = type?.kind === 'Indexed' ? bare(type.index) : undefined
-  return origin.recursion(key?.kind === 'Literal' ? key.value : undefined)
+  const names = over.map(item => {
+    const type = item instanceof TParam ? undefined : bare(item)
+    const object = type?.kind === 'Indexed' ? bare(type.object) : type
+    const param = item instanceof TParam ? item : object?.kind === 'Param' ? object.param : undefined
+    if (origin == null || (param != null && param !== origin.param)) {
+      return item instanceof TParam ? item.name : typeText(item)
+    }
+    const key = type?.kind === 'Indexed' ? bare(type.index) : undefined
+    return origin.recursion(key?.kind === 'Literal' ? key.value : undefined)
+  })
+  return [...new Set(names)].join(' or ')
 }
 
 /**
@@ -354,7 +361,7 @@ export function constrained(d: Declared, typeParam: TParam): DeriveError {
 /** The type parameter at `at` shares the position `text` with values of `kinds`, which only `allowUnlawful` accepts. */
 function unlawful(text: string, node: Node, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
-  const value = ctx.origin != null ? `what stands in for ${name}` : name
+  const value = isChild(at.type, ctx.origin) ? `what stands in for ${name}` : name
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
     `"${text}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${directivePlace(node, ctx)} (--allow-unlawful does so for every type of a run)`,
@@ -426,7 +433,7 @@ function indistinct(reason: string, node: Node, ctx: Context): DeriveError {
  */
 function ambiguous(prop: Property, kinds: Array<RuntimeKind>, at: TypeParam, ctx: Context): DeriveError {
   const name = overNames(ctx.origin, at.type)
-  const value = ctx.origin != null ? `what stands in for ${name}` : name
+  const value = isChild(at.type, ctx.origin) ? `what stands in for ${name}` : name
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
     `"${written(prop, ctx.origin)}" is all that tells this member of the union from the others, in which the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${directivePlace(prop.node, ctx)} (--allow-unlawful does so for every type of a run)`,

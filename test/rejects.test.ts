@@ -10,7 +10,7 @@ const rows: ReadonlyArray<[name: string, source: string, message: RegExp, option
     '@derive with nothing after it',
     `// @derive
 export type Foo<A> = { a: A }`,
-    /^Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[over <Param>,[\s\S]*\n {4}at \/Foo\.ts:1:1$/
+    /^Cannot parse "\/\/ @derive"; expected: \/\/ @derive <Class>, \.\.\. \[for <Name>\] \[over <Param>,[\s\S]*\n {4}at \/Foo\.ts:1:1$/
   ],
   [
     'a type that does not exist',
@@ -681,6 +681,93 @@ export interface Foo<A> extends Base { u: { a: A } | { b: A } }`,
     `// @derive BaseFunctor, Recursive as Foo
 export type T<A> = { a: A; next: T<A>[] }`,
     /BaseFunctor, Recursive take no "as": the base functor of T is over its/
+  ],
+  [
+    '"for" naming a type that the declaration does not generate',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TG
+export type T<A> = { a: A; next: T<A>[] }`,
+    /"for TG" names nothing that the directives of T generate; the base functor of T is TF/
+  ],
+  [
+    '"for" without BaseFunctor',
+    `// @derive Covariant
+// @derive Bifunctor for TF
+export type T<A> = { a: A; next: T<A>[] }`,
+    /"for TF" needs "\/\/ @derive BaseFunctor" above T: "for" names the base functor/
+  ],
+  [
+    '"for" above a family',
+    `export type T<A> = { a: A; next: T<A>[] }
+// @family
+// @derive BaseFunctor
+// @derive Foldable for FTF
+export type F<A> = { T: T<A> }`,
+    /"for FTF" is not supported for a family, which F is \("\/\/ @family"\)/
+  ],
+  [
+    'a class asked for with "for" that the base functor cannot have',
+    `// @derive BaseFunctor
+// @derive Traversable for TF
+export type T<A> = { a: A; next: (n: number) => T<A> }`,
+    /^In the base functor of T, field "next": T<A> occurs in the result of a function that takes parameters; Traversable cannot/
+  ],
+  [
+    'Bifunctor with "for" over a type parameter that is consumed',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF
+export type T<A> = { a: (a: A) => void; next: T<A>[] }`,
+    /^In the base functor of T, field "a": A occurs in a contravariant position[^.]*, so TF has no Covariant instance over it\. Bicovariant for TF is Covariant over A and over the children/
+  ],
+  [
+    '"for" with "over" a type parameter that the base functor does not have',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF over B
+export type T<A> = { a: A; next: T<A>[] }`,
+    /TF has no type parameter named B for Bicovariant to be over, with the children; it has those of T: A/
+  ],
+  [
+    '"for" with "over" the same type parameter twice',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF over A, A
+export type T<A> = { a: A; next: T<A>[] }`,
+    /Bicovariant for TF is over different type parameters of T/
+  ],
+  [
+    '"for" with "over" and a class over the children',
+    `// @derive BaseFunctor
+// @derive Foldable for TF over A
+export type T<A> = { a: A; next: T<A>[] }`,
+    /Foldable for TF is over its children, and takes no "over"; Bicovariant does/
+  ],
+  [
+    '"for" with "as"',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF as Foo
+export type T<A> = { a: A; next: T<A>[] }`,
+    /The base functor of T is named TF, and its instances TFInstances; "as" does not rename them/
+  ],
+  [
+    '"for" with a class that it does not support',
+    `// @derive BaseFunctor
+// @derive Profunctor for TF
+export type T<A> = { a: A; next: T<A>[] }`,
+    /Profunctor cannot be derived with "for" yet; Covariant \(or Functor\), Foldable, Traversable and Bicovariant \(or/
+  ],
+  [
+    'Bifunctor with "for" for a type without type parameters',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF
+export type T = { next: T[] }`,
+    /T has no type parameters, so TF has only its children to map, and Bicovariant cannot be derived for it/
+  ],
+  [
+    'Bifunctor with "for" twice',
+    `// @derive BaseFunctor
+// @derive Bifunctor for TF
+// @derive Bifunctor for TF over A
+export type T<A> = { a: A; next: T<A>[] }`,
+    /TFInstances already has a Bicovariant/
   ]
 ]
 
