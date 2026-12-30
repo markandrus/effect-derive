@@ -236,7 +236,13 @@ function ref<X>(
   return { kind: 'Ref', node, name: name.getText(), id: leftmost(name), decl, target, args }
 }
 
-/** Converts one type that an interface extends, such as `Base<A>` in `interface I<A> extends Base<A>`. */
+/**
+ * Converts one type that an interface extends, such as `Base<A>` in `interface I<A> extends Base<A>`.
+ *
+ * This is the same unfold as {@link lower}, with its first step written out. The first layer is built here, because it
+ * is always a `Ref` and the caller needs that in the type: `anaType` returns a `Type` of any case. The type arguments
+ * are converted by `lower`.
+ */
 function lowerBase(base: ExpressionWithTypeArguments): Ref {
   const name = base.getExpression()
   const decl = Node.isIdentifier(name) || Node.isPropertyAccessExpression(name) ? declarationOf(name) : undefined
