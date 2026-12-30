@@ -29,7 +29,7 @@ import { cataType } from '../Type.derived.ts'
 import type { Type } from '../Type.ts'
 import { words } from './common.ts'
 
-/** A type whose recursion is cut. */
+/** A type whose recursion is cut, and the name of the copy that is made of it. */
 export interface Root {
   declared: Declared
   /** The name of its copy: `EvenF`. */
@@ -40,11 +40,16 @@ export interface Root {
 
 /** The wording of the errors that {@link cut} reports, which differs between one type and a family. */
 export interface CutMessages {
-  /** The recursion goes through `member`, whose type parameters `theirs` differ from `ours`. */
+  /**
+   * The message for a recursion that goes through the type `member`, whose type parameters `theirs` differ from `ours`.
+   */
   through: (member: Declared, theirs: string, ours: string) => string
-  /** The type `name` is referred to as `reference`, with type arguments other than the type parameters. */
+  /**
+   * The message for a reference to the type `name` that is written as `reference`, with type arguments other than the
+   * type parameters. `root` says whether `name` is a root.
+   */
   elsewhere: (name: string, reference: string, root: boolean) => string
-  /** How errors inside a copy describe where they are. */
+  /** The words that an error inside a copy uses to say where it is. */
   origin: Omit<Origin, 'param'>
 }
 
@@ -127,7 +132,8 @@ export function cut(
   const origin: Origin = { ...messages.origin, param: X }
 
   const replace = new Map<Declared, Replacement>()
-  // A reference to a root becomes the new type parameter, or the root's property of it.
+  // A reference to a root becomes the new type parameter (`X`). In a family, it becomes the property of the new type
+  // parameter for that root (`R["Expr"]`).
   for (const { declared, key } of roots) {
     replace.set(declared, (node): Type => {
       const child: Type = { kind: 'Param', node, param: X }
@@ -137,14 +143,15 @@ export function cut(
     })
   }
   const copies = sources.map(({ member, as }) => {
-    // The body is made when it is first read, which is after every copy has its entry in `replace`.
+    // The body is computed when it is first read. By then, every copy has its entry in `replace`.
     const copy = new Declared(as, member.decl, [...member.params, X], origin, () =>
       replaceReferences(member, replace, params, sorts, messages)
     )
-    // The directive of the type holds for all that is made from it, and so for every copy; the directive of a type
-    // that is copied holds for its copy.
+    // `@allow-unlawful` on the type that the base functor is for applies to every copy. `@allow-unlawful` on a type
+    // that is copied applies to its own copy.
     copy.allowUnlawful = owner.allowUnlawful || member.allowUnlawful
-    // A reference to a type between the roots becomes a reference to its copy, which is passed the new type parameter.
+    // A reference to a type between the roots becomes a reference to its copy, with the new type parameter as one more
+    // type argument: `Odd<A>` becomes `EvenF_Odd<A, X>`.
     if (!sorts.has(member)) {
       replace.set(member, (node, args): Type => {
         const child: Type = { kind: 'Param', node, param: X }
@@ -154,7 +161,7 @@ export function cut(
     return copy
   })
 
-  // Whatever is wrong with a copy is found here, before anything is made of any of them.
+  // Every body is read here, so that an error in any copy is reported before anything is generated from the copies.
   for (const copy of copies) void copy.body
   return { param: X, copies }
 }

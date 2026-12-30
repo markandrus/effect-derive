@@ -1,12 +1,13 @@
 /**
- * Writes the body of `map`, and of the four functions that work the same way: `contramap`, `imap`, `bimap` and
- * `dimap`. Each body is one expression that rebuilds the value with every type parameter converted. The five differ
- * only in which functions they have to convert with ({@link Context.converters}), so one algebra, {@link convert},
- * writes them all.
+ * Writes the body of `map`, and of the four functions that work the same way: `contramap`, `imap`, `bimap` and `dimap`.
+ * Each body is one expression that rebuilds the value with every type parameter converted. The five functions differ
+ * only in the converting functions that they are given (see {@link Context.converters}), so one algebra,
+ * {@link convert}, writes all of them.
  *
  *     return { ...self, ann: f(self.ann), args: self.args.map<Expr<B>>(x1 => mapExpr<Ann, B>(x1, f)) }
  *
- * A function field gets a new function around it, whose parameters are converted the other way:
+ * A function field is replaced by a new function that calls it. The parameters of the new function are converted in the
+ * opposite direction:
  *
  *     return { ...self, test: (a: B) => self.test(f(a)) }
  */
@@ -36,19 +37,43 @@ import {
 } from './common.ts'
 import { consumed, flip, Mismatch, produced } from './vocabulary.ts'
 
-/** `(x, dir)`: the value, and which way it is converted. */
+/**
+ * The result of folding a shape for `map`: a function that writes the code to convert a value. It takes the expression
+ * for the value (`x`) and the direction of the conversion (`dir`). It returns the converted expression, or `null` when
+ * the value needs no conversion.
+ */
 type Convert = (x: Doc, dir: Dir) => Doc | null
 
-/** Names that a generated function uses itself, which a parameter of a function field may therefore not have. */
+/**
+ * The names that a generated function uses for its own parameters and locals. A parameter of a function field must not
+ * shadow them, so a parameter with one of these names is renamed (see {@link paramName}).
+ */
 const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
 
-/** The longest element type that is written as the type argument of an array's `map`. */
+/**
+ * The maximum length, in characters, of an element type that is written as the type argument of an array's `map`.
+ *
+ * The type argument saves the compiler work (see {@link arrayMapTypeArg}). The generated code is correct without it. A
+ * long inline type would make the generated line hard to read, so an element type that is longer than this is left for
+ * TypeScript to infer. These two lines are generated for `pairs: { key: string; value: A }[]` and for `rows: { id:
+ * number; label: string; createdAt: Date; updatedAt: Date; value: A }[]`:
+ *
+ *     pairs: self.pairs.map<{ key: string; value: B }>(x1 => ({ ...x1, value: f(x1.value) }))
+ *     rows: self.rows.map(x1 => ({ ...x1, value: f(x1.value) }))
+ *
+ * The element type of `pairs` is 25 characters long, and the element type of `rows` is 73. The value 60 was picked for
+ * readability. Nothing else depends on it.
+ */
 const maxElement = 60
 
 /**
- * An expression for `x` with every type parameter converted, or `null` when `x` would be returned unchanged. In
- * direction `to`, `x` is of the type as written and the result has them replaced; `from` is the other way around.
- * The parameters of a function are converted in the opposite direction to the function itself.
+ * Returns the algebra for `map` and the four functions like it. Folding a shape with it gives a {@link Convert}: a
+ * function that writes an expression for `x` with every type parameter converted, or returns `null` when `x` would be
+ * returned unchanged.
+ *
+ * In direction `to`, `x` has the type as the user wrote it, and the result has the output type. In direction `from`, it
+ * is the other way around. The parameters of a function field are converted in the opposite direction to the
+ * function field itself.
  */
 export function convert(ctx: Context): (shape: Shape) => Convert {
   return foldShape<Convert>(layer => (x, dir) => {
@@ -114,7 +139,8 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
 
       case 'App':
         if (nothingToVisit(shapeOf(layer))) return null
-        // Without a function of the type over all of its arguments, one argument after the other.
+        // When the type has no single function over all of its type arguments, they are converted one at a time. Each
+        // call converts the result of the call before it.
         return (
           convertAllArgs(ctx, layer, x, dir) ??
           layer.args.reduce(
@@ -132,7 +158,8 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
         )
 
       case 'Fn': {
-        // Where a test has narrowed `x`, it is handed to a parameter first.
+        // When an enclosing test has narrowed `x`, the new function would not see the narrowing. So `x` is passed to a
+        // parameter first: `(x1 => (a: B) => x1(f(a)))(self.test)`.
         const narrowed = ctx.tested.some(path => text(x).includes(path))
         const y = narrowed ? ctx.freshLocal('x') : x
         let arrow: Doc
@@ -161,9 +188,17 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
 }
 
 /**
- * The function that converts a type parameter in direction `dir`: `f` in `map`, or `to` and `from` in `imap`. Throws
- * a {@link Mismatch} when the class being derived has no function in that direction. `at` is the type parameter. For a
- * type that is given the record parameter, `at` is that type and the index of one of the properties.
+ * Writes the function that converts one type parameter in direction `dir`. In `map` this is `f`, and in `imap` it is
+ * `to` or `from`. When the functions are passed in a record, it is a property of the record, such as `f.A`.
+ *
+ * Throws a {@link Mismatch} when the class being derived has no function for that direction. For example, `map` only
+ * has a function for the direction `to`. A type parameter in a function parameter needs the direction `from`, so `map`
+ * cannot convert it.
+ *
+ * `at` says which type parameter is meant, by its `index`, and which type the error points to. It is usually the
+ * `TypeParam` shape itself. The exception is a type that is passed the record parameter whole, such as `Stmt<P>`. Such
+ * a type has no shape for each property of `P`, so the caller passes the type `Stmt<P>` together with the index of one
+ * property.
  */
 function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): Doc {
   const param = ctx.converters[at.index][dir]
@@ -175,11 +210,13 @@ function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>
       : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
   const { node } = at.type
   const where = `${overNames(origin, at.type)} occurs in ${position}`
-  // The children of a base functor: the type has none without them. One of its own type parameters is as in any type.
+  // This type parameter stands for the children of a base functor. A child in a position that cannot be converted means
+  // that the type has no base functor at all, and the message says so. Any other type parameter of a base functor gets
+  // the same message as in any type, below.
   if (origin != null && d.declared.params[at.index] === origin.param) {
     throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
   }
-  // The message of an error in a base functor begins with the field already.
+  // The message of an error inside a base functor already begins with the field, so the field is not named again here.
   const field = origin != null ? undefined : node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
   const instead = ctx.emitter.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
   const reason = ctx.keyed(at.index)
@@ -188,7 +225,10 @@ function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>
   throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}${reason}`, node, origin)
 }
 
-/** Whether the class being derived has the functions to convert every type parameter of `shape` in direction `dir`. */
+/**
+ * Returns whether the class being derived has the functions to convert every type parameter of `shape` in direction
+ * `dir`.
+ */
 function canConvert(ctx: Context, shape: Shape, dir: Dir): boolean {
   return ctx.converters.every((fns, index) => {
     const v = ctx.emitter.variance(shape, index)
@@ -198,8 +238,8 @@ function canConvert(ctx: Context, shape: Shape, dir: Dir): boolean {
 }
 
 /**
- * Runs `guarded`, which writes the code that a test on `x` guards. While it runs, `x` is recorded as narrowed, so that
- * a closure written inside is handed the value by name instead of relying on the narrowing.
+ * Runs `guarded`, which writes the code that a test on `x` guards. While `guarded` runs, `x` is recorded as narrowed. A
+ * closure that is written inside is then given the value by name, and does not rely on the narrowing.
  */
 function whileNarrowed<T>(ctx: Context, x: Doc, guarded: () => T): T {
   if (isName(x)) return guarded()
@@ -211,18 +251,42 @@ function whileNarrowed<T>(ctx: Context, x: Doc, guarded: () => T): T {
   }
 }
 
-/** The name of a parameter of a function field: its own, unless something else in reach has that name. */
+/**
+ * Chooses the name of a parameter of the new function that replaces a function field. The parameter keeps the name that
+ * the user gave it when that name is free, as `x` usually is.
+ *
+ * A name is not free when the generated function uses it itself (see {@link reserved}), when an enclosing function
+ * field has a parameter of that name, when the generated file declares or imports that name, or when the name ends in a
+ * digit, as the generated local variables do. The parameter then gets a new local name: its name without the digits at
+ * the end, followed by the next unused number.
+ *
+ *     on: (f: number, self: string, b1: A, b: boolean) => void                                the field
+ *     on: (f1: number, self2: string, b3: B, b4: boolean) => self.on(f1, self2, f(b3), b4)    in `contramap`
+ */
 function paramName(ctx: Context, name: string): string {
   const free = !reserved.has(name) && !ctx.scope.includes(name) && !/\d$/.test(name)
   return free && ctx.emitter.out.reserve(name) === name ? name : ctx.freshLocal(name.replace(/\d+$/, '') || 'x')
 }
 
-/** Puts parentheses around a function expression, which needs them as a branch of a conditional. */
+/**
+ * Wraps `expr` in parentheses when it is an arrow function. An arrow function needs them as a branch of a conditional
+ * expression.
+ */
 function parenthesizeArrow(ctx: Context, expr: Doc | null): Doc | null {
   return typeof expr === 'object' && expr != null && ctx.arrows.has(expr) ? ['(', expr, ')'] : expr
 }
 
-/** The new function for a function field, given its result and the call of the old one. */
+/**
+ * Writes the new function that replaces a function field. `params` are its parameters, and `called` is the call of the
+ * original function with the converted arguments. The first argument is the shape of the result, with the function that
+ * converts it.
+ *
+ *     (a: B) => self.test(f(a))
+ *
+ * When the code that converts the result mentions the result more than once, the result is stored in a constant first:
+ *
+ *     (x: B) => { const r5 = self.two(f(x)); return (x6: B) => r5(f(x6)) }
+ */
 function wrappedFunction(ctx: Context, [ret, convert]: Part<Convert>, called: Doc, dir: Dir, params: Array<Doc>): Doc {
   const r = mentionsValueOnce(ret) ? called : ctx.freshLocal('r')
   const e = convert(r, dir) ?? r
@@ -236,9 +300,18 @@ function wrappedFunction(ctx: Context, [ret, convert]: Part<Convert>, called: Do
 }
 
 /**
- * `x` with one argument of its type converted: with the type's `map` when it produces what it is applied to, its
- * `contramap` when it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing,
- * it is whichever the functions at hand allow.
+ * Writes `x` with one type argument of its type converted, as a call of the other type's function for that type
+ * argument. The function depends on how the other type uses the type argument:
+ *
+ *     mapTree<A, B>(self.left, f)                       `map`, when the type only produces values of it
+ *     contramapPredicate<A, B>(self.when, f)            `contramap`, when the type only consumes values of it
+ *     imapCodec<A, B>(self.codec, to, from)             `imap`, when the type does both
+ *
+ * The variance is unknown when the type uses the type argument in neither way, or when nothing is known about the type.
+ * The function is then the first of `map`, `contramap` and `imap` that the class being derived has the converting
+ * functions for.
+ *
+ * `done` lists the indices of the type arguments that earlier calls have converted already.
  */
 function convertArg(
   ctx: Context,
@@ -258,7 +331,8 @@ function convertArg(
         : produced | consumed
   switch (v) {
     case produced:
-      // Never `f` itself: `Array.prototype.map` would hand it the index too.
+      // The callback is always a new function (`a => f(a)`), never `f` itself: `Array.prototype.map` would pass `f` the
+      // index and the array as well.
       if (ctx.isArray('Covariant', target, type)) {
         return call([x, '.map', arrayMapTypeArg(ctx, arg.type, dir)], [mapCallback(ctx, part, dir, true)])
       }
@@ -275,11 +349,23 @@ function convertArg(
 }
 
 /**
- * `x` converted by the one function that its type has over all of its parameters that are given something of the
- * derivation, or `null` when it has none that fits. That function takes an argument for each group of the type's
- * derivation: for a record parameter that the type is given whole, the record at hand; for one type parameter, a function
- * that converts what it is applied to; for several, a record of those. Two type parameters with a function each
- * are `bimap`, or `dimap` for a type that consumes the first.
+ * Writes `x` converted by one call of the other type's function over all of its type arguments at once. Returns `null`
+ * when the other type has no such function that fits. The caller then converts one type argument at a time (see
+ * {@link convertArg}).
+ *
+ * The function takes one argument for each group of the other type's derivation:
+ *
+ * - For one type parameter, the argument is a function that converts the type argument.
+ * - For several type parameters, the argument is a record of such functions: `mapBothOverAB<B, A, B2, A1>(self.swapped,
+ *   { A: f.B, B: f.A })`.
+ * - For a record parameter that the other type is passed whole, the argument is the record of functions that this
+ *   function received itself: `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
+ *
+ * When the other type's derivation is over two type parameters with a function each, the call is the type's `bimap`, or
+ * its `dimap` when the type consumes the first of the two:
+ *
+ *     bimapEither<A, X, A1, B1>(self.e, f.A, g)
+ *     dimapFn<A, B, C, D>(self.inner, f, g)
  */
 function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir: Dir): Doc | null {
   const ours = ctx.d
@@ -288,7 +374,9 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
   const vs = ctx.emitter.varianceOf(d)
   const at = (arg: ShapeF_Arg<unknown>): number => nameIndex(d, arg.target.paramIndex)
   for (const { group, paramIndex } of shape.recordParams) {
-    // Nothing else converts a record parameter, so this is where a type that is not Covariant in its fields is found out.
+    // This is the only place that converts a record parameter, so it is also the place to check that the other type is
+    // Covariant in every property of the record parameter. Asking for the function in the direction `from` throws the
+    // `Mismatch` when the type is not.
     const start = nameIndex(d, paramIndex)
     const index = dir === 'to' ? group.names.findIndex((_, i) => (vs[start + i] & consumed) !== 0) : 0
     if (index >= 0) converter(ctx, 'from', { type: shape.type, index: group.start + index })
@@ -309,8 +397,9 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
   const consuming = shape.args.find(arg => (vs[at(arg)] & consumed) !== 0)
   if (consuming != null) {
     if (shape.recordParams.length === 0) return null
-    // Next to a record parameter there is no going through the type one argument after the other. The function into the
-    // type parameter is asked for, which is the error when there is none.
+    // A type that is passed a record parameter cannot be converted one type argument at a time, so a type argument that
+    // the type consumes is an error. Asking for the function into the type parameter throws the usual error when the
+    // class has no such function. Otherwise the error below is thrown.
     mapCallback(ctx, consuming.shape, opposite(dir))
     throw new Mismatch(
       `"${typeText(consuming.type)}" is in a contravariant position of ${d.typeName}, which is given a record parameter next to it`,
@@ -328,14 +417,21 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
 }
 
 /**
- * The type argument of `Array.prototype.map` on an array of the type at `node`: what the elements are after a
- * conversion in direction `dir`. It is written for the same reason as {@link Context.typeArgs}, and measured the same way:
- * TypeScript infers it from the callback and from the type the result is returned as, and in a family of 153 types
- * with a type parameter, whose base functors have two, the output takes 1.7 seconds to check without it and 0.4 with.
+ * Writes the type argument of `Array.prototype.map` for an array whose elements have the type `type`: the element type
+ * after a conversion in direction `dir`.
  *
- * Two kinds of element type are left to be inferred: one that names a type which is not exported, since nothing
- * else in the file may need that type by name, and one that is written inline and is too long to read as a type
- * argument.
+ *     self.children.map<Tree<B>>(x1 => mapTree<A, B>(x1, f))
+ *
+ * The generated code is correct without the type argument. TypeScript then infers the element type from the callback
+ * and from the type that the result is returned as, and that inference is slow in a large file (see
+ * {@link Context.typeArgs} for the same reasoning). In a family of 153 types with one type parameter, whose base
+ * functors have two, the generated file takes 1.7 seconds to check without the type argument and 0.4 seconds with it.
+ *
+ * The type argument is left out, and inferred, in two cases:
+ *
+ * - The element type names a type that is not exported. The generated file cannot import that type, so it cannot write
+ *   it.
+ * - The element type is written inline and is longer than {@link maxElement} characters.
  */
 function arrayMapTypeArg(ctx: Context, type: Type, dir: Dir): Doc {
   if (!ctx.emitter.nameable(type)) return ''
@@ -344,11 +440,17 @@ function arrayMapTypeArg(ctx: Context, type: Type, dir: Dir): Doc {
 }
 
 /**
- * The callback that is passed to another type's `map`, `contramap` or `imap`. When the other type is applied to a
- * type parameter, the callback is the function for that type parameter (`a => f(a)` when `wrapped`). Otherwise it is
- * a new function that converts one value of the type argument:
+ * Writes the callback that is passed to another type's `map`, `contramap` or `imap`. The callback converts one value of
+ * the type argument.
  *
- *     mapList(self.items, x1 => mapExpr(x1, f))
+ * When the type argument is a type parameter itself, the callback is the function for that type parameter:
+ *
+ *     mapList<A, B>(self.items, f)
+ *
+ * With `wrapped`, that function is written as `a => f(a)`, which is what `Array.prototype.map` needs. For any other
+ * type argument, the callback is a new function:
+ *
+ *     mapList<Expr<A>, Expr<B>>(self.items, x1 => mapExpr<A, B>(x1, f))
  */
 function mapCallback(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Doc {
   if (arg.kind === 'TypeParam') {

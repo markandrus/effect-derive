@@ -220,8 +220,8 @@ export function hyloSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts
     ),
     Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSqlExprF<P, R, R2>(coalgs.Expr(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
   return refold
 }
@@ -514,8 +514,8 @@ export function hyloQueries<P extends Phase, R extends QueriesSorts, R2 extends 
     Query: (seed: R["Query"]): R2["Query"] => algs.Query(mapQueriesQueryF<P, R, R2>(coalgs.Query(seed), children)),
     Limit: (seed: R["Limit"]): R2["Limit"] => algs.Limit(mapQueriesLimitF<P, R, R2>(coalgs.Limit(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
   return refold
 }
@@ -616,8 +616,8 @@ export function hyloLists<A extends string, B, R extends ListsSorts, R2 extends 
     Item: (seed: R["Item"]): R2["Item"] => algs.Item(mapListsItemF<A, B, R, R2>(coalgs.Item(seed), children)),
     List: (seed: R["List"]): R2["List"] => algs.List(mapListsListF<A, B, R, R2>(coalgs.List(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
   return refold
 }
@@ -715,8 +715,8 @@ export function cataHolders<A, R extends HoldersSorts>(algs: {
     Opaque: (self: Opaque<A>): R["Opaque"] => algs.Opaque(mapHoldersOpaqueF<A, Holders<A>, R>(self, children)),
     Holder: (self: Holder<A>): R["Holder"] => algs.Holder(mapHoldersHolderF<A, Holders<A>, R>(self, children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of R, which the compiler does not work
-  // out for a type parameter.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = fold as { [K in keyof R & keyof HoldersSorts]: (a: Holders<A>[K]) => R[K] }
   return fold
 }
@@ -757,8 +757,8 @@ export function zygoHolders<A, H extends HoldersSorts, R extends HoldersSorts>(h
     Opaque: (pair: readonly [H["Opaque"], R["Opaque"]]): H["Opaque"] => pair[0],
     Holder: (pair: readonly [H["Holder"], R["Holder"]]): H["Holder"] => pair[0]
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const firsts = first as { [K in keyof H & keyof HoldersSorts]: (a: Zipped<keyof HoldersSorts, H, R>[K]) => H[K] }
   const fold = cataHolders<A, Zipped<keyof HoldersSorts, H, R>>({
     Opaque: (layer: HoldersOpaqueF<A, Zipped<keyof HoldersSorts, H, R>>): readonly [H["Opaque"], R["Opaque"]] => [
@@ -821,8 +821,8 @@ export function hyloHolders<A, R extends HoldersSorts, R2 extends HoldersSorts>(
     ),
     Holder: (seed: R["Holder"]): R2["Holder"] => algs.Holder(mapHoldersHolderF<A, R, R2>(coalgs.Holder(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof HoldersSorts]: (a: R[K]) => R2[K] }
   return refold
 }
@@ -906,8 +906,8 @@ export function hyloThunks<R extends ThunksSorts, R2 extends ThunksSorts>(algs: 
     Thunk: (seed: R["Thunk"]): R2["Thunk"] => algs.Thunk(mapThunksThunkF<R, R2>(coalgs.Thunk(seed), children)),
     Chain: (seed: R["Chain"]): R2["Chain"] => algs.Chain(mapThunksChainF<R, R2>(coalgs.Chain(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof ThunksSorts]: (a: R[K]) => R2[K] }
   return refold
 }
@@ -987,8 +987,8 @@ export function hyloRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
   const refold = {
     Forest: (seed: R["Forest"]): R2["Forest"] => algs.Forest(mapRoseForestF<R, R2>(coalgs.Forest(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
   return refold
 }

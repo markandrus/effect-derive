@@ -37,7 +37,9 @@ import { generic } from './common.ts'
 import { cut, declareCopies } from './cut.ts'
 import { familySchemes } from './familySchemes.ts'
 
-/** A sort of a family: a property of the record that declares the family, and the type under it. */
+/**
+ * One sort of a family: the name of a property of the record that declares the family, and the type of that property.
+ */
 export interface Sort {
   key: string
   declared: Declared
@@ -122,7 +124,10 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   const at = (type: string): string => generic(type, params)
   const record = `${typeName}Sorts`
   const functorOf = (key: string): string => `${typeName}${key}F`
-  /** A reference to a type that the generated file declares. */
+  /**
+   * Makes a reference to a type that the generated file declares itself, which therefore has no declaration in the
+   * user's sources.
+   */
   const made = (name: string, target: Declared | undefined, args: Array<Type>): Type => {
     return { kind: 'Ref', node: decl, name, id: undefined, decl: undefined, target, args }
   }
@@ -155,7 +160,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     }
   )
   const R = param.name
-  // The functor of the family is the record of the base functors: the TypeLambda is of it.
+  // The functor of the family is the record of its base functors (`SyntaxF`). The TypeLambda is declared for that
+  // record.
   const typeArgs = [...declared.params, param].map(
     (typeParam): Type => ({ kind: 'Param', node: decl, param: typeParam })
   )
@@ -178,7 +184,10 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   const typeParams = emitter.declared(whole.params).join(', ')
   const index = [params.length]
   const functors = sorts.map((_, i) => emitter.analyzer.derivation(copies[i], index))
-  /** Something for each sort, under its name, one to a line. */
+  /**
+   * Writes one entry for each sort: the name of the sort, a colon, and what `write` returns. The caller puts each entry
+   * on a line of its own.
+   */
   const each = (write: (sort: Sort, i: number) => Doc): Array<Doc> =>
     sorts.map((sort, i) => [`${sort.key}: `, write(sort, i)])
 
@@ -197,12 +206,13 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   const maps = functors.map(d => emitter.ensureFunction('map', d, true))
   emitter.out.addNamed(emitter.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
   const Markers = emitter.runtimeType('typeclass/CovariantFamily', 'Markers')
-  // The carriers at the marker types are a record of them, one for each sort.
+  // At marker types, the record of carriers is `Markers<"Target", keyof SyntaxSorts>` of the runtime: a record with one
+  // marker for each sort.
   const carriers = { at: [Markers, `<"Target", keyof ${record}>`], out: [Markers, `<"TargetB", keyof ${record}>`] }
   const members = each((_, i) => emitter.atMarkers('map', functors[i], lambda, maps[i], carriers))
   const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
   emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
-  // Each base functor has the folds and the traversal that its own shape allows.
+  // Each base functor gets `reduce` and `reduceRightLazy`, and `traverse`, when its own shape allows them.
   for (const cls of ['Foldable', 'Traversable']) {
     for (const d of functors) {
       const methods = methodsOf(cls)
@@ -210,10 +220,10 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
         for (const m of methods) emitter.ensureFunction(m, d, true)
     }
   }
-  // The family says what its type parameters are, so its base functors are mapped over all of them, whatever the
-  // sorts derive for themselves. No directive asks for these functions: when one of them cannot be written, because
-  // a type parameter is consumed somewhere or is in a position that no `map` is derived for, the family has none
-  // of them, and that is not an error.
+  // The base functors also get `bimap` over all type parameters of the family and the children, whatever the sorts
+  // derive for themselves. No directive asks for these functions. So when one of them cannot be written, because a type
+  // parameter is consumed somewhere or occurs where no `map` can be derived, none of the base functors gets them, and
+  // that is not an error.
   if (params.length > 0) {
     const over = params.map((_, i) => i)
     let mappable: boolean

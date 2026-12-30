@@ -1,11 +1,13 @@
 /**
- * Writes the body of `reduceRightLazy`: one expression that hands `f` each value of a type parameter together with
- * a function that folds the values after it. Nothing after a value is looked at until `f` calls that function.
+ * Writes the body of `reduceRightLazy`: one expression that passes `f` each value of a type parameter, together with a
+ * function that folds the values after it. Nothing after a value is looked at until `f` calls that function.
  *
  *     return f(() => reduceRightLazyExpr<Ann, B>(self.arg, b, f), self.ann)
  *
- * Where there are many fields, or what follows one is needed twice because the field or its function may be absent,
- * each of those functions gets a name instead:
+ * A nested expression like this one is hard to read for a type with many fields. It can also become very large. A field
+ * that may be absent, or whose function may be missing from a record of functions, is written as a conditional, and
+ * both branches of the conditional need the fold of the fields after it. In both situations, the fold of the remaining
+ * fields gets a name at each step, starting from the last field:
  *
  *     const rest1 = () => (f.Z === undefined ? b() : f.Z(b, self.z))
  *     const rest2 = () => (f.Y === undefined ? rest1() : f.Y(rest1, self.y))
@@ -30,23 +32,32 @@ import {
 } from './common.ts'
 
 /**
- * What folds the rest of a value in `reduceRightLazy`: a function without parameters, and its value. They are kept
- * together so that the value of `() => e` is written `e`.
+ * The fold of the values that come after the current one, in two forms. `fn` is an expression for a function without
+ * parameters, such as `rest1` or `() => f(b, self.z)`. This is the form that `f` is given. `value` is an expression for
+ * the result of calling that function, such as `rest1()` or `f(b, self.z)`. Both forms are kept so that a call of `()
+ * => e` is written as `e`, and not as `(() => e)()`.
  */
 interface Rest {
   fn: Doc
   value: Doc
 }
 
+/** The rest as a function that has a name: `rest1`, which is called as `rest1()`. */
 const namedRest = (name: string): Rest => ({ fn: name, value: `${name}()` })
+/** The rest as a new function around an expression: `() => value`. */
 const lazyRest = (value: Doc): Rest => ({ fn: ['() => ', arrowBody(value)], value: arrowBody(value) })
 
-/** `(x, rest)`: the value, and what folds the values after it. */
+/**
+ * The result of folding a shape for `reduceRightLazy`: a function that writes the expression which folds a value. It
+ * takes the expression for the value (`x`) and the fold of the values after it (`rest`). It returns `null` when the
+ * value holds nothing to fold.
+ */
 type ReduceRightLazy = (x: Doc, rest: Rest) => Doc | null
 
 /**
- * An expression for the lazy right fold of the type parameters in `x`, or `null` when it has none. `rest` is
- * an expression for the function that folds what comes after `x`; nothing after one is looked at until `f` calls it.
+ * Returns the algebra for `reduceRightLazy`. Folding a shape with it gives a {@link ReduceRightLazy}, which writes an
+ * expression for the lazy right fold of the values of type parameters in `x`, or returns `null` when `x` holds none.
+ * `rest` folds the values that come after `x`. The generated code does not look at those values until `f` calls `rest`.
  */
 function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
   return foldShape<ReduceRightLazy>(layer => (x, rest) => {
@@ -57,7 +68,8 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
       case 'TypeParam': {
         const f = ctx.functionFor(layer)
         if (!ctx.keyed(layer.index)) return call(f, [rest.fn, x])
-        // One that the record has no function for is passed over.
+        // In a record of functions, every function is optional. When the function for this type parameter is missing,
+        // the value is skipped and the result is the fold of the rest.
         return shareRest(ctx, rest, k => cond([[f, ' === undefined']], [k.value], call(f, [k.fn, x])))
       }
 
@@ -102,9 +114,16 @@ function reduceRightLazy(ctx: Context): (shape: Shape) => ReduceRightLazy {
 }
 
 /**
- * The body of `reduceRightLazy`, for the type or for one member of its union. An object with a few fields is one
- * nested expression, `f(() => f(b, y), x)`. With more of them, or where one may be absent, or its function may
- * be, and so needs what follows it twice, the folds get names instead, last field first.
+ * Writes the statements of the body of `reduceRightLazy`, for the whole type or for one member of its union.
+ *
+ * An object or a tuple with at most three fields is written as one nested expression: `return f(() => f(b, self.y),
+ * self.x)`.
+ *
+ * The fold of the remaining fields gets a name (`rest1`, `rest2`, ...) in two cases. The first is an object or a tuple
+ * with more than three fields. The second is a field, other than the last, that needs the fold of the remaining fields
+ * twice. A field needs it twice when the field is optional, when it is a union, or when its function may be missing
+ * from a record of functions: the conditional that is written for the field mentions the rest in both branches. The
+ * named folds are declared from the last field backwards, as in the example at the top of this file.
  */
 export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<Doc> {
   // An expression that folds anything reads `self`, so `self` is marked as used. Without one, `fallback` is returned.
@@ -113,12 +132,13 @@ export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<D
     return e ?? fallback
   }
   const fold = reduceRightLazy(ctx)
-  // The top of the shape is written here; the parts under it are folded as anywhere else.
+  // This function writes the top layer of the shape itself. The children of the top layer are folded by the algebra, as
+  // anywhere else.
   const layer = mapShapeF<Shape, Part<ReduceRightLazy>>(shape, part => [part, fold(part)])
   if (layer.kind !== 'Struct' && layer.kind !== 'Tuple')
     return [['return ', orElse(fold(shape)(x, namedRest('b')), 'b()')]]
   const inner = layer.kind === 'Struct' ? layer.fields : layer.elems.filter(elem => elem.shape[0].kind !== 'Const')
-  // The last one is followed by `b`, which has a name already.
+  // The last field does not count: the fold after it is `b`, which has a name already.
   const needsRestTwice = inner.slice(0, -1).some(part => {
     const [partShape] = part.shape
     return (
@@ -145,8 +165,18 @@ export function reduceRightLazyBody(ctx: Context, shape: Shape, x: Doc): Array<D
 }
 
 /**
- * `rest` is written out where it is used. One that is not a name, and is used more than once, is given a name
- * first, so that the generated code does not double with every optional field.
+ * Writes code that may mention `rest` more than once, without writing `rest` out more than once.
+ *
+ * `write` is called with a placeholder for `rest`. When `rest` is a name already, or the code that `write` returns
+ * mentions it only once, `rest` is written in its place. When `rest` is a larger expression and the code mentions it
+ * more than once, `rest` is given a name first:
+ *
+ *     (rest1 => (self.inner.x === undefined ? rest1() : reduceRightLazyArray(self.inner.x, rest1, f)))(
+ *       () => f(b, self.z)
+ *     )
+ *
+ * Without the name, `() => f(b, self.z)` would be written in both branches of the conditional. Every optional field
+ * would then double the code for the fields after it.
  */
 function shareRest(ctx: Context, rest: Rest, write: (rest: Rest) => Doc | null): Doc | null {
   if (isName(rest.fn)) return write(rest)
@@ -160,7 +190,11 @@ function shareRest(ctx: Context, rest: Rest, write: (rest: Rest) => Doc | null):
   return doc
 }
 
-/** The fields of an object, or the elements of a tuple, each as a fold that is given what folds those after it. */
+/**
+ * Returns one fold for each field of an object, or for each element of a tuple. Each fold is a function that takes the
+ * fold of the fields after it (`rest`) and writes the expression for its own field. The fold of an optional field tests
+ * for the field first: `self.x === undefined ? rest() : ...`.
+ */
 function foldsOfParts(
   ctx: Context,
   shape: Layer<'Struct' | 'Tuple', ReduceRightLazy>,
@@ -184,7 +218,10 @@ function foldsOfParts(
   })
 }
 
-/** Fold one part after the other, each with the fold of those after it as its `rest`. */
+/**
+ * Combines the folds from {@link foldsOfParts} into one nested expression. It starts from the last field, and gives
+ * each field the expression for the fields after it as its `rest`: `f(() => f(b, self.y), self.x)`.
+ */
 function sequence(parts: Array<(rest: Rest) => Doc | null>, rest: Rest): Doc | null {
   let e: Doc | null = null
   for (const part of parts.toReversed()) e = part(e == null ? rest : lazyRest(e)) ?? e

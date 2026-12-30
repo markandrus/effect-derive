@@ -205,8 +205,8 @@ export function cataSyntax<R extends SyntaxSorts>(algs: {
     Expr: (self: Expr): R["Expr"] => algs.Expr(mapSyntaxExprF<Syntax, R>(self, children)),
     Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(mapSyntaxStmtF<Syntax, R>(self, children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of R, which the compiler does not work
-  // out for a type parameter.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = fold as { [K in keyof R & keyof SyntaxSorts]: (a: Syntax[K]) => R[K] }
   return fold
 }
@@ -247,8 +247,8 @@ export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper:
     Expr: (pair: readonly [H["Expr"], R["Expr"]]): H["Expr"] => pair[0],
     Stmt: (pair: readonly [H["Stmt"], R["Stmt"]]): H["Stmt"] => pair[0]
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const firsts = first as { [K in keyof H & keyof SyntaxSorts]: (a: Zipped<keyof SyntaxSorts, H, R>[K]) => H[K] }
   const fold = cataSyntax<Zipped<keyof SyntaxSorts, H, R>>({
     Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Expr"], R["Expr"]] => [
@@ -370,8 +370,8 @@ export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: 
     Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSyntaxExprF<R, R2>(coalgs.Expr(seed), children)),
     Stmt: (seed: R["Stmt"]): R2["Stmt"] => algs.Stmt(mapSyntaxStmtF<R, R2>(coalgs.Stmt(seed), children))
   }
-  // The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the
-  // compiler does not work out.
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = refold as { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }
   return refold
 }

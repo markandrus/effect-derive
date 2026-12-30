@@ -26,15 +26,27 @@ import { generic, words } from './common.ts'
 import { cut, declareCopies } from './cut.ts'
 import { schemes } from './schemes.ts'
 
-/** What the directives of a type ask of its base functor. */
+/** The parts of a base functor that the directives of a type ask for. */
 export interface Wants {
-  /** `// @derive Recursive`: the Recursive instance, and the folds (`cataExpr`, `paraExpr`, ...). */
+  /**
+   * True when the type has `// @derive Recursive`. The type then gets the Recursive instance and the folds (`cataExpr`,
+   * `paraExpr`, ...).
+   */
   recursive: boolean
-  /** `// @derive Corecursive`: the Corecursive instance, and the unfolds (`anaExpr`, `apoExpr`, ...). */
+  /**
+   * True when the type has `// @derive Corecursive`. The type then gets the Corecursive instance and the unfolds
+   * (`anaExpr`, `apoExpr`, ...).
+   */
   corecursive: boolean
-  /** The classes that a directive with "for" asks of the base functor. It gets each of them, or the run fails. */
+  /**
+   * The classes that a directive asks of the base functor by naming it with `for`, as in `// @derive Foldable for
+   * ExprF`. Each of them is derived, and the run fails with the reason when one cannot be.
+   */
   asked: ReadonlyArray<string>
-  /** The type's own parameters that the Bicovariant of such a directive is over, together with the children. */
+  /**
+   * Set when such a directive asks for Bicovariant: the indices of the type's own type parameters that `bimap` is over,
+   * next to the children.
+   */
   bimapped: ReadonlyArray<number> | undefined
 }
 
@@ -77,19 +89,19 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
 }
 
 /**
- * Writes `bimap` for a base functor, as Haskell's `Bifunctor` has it: over the type's own parameters at `over` and
- * over the children, at `children`, in one layer.
+ * Writes `bimap` for a base functor, as Haskell's `Bifunctor` has it. One function maps the type's own type parameters,
+ * at the indices `over`, and the children, which are the type parameter at the index `children`.
  *
  *     export function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D>
  *
- * It is the function of the derivation over those two groups, so each of its arguments is what the `map` over that
- * group takes: a function for one type parameter, or a record of functions for several type parameters, for the
- * properties of a record parameter, and for the sorts of a family. When both arguments are functions, it is the
- * `bimap` of Bicovariant, and the instance is written too.
+ * `bimap` is the function of the derivation over those two groups. Each of its two arguments is therefore what the
+ * `map` over that group alone takes. For one type parameter that is a function. For several type parameters, for the
+ * properties of a record parameter, and for the sorts of a family, it is a record of functions. When both arguments are
+ * functions, `bimap` is the method of Bicovariant, and the Bicovariant instance is written too.
  *
- * The `map` over the first group alone is exported with it: `mapExprFOverAnn`. It changes what one layer has of the
- * type's own parameters and leaves the children. Its name is the one that any derivation which is not over the last
- * type parameter gets ({@link Analyzer.nameOf}).
+ * The `map` over the first group alone is exported with it: `mapExprFOverAnn`. It maps the type's own type parameters
+ * in one layer, and leaves the children as they are. Its name follows the rule for every derivation that is not over
+ * the last type parameter (see `Analyzer.nameOf`).
  */
 export function bimapOf(
   emitter: Emitter,

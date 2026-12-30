@@ -14,8 +14,8 @@
  * `// @derive Recursive` asks for the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the
  * unfolds (`ana`, `apo`, `futu`). `hylo` needs only the base functor, so it is always written.
  *
- * The text of each scheme is a template with the names of the type filled in. Nothing here is recursive, so nothing
- * here is a fold.
+ * The text of each scheme is a fixed template with the names of the type filled in. Unlike the printers, this module
+ * does not fold a `Shape`.
  */
 
 import { block, call, type Doc, group, indent, join, line, list, signature } from '../Doc.ts'
@@ -42,9 +42,9 @@ interface BaseFunctor {
 
 /** The names that every scheme of one type is written with. */
 interface Names {
-  /** `Expr` */
+  /** The name of the type: `Expr`. */
   typeName: string
-  /** `ExprF` */
+  /** The name of its base functor: `ExprF`. */
   name: string
   /** The names of the type's own type parameters: `Ann`. */
   params: ReadonlyArray<string>
@@ -58,10 +58,11 @@ interface Names {
   B: string
   /** The type parameter for the seed of an unfold. */
   S: string
+  /** Names that the type already uses, which a new type parameter must avoid. */
   used: ReadonlyArray<string>
-  /** The base functor with `child` in place of its children: `ExprF<Ann, child>`. */
+  /** Writes the base functor with `child` in place of its children: `ExprF<Ann, child>`. */
   functor: (child: Doc) => Doc
-  /** `mapF` with its type arguments, for a call that maps the children from `from` to `to`. */
+  /** Writes `mapF` with its type arguments, for a call that maps the children from the type `from` to the type `to`. */
   map: (from: Doc, to: Doc) => Doc
 }
 
@@ -113,7 +114,7 @@ function folds(emitter: Emitter, names: Names, lambda: Lambda): void {
   emitter.declareFunction(`cata${typeName}`, signature([...typeParams, B], args, B), [
     ['return ', call('alg', [children])]
   ])
-  // The same, with each child paired with its result.
+  // `para` is `cata` with each child paired with its result: the algebra is given `[child, result]`.
   const pair = `[${self}, ${B}]`
   const paired = call(`${mapF}<${[...params, self, pair].join(', ')}>`, [
     'self',
@@ -123,7 +124,8 @@ function folds(emitter: Emitter, names: Names, lambda: Lambda): void {
   emitter.declareFunction(`para${typeName}`, signature([...typeParams, B], paraArgs, B), [
     ['return ', call('alg', [paired])]
   ])
-  // A fold to the pair of the helper's result and the main one's, of which the helper sees the first only.
+  // `zygo` runs two folds in one pass. It is a `cata` to the pair of the helper's result and the main result. The
+  // helper algebra is given only the helper results of the children, and the main algebra is given the pairs.
   const H = fresh('H', [...params, ...used, B])
   const both = `readonly [${H}, ${B}]`
   const zygoArgs = [
@@ -135,7 +137,8 @@ function folds(emitter: Emitter, names: Names, lambda: Lambda): void {
   emitter.declareFunction(`zygo${typeName}`, signature([...typeParams, H, B], zygoArgs, B), [
     ['return ', call(`cata${typeName}<${[...params, both].join(', ')}>`, ['self', ['layer => ', step]]), '[1]']
   ])
-  // A fold to each result together with the layer of results it was made from, which is what a step is handed.
+  // `histo` gives the algebra the results of all the levels below. The fold returns each result together with the layer
+  // that it was made from (a `Cofree`), and the algebra is given a layer of those.
   const cofree = [emitter.runtimeType('data/Cofree', 'Cofree'), `<${lambda.ref}, ${filled(params)}, ${B}>`]
   const histoArgs = [`self: ${self}`, ['alg: (layer: ', functor(cofree), `) => ${B}`]]
   emitter.declareFunction(`histo${typeName}`, signature([...typeParams, B], histoArgs, B), [
@@ -157,7 +160,8 @@ function unfolds(emitter: Emitter, names: Names, lambda: Lambda): void {
   ])
   const args = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`]
   emitter.declareFunction(`ana${typeName}`, signature([...typeParams, S], args, self), [['return ', layer]])
-  // The same, where a position of a layer may also be a finished substructure.
+  // `apo` is `ana` where each child of a layer is either a seed to go on from (`{ seed }`) or a finished value of the
+  // type (`{ done }`).
   const step = `{ seed: ${S} } | { done: ${self} }`
   const more = call(`apo${typeName}<${[...params, S].join(', ')}>`, ['next.seed', 'coalg'])
   const stepped = call(`${mapF}<${[...params, step, self].join(', ')}>`, [
@@ -166,7 +170,8 @@ function unfolds(emitter: Emitter, names: Names, lambda: Lambda): void {
   ])
   const apoArgs = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, step])}`]
   emitter.declareFunction(`apo${typeName}`, signature([...typeParams, S], apoArgs, self), [['return ', stepped]])
-  // The same, where a position of a layer may also be a further layer, whose positions are again one or the other.
+  // `futu` is `ana` where each child of a layer is either a seed or a further layer, whose children are again one or
+  // the other (a `Free`). One call of the coalgebra can therefore make several layers.
   const free = [emitter.runtimeType('data/Free', 'Free'), `<${lambda.ref}, ${filled(params)}, ${S}>`]
   const futuArgs = [`seed: ${S}`, [`coalg: (seed: ${S}) => `, functor(free)]]
   const built = call(map(free, self), ['fa', 'free => layer(free.type === "Pure" ? coalg(free.a) : free.fa)'])
@@ -179,7 +184,8 @@ function unfolds(emitter: Emitter, names: Names, lambda: Lambda): void {
 /** Writes `hyloFoo`. */
 function refold(emitter: Emitter, names: Names): void {
   const { typeName, name, params, typeParams, B, S, map } = names
-  // An unfold and then a fold, a layer at a time: it never has a value of the type, so the base functor is enough.
+  // `hylo` unfolds and folds one layer at a time. It never builds a value of the type, so the base functor is all it
+  // needs.
   const refold = call(`hylo${typeName}<${[...params, S, B].join(', ')}>`, ['next', 'alg', 'coalg'])
   const hyloArgs = [
     `seed: ${S}`,
@@ -199,9 +205,10 @@ function refold(emitter: Emitter, names: Names): void {
  *         ({ F: ExprFInstances.Covariant, project: t => t })
  *     }
  *
- * `F` is an expression for the Covariant instance of the base functor. `identity` is the function from the type to
- * one layer of it, or back, which does nothing at runtime. For a type with type parameters, the member is a function
- * of them that returns the instance. `family` is `'Family'` for the instance of a family.
+ * `F` is an expression for the Covariant instance of the base functor. `identity` is the expression for `project`,
+ * which takes a value of the type to one layer of it, or for `embed`, which goes back. Both return their argument at
+ * runtime. For a type with type parameters, the member is a function of them that returns the instance. `family` is
+ * `'Family'` for the instance of a family.
  */
 export function fixpointInstance(
   emitter: Emitter,

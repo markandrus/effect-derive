@@ -15,7 +15,11 @@ import type { Shape } from '../Shape.ts'
 import type { Context } from './Context.ts'
 import { access, foldShape, ifStatement, nothingToVisit, type Part, shapeOf, switchOn } from './common.ts'
 
-/** `(x, b)`: the value, and the name of the accumulator. */
+/**
+ * The result of folding a shape for `reduce`: a function that writes the statements which fold a value into the
+ * accumulator. It takes the expression for the value (`x`) and the name of the accumulator variable (`b`). It returns
+ * no statements when the value holds nothing to fold.
+ */
 type Reduce = (x: Doc, b: string) => Array<Doc>
 
 /**
@@ -28,12 +32,15 @@ type Reduce = (x: Doc, b: string) => Array<Doc>
  */
 export function splitReturn(lines: Array<Doc>, b: Doc): { before: Array<Doc>; value: Doc } {
   const last = lines.at(-1)
-  // An assignment is written `[b, ' = ', value]` ({@link reduce}).
+  // An assignment is written as `[b, ' = ', value]` (see `reduce` below).
   const assigns = last != null && isArray(last) && last.length === 3 && last[0] === b && last[1] === ' = '
   return assigns ? { before: lines.slice(0, -1), value: last[2] } : { before: lines, value: b }
 }
 
-/** Statements that fold every type parameter in `x` into the accumulator variable `b`, left to right. */
+/**
+ * Returns the algebra for `reduce`. Folding a shape with it gives a {@link Reduce}, which writes the statements that
+ * fold every value of a type parameter in `x` into the accumulator variable `b`, left to right.
+ */
 export function reduce(ctx: Context): (shape: Shape) => Reduce {
   return foldShape<Reduce>(layer => (x, b) => {
     switch (layer.kind) {
@@ -43,7 +50,7 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
       case 'TypeParam': {
         const f = ctx.functionFor(layer)
         const set = [b, ' = ', [f, '(', b, ', ', x, ')']]
-        // One that the record has no function for is passed over.
+        // In a record of functions, every function is optional. A value whose function is missing is skipped.
         return [ctx.keyed(layer.index) ? ['if (', f, ' !== undefined) ', set] : set]
       }
 
@@ -79,7 +86,8 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
         const member = (c: ShapeF_Case<Part<Reduce>>): Array<Doc> =>
           c.shape[1](c.cast == null ? x : ['(', x, ' as ', ctx.inputType(c.cast), ')'], b)
         if (layer.tag == null) {
-          // From the last member back: each test has those of the members after it as what it does otherwise.
+          // The chain of `if` statements is built from the last member backwards. The `else` branch of each test holds
+          // the statements of the members after it.
           let lines: Array<Doc> = []
           for (const c of layer.cases.toReversed()) {
             const inner = member(c)

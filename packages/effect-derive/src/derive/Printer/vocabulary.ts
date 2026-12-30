@@ -1,6 +1,7 @@
 /**
- * The words that the printers and the rest of the generator share: the methods and their classes, variance, and what
- * stands behind a referenced type. Nothing here writes code. `Printer.ts` exports all of it again.
+ * Types and constants that the printers share with the rest of the generator: the methods and the class that each
+ * belongs to, variance, and the result of resolving a referenced type. Nothing in this file writes code. `Printer.ts`
+ * exports everything here again.
  */
 
 import type { Node } from 'ts-morph'
@@ -10,10 +11,18 @@ import type { Origin } from '../lower.ts'
 import type { Derivation } from '../Shape.ts'
 
 /**
- * Every function that is generated, and the class each is a method of. Each takes an argument for every {@link Group} of its derivation: a function for
- * one type parameter, and for several, or for a record parameter, a record that has a function for each type parameter or
- * property under its name. `bimap` and `dimap` are over two groups, `f` and `g`, and the others over one, `f`.
- * `contramap`, `imap` and `dimap` are for a type parameter alone and do not exist for a record.
+ * The methods that can be generated, and the class that each method belongs to.
+ *
+ * A generated function takes one argument for each group of its derivation (see `Group` in `Shape.ts`). For a group of
+ * one type parameter, the argument is a function. For a group of several type parameters, or for a record parameter,
+ * the argument is a record with one function for each type parameter or property, under its name:
+ *
+ *     mapList(self, f)                          one type parameter
+ *     mapBothOverAB(self, { A: f1, B: f2 })     several type parameters
+ *
+ * `bimap` and `dimap` are over two groups and take `f` and `g`. The other methods are over one group and take `f`,
+ * except `imap`, which takes the two functions `to` and `from`. `contramap`, `imap` and `dimap` are only generated for
+ * a single type parameter, never for a record.
  */
 export const classOf = {
   map: 'Covariant',
@@ -38,23 +47,33 @@ export function methodsOf(cls: string): Array<Method> {
 }
 
 /**
- * Where a type parameter occurs in a type, as two bits: in positions that produce it, and in positions that consume
- * it. A function parameter turns one into the other.
+ * How a type parameter occurs in a type, as two bits. {@link produced} is set when the type parameter occurs in a
+ * position that produces a value of it, such as a field. {@link consumed} is set when it occurs in a position that
+ * consumes a value of it, such as a function parameter. Both bits are set for a type parameter that occurs in both
+ * kinds of position, and 0 means that it does not occur.
  */
 export type Variance = number
 export const produced: Variance = 1
 export const consumed: Variance = 2
 
+/** Swaps the two bits. This is what a function parameter does to the variance of the type parameters in it. */
 export function flip(v: Variance): Variance {
   return ((v & produced) << 1) | ((v & consumed) >> 1)
 }
 
-/** How a type varies in a parameter inside an argument of another type, which varies in that argument as `outer`. */
+/**
+ * Returns the variance of a type parameter that occurs, with the variance `inner`, inside a type argument of another
+ * type, where the other type has the variance `outer` in that argument. For example, `A[]` produces `A`, and
+ * `Predicate<T>` consumes `T`, so `Predicate<A[]>` consumes `A`.
+ */
 export function through(outer: Variance, inner: Variance): Variance {
   return (outer & produced ? inner : 0) | (outer & consumed ? flip(inner) : 0)
 }
 
-/** A type parameter is where the function that the class at hand has cannot convert it. */
+/**
+ * The error for a type parameter in a position where the class being derived has no function to convert it. For
+ * example, `map` only has `f: (a: A) => B`, so it cannot convert an `A` in a function parameter.
+ */
 export class Mismatch extends DeriveError {
   readonly at: Node
 
@@ -64,18 +83,23 @@ export class Mismatch extends DeriveError {
   }
 }
 
-/** What stands behind a referenced type. */
+/** The result of resolving a type that a field refers to: where the functions for that type come from. */
 export type Resolved =
   /**
-   * An instance that an `@instance` directive supplies, or the runtime's functions for a type of the standard
-   * library. `fn` imports what has a method and returns an expression for it. `array` is for a built-in array.
+   * The type has an instance: one that an `@instance` directive supplies, or the functions of the runtime for a type of
+   * the standard library. `fn` returns an expression for a method of the instance, and adds the import that the
+   * expression needs. `array` is true for a built-in array.
    */
   | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean }
-  /** One of the user's own types, to be derived as a private function. */
+  /** The type is one of the user's own. Its function is generated from the derivation `d`, as a helper of the file. */
   | { kind: 'local'; d: Derivation }
-  /** Nothing; `error` says how to supply an instance. */
+  /** No instance is known for the type. `error` says why, and how to supply one. */
   | { kind: 'unknown'; error: DeriveError }
 
+/**
+ * Returns `base`, or when `taken` has that name, `base` with the first number after it that gives a free name: `B`,
+ * then `B1`, then `B2`.
+ */
 export function fresh(base: string, taken: ReadonlyArray<string>): string {
   let name = base
   for (let i = 1; taken.includes(name); i++) name = `${base}${i}`

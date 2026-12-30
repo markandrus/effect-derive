@@ -1,13 +1,14 @@
 /**
- * The function being written, as the four printers see it: its names and type parameters, what it has used so far,
- * and the code that all of them write the same way. For example:
+ * The state of the generated function that is being written, and the helpers that depend on that state.
+ *
+ * `Printer` creates one {@link Context} for each function, and passes it to the printer module that writes the body.
+ * The context holds the names and the type parameters of the function, and records what the body has used so far. It
+ * also writes the code that all four printers write in the same way. For example:
  *
  *     f.a                                   the function for a type parameter (functionAt, functionFor)
  *     typeof x === "string" ? ... : ...     telling the members of a union apart (kindTest, memberTest, choice, union)
  *     (x1 => ...)(self.a as Leaf<A>)        naming a value that is cast or narrowed (nameOrInline, narrowed)
  *     mapTree<A, B>(self.left, f)           calling the function of another type (callee, delegate, typeArgs)
- *
- * One context is made for one function, and every printer that works on that function is handed it.
  */
 
 import { overNames } from '../Analyzer.ts'
@@ -21,54 +22,91 @@ import type { Type } from '../Type.ts'
 import { access, arrowBody, bind, type Dir, isName, key, type Layer, objectLiteral, type Part } from './common.ts'
 import { type Class, classOf, fresh, type Method } from './vocabulary.ts'
 
-/** Whether an expression has a function in it. */
+/** Returns whether an expression contains an arrow function. */
 function closes(expr: Doc): boolean {
   return text(expr).includes('=>')
 }
 
-/** A value known to be one of `kinds`, as an expression: the literal when there is only one, otherwise `x`. */
+/**
+ * Writes a value that is known to be one of `kinds` at runtime. When the only kind is `null` or `undefined`, the
+ * literal is written. Otherwise the expression `x` is written.
+ */
 function unchanged(x: Doc, kinds: Array<RuntimeKind>): Doc {
   return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : x
 }
 
+/** The state of one generated function while it is being written. See the top of this file. */
 export class Context {
   readonly emitter: Emitter
+  /** The derivation that the function is generated from. */
   readonly d: Derivation
-  /** The names of type parameters in reach, which one that the function declares may therefore not have. */
+  /**
+   * The type parameter names that are already in use. A type parameter that the function declares must have a different
+   * name.
+   */
   private readonly taken: Array<string>
-  /** How many local variables the function has, each of which has its number in its name. */
+  /**
+   * The number of local variables created so far. Each local variable ends in the next number (`x1`, `v2`), so no two
+   * of them have the same name.
+   */
   private locals = 0
-  /** The output type parameter of a function over one type parameter, which is the accumulator's in `reduce`. */
+  /**
+   * The name of the output type parameter of a function over one type parameter: the `B` of `mapList<A, B>`. In
+   * `reduce` and `reduceRightLazy` it is the type of the accumulator.
+   */
   readonly B: string
-  /** The applicative's parameters in `traverse`. */
+  /**
+   * The names of the type parameters that only `traverse` declares. `R`, `O` and `E` are passed through to the
+   * applicative, as in `Kind<F, R, O, E, B>`. `F` is the type parameter for the TypeLambda of the applicative.
+   */
   readonly R: string
   readonly O: string
   readonly E: string
   readonly F: string
-  /** The type parameter that the output type has in place of each one the function is over, as `over` lists them. */
+  /**
+   * The output type parameters. For each type parameter that the function is over, in the order of `d.over`, this is
+   * the name of the type parameter that replaces it in the output type. For `mapList<A, B>` it is `['B']`.
+   */
   outputTypeParams: Array<string> = []
-  /** The parameter of the function that is the argument for each group of the derivation. */
+  /**
+   * The names of the parameters that take the functions: `f` for the first group of the derivation, and `g` for the
+   * second.
+   */
   readonly groupParams = ['f', 'g']
-  /** The parameters of the function that its body uses. */
+  /**
+   * The parameters that the body of the function uses. `Printer` declares every other parameter with a leading
+   * underscore.
+   */
   readonly used = new Set<string>()
   /**
-   * The traversal in `F` of each built-in type or supplied instance that the function uses, by the expression for
-   * it: a constant declared once, outside the function `go` that calls it at every node.
+   * The traversals of built-in types and of supplied instances that `traverse` uses, by the expression for the
+   * traversal. Each one is applied to the applicative once, in a constant that is declared outside the inner function
+   * `go`. Otherwise `go` would apply it again at every node.
+   *
+   *     const traverseArrayF = traverseArray(F)
    */
   readonly hoisted = new Map<string, { name: string; traversal: Doc }>()
 
-  // The rest of the state is for `map.ts` alone.
+  // The fields below are used by `map.ts` only.
 
   /**
-   * The parameter of the function that converts each type parameter, by direction: `map` has one, `contramap` the
-   * other and `imap` both. It is the function itself, or the record that has it ({@link functionAt}).
+   * For each type parameter that the function is over, the names of the parameters that convert it, by direction. `map`
+   * has `{ to: 'f' }`, `contramap` has `{ from: 'f' }`, and `imap` has `{ to: 'to', from: 'from' }`. A direction that
+   * is missing is one that the class cannot convert in. The named parameter is the converting function itself, or a
+   * record that holds it under the name of the type parameter (see {@link Context.functionAt}).
    */
   converters: Array<{ to?: string; from?: string }> = []
-  /** Property paths that a test around the code being written has narrowed, which a closure does not see. */
+  /**
+   * The property paths, such as `self.a.b`, that an enclosing test has narrowed. TypeScript does not carry that
+   * narrowing into a closure, so a closure that is written inside the test must be given the narrowed value by name.
+   */
   readonly tested: Array<string> = []
-  /** Parameters of the function fields being written, innermost last. */
+  /** The parameter names of the function fields that enclose the code being written, innermost last. */
   readonly scope: Array<string> = []
-  /** Function expressions written so far, which need parentheses as a branch of a conditional. */
+  /**
+   * The arrow functions written so far. An arrow function that becomes a branch of a conditional expression must be
+   * wrapped in parentheses.
+   */
   readonly arrows = new WeakSet<object>()
 
   constructor(emitter: Emitter, d: Derivation, taken: Array<string>) {
@@ -84,22 +122,33 @@ export class Context {
 
   // Names and types ---------------------------------------------------------------------------------------------------
 
-  /** A type parameter name that the type's own parameters, and earlier calls, do not use. */
+  /**
+   * Returns a type parameter name that is not in use yet, and marks it as used. The name is `base`, or `base` with a
+   * number after it when `base` is taken: `B`, then `B1`.
+   */
   freshTypeParam(base: string): string {
     const picked = fresh(base, this.taken)
     this.taken.push(picked)
     return picked
   }
 
-  /** A new local variable name: `base` followed by a number that no other local of the function has. */
+  /**
+   * Returns a new local variable name: `base` followed by a number that no other local variable of the function has
+   * (`x1`, `v2`).
+   */
   freshLocal(base: string): string {
     return `${base}${++this.locals}`
   }
 
-  /** A type as the user wrote it, before any type parameter is replaced. The names in it are imported. */
+  /**
+   * Writes a type as the user wrote it, before any type parameter is replaced, and imports the names that it mentions.
+   */
   inputType = (type: Type): Doc => this.emitter.typeAsWritten(type)
 
-  /** A type after mapping: each type parameter the function is over replaced by its output one. */
+  /**
+   * Writes a type as it is after mapping. Each type parameter that the function is over is replaced by its output type
+   * parameter, so `Tree<A>` becomes `Tree<B>`.
+   */
   outputType(type: Type): Doc {
     this.emitter.importNamesIn(type)
     return typeDoc(type, param => {
@@ -109,14 +158,14 @@ export class Context {
   }
 
   /**
-   * The type that a value has before it is converted in direction `dir`. A conversion `to` starts from the type as
-   * written, and a conversion `from` starts from the mapped type.
+   * Writes the type that a value has before it is converted in direction `dir`. A conversion `to` starts from the type
+   * as the user wrote it, and a conversion `from` starts from the output type.
    */
   typeBefore(type: Type, dir: Dir): Doc {
     return dir === 'to' ? this.inputType(type) : this.outputType(type)
   }
 
-  /** The type that a value has after it is converted in direction `dir`. */
+  /** Writes the type that a value has after it is converted in direction `dir`. */
   typeAfter(type: Type, dir: Dir): Doc {
     return dir === 'to' ? this.outputType(type) : this.inputType(type)
   }
@@ -125,7 +174,7 @@ export class Context {
     return this.d.declared.origin
   }
 
-  /** The type of a `target` inside the applicative: `Kind<F, R, O, E, target>`. */
+  /** Writes the type of a value of type `target` inside the applicative: `Kind<F, R, O, E, target>`. */
   kindOf(target: Doc): Doc {
     return late([this.emitter.runtimeType('HKT', 'Kind'), list('<', [this.F, this.R, this.O, this.E, target], '>')])
   }
@@ -136,43 +185,64 @@ export class Context {
     return param
   }
 
-  /** Whether the function for the type parameter at `index` is in a record, under its name. */
+  /**
+   * Returns whether the function for the type parameter at `index` is passed inside a record, under the name of the
+   * type parameter (`f.A`), and not as a parameter of its own (`f`).
+   */
   keyed(index = 0): boolean {
     return groupAt(this.d, index).kind !== 'one'
   }
 
-  /** The function for the type parameter at `index`, which the parameter `param` is, or has under its name. */
+  /**
+   * Writes the function for the type parameter at `index`, given the parameter `param` that carries it: `f` when
+   * `param` is the function itself, or `f.A` when `param` is a record of functions.
+   */
   functionAt(param: string, index: number): Doc {
     return this.keyed(index) ? access(this.useParam(param), this.d.names[index]) : this.useParam(param)
   }
 
-  /** The function for a type parameter in `reduce`, `reduceRightLazy` and `traverse`: `f`, or `f.A` in a record. */
+  /**
+   * Writes the function for a type parameter in `reduce`, `reduceRightLazy` and `traverse`, where the parameter is
+   * always named `f`: `f`, or `f.A` in a record.
+   */
   functionFor(typeParam: TypeParam): Doc {
     return this.functionAt('f', typeParam.index)
   }
 
   // Telling the members of a union apart, and naming what is narrowed ---------------------------------------------------
 
-  /** The `case` labels of one member of a union, or `default` for the member that is whatever the others are not. */
+  /**
+   * Returns the `case` labels for one member of a union with a tag, one label for each value of the tag. A member
+   * without values covers every value that the other members do not have, and gets `default:`. Enums that the labels
+   * name are imported.
+   */
   labels(shape: ShapeF_Union<unknown>, values: Array<string>): Array<string> {
     for (const decl of shape.enums) this.emitter.importEnum(decl)
     return values.length === 0 ? ['default:'] : values.map(v => `case ${v}:`)
   }
 
-  /** The test for `x` being the member `c` of a union; with `negate`, and without a tag, for its being a later one. */
+  /**
+   * Writes the test for `x` being the member `c` of a union. For a union with a tag, the test compares the tag: `x.type
+   * === "Lit"`. For a union without a tag, it tests the property that tells the member apart from the others. `negate`
+   * is for a union without a tag only: it inverts the test, which then says that `x` is one of the members after `c`.
+   */
   memberTest(x: Doc, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Doc {
     if (c.when != null) return this.kindTest(access(x, c.when.prop), c.when.kinds, c.when.present !== negate)
     const tests = c.values.map(v => [access(x, shape.tag!), ' === ', v])
     return tests.length === 1 ? tests[0] : ['(', join(' || ', tests), ')']
   }
 
-  /** A test for `x` being one of `kinds` at runtime, or with `negate` none of them. */
+  /**
+   * Writes a runtime test for `x` being one of `kinds` (`typeof x === "string"`, `x === null`, `isArray(x)`). With
+   * `negate`, the test is for `x` being none of them.
+   */
   kindTest(x: Doc, kinds: Array<RuntimeKind>, negate = false): Doc {
     const eq = negate ? '!==' : '==='
     const tests = kinds.map((kind): Doc => {
       if (kind === 'null' || kind === 'undefined') return [x, ` ${eq} ${kind}`]
       if (kind !== 'array') return ['typeof ', x, ` ${eq} ${JSON.stringify(kind)}`]
-      // Array.isArray does not narrow readonly arrays; this is the same function, typed so that it does.
+      // `Array.isArray` does not narrow a readonly array. The `isArray` of the runtime is the same function, with a
+      // type that does.
       this.emitter.out.addNamed(this.emitter.runtime('instances/Array'), 'isArray')
       return [negate ? '!' : '', 'isArray(', x, ')']
     })
@@ -204,21 +274,33 @@ export class Context {
     return doc
   }
 
-  /** What `write` writes for a member of a union that TypeScript does not narrow `x` to. It is given `x` cast to the member. */
+  /**
+   * Writes the code for a member of a union that TypeScript does not narrow `x` to. `write` is given `x` cast to the
+   * type of the member: `self.a as Leaf<A>`. The cast value gets a name when the code mentions it more than once, or
+   * inside a closure.
+   */
   private cast(c: ShapeF_Case<unknown>, x: Doc, write: (x: Doc) => Doc | null, type = this.inputType): Doc | null {
     const as = [x, ' as ', type(c.cast!)]
     return this.nameOrInline(as, write, (doc, uses) => uses > 1 || closes(doc), ['(', as, ')'])
   }
 
-  /** Narrowing a property path such as `self.a.b` does not carry into closures, which get the narrowed value by name. */
+  /**
+   * Writes the code for a value `x` that a test has narrowed. TypeScript does not carry the narrowing of a property
+   * path such as `self.a.b` into a closure. So when the code that `write` returns contains a closure, `x` is given a
+   * name first: `(x1 => ...)(self.a.b)`.
+   */
   narrowed(x: Doc, write: (x: Doc) => Doc | null): Doc | null {
     return this.nameOrInline(x, write, closes)
   }
 
   /**
-   * The value to spread when rebuilding a struct. Optional fields that are rebuilt are hidden from its type first, as
-   * are those of an intersection member that is rebuilt whole: otherwise the result would be typed as possibly
-   * keeping the old value.
+   * Writes the value to spread when a struct is rebuilt: the `x` of `{ ...x, a: f(x.a) }`.
+   *
+   * An optional field that is rebuilt is first removed from the type of `x` with `Omit`. Otherwise TypeScript would
+   * type the result as possibly still holding the old value of that field. The same is done for the fields of an
+   * intersection member that is rebuilt as a whole.
+   *
+   *     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: v6 as B[] }) }
    */
   spread(shape: Layer<'Struct'>, x: Doc, type = this.inputType): Doc {
     const rebuilt = shape.fields.flatMap((field): Array<Doc> => {
@@ -229,11 +311,17 @@ export class Context {
   }
 
   /**
-   * An expression for a {@link Choice}: what `member` writes for the member that `x` is, where it writes anything, and
-   * elsewhere what `otherwise` makes of the value, which stays as it is. `null` when `member` writes nothing at all.
+   * Writes an expression for a `Choice`, a union whose members are told apart by a runtime test such as `typeof`:
    *
-   * Next to a type parameter itself (only with `allowUnlawful`), TypeScript narrows a member that stays as it is as
-   * well, to `A & string` for one, which a literal type such as `'none'` does not accept; so it is cast to `type`.
+   *     typeof x === "string" ? x : f(x)
+   *
+   * `member` writes the code for one member, or returns `null` when that member holds nothing to work on. Such a member
+   * keeps its value, and `otherwise` writes the result for it from that value. Returns `null` when `member` returns
+   * `null` for every member.
+   *
+   * When the last member is a type parameter itself, which only `allowUnlawful` permits, TypeScript also narrows the
+   * members that keep their value: a string member becomes `A & string`. A literal type such as `'none'` does not
+   * accept that type, so the value is cast to the type that `type` writes.
    */
   choice<R>(
     shape: Layer<'Choice', R>,
@@ -253,9 +341,18 @@ export class Context {
   }
 
   /**
-   * An expression for a {@link Union}: a test for each member but the last, and what `member` writes for it given
-   * the value, or `otherwise`. `null` when `member` writes nothing at all. `narrow` is how the value is handed on
-   * in a member that TypeScript narrows `x` to; one that it does not is cast, to a type that `type` writes.
+   * Writes an expression for a `Union`, a union of object types: a conditional expression with a test for every member
+   * except the last.
+   *
+   *     self.v.type === "a" ? { ...self.v, a: f(self.v.a) } : self.v
+   *
+   * `member` writes the code for one member, given the value, or returns `null` when that member holds nothing to work
+   * on. `otherwise` then writes the result for that member. Returns `null` when `member` returns `null` for every
+   * member.
+   *
+   * In a member that TypeScript narrows `x` to, `narrow` decides how the value is passed on. By default that is
+   * {@link Context.narrowed}. In a member that TypeScript does not narrow `x` to, the value is cast to the type of the
+   * member, which `type` writes.
    */
   union<R>(
     shape: Layer<'Union', R>,
@@ -273,7 +370,8 @@ export class Context {
     for (const decl of shape.enums) this.emitter.importEnum(decl)
     const branches = written.map(e => e ?? otherwise())
     const last = branches.pop()!
-    // Without a tag, a test that comes to the same either way is left out.
+    // In a union without a tag, a test whose branch is the same as the final branch changes nothing, so the test is
+    // dropped.
     while (shape.tag == null && branches.length > 0 && text(branches.at(-1)!) === text(last)) branches.pop()
     if (branches.length === 0) return last
     return cond(
@@ -284,8 +382,12 @@ export class Context {
   }
 
   /**
-   * An expression for each element of a tuple. From a rest element on they are counted from the end, and TypeScript
-   * needs to be told their types again.
+   * Writes an expression for each element of a tuple: `x[0]`, `x[1]`, and so on.
+   *
+   * A rest element is written as a slice, and the elements after it are indexed from the end (`x[x.length - 1]`).
+   * TypeScript does not work out the types of those expressions, so each one is cast to the type of its element:
+   *
+   *     (self.t.slice(2) as A[])
    */
   elems(shape: ShapeF_Tuple<unknown>, x: Doc, type = this.inputType): Array<Doc> {
     const n = shape.elems.length
@@ -302,16 +404,26 @@ export class Context {
 
   // Calling the function of another type --------------------------------------------------------------------------------
 
-  /** Whether `target` is an array that no `@instance` directive is about, so that it can be looped over. */
+  /**
+   * Returns whether `target` is a built-in array for which no `@instance` directive supplies `cls`. The printers then
+   * write a `for` loop, or a call of `Array.prototype.map`, instead of calling a function of the runtime.
+   */
   isArray(cls: Class, target: Target, type: Type): boolean {
     const resolved = this.emitter.resolve(cls, target, type, this.origin)
     return resolved.kind === 'instance' && resolved.array
   }
 
   /**
-   * An expression for the function of `target` that does what `method` does to a value of the type at `node`. One
-   * that is generated is given its type arguments ({@link typeArgs}): `dir` is the direction of a conversion, and
-   * `done` the type arguments that earlier calls have converted already.
+   * Writes the function to call for `method` on a value of the referenced type `type`: a generated function such as
+   * `mapTree<A, B>`, a function of the runtime such as `mapRecord`, or the method of a supplied instance.
+   *
+   * A generated function is written with its type arguments (see {@link Context.typeArgs}). `dir` is the direction of
+   * the conversion, and `done` lists the indices of the type arguments that earlier calls have converted already.
+   *
+   * A `traverse` of the runtime or of a supplied instance is applied to the applicative once, in a constant (see
+   * {@link Context.hoisted}), and the name of the constant is returned.
+   *
+   * Throws when no instance is known for the type.
    */
   callee(method: Method, target: Target, type: Type, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
     const resolved = this.emitter.resolve(classOf[method], target, type, this.origin)
@@ -332,7 +444,10 @@ export class Context {
     }
   }
 
-  /** The function that is generated for `method` of `d`, with its type arguments ({@link typeArgs}): `mapTree<A, B>`. */
+  /**
+   * Writes the generated function for `method` of the derivation `d`, with its type arguments (see
+   * {@link Context.typeArgs}): `mapTree<A, B>`. The function is generated if it does not exist yet.
+   */
   private generatedFunction(
     method: Method,
     d: Derivation,
@@ -341,15 +456,21 @@ export class Context {
     done: ReadonlyArray<number> = []
   ): Doc {
     const name = this.emitter.ensureFunction(method, d)
-    // Inside the function `go` that `traverse` returns, that is how it calls itself.
+    // `traverse` returns an inner function named `go`, and the function calls itself by that name. The `traverse` of
+    // another type is applied to `F` first.
     const fn = method !== 'traverse' ? name : d === this.d ? 'go' : `${name}(F)`
     return [fn, this.typeArgs(method, type, d, dir, done)]
   }
 
   /**
-   * The call of another type's `reduce`, `reduceRightLazy` or `traverse` on `x`, then `acc`, then what `fn` writes for
-   * what the type is applied to: the type's own function over all of its arguments at once ({@link requireJointDerivation}), or the
-   * function over its one argument.
+   * Writes the call of another type's `reduce`, `reduceRightLazy` or `traverse`. The arguments are `x`, then `acc` (the
+   * accumulator, for the methods that have one), then the callback that `fn` writes for a type argument:
+   *
+   *     reduceList<Expr<A>, B>(self.items, b, (b1, x1) => reduceExpr<A, B>(x1, b1, f))
+   *
+   * When the other type has a derivation over all of its type arguments at once (see
+   * {@link Context.requireJointDerivation}), its function over all of them is called, with a record that holds a
+   * callback for each. Otherwise the function over its one type argument is called.
    */
   delegate<R>(
     method: 'reduce' | 'reduceRightLazy' | 'traverse',
@@ -369,9 +490,12 @@ export class Context {
   }
 
   /**
-   * The derivation of a referenced type over all of its type arguments at once, or `null` when it has none. It has
-   * none when an `@instance` directive supplies instances for the type. A directive is about one type parameter, so
-   * it never applies to a type that is given a record parameter whole.
+   * Returns the derivation of a referenced type over all of the type arguments that mention the type parameters of this
+   * derivation, taken together. Returns `null` when the type has no such derivation.
+   *
+   * A type has none when an `@instance` directive supplies an instance for it. The supplied instance is then used, for
+   * one type argument at a time. A directive is about one type parameter, so it is ignored for a type that is passed a
+   * record parameter whole.
    */
   jointDerivation(shape: ShapeF_App<unknown>): Derivation | null {
     const tagged = shape.recordParams.length === 0 && shape.args.some(arg => this.emitter.supplied(arg.target))
@@ -379,9 +503,14 @@ export class Context {
   }
 
   /**
-   * The same as {@link jointDerivation}, for `reduce` and `traverse`, which need it whenever a type has several
-   * arguments to visit: only the type's own function visits them in the order of its fields. Returns `null` for a type
-   * with one such argument and no joint derivation, and throws for a type with several.
+   * Does the same as {@link Context.jointDerivation}, for `reduce`, `reduceRightLazy` and `traverse`, and throws when a
+   * type that needs a joint derivation has none.
+   *
+   * These methods need the joint derivation whenever the type has several type arguments to visit. Only the type's own
+   * function visits the values in the order of the type's fields. Functions over one type argument each would visit all
+   * the values of one type argument before those of the next.
+   *
+   * Returns `null` for a type with one type argument to visit and no joint derivation.
    */
   requireJointDerivation(cls: Class, shape: ShapeF_App<unknown>): Derivation | null {
     const all = this.jointDerivation(shape)
@@ -395,9 +524,14 @@ export class Context {
   }
 
   /**
-   * The record of functions for a function of another type over several type parameters, which are named `names`,
-   * one for each of `args`. It is the record at hand itself where they are its type parameters under the same names,
-   * and for a type that is given the record parameter whole, which has no `args`.
+   * Writes the record of functions that is passed to another type's function over several type parameters. `names` are
+   * the names of those type parameters, and `write` writes the function for each of `args`:
+   *
+   *     mapBothOverAB<B, A, B2, A1>(self.swapped, { A: f.B, B: f.A })
+   *
+   * In two cases the record that this function received itself is passed on as it is (`f`). The first is when `args`
+   * are this derivation's own type parameters, under the same names. The second is a type that is passed the record
+   * parameter whole, for which `args` is empty.
    */
   recordOfFunctions<R>(
     args: ReadonlyArray<ShapeF_Arg<Part<R>>>,
@@ -424,18 +558,25 @@ export class Context {
   }
 
   /**
-   * The type arguments for a call of what `d` has for `method`, on a value of the type at `node`: those of the type,
-   * then what the call puts in place of the ones `d` is over, or the accumulator's type, and for `traverse` the
-   * applicative's. A conversion in direction `dir` starts from the type as written, or ends at it, and the type
-   * arguments at `done` have been converted by earlier calls.
+   * Writes the type arguments for a call of the generated function for `method` of `d`, on a value of the referenced
+   * type `type`. The type arguments of `type` come first. The rest depends on the method:
    *
-   * TypeScript would infer them, but at a cost that grows with the family: in one of 150 types that refer to one
-   * another it takes most of a minute to check the calls without them, and a fifth of a second with.
+   *     mapTree<A, B>(...)            the output type for each type parameter that `d` is over
+   *     reduceTree<A, B>(...)         the type of the accumulator
+   *     go<A, B, R, O, E>(...)        in `traverse`, the output types and then the applicative's type parameters
+   *
+   * `dir` is the direction of the conversion. The type arguments of `type` are written as they are before the
+   * conversion, except those at the indices in `done`, which earlier calls have converted already.
+   *
+   * The type arguments are not needed for correctness: TypeScript would infer them. They are written because the cost
+   * of inferring them grows with the number of types that refer to one another. In a group of 150 such types, checking
+   * the calls takes most of a minute without the type arguments, and a fifth of a second with them.
    */
   typeArgs(method: Method, type: Type, d: Derivation, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
     type = bare(type)
     const args = type.kind === 'Ref' ? type.args : []
-    // A type argument that is left to its default is not there to be written after mapping.
+    // When the reference leaves a type argument to its default, there is no written type argument to convert. The call
+    // is then written without type arguments, and TypeScript infers them.
     if (args.length !== d.params.length) return ''
     const before = args.map((arg, i) => (done.includes(i) ? this.typeAfter(arg, dir) : this.typeBefore(arg, dir)))
     const after = d.indices.map(index => this.typeAfter(args[index], dir))
@@ -448,7 +589,10 @@ export class Context {
     return late(list('<', [...before, ...rest], '>'))
   }
 
-  /** The error for a function field that `reduce`, `reduceRightLazy` or `traverse` would have to call with arguments. */
+  /**
+   * Returns the error for a function field that takes parameters. `reduce`, `reduceRightLazy` and `traverse` call a
+   * function field to reach the values behind it, which they can only do when the function field takes no arguments.
+   */
   needsArguments(cls: Class, shape: Layer<'Fn'>): Unsupported {
     const name = overNames(this.origin, ...this.d.over)
     const where = shape.params?.some(param => param.shape[0].kind !== 'Const')

@@ -36,6 +36,7 @@ import { fixpointInstance } from './schemes.ts'
 export interface Family {
   /** The record that declares the family: `Syntax`. */
   declared: Declared
+  /** The sorts of the family, in the order of the properties of the record. */
   sorts: ReadonlyArray<Sort>
   /** The name of the record of base functors: `SyntaxF`. */
   name: string
@@ -71,7 +72,10 @@ function piecesOf(emitter: Emitter, family: Family) {
   const at = (type: string): string => generic(type, params)
   /** The record that declares the family, at its type parameters: `Syntax`. */
   const self = at(typeName)
-  /** Something for each sort, under its name, one to a line. */
+  /**
+   * Writes one entry for each sort: the name of the sort, a colon, and what `write` returns. The caller puts each entry
+   * on a line of its own.
+   */
   const each = (write: (sort: Sort, i: number) => Doc): Array<Doc> =>
     sorts.map((sort, i) => [`${sort.key}: `, write(sort, i)])
   const F = `${name}Instances.Covariant${lambda.apply}`
@@ -81,20 +85,31 @@ function piecesOf(emitter: Emitter, family: Family) {
     '}',
     line
   )
+  /** The carrier of a sort: `R["Expr"]`. */
   const carrier = (sort: Sort): string => `${R}[${JSON.stringify(sort.key)}]`
+  /** The base functor of a sort at a record of carriers: `SyntaxExprF<R>`. */
   const functor = (sort: Sort, carriers = R): string => `${functorOf(sort.key)}<${[...params, carriers].join(', ')}>`
-  /** The same, at carriers that the runtime has a type for. */
+  /**
+   * The base functor of a sort at a record of carriers that is a type of the runtime, such as `Zipped<...>`, and is
+   * therefore a `Doc` and not a plain name.
+   */
   const functorAt = (sort: Sort, carriers: Doc): Doc => [
     `${functorOf(sort.key)}<`,
     join(', ', [...params, carriers]),
     '>'
   ]
+  /** The type of a sort at the type parameters of the family: `Expr`. */
   const type = (sort: Sort): string => at(sort.declared.name)
   const K = fresh('K', [...params, R])
   /**
-   * A fold or an unfold of the family as a plain function `fn`, which is the scheme of that name for a family at
-   * its instances: it takes a record `arg` with a function for each sort, of the type that `takes` gives, and
-   * returns a record `local` with one from `from` to `result` for each, which is `value` of its argument `x`.
+   * Declares `cata`, `para`, `ana` or `apo` of the family as the function `fn`. These four have the same outline, which
+   * `cataSyntax` at the top of this file shows:
+   *
+   * - The function takes one record, named `arg` (`algs`). `takes` writes the type of its function for each sort.
+   * - The body declares a record named `local` (`fold`), with one function for each sort. Each function has a parameter
+   *   named `x` (`self`) of the type that `from` writes, and returns the type that `result` writes. `value` writes its
+   *   body.
+   * - `more` are further statements of the body. The function returns `local`.
    */
   const scheme = (
     fn: string,
@@ -111,7 +126,10 @@ function piecesOf(emitter: Emitter, family: Family) {
       [block(`const ${local} = {`, commas(made)), ...more, `return ${local}`]
     )
   }
-  /** A record with a function for each sort, from `from` to `result`, which is `value` of its argument `x`. */
+  /**
+   * Writes a record with one function for each sort, after the opening text `head`. Each function has a parameter named
+   * `x` of the type that `from` writes, returns the type that `result` writes, and has the body that `value` writes.
+   */
   const functions = (
     head: Doc,
     x: string,
@@ -119,8 +137,10 @@ function piecesOf(emitter: Emitter, family: Family) {
     value: (sort: Sort, i: number) => Doc
   ): Doc => block(head, commas(each((sort, i) => [`(${x}: `, from(sort), '): ', result(sort), ' => ', value(sort, i)])))
   /**
-   * One of the other schemes, declared as {@link scheme} declares one: it has the type parameters `declared`, takes
-   * a record for each of `args`, and returns a record with a function from `from` to `result` for each sort.
+   * Declares one of the schemes that do not have the outline of `scheme` above (`zygo`, `histo`, `futu` and `hylo`), as
+   * the function `fn`. The function declares the type parameters `declared`, and takes one record of functions for each
+   * entry of `args`. It returns a record with one function for each sort, from the type that `from` writes to the type
+   * that `result` writes. `lines` are the statements of its body.
    */
   const declare = (
     fn: string,
@@ -138,17 +158,26 @@ function piecesOf(emitter: Emitter, family: Family) {
     )
   }
   const own = emitter.declared(declared.params)
-  /** The map of a sort's base functor, from one record of carriers to another. */
+  /**
+   * Writes the `map` of the base functor of the sort at index `i`, with its type arguments. `mapSyntaxExprF<R, R2>`
+   * maps from the carriers `R` to the carriers `R2`.
+   */
   const map = (i: number, from: Doc, to: Doc): Doc => [`${maps[i]}<`, join(', ', [...params, from, to]), '>']
-  /** A record of functions, typed as the map of a base functor takes one into a record that is a type parameter. */
+  /**
+   * Writes the type that the `map` of a base functor takes for its record of functions, when the output carriers `to`
+   * are a type parameter: `{ [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }`.
+   */
   const over = (from: Doc, to: string): Doc => [
     `{ [${K} in keyof ${to} & keyof ${record}]: (a: `,
     from,
     `[${K}]) => ${to}[${K}] }`
   ]
+  /**
+   * The comment that is written into the generated code above a cast of a record of functions to the type from `over`.
+   */
   const widened = [
-    `// The same record, typed as the map of a base functor takes it: over the keys of a type parameter, which the`,
-    '// compiler does not work out.'
+    '// This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that',
+    '// type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.'
   ]
   return {
     typeName,
@@ -203,13 +232,14 @@ function folds(emitter: Emitter, family: Family, pieces: Pieces): void {
     (sort, i) =>
       call(`algs.${sort.key}`, [call(`${maps[i]}<${[...params, self, R].join(', ')}>`, ['self', 'children'])]),
     [
-      `// The same record, typed as the map of a base functor takes it: over the keys of ${R}, which the compiler does not work`,
-      '// out for a type parameter.',
+      '// This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that',
+      '// type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.',
       `const children = fold as { [${K} in keyof ${R} & keyof ${record}]: (a: ${self}[${K}]) => ${R}[${K}] }`
     ]
   )
-  // A child of a sort is paired with its result. The record of the pairs has the keys of the sorts written out,
-  // so the map of a base functor takes the record of functions as it is.
+  // `para` pairs each child with its result. The record of the pairs is written out with the names of the sorts as its
+  // keys (`keyof SyntaxSorts`), and is not a type parameter. So the `map` of a base functor takes the record of
+  // functions as it is, without a cast.
   const pairs = `{ [${K} in keyof ${record}]: [${self}[${K}], ${R}[${K}]] }`
   const pair = (sort: Sort): string => `[${type(sort)}, ${carrier(sort)}]`
   scheme(
@@ -225,8 +255,9 @@ function folds(emitter: Emitter, family: Family, pieces: Pieces): void {
       )
     ]
   )
-  // A fold to the pair of the helper's result and the main one's, for each sort, of which the helper sees the
-  // first only.
+  // `zygo` runs two folds in one pass. It is a `cata` to the pair of the helper's result and the main result, for each
+  // sort. The helper algebras are given only the helper results of the children, and the main algebras are given the
+  // pairs.
   const H = fresh('H', [...params, R])
   const zipped = [emitter.runtimeType('typeclass/RecursiveFamily', 'Zipped'), `<keyof ${record}, ${H}, ${R}>`]
   const both = (sort: Sort): string => `readonly [${H}[${JSON.stringify(sort.key)}], ${carrier(sort)}]`
@@ -259,7 +290,8 @@ function folds(emitter: Emitter, family: Family, pieces: Pieces): void {
       functions('return {', 'self', [type, carrier], sort => `fold.${sort.key}(self)[1]`)
     ]
   )
-  // A fold to each result together with the layer of results it was made from, which is what a step is handed.
+  // `histo` gives the algebras the results of all the levels below. The fold returns each result together with the
+  // layer that it was made from (a `CofreeFamily`), and an algebra is given a layer of those.
   const cofree = [
     emitter.runtimeType('data/Cofree', 'CofreeFamily'),
     `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
@@ -309,7 +341,8 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
     [sort => `(seed: ${carrier(sort)}) => ${functor(sort)}`, carrier, type],
     (sort, i) => call(`${maps[i]}<${[...params, R, self].join(', ')}>`, [`coalgs.${sort.key}(seed)`, 'unfold'])
   )
-  // A position of a layer is a seed of its sort to go on from, or a finished substructure of it.
+  // `apo` is `ana` where each child of a layer is either a seed of its sort to go on from (`{ seed }`) or a finished
+  // value of that sort (`{ done }`).
   const steps = `{ [${K} in keyof ${record}]: { seed: ${R}[${K}] } | { done: ${self}[${K}] } }`
   const step = (sort: Sort): string => `{ seed: ${carrier(sort)} } | { done: ${type(sort)} }`
   scheme(
@@ -329,7 +362,8 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
       )
     ]
   )
-  // A position of a layer is a seed of its sort, or a further layer, whose positions are again one or the other.
+  // `futu` is `ana` where each child of a layer is either a seed of its sort or a further layer, whose children are
+  // again one or the other (a `FreeFamily`). One call of a coalgebra can therefore make several layers.
   const free = [
     emitter.runtimeType('data/Free', 'FreeFamily'),
     `<${lambda.ref}, ${filled(params)}, keyof ${record}, ${R}>`
@@ -352,8 +386,8 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
 function refold(family: Family, pieces: Pieces): void {
   const { record, R } = family
   const { typeName, params, carrier, functor, functions, declare, own, map, over, widened } = pieces
-  // An unfold and then a fold of every sort, a layer at a time: it never has a value of a sort, so the base
-  // functors are enough.
+  // `hylo` unfolds and folds every sort one layer at a time. It never builds a value of a sort, so the base functors
+  // are all it needs.
   const R2 = fresh(`${R}2`, [...params, R])
   const result = (sort: Sort): string => `${R2}[${JSON.stringify(sort.key)}]`
   declare(

@@ -43,39 +43,49 @@ import { nameIndex } from './Shape.ts'
 import { cataType } from './Type.derived.ts'
 import type { Type } from './Type.ts'
 
+/** The options for one {@link Emitter}, which writes one generated file. */
 export interface EmitOptions {
-  /** Directory the generated file is written to; import paths are relative to it. */
+  /** The directory that the generated file is written to. Import paths in the generated file are relative to it. */
   outDir: string
-  /** The file whose `@instance` tags are in effect; relative modules in those tags resolve against it. */
+  /**
+   * The source file that the generated file is for. Its `@instance` directives apply, and a relative module path in one
+   * of them is resolved against this file.
+   */
   inputFile: SourceFile
+  /** The `@instance` directives of `inputFile`. */
   instanceTags: Array<InstanceTag>
-  /** Extension used when importing the user's own source files. */
+  /** The file extension that the generated file uses when it imports the user's own source files, for example `.ts`. */
   importExtension: string
   /**
-   * What another file of the same run derives itself: the path of that file's output and the name its exports are
-   * made from, `List` of `ListInstances` and `mapList`, when a directive there derives the class `cls` for `decl`
-   * over the type parameters at `indices`.
+   * Looks up whether another source file of the same run derives the class `cls` for the type `decl`, over the type
+   * parameters at `indices`. If one does, the generated file imports that function from the other file's output and
+   * does not write it again.
+   *
+   * Returns the path of the other file's output, and the prefix that the names of its exports are made from: with the
+   * prefix `List`, the exports are `ListInstances` and `mapList`. Returns `undefined` when no other file derives it.
    */
   exported?: (decl: Decl, indices: ReadonlyArray<number>, cls: string) => { path: string; prefix: string } | undefined
 }
 
-/** The package that generated code imports the type classes and the functions of built-in types from. */
+/** The package that generated code imports the type classes and the functions for built-in types from. */
 const runtime = '@markandrus/effect-derive-runtime'
 
+/** A type of the standard library that the runtime has functions for. */
 interface Builtin {
   /** The module of the runtime that has the type's functions, which are named after it: `mapRecord`. */
   module: string
   /**
-   * For each class that the type has no instance of: a message that says why, and what to use instead. It ends
-   * without a full stop. The emitter adds how to supply an instance.
+   * The classes that the type has no instance of. Each one has a message that says why, and what to use instead. The
+   * message has no full stop at the end, because the emitter adds a sentence about how to supply an instance.
    */
   missing?: Partial<Record<Class, string>>
 }
 
 const array: Builtin = { module: 'instances/Array' }
 const map: Builtin = { module: 'instances/Map' }
-// A function that returns a new object each time, as most do, gives equal elements unequal results. Mapping twice
-// then merges what mapping once with the composed function keeps apart, so no `map` of a Set obeys the laws.
+// A Set has no lawful `map`. A Set merges equal elements, so mapping it with `f` can merge two elements into one. When
+// `g` returns a new object on every call, as most functions do, mapping with `f` and then with `g` gives one element
+// where mapping once with `a => g(f(a))` gives two. That breaks the composition law.
 const set: Builtin = {
   module: 'instances/Set',
   missing: {
@@ -86,7 +96,10 @@ const set: Builtin = {
   }
 }
 
-/** Types of the standard library that the runtime has functions for, over their last type parameter. */
+/**
+ * The types of the standard library that the runtime has functions for. The functions are over the last type parameter
+ * of each type: the values of a `Map<K, V>`, and not its keys.
+ */
 const builtins: Record<string, Builtin> = {
   Array: array,
   ReadonlyArray: array,
@@ -106,80 +119,131 @@ const builtins: Record<string, Builtin> = {
   }
 }
 
-/** A TypeLambda that has been declared. */
+/** A TypeLambda that the generated file declares. */
 export interface Lambda {
-  /** Its name, applied to its own type parameters when it has any: `ExprTypeLambda<P, Q>`. */
+  /**
+   * The name of the TypeLambda, applied to its own type parameters when it has any: `ExprTypeLambda`, or
+   * `FooTypeLambda<K>`.
+   */
   ref: string
-  /** Those type parameters as declared, with their constraints. */
+  /** The type parameters of the TypeLambda itself, as it declares them, with their constraints: `K extends string`. */
   params: Array<string>
-  /** What follows an instance of it in an expression: nothing, or `<P, Q>()` where the instance is a function. */
+  /**
+   * The text that follows an instance of this TypeLambda in an expression. It is empty, unless the TypeLambda has type
+   * parameters of its own. Each instance is then a function of them, and the text is the call: the `<K>()` of
+   * `FooInstances.Covariant<K>()`.
+   */
   apply: string
   /**
-   * What its `type` applies the type to, for each type parameter of the type: `this["Out1"] & string`, or `P`.
-   * `write` gives what to write for a type parameter of the TypeLambda.
+   * Returns the type arguments that the `type` member of the TypeLambda applies the user's type to, one for each type
+   * parameter of that type. In `readonly type: These<this["Out1"], this["Target"]>` they are `this["Out1"]` and
+   * `this["Target"]`.
+   *
+   * `write` decides how a member of the TypeLambda is written: `this["Out1"]` in the declaration, or a marker such as
+   * `"Out1"` in {@link Emitter.atMarkers}. A type parameter of the TypeLambda itself is written by name (`K`). A type
+   * argument for a type parameter with a constraint is intersected with the constraint: `this["Out1"] & string`.
    */
   args: (write: (member: Member) => Doc) => Array<Doc>
 }
 
-/** A member of the exported object that holds the instances of a type: the class, and the expression for it. */
+/**
+ * One member of the exported object that holds the instances of a type (`ExprInstances`): the name of the class, and
+ * the expression for the instance.
+ */
 export interface Instance {
   cls: string
   value: Doc
 }
 
-/** The four type parameters of Effect's TypeLambda, as `Kind` takes them. */
+/**
+ * The names of the four members of Effect's `TypeLambda`, in the order that `Kind<F, In, Out2, Out1, Target>` takes
+ * them.
+ */
 type Member = 'In' | 'Out2' | 'Out1' | 'Target'
 
-/** What stands for a type parameter of a type in its TypeLambda: one of the four, or that type parameter itself. */
+/**
+ * How a TypeLambda supplies one type parameter of the user's type: from one of its four members, or with `'own'`, from
+ * a type parameter that the TypeLambda declares itself.
+ */
 type Assigned = Member | 'own'
 
 /**
- * The literal type that stands for each type parameter of a TypeLambda where a generated function is handed to
- * `makeAt` of the runtime, which has the same ones in its signatures, and the one for what the function puts in its
- * place: `mapThese<"Out1", "Target", "TargetB">`.
+ * Returns the two marker types for one member of a TypeLambda. A marker is a string literal type that stands for any
+ * type, in the type arguments of a generated function that is passed to `makeAt` of the runtime (see
+ * {@link Emitter.atMarkers}):
+ *
+ *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">)
+ *
+ * `at` is the marker for the member itself (`"Target"`). `out` is the marker for the type that the function puts in its
+ * place (`"TargetB"`). The signatures of `makeAt` in the runtime are written with the same literal types.
  */
 const marker = (member: Member): { at: Doc; out: Doc } => ({ at: `"${member}"`, out: `"${member}B"` })
 
-/** Those of the applicative in `traverse`. */
+/**
+ * The markers for the three type parameters that `traverse` passes through to the applicative: the `R`, `O` and `E` of
+ * `Kind<F, R, O, E, B>`.
+ */
 const applied = ['"FIn"', '"FOut2"', '"FOut1"']
 
 /**
  * Decides what one generated file contains, and collects it in an {@link Out}.
  *
- * `derive.ts` makes one emitter for each source file and asks it for what the directives of the file want: a
- * TypeLambda, the instances of a class, a base functor. The emitter then:
+ * `derive.ts` creates one emitter for each source file. It then calls the emitter for everything that the directives of
+ * that file ask for, for example a TypeLambda ({@link Emitter.typeLambda}), the instance of a class
+ * ({@link Emitter.instanceOf}) or a base functor ({@link Emitter.baseFunctor}). A {@link Printer} writes the text of
+ * each function. The emitter does everything around that:
  *
- * - imports what the generated code names: the user's types, the runtime, the output of other files;
- * - finds what stands behind a type that a field refers to ({@link resolve}): an `@instance` directive, a built-in
- *   type of the runtime, or another type of the user's, whose function it then also writes;
- * - writes each function once, with a {@link Printer}, and orders the functions so that each comes after the ones it
- *   calls ({@link ensureFunction});
- * - declares TypeLambdas, and gathers the instances of a type into one exported object ({@link finish}).
+ * - It imports what the generated code names: the user's types, the runtime, and the output of other files.
+ * - It finds where the function for a type that a field refers to comes from ({@link Emitter.resolve}): an `@instance`
+ *   directive, a built-in type of the runtime, or another of the user's types. For another of the user's types, it
+ *   writes that type's function as well.
+ * - It writes each function once, and puts every function after the functions that it calls
+ *   ({@link Emitter.ensureFunction}).
+ * - It declares TypeLambdas, and gathers the instances of each type into one exported object ({@link Emitter.finish}).
  *
- * Base functors are written by the modules in `Emitter/`, which are given the emitter:
+ * Base functors are written by the modules in `Emitter/`. Their functions take the emitter as an argument:
  *
- * - `cut.ts` copies a type with its recursive references replaced by a type parameter;
- * - `baseFunctor.ts` writes the base functor of one type, and `schemes.ts` its recursion schemes;
- * - `family.ts` writes the base functors of a family of types, and `familySchemes.ts` its recursion schemes;
- * - `common.ts` has the small pieces of text that they share.
+ * - `cut.ts` copies a type with its recursive references replaced by a type parameter.
+ * - `baseFunctor.ts` writes the base functor of one type, and `schemes.ts` writes its recursion schemes.
+ * - `family.ts` writes the base functors of a family of types, and `familySchemes.ts` writes its recursion schemes.
+ * - `common.ts` has the small pieces of text that these modules share.
  */
 export class Emitter {
+  /** The generated file so far. */
   readonly out = new Out()
+  /** Keys for the instances and base functors that have been written already, so that each is written once. */
   private readonly done = new Set<string>()
-  /** The generated functions, by name: where `export` goes before each one that is written. */
+  /**
+   * The generated functions, by name. The value is a placeholder in front of the text of the function. It is empty, and
+   * becomes `export ` when the function is exported, which can happen after the function is written. The value is
+   * `undefined` for a function that has a name but is not written yet.
+   */
   private readonly functions = new Map<string, Cell | undefined>()
-  /** Members of the exported objects that hold the instances, by object name, and the type each object is for. */
+  /**
+   * The exported objects that hold instances, by name (`ExprInstances`): the type that each object is for, and its
+   * members so far.
+   */
   private objects = new Map<string, { owner: Declared; members: Array<Instance> }>()
-  /** Functions that have a name and are not written yet; see {@link ensureFunction}. */
+  /** The functions that have a name but are not written yet (see {@link Emitter.ensureFunction}). */
   private readonly pending: Array<{ name: string; method: Method; d: Derivation }> = []
-  /** While a function is being written, the functions it has asked for, in that order. */
+  /**
+   * While a function is being written, the names of the functions that it calls, in the order of the calls. It is
+   * `undefined` when no function is being written.
+   */
   private asked: Array<string> | undefined
-  /** What is known so far of where each type parameter occurs in each type that has been asked about. */
+  /**
+   * The variance that is known so far for each derivation, with one {@link Variance} for each type parameter that the
+   * derivation is over (see {@link Emitter.varianceOf}).
+   */
   private readonly variances = new Map<Derivation, Array<Variance>>()
-  /** The fixed point of {@link varianceOf} is being worked out. */
+  /** True while the loop in {@link Emitter.varianceOf} is running. */
   private settling = false
+  /** The TypeLambdas declared so far, by name and derivation. */
   private readonly lambdas = new Map<string, Lambda>()
-  /** The derivation over two parameters that each `bimap` and `dimap` of the file is of, by the function's name. */
+  /**
+   * The derivation over two type parameters that has each `bimap` and `dimap` name of the file (see
+   * {@link Emitter.functionName}).
+   */
   private readonly pairs = new Map<string, Derivation>()
   readonly analyzer: Analyzer
   private readonly options: EmitOptions
@@ -191,26 +255,41 @@ export class Emitter {
 
   // Imports -----------------------------------------------------------------------------------------------------------
 
+  /** Returns the module specifier for a module of the runtime package. */
   runtime(module: string): string {
     return `${runtime}/${module}`
   }
 
-  /** The module specifier of a source file, or of another file's output, which is next to its source. */
+  /**
+   * Returns the module specifier for importing `file`, relative to the output directory. `file` is one of the user's
+   * source files, or the output of another file of the run, which is next to its source. Its `.ts` or `.tsx` extension
+   * is replaced by the extension from the options.
+   */
   private outputOf(file: string): string {
     return relativeModule(this.options.outDir, file.replace(/\.tsx?$/, this.options.importExtension))
   }
 
+  /**
+   * Rewrites a relative module specifier that is written in the file `from`, so that it is relative to the output
+   * directory. Any other specifier, such as the name of a package, is returned as it is.
+   */
   private rebase(specifier: string, from: SourceFile): string {
     if (!specifier.startsWith('.')) return specifier
     return relativeModule(this.options.outDir, path.resolve(from.getDirectoryPath(), specifier))
   }
 
-  /** Imports a type of the user's. A copy that a base functor makes is not imported: the generated file declares it. */
+  /**
+   * Imports one of the user's types. A copy that is made for a base functor, such as `ExprF`, is not imported, because
+   * the generated file declares it.
+   */
   importDecl(declared: Declared): void {
     if (declared.origin == null) this.importExported(declared.decl, declared.name, this.out)
   }
 
-  /** Import a declaration of the user's under the name it has in its own file: as a type, unless `typeOnly` is off. */
+  /**
+   * Imports one of the user's declarations into `out`, under the name `name`. The import is type-only unless `typeOnly`
+   * is false. Throws when the declaration is not exported.
+   */
   private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true): void {
     const module = this.outputOf(decl.getSourceFile().getFilePath())
     // The name it is exported under: its own, "default", or another one from `export { T as U }`.
@@ -227,6 +306,10 @@ export class Emitter {
     else out.addNamed(module, exported, name, typeOnly)
   }
 
+  /**
+   * Adds a member to the exported object named `object`, which holds the instances of the type `owner`. Throws when the
+   * object already holds the instances of another type.
+   */
   addInstance(object: string, owner: Declared, member: Instance): void {
     const entry = this.objects.get(object) ?? { owner, members: [] }
     if (entry.owner !== owner) {
@@ -239,9 +322,10 @@ export class Emitter {
     this.objects.set(object, entry)
   }
 
-  /** Emit the objects that hold the instances. Call once, after everything else has been generated. */
+  /** Writes the exported objects that hold the instances. Call it once, after everything else has been generated. */
   finish(): void {
-    // An object holding Recursive or Corecursive refers to its base functor's object, so those go last.
+    // An object with a Recursive or Corecursive instance refers to the object of its base functor (`F:
+    // ExprFInstances.Covariant`), so these objects are written last.
     const late = (entry: { members: Array<Instance> }): boolean =>
       entry.members.some(({ cls }) => cls === 'Recursive' || cls === 'Corecursive')
     const entries = [...this.objects].sort(([, a], [, b]) => Number(late(a)) - Number(late(b)))
@@ -254,7 +338,7 @@ export class Emitter {
     this.objects = new Map()
   }
 
-  /** Make every name that a type uses available in the generated file. */
+  /** Imports every name that a type mentions, so that the type can be written in the generated file. */
   importNamesIn(type: Type, out = this.out): void {
     cataType<void>(type, layer => {
       if (layer.kind === 'Ref') this.importName(layer.id, out)
@@ -262,6 +346,12 @@ export class Emitter {
     })
   }
 
+  /**
+   * Imports the declaration behind an identifier. A name that the user's file imports is imported in the same way: by
+   * name, as a namespace, or as a default import. A name that the user's file declares at its top level is imported
+   * from that file. Type parameters and names from outside the user's sources, such as the standard library, need no
+   * import.
+   */
   private importName(id: Identifier | undefined, out: Out): void {
     const decl = id?.getSymbol()?.getDeclarations()[0]
     if (id == null || decl == null || Node.isTypeParameterDeclaration(decl)) return
@@ -285,13 +375,16 @@ export class Emitter {
 
   // Type text ---------------------------------------------------------------------------------------------------------
 
-  /** A type as written. Whatever it names is imported. */
+  /** Writes a type as the user wrote it, and imports the names that it mentions. */
   typeAsWritten(type: Type): Doc {
     this.importNamesIn(type)
     return typeDoc(type)
   }
 
-  /** Whether a type can be written in the generated file: every type of the user's that it names is exported. */
+  /**
+   * Returns whether a type can be written in the generated file. It cannot when it names one of the user's types that
+   * is not exported, because the generated file cannot import that type.
+   */
   nameable(type: Type): boolean {
     try {
       this.importNamesIn(type, new Out())
@@ -302,22 +395,31 @@ export class Emitter {
     }
   }
 
-  /** Import a type of the runtime, and return what to write for it. */
+  /** Imports a type of the runtime, and returns the text to write for it. */
   runtimeType(module: string, name: string): Cell {
     return this.out.addRuntime(this.runtime(module), name)
   }
 
   // Instances ---------------------------------------------------------------------------------------------------------
 
-  /** The names of the types that an instance was looked for. */
+  /**
+   * The names of the types that an instance has been looked up for. {@link Emitter.unused} reports the directives about
+   * any other type.
+   */
   private readonly referred = new Set<string>()
 
-  /** Those of the `@instance` directives of the file that are about a type nothing derived refers to. */
+  /**
+   * Returns the `@instance` directives of the file that were never needed: nothing that was derived refers to the type
+   * that the directive is about.
+   */
   unused(): Array<InstanceTag> {
     return this.options.instanceTags.filter(tag => !this.referred.has(tag.typeName))
   }
 
-  /** The `@instance` directive of the file that supplies `cls` for a referenced type. */
+  /**
+   * Returns the `@instance` directive of the file that supplies the class `cls` for a referenced type, if there is one.
+   * A directive without `over` is about the last type parameter of its type.
+   */
   private tagged(cls: Class, target: Target): InstanceTag | undefined {
     this.referred.add(target.typeName)
     return this.options.instanceTags.find(
@@ -328,25 +430,43 @@ export class Emitter {
     )
   }
 
-  /** Whether an `@instance` directive of the file is about the type, for any class. */
+  /** Returns whether any `@instance` directive of the file is about the type, whatever class it supplies. */
   supplied(target: Target): boolean {
     this.referred.add(target.typeName)
     return this.options.instanceTags.some(tag => tag.typeName === target.typeName)
   }
 
+  /**
+   * Returns the entry of {@link builtins} for a referenced type. There is one when the reference is to the type of that
+   * name in the standard library, and is about its last type parameter.
+   */
   private builtin(target: Target): Builtin | undefined {
     const entry = builtins[target.typeName]
     return entry != null && target.external && target.isLastParam ? entry : undefined
   }
 
-  /** What a referenced type stands for, in the order CONTRIBUTING.md gives. Nothing is imported until asked for. */
+  /**
+   * Finds where the function of the class `cls` for a referenced type comes from. The first of these that applies is
+   * used:
+   *
+   * 1. An `@instance` directive of the file that supplies `cls` for the type.
+   * 2. A built-in type of the standard library that the runtime has functions for (see {@link builtins}). When that
+   *    type has no lawful instance of `cls`, the result is an error that says why.
+   * 3. One of the user's own types. Its function is generated from the shape of the type, or imported from the output
+   *    of another file of the run when that file derives it (see {@link Emitter.ensureFunction}).
+   *
+   * When none applies, the result is an error that says how to supply an instance.
+   *
+   * Resolving a type imports nothing. An import is added when the caller asks the result for a function.
+   */
   resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
     const tag = this.tagged(cls, target)
     if (tag != null) {
       const fn = (method: Method): string => {
         const [root, ...rest] = tag.exportName.split('.')
         const module = this.rebase(tag.module, this.options.inputFile)
-        // Imported under its own name, unless the generated file already uses that name for something else.
+        // The instance is imported under its own name. When the generated file already uses that name for something
+        // else, the import gets an underscore after it.
         const local = this.out.canImport(module, root) ? root : `${root}_`
         this.out.addNamed(module, root, local)
         return [local, ...rest, method].join('.')
@@ -354,13 +474,15 @@ export class Emitter {
       return { kind: 'instance', fn, array: false }
     }
 
-    // A type of another file of the run is one of the user's like any other (`local`, below): `ensureFunction`
-    // imports its plain function from that file's output when that file derives it, and never its instances.
+    // A type that is declared in another file of the run needs no case of its own here. It is one of the user's types
+    // (`local`, below), and `ensureFunction` imports its function from that file's output when that file derives it.
+    // The instances of the other file are never used: a generated function calls plain functions.
     const entry = this.builtin(target)
     if (entry != null) {
       const reason = entry.missing?.[cls]
       if (reason != null) {
-        // Unsupported, so that a base functor through such a type has the classes that are left.
+        // The error is an `Unsupported`, which `writable` takes to mean that the class cannot be derived, and not that
+        // the run fails. A base functor that goes through such a type then still gets the classes that can be derived.
         const error = new Unsupported(
           `${reason}. To use an instance of your own, supply it with:\n` +
             `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
@@ -369,7 +491,8 @@ export class Emitter {
         )
         return { kind: 'unknown', error }
       }
-      // The function that takes a readonly collection takes either. A traversal gives back the type it is given.
+      // `mapArray` also takes a readonly array, so `Readonly` is left out of the name of the function. A traversal
+      // returns the type that it is given, so `traverseReadonlyArray` is a function of its own.
       const { typeName } = target
       const fn = (method: Method): Doc =>
         this.out.addRuntime(
@@ -382,7 +505,8 @@ export class Emitter {
 
     if (target.local != null) return { kind: 'local', d: target.local() }
 
-    // `over` is only needed for a parameter that an @instance directive would not take to be meant.
+    // An `@instance` directive without `over` is about the last type parameter. The directive that the message suggests
+    // therefore has `over` only for another type parameter.
     const over = target.isLastParam || target.paramName == null ? '' : ` over ${target.paramName}`
     return {
       kind: 'unknown',
@@ -398,8 +522,12 @@ export class Emitter {
   // Variance ----------------------------------------------------------------------------------------------------------
 
   /**
-   * How a referenced type varies in one of its parameters: as the instance that an `@instance` directive supplies
-   * says, and otherwise as its own shape does. 0 for a type that nothing is known of.
+   * Returns the variance of a referenced type in one of its type parameters.
+   *
+   * An `@instance` directive decides it when there is one. A Covariant instance means that the type produces the type
+   * parameter, a Contravariant instance that the type consumes it, and an Invariant instance that it does both. A
+   * built-in type produces it. One of the user's types has the variance of its own shape. The result is 0 when nothing
+   * is known about the type.
    */
   through(target: Target): Variance {
     if (this.tagged('Covariant', target) != null) return produced
@@ -410,9 +538,11 @@ export class Emitter {
   }
 
   /**
-   * Where each type parameter that a derivation is over occurs in its declaration. A type may refer to itself, or
-   * to one that refers back, inside a function parameter, so this is a least fixed point: start from "nowhere" and
-   * look again until nothing changes.
+   * Returns the variance of each type parameter that a derivation is over.
+   *
+   * A type may refer to itself, or to a type that refers back to it, and the reference may be inside a function
+   * parameter. The variance of the type then depends on itself. So the result is computed as a least fixed point: every
+   * type parameter starts as "does not occur" (0), and the variances are computed again until none of them changes.
    */
   varianceOf(d: Derivation): ReadonlyArray<Variance> {
     if (!this.variances.has(d)) {
@@ -420,8 +550,9 @@ export class Emitter {
         d,
         d.names.map(() => 0)
       )
-      // One that is first asked about while the loop runs is looked at by that loop, which is over all of them: a
-      // loop of its own, inside, would go as deep as the types refer to one another.
+      // A derivation that is first asked about while the loop is running starts at 0. The running loop picks it up,
+      // because the loop goes over every derivation in the map. A nested loop for it would recurse as deep as the chain
+      // of types that refer to one another.
       if (this.settling) return this.variances.get(d)!
       this.settling = true
       try {
@@ -441,6 +572,10 @@ export class Emitter {
     return this.variances.get(d)!
   }
 
+  /**
+   * Returns the variance of the type parameter at `index` in a shape, from what is known so far about the derivations
+   * of the types that the shape refers to.
+   */
   variance(shape: Shape, index: number): Variance {
     return cataShape<Variance>(shape, layer => {
       switch (layer.kind) {
@@ -451,7 +586,8 @@ export class Emitter {
         case 'App': {
           const whole = layer.together?.()
           const vs = whole == null ? undefined : this.varianceOf(whole)
-          // A type that is given a record parameter whole has the same properties, in the same order.
+          // A type that is passed a record parameter whole has the same properties in the same order. The property at
+          // `index` is therefore at the same offset among the properties in the derivation of that type.
           const given = layer.recordParams.find(
             ({ group }) => group.start <= index && index < group.start + group.names.length
           )
@@ -470,7 +606,10 @@ export class Emitter {
 
   // Functions ---------------------------------------------------------------------------------------------------------
 
-  /** Type parameters as a generated signature declares them: with their constraints, and without their defaults. */
+  /**
+   * Returns type parameters as a generated signature declares them: with their constraints and without their defaults
+   * (`T extends string`). The names that the constraints mention are imported.
+   */
   declared(typeParams: ReadonlyArray<TParam>): Array<string> {
     return typeParams.map(typeParam => {
       if (typeParam.constraint != null) this.importNamesIn(typeParam.constraint)
@@ -479,8 +618,13 @@ export class Emitter {
   }
 
   /**
-   * The name of a function of `d`. `bimap` and `dimap` are named after what is over the second of their two groups
-   * alone, since that is where their instance is kept; when another pair of the type has that name, after the two.
+   * Returns the name of the function for `method` of the derivation `d`: the method, followed by the name of the
+   * derivation, as in `mapExpr`.
+   *
+   * `bimap` and `dimap` are named differently. Their instance is kept in the object that holds the instances over the
+   * second of their two type parameters alone (`TheseInstances.Bicovariant`). So the function is named after the
+   * derivation over that type parameter: `bimapThese`. When another pair of type parameters of the same type has that
+   * name already, the function is named after both type parameters: `bimapTripleOverBC`.
    */
   private functionName(method: Method, d: Derivation): string {
     if (method !== 'bimap' && method !== 'dimap') return `${method}${d.name}`
@@ -491,16 +635,20 @@ export class Emitter {
   }
 
   /**
-   * Generate one function of `d`, unless it exists already, and return its name. It is exported when it is one that
-   * a directive asks for, and otherwise a helper of the file. For a type of another file of the run that derives it
-   * as well, it is imported from that file's output.
+   * Makes sure that the function for `method` of `d` exists, and returns its name.
    *
-   * A function that is asked for while another is being written only gets its name then, and is written when that
-   * one is done ({@link write}): written inside it, a chain of types that refer to one another would be as many
-   * calls deep as it is long, and a few hundred overflow the stack.
+   * The function is exported when `exported` is set, which it is for a function that a directive asks for. Otherwise
+   * the function is a helper of the file. When the type is declared in another file of the run, and that file derives
+   * the same class for it, the function is imported from that file's output and not written again.
+   *
+   * A function that is asked for while another function is being written only gets its name at that point. It is
+   * written when the other function is finished (see {@link Emitter.write}). Writing it straight away would nest the
+   * printing of one function inside the printing of another. A chain of types that refer to one another would then be
+   * printed as many calls deep as the chain is long, and a chain of a few hundred types would overflow the stack.
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
-    // No directive asks for a function of two groups that takes a record, so no other file exports one.
+    // No directive asks for a function over two groups that takes a record. So no other file exports one, and there is
+    // nothing to import.
     const directive = d.groups.length === 1 || d.groups.every(group => group.kind === 'one')
     const theirs =
       !directive || d.declared.origin != null || d.declared.decl.getSourceFile() === this.options.inputFile
@@ -530,8 +678,9 @@ export class Emitter {
   }
 
   /**
-   * Write the function `root` and every function that it leads to, one at a time, and then put them in the file:
-   * each after the functions that it calls, in the order in which it calls them.
+   * Writes the function `root` and every function that it calls, directly or through other functions, one at a time. It
+   * then adds them to the file so that each function comes after the functions that it calls, in the order in which it
+   * calls them.
    */
   private write(root: string): void {
     const written = new Map<string, { doc: Doc; calls: ReadonlyArray<string> }>()
@@ -566,6 +715,10 @@ export class Emitter {
     }
   }
 
+  /**
+   * Imports an enum as a value, for the `case` labels of a `switch`. Throws when the enum is not declared at the top
+   * level of its file.
+   */
   importEnum(decl: EnumDeclaration): void {
     if (!Node.isSourceFile(decl.getParent())) {
       throw new DeriveError(
@@ -579,10 +732,16 @@ export class Emitter {
   // Declarations ------------------------------------------------------------------------------------------------------
 
   /**
-   * What stands for each type parameter of a type in its TypeLambda: for those in `given`, by index, that type
-   * parameter of the TypeLambda, and for the last of the others `Out2` and `Out1`, where those are left. Effect's
-   * TypeLambda has no more, so the parameters before those stay as they are, and the TypeLambda carries them as
-   * type parameters of its own (see "More type parameters than a TypeLambda has" in docs/classes.md).
+   * Decides how a TypeLambda supplies each type parameter of a type.
+   *
+   * `given` fixes some of them, by index: the type parameter that a class is derived over is the `Target`. Of the other
+   * type parameters, the last ones get `Out2` and `Out1`, as far as those two are still free. Effect's TypeLambda has
+   * no more members to give out. Every type parameter before those is therefore marked `'own'`: the TypeLambda declares
+   * a type parameter of its own for it, and the instances are then functions of that type parameter
+   * (`FooInstances.Covariant<K>()`).
+   *
+   *     These<E, A>         ['Out1', 'Target']                     These<this["Out1"], this["Target"]>
+   *     Foo<K, R, E, A>     ['own', 'Out2', 'Out1', 'Target']      Foo<K, this["Out2"], this["Out1"], this["Target"]>
    */
   private assign(d: Derivation, given: ReadonlyMap<number, Member>): Array<Assigned> {
     const free = (['Out2', 'Out1'] as const).filter(member => ![...given.values()].includes(member))
@@ -592,11 +751,19 @@ export class Emitter {
     return d.params.map((_, i) => given.get(i) ?? rest[fitting.indexOf(i)] ?? 'own')
   }
 
-  /** Declare the TypeLambda of a derivation. `prefix` is the exported name without its `TypeLambda` suffix. */
+  /**
+   * Declares the TypeLambda of a derivation over one type parameter, which is its `Target`. `prefix` is the exported
+   * name without `TypeLambda` at the end: `These` for `TheseTypeLambda`.
+   */
   typeLambda(d: Derivation, prefix: string): Lambda {
     return this.lambda(`${prefix}TypeLambda`, d, this.assign(d, new Map([[d.indices[0], 'Target']])))
   }
 
+  /**
+   * Declares the TypeLambda named `name` for the type of `d`, which supplies the type parameters of the type as
+   * `assigned` says (see {@link Emitter.assign}). A TypeLambda is declared once: a later call returns the same
+   * {@link Lambda}.
+   */
   private lambda(name: string, d: Derivation, assigned: ReadonlyArray<Assigned>): Lambda {
     const declared = this.lambdas.get(`${name}:${d.name}`)
     if (declared != null) return declared
@@ -605,8 +772,8 @@ export class Emitter {
     const own = typeParams.filter((_, i) => assigned[i] === 'own')
     const { origin } = d.declared
 
-    // A type parameter of the TypeLambda can be any type, so one that stands for a constrained parameter is
-    // intersected with the constraint.
+    // A member of a TypeLambda, such as `this["Target"]`, can be any type. Where it supplies a type parameter that has
+    // a constraint, it is intersected with the constraint, so that the type accepts it: `this["Target"] & string`.
     const arg = (write: (member: Member) => Doc, i: number, within: ReadonlyArray<number> = []): Doc => {
       const typeParam = typeParams[i]
       const constraint = typeParam.constraint
@@ -628,7 +795,7 @@ export class Emitter {
         const other = arg(write, index, [...within, i])
         return { doc: other, level: text(other) === text(plain(index)) ? 4 : 0 }
       })
-      // A string literal is a string already.
+      // A marker such as `"Target"` is a string already, so it needs no `& string`.
       if (within.length === 0 && text(written) === 'string' && text(plain(i)).startsWith('"')) return plain(i)
       return [plain(i), ' & ', levelOf(constraint) < 2 ? ['(', written, ')'] : written]
     }
@@ -672,12 +839,26 @@ export class Emitter {
   }
 
   /**
-   * A function of `d` at the marker types, as `makeAt` of its class takes it: `mapThese<"Out1", "Target", "TargetB">`.
-   * Its type arguments are what the TypeLambda applies the type to, with a marker for each type parameter of the TypeLambda,
-   * and then a marker for what the function puts in place of each type parameter it is over. A type parameter that
-   * the TypeLambda carries as its own stays as it is: the instance is a function of it.
+   * Writes a generated function at marker types, which is how `makeAt` of the function's class takes it:
    *
-   * See "Why generated code writes type arguments out" in CONTRIBUTING.md for what this is for.
+   *     makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "TargetB">)
+   *
+   * The type arguments are the ones that the TypeLambda applies the type to, with a marker in place of each member of
+   * the TypeLambda (`"Out1"`, `"Target"`). After them comes a marker for the output of each type parameter that the
+   * function is over (`"TargetB"`). A type parameter that the TypeLambda declares itself is written by name, because
+   * the instance is a function of it.
+   *
+   * The markers are there to keep the generated file quick to check. Passing the generic function as it is,
+   * `make<TheseTypeLambda>(mapThese)`, is also correct, but TypeScript then has to infer one generic signature from the
+   * other. For a type alias, that means working out how the alias varies in its type parameters, which visits every
+   * type that the alias refers to, once for each instance. In a file with many types that refer to one another this is
+   * slow, and on a chain of 150 types with two type parameters each, TypeScript 5.9 and 6.0 fail with "Excessive stack
+   * depth comparing types". At marker types, the function and the parameter of `makeAt` have the same type, and nothing
+   * is inferred. A function of another type, or over another type parameter, is still a type error.
+   *
+   * The markers must be written exactly as the TypeLambda applies the type, including the intersection with a
+   * constraint (`"Target" & string`). A type that is only equivalent would be compared member by member, which is the
+   * slow path again.
    */
   atMarkers(method: Method, d: Derivation, lambda: Lambda, fn: string, target = marker('Target')): Doc {
     const of = (member: Member): { at: Doc; out: Doc } => (member === 'Target' ? target : marker(member))
@@ -690,28 +871,36 @@ export class Emitter {
         : method === 'traverse'
           ? [...at, ...outs, ...applied]
           : [...at, ...outs]
-    // `traverse` takes the applicative first, and its type parameters are those of the function it returns.
+    // `traverse` takes the applicative and returns the function that has the type parameters, so the type arguments go
+    // on the returned function: `F => traverseThese(F)<...>`.
     return [method === 'traverse' ? `F => ${fn}(F)` : fn, list('<', typeArgs, '>')]
   }
 
   /**
-   * An instance as a member of the exported object: what `make` makes, or a function that returns it, for a
-   * TypeLambda that has type parameters of its own.
+   * Returns an instance as a member of the exported object. Its value is the expression `make`. For a TypeLambda that
+   * declares type parameters of its own, the value is a function of those type parameters that returns `make`: `<K>()
+   * => makeCovariantAt<FooTypeLambda<K>>(...)`.
    */
   instanceFrom(cls: string, lambda: Lambda, make: Doc): Instance {
-    // The mark lets a bundler drop an instance that nothing uses.
+    // The `/*#__PURE__*/` annotation lets a bundler drop an instance that nothing uses.
     const value = lambda.params.length === 0 ? ['/*#__PURE__*/ ', make] : [`<${lambda.params.join(', ')}>() => `, make]
     return { cls, value }
   }
 
-  /** The instance of a class that the functions `fns` of `d` make. */
+  /**
+   * Returns the instance of the class `cls` that is made from the generated functions `fns` of `d`. Each function is
+   * passed to `makeAt` of the runtime at marker types (see {@link Emitter.atMarkers}).
+   */
   private instance(cls: string, lambda: Lambda, d: Derivation, fns: ReadonlyArray<[Method, string]>): Instance {
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
     const args = fns.map(([method, fn]) => this.atMarkers(method, d, lambda, fn))
     return this.instanceFrom(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', args, ')')])
   }
 
-  /** Add an instance to the exported object `<prefix>Instances`, export its functions, and return an expression for it. */
+  /**
+   * Adds the instance of `cls` to the exported object `<prefix>Instances`, exports the functions that the instance is
+   * made from, and returns an expression for the instance: `TheseInstances.Covariant`.
+   */
   instanceOf(cls: string, d: Derivation, prefix: string): string {
     const lambda = this.typeLambda(d, prefix)
     const name = `${prefix}Instances.${cls}${lambda.apply}`
@@ -724,8 +913,9 @@ export class Emitter {
   }
 
   /**
-   * Export the function of a class for a derivation over several type parameters, or over a record parameter. There is no
-   * instance to keep it in: no type class of the encoding is over more than two type parameters.
+   * Exports the functions of a class for a derivation over several type parameters, or over a record parameter. They
+   * are kept in no instance, because no type class of Effect's encoding is over more than two type parameters. Throws
+   * for any class other than Covariant, Foldable and Traversable.
    */
   functionOf(cls: string, d: Derivation): void {
     if (!keyedClasses.includes(cls)) {
@@ -738,8 +928,9 @@ export class Emitter {
   }
 
   /**
-   * Bicovariant or Profunctor, over the type parameters at `first` and `second`: `bimap` or `dimap`, a function of
-   * the type over both, and the instance, which is kept with the instances over `second` alone.
+   * Derives Bicovariant or Profunctor over the type parameters at `first` and `second`. This writes the function over
+   * both (`bimap` or `dimap`) and the instance. The instance is kept in the same exported object as the instances over
+   * `second` alone: `TheseInstances.Bicovariant`.
    */
   instanceOfTwo(
     cls: 'Bicovariant' | 'Profunctor',
@@ -753,7 +944,8 @@ export class Emitter {
     this.done.add(`${cls}Instance:${prefix}`)
 
     const d = this.analyzer.grouped(declared, [[first], [second]])
-    // Each is alone in its group, where a record parameter would be accepted; these classes take a function for each.
+    // `grouped` accepts a record parameter in a group of its own. These two classes take a function for each type
+    // parameter, so a record parameter is rejected here.
     for (const { kind, over } of d.groups) if (kind !== 'one') throw constrained(declared, over[0])
     try {
       this.pairInstance(cls, d, prefix)
@@ -766,7 +958,10 @@ export class Emitter {
     }
   }
 
-  /** The function and the instance of {@link instanceOfTwo}, for a derivation over two type parameters. */
+  /**
+   * Writes the function and the instance for {@link Emitter.instanceOfTwo}, given the derivation over the two type
+   * parameters.
+   */
   pairInstance(cls: 'Bicovariant' | 'Profunctor', d: Derivation, prefix: string): void {
     const { declared } = d
     const [first, second] = d.indices
@@ -781,7 +976,9 @@ export class Emitter {
         [second, 'Target']
       ])
     )
-    // The TypeLambda that the instances over one parameter have, where it happens to have both where the class does.
+    // The instance reuses the TypeLambda of the instances over the second type parameter alone, when that TypeLambda
+    // already has both type parameters where the class needs them. Otherwise it gets a TypeLambda of its own, named
+    // `<prefix><cls>TypeLambda`.
     const lambda =
       assigned.join() === single.join()
         ? this.typeLambda(this.analyzer.derivation(declared, [second]), prefix)
@@ -789,7 +986,7 @@ export class Emitter {
     this.addInstance(`${prefix}Instances`, declared, this.instance(cls, lambda, d, [[method, fn]]))
   }
 
-  /** The file that {@link writable} writes to, which is never read. */
+  /** The emitter that {@link Emitter.writable} writes into. Its output is thrown away. */
   private trial: Emitter | undefined
 
   /**
@@ -807,7 +1004,8 @@ export class Emitter {
       this.trial.ensureFunction(method, d)
       return true
     } catch (error) {
-      // The file has the names of functions that were not written, so the next trial starts a new one.
+      // After a failure, the trial emitter has the names of functions that were never written. It is dropped, and the
+      // next call starts a new one.
       this.trial = undefined
       const cannot = error instanceof Mismatch || error instanceof Unsupported
       if (cannot || (strict && error instanceof DeriveError)) return false
@@ -839,6 +1037,10 @@ export class Emitter {
   }
 }
 
+/**
+ * Returns the module specifier for importing `file` from a file in the directory `fromDir`: a relative path with
+ * forward slashes, which starts with `./` or `../`.
+ */
 export function relativeModule(fromDir: string, file: string): string {
   const relative = path.relative(fromDir, file).split(path.sep).join('/')
   return relative.startsWith('.') ? relative : `./${relative}`

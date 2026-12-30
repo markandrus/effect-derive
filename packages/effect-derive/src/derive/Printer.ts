@@ -1,16 +1,20 @@
 /**
- * Writes one function of one type from its {@link Shape}. This file writes what is around the body: the header, and
- * for a union at the top the `switch` or the tests that tell its members apart.
+ * Writes one generated function, such as `mapExpr`, from the {@link Shape} of its type.
+ *
+ * This file writes the parts around the body: the signature and, when the type is a union, the `switch` or the `if`
+ * tests that tell the members of the union apart.
  *
  *     export function mapExpr<Ann, B>(self: Expr<Ann>, f: (a: Ann) => B): Expr<B> {
  *       switch (self.type) {
  *         case "Lit":
  *           return ...
  *
- * One of four modules in `Printer/` writes what each member returns. Each module is an algebra over `ShapeF` that
- * `paraShape` folds, and is named for the method it writes: `map.ts` (which also writes `contramap`, `imap`, `bimap`
- * and `dimap`), `reduce.ts`, `reduceRightLazy.ts` and `traverse.ts`. They share `Context.ts`, which holds the state
- * of the function being written, and `common.ts`.
+ * The four modules in `Printer/` write what each member returns. Each module is named for the method it writes:
+ * `map.ts` (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`, `reduceRightLazy.ts` and
+ * `traverse.ts`. Each one is an algebra over `ShapeF`, and `paraShape` folds the shape with it.
+ *
+ * See `Printer/Context.ts` for the state of the function being written, and `Printer/common.ts` for the helpers that
+ * the four modules share.
  */
 
 import { block, braces, type Doc, hard, join, signature, text } from './Doc.ts'
@@ -40,14 +44,18 @@ export {
 } from './Printer/vocabulary.ts'
 
 /**
- * Writes one function of one type, as a fold over its {@link Shape}: `map`, `contramap`, `imap`, `bimap`, `dimap`,
- * `reduceRightLazy` and `traverse` as one expression, `reduce` as statements that update an accumulator.
+ * Writes one generated function of one type, as a fold over the {@link Shape} of the type. The body of `reduce` is a
+ * list of statements that update an accumulator. The body of every other method (`map`, `contramap`, `imap`, `bimap`,
+ * `dimap`, `reduceRightLazy` and `traverse`) is one expression.
  */
 export class Printer {
-  /** The name of the function, for example `mapList`. */
+  /** The name of the function: `mapList`. */
   private readonly name: string
   private readonly ctx: Context
-  /** The type parameter of the mapped type that a record for a record parameter is, once one is written. */
+  /**
+   * The name of the key in the mapped type of a record of functions for a record parameter: the `K` in `{ [K in keyof
+   * R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }`. It is chosen the first time such a type is written.
+   */
   private K: string | undefined
 
   constructor(emitter: Emitter, name: string, d: Derivation, taken: Array<string>) {
@@ -56,8 +64,14 @@ export class Printer {
   }
 
   /**
-   * The type of the record for a group: under the name of each type parameter, the function type that `fn` gives for
-   * it and for what the output type has in its place.
+   * Returns the type of the record of functions that the generated function takes for a group of several type
+   * parameters, or for a record parameter. `fn` writes the type of one function. It is given the type that the function
+   * converts, and the type that replaces it in the output:
+   *
+   *     { A: (a: A) => A1; B: (a: B) => B2 }                              several type parameters
+   *     { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }       a record parameter
+   *
+   * With `optional`, every function of the record may be left out (`{ A?: ...; B?: ... }`), as in `reduce`.
    */
   private recordType(group: Group, fn: (a: string, out: string) => Doc, optional = false): Doc {
     const { ctx } = this
@@ -71,19 +85,23 @@ export class Printer {
     const keys = ['keyof ', constraint.kind === 'Ref' || constraint.kind === 'Object' ? written : ['(', written, ')']]
     this.K ??= ctx.freshTypeParam('K')
     if (optional) return [`{ [${this.K} in `, keys, ']?: ', fn(`${param}[${this.K}]`, ''), ' }']
-    // Mapped over the keys of the new record, TypeScript infers that record from what the functions return.
+    // The mapped type ranges over the keys of the output record (`R2` above), so TypeScript can infer the output record
+    // from what the functions return.
     const mapped = fn(`${param}[${this.K}]`, `${out(0)}[${this.K}]`)
     return [`{ [${this.K} in keyof ${out(0)} & `, keys, ']: ', mapped, ' }']
   }
 
   /**
-   * Settle what `method` puts in place of each type parameter that it is over. Returns those type parameters as the
-   * function declares them: a record parameter has the constraint of the one it replaces.
+   * Chooses the output type parameters of `method`: the type parameters that replace, in the result type, the ones that
+   * the function is over (the `B` of `mapList<A, B>`). Stores their names in `ctx.outputTypeParams`, and returns them
+   * as the signature declares them. An output type parameter that replaces a record parameter is declared with the same
+   * constraint: `R2 extends SyntaxSorts`.
    */
   private declareOutputTypeParams(method: Method): Array<Doc> {
     const { ctx } = this
     const { d } = ctx
-    // Two type parameters with a function each are named as Bicovariant and Profunctor name them.
+    // A derivation over two type parameters with a function each names its outputs `C` and `D`, as Bicovariant and
+    // Profunctor do.
     if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
       ctx.outputTypeParams = [ctx.freshTypeParam('C'), ctx.freshTypeParam('D')]
     } else if (!ctx.keyed() || method === 'map' || method === 'traverse' || method === 'bimap') {
@@ -97,7 +115,11 @@ export class Printer {
     })
   }
 
-  /** The type of the argument for a group in `map` and `bimap`: a function, whose parameter is `a`, or a record of them. */
+  /**
+   * Returns the type of the argument that `map` or `bimap` takes for a group. For one type parameter it is a function
+   * type, `(a: A) => B`, whose parameter is named `a`. For several type parameters, or for a record parameter, it is
+   * the type of a record of such functions (see {@link Printer.recordType}).
+   */
   private mapArgumentType(group: Group, a = 'a'): Doc {
     const { ctx } = this
     if (group.kind !== 'one') return this.recordType(group, (from, out) => `(a: ${from}) => ${out}`)
@@ -105,8 +127,9 @@ export class Printer {
   }
 
   /**
-   * A function declaration. A parameter that the body does not use gets an underscore, for projects that compile with
-   * `noUnusedParameters`: the `f` of a `map` over a type parameter that the type does not hold a value of.
+   * Writes a function declaration. A parameter that the body never uses is declared with a leading underscore, so that
+   * a project that compiles with `noUnusedParameters` accepts the file. For example, `map` over a type parameter that
+   * no field of the type mentions declares `_f`.
    */
   private declaration(
     head: Doc,
@@ -187,7 +210,7 @@ export class Printer {
           B,
           this.functionBody(d.shape, (shape, x) => {
             const lines = reduce(ctx)(shape)(x, 'b')
-            // With anything to fold, `self` is used.
+            // `self` is read only when there is something to fold.
             if (lines.length > 0) ctx.useParam('self')
             const { before, value } = splitReturn(lines, 'b')
             return [...before, ['return ', value]]
@@ -226,23 +249,29 @@ export class Printer {
   }
 
   /**
-   * A function body: for a type that is a union at the top, a `switch` on its tag, or without one a test for each
-   * member but the last, which returns; and otherwise the statements for the type. They are given the name of the
-   * value, which is `self` except in a member that it has to be cast to.
+   * Writes the body of the function. `statements` writes the statements for one shape, given the name of the value.
+   *
+   * For a type that is not a union, the body is the statements for the type. For a union with a tag, the body is a
+   * `switch` on the tag with a clause for each member. For a union without a tag, every member except the last gets an
+   * `if` test whose statements return, and the statements of the last member follow without a test.
+   *
+   * The value is named `self`, except in a member that TypeScript does not narrow `self` to. There, `self` is cast to
+   * the type of the member and given a new name first: `const self1 = self as Leaf<A>`.
    */
   private functionBody(shape: Shape, statements: (shape: Shape, x: string) => Array<Doc>): Array<Doc> {
     const { ctx } = this
     if (shape.kind !== 'Union') return statements(shape, 'self')
     const member = (c: Case): Array<Doc> => {
-      // A name for it, since the statements mention it more than once.
       if (c.cast == null) return statements(c.shape, 'self')
+      // The cast value gets a name, because the statements mention it more than once.
       const x = ctx.freshLocal('self')
       return [['const ', x, ' = ', ctx.useParam('self'), ' as ', ctx.inputType(c.cast)], ...statements(c.shape, x)]
     }
     if (shape.tag == null) {
       const members = shape.cases.map(member)
       const last = members.at(-1)!
-      // A test that comes to the same either way is left out, with those before it that are only there for it.
+      // When the last tested member has the same statements as the final member, its test changes nothing, so the test
+      // is dropped. The same check is then repeated for the test before it.
       const tested = members.slice(0, -1)
       while (tested.length > 0 && text(join(hard, tested.at(-1)!)) === text(join(hard, last))) tested.pop()
       return [

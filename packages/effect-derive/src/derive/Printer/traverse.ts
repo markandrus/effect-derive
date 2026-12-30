@@ -26,26 +26,46 @@ import {
   shapeOf
 } from './common.ts'
 
-/** `(x, type)`: the value, and the type that the expression must have exactly, when it is not that of the shape. */
+/**
+ * The result of folding a shape for `traverse`: a function that writes the expression which traverses a value. It takes
+ * the expression for the value (`x`), and returns `null` when the value holds nothing to traverse.
+ *
+ * `type` is the type that the result of the expression must have inside the applicative. It is `null` when that type is
+ * the output type of the shape itself, which is the usual case. The caller passes a type when it needs a wider one. For
+ * example, an optional field `x?: A[]` is traversed at the type `B[] | undefined`, so that both branches of the
+ * conditional have the same type:
+ *
+ *     self.x === undefined
+ *       ? F.of<B[] | undefined, R, O, E>(undefined)
+ *       : (traverseArrayF(self.x, f) as Kind<F, R, O, E, B[] | undefined>)
+ */
 type Traverse = (x: Doc, type: Doc | null) => Doc | null
 
-/** A union with `undefined`, parenthesising types that would otherwise swallow it. */
+/**
+ * Writes the union of `type` with `undefined`. A function type or a conditional type is put in parentheses first.
+ * Without them, `() => A | undefined` would be read as a function that returns `A | undefined`.
+ */
 function orUndefined(type: Doc): Doc {
   return /=>|\?/.test(text(type)) ? ['(', type, ') | undefined'] : [type, ' | undefined']
 }
 
-/** A call of the applicative's `of`, which lifts `x` into `F` as a value of `type`: `F.of<Expr<B>, R, O, E>(x)`. */
+/**
+ * Writes a call of the applicative's `of`, which lifts `x` into `F` as a value of `type`: `F.of<Expr<B>, R, O, E>(x)`.
+ */
 export function applicativeOf(ctx: Context, type: Doc, x: Doc): Doc {
   return call(['F.of', list('<', [type, ctx.R, ctx.O, ctx.E], '>')], [x])
 }
 
 /**
- * An expression that runs `f` at every type parameter in `x` and rebuilds it inside the applicative, or `null`
- * when `x` has none.
+ * Returns the algebra for `traverse`. Folding a shape with it gives a {@link Traverse}, which writes an expression that
+ * runs `f` at every value of a type parameter in `x` and rebuilds `x` inside the applicative, or returns `null` when
+ * `x` holds none.
  *
- * `Kind<F, ...>` is invariant in its last argument for an abstract `F`, so the expression's type must be exact:
- * `type` when given, otherwise the mapped type of the shape's own syntax node. Where an expression is of a
- * narrower type than asked for, such as one member of a union, it is cast: every applicative is covariant.
+ * The type of every expression must be exact. `Kind<F, ...>` is invariant in its last type argument while `F` is
+ * abstract, so TypeScript does not accept a `Kind` of a narrower type where a `Kind` of a wider type is expected. The
+ * expected type is `type` when the caller passes one, and otherwise the output type of the shape. An expression of a
+ * narrower type, such as the expression for one member of a union, is cast to the expected type. The cast is sound
+ * because every applicative is covariant.
  */
 export function traverse(ctx: Context): (shape: Shape) => Traverse {
   return foldShape<Traverse>(layer => (x, type) => {
@@ -79,8 +99,9 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           if (e == null) continue
           const absent = [fx, ' === undefined']
           const v = effects.add(cond([absent], [applicativeOf(ctx, optional, 'undefined')], e))
-          // Whether the property is there is decided on the input, as in `map`, not on what `f` returned; so the
-          // result is said to be what it is when the property is there, which exactOptionalPropertyTypes asks for.
+          // The result has the property exactly when the input has it, as in `map`. What `f` returned does not decide
+          // it. So in the branch where the property is present, the value is cast to the type without `undefined`,
+          // which `exactOptionalPropertyTypes` requires.
           parts.push(['...', cond([absent], ['{}'], objectLiteral([[`${key(field.name)}: ${v} as `, present]]))])
         }
         return effects.rebuild(() => objectLiteral([['...', ctx.spread(layer, x)], ...parts]))
@@ -126,7 +147,8 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
         const r = ctx.freshLocal('r')
         const e = layer.ret[1](r, null)
         if (e == null) return null
-        // Run the function now, and hand back one that returns the traversed result.
+        // The function field is called now and its result is traversed. The new function field returns the traversed
+        // result.
         const v = ctx.freshLocal('v')
         const result = type ?? ['(', ctx.outputType(layer.type), ')']
         return bind(r, call('F.map', [e, [`(${v}): `, result, ` => () => ${v}`]]), [x, '()'])

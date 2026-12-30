@@ -1,13 +1,16 @@
 /**
- * What the four printers share that needs no state: how they fold a {@link Shape} ({@link Part}, {@link foldShape}), and
- * the small pieces of generated code that all of them write. For example:
+ * Helpers shared by the four printers in this directory. None of them depends on the function that is being written.
+ *
+ * Some helpers are for folding a {@link Shape}: {@link Part}, {@link Layer} and {@link foldShape}. The others write
+ * small pieces of generated code that every printer needs. For example:
  *
  *     self.a   self["my-field"]              access(x, name)
  *     { ...self, a: f(self.a) }              objectLiteral(entries)
  *     (r1 => f(b, r1))(self.get())           bind(name, expr, value)
  *     if (self.a !== undefined) { ... }      ifStatement(test, lines)
  *
- * What depends on the function being written (its names, its type parameters, the emitter) is in `Context.ts`.
+ * See `Context.ts` for the helpers that do depend on the function being written: its names, its type parameters and the
+ * emitter.
  */
 
 import { block, type Doc, hard, indent, isArray, join, line, list, text } from '../Doc.ts'
@@ -15,42 +18,64 @@ import { cataShape, mapShapeF, paraShape, reduceShapeF, type ShapeF } from '../S
 import type { Shape } from '../Shape.ts'
 
 /**
- * Which way a value is converted: `to` from the type as written to the type with the type parameter replaced, with
- * the function from it, and `from` the other way, with the function into it.
+ * The direction of a conversion.
+ *
+ * - `to` converts a value of the type as the user wrote it (`List<A>`) to the output type (`List<B>`). It uses a
+ *   function out of the type parameter, `(a: A) => B`.
+ * - `from` converts the other way, from `List<B>` to `List<A>`. It uses a function into the type parameter, `(b: B) =>
+ *   A`.
+ *
+ * A generated function converts its argument `to`. The direction flips inside a function parameter, which is where
+ * `contramap` and `imap` use their function `from`.
  */
 export type Dir = 'to' | 'from'
 
+/** Returns the other direction. */
 export function opposite(dir: Dir): Dir {
   return dir === 'to' ? 'from' : 'to'
 }
 
 /**
- * A part of a shape as an algebra sees it: the part itself, and what the fold made of it. Every function that is
- * generated is a fold of a {@link Shape} with {@link foldShape}; what it makes of a shape is a function of the value that
- * has the shape, and of whatever else the parts are told on the way down.
+ * One child of a shape, as an algebra for {@link foldShape} receives it: the child shape itself, paired with the result
+ * of folding that child.
+ *
+ * Every generated function is a fold of a {@link Shape}. The result `R` of the fold is itself a function. It takes the
+ * expression for the value that has the shape (`self.items`, for example), and whatever else the printer passes down to
+ * the children, such as the direction of a conversion. It returns the code for that value.
  */
 export type Part<R> = [shape: Shape, folded: R]
 
-/** One layer of a shape of the kinds `K`, with its parts folded. */
+/**
+ * One layer of a shape whose kind is one of `K`, with each child replaced by its {@link Part}. `Layer<'Struct'>` is a
+ * struct whose fields hold parts.
+ */
 export type Layer<K extends Shape['kind'], R = unknown> = Extract<ShapeF<Part<R>>, { kind: K }>
 
+/**
+ * Folds a shape with `alg`. This is `paraShape`, so the algebra sees each child shape as well as the result of folding
+ * it.
+ */
 export const foldShape =
   <R>(alg: (layer: ShapeF<Part<R>>) => R) =>
   (shape: Shape): R =>
     paraShape<R>(shape, alg)
 
-/** The shape that a layer is of. */
+/** Returns the shape that a layer was made from, by dropping the folded results of its children. */
 export function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {
   return mapShapeF(layer, ([shape]) => shape)
 }
 
 /**
- * Whether a shape has nothing in it to convert, fold or traverse, though it mentions the record parameter: a type that is given
- * the record parameter whole and has none of its properties, as a part of a base functor that has only children does,
- * or an array of those. Its value is then left as it is, and no function of the type is called.
+ * Returns whether a shape holds no value for a generated function to convert, fold or traverse, even though its type
+ * mentions the record parameter.
+ *
+ * This is the case for a type that is passed the record parameter whole but uses none of its properties. One part of a
+ * base functor can be like that, when it holds children and nothing else. An array of such a type is the same. The
+ * printers leave such a value as it is, and call no function of its type.
  */
 export function nothingToVisit(shape: Shape): boolean {
-  // Each part answers when asked, so that the derivation of another type is looked at only where the answer is still open.
+  // The result for each child is a function, which makes the fold lazy: the derivation of another type is only computed
+  // when the answer depends on it.
   return cataShape<() => boolean>(shape, layer => () => {
     if (layer.kind === 'TypeParam' || layer.kind === 'Fn') return false
     if (layer.kind !== 'App') return reduceShapeF(layer, true, (all, part) => all && part())
@@ -60,44 +85,64 @@ export function nothingToVisit(shape: Shape): boolean {
   })()
 }
 
-/** The shape is converted by an expression that mentions the value once, so the value need not have a name. */
+/**
+ * Returns whether the code for a value of this shape mentions the value only once. Such a value can be written inline,
+ * and needs no local variable.
+ */
 export function mentionsValueOnce(shape: Shape): boolean {
   return shape.kind === 'Const' || shape.kind === 'TypeParam' || shape.kind === 'App'
 }
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 
-/** Whether an expression is the name of a variable. A cell in the printers stands for one ({@link Context.nameOrInline}). */
+/**
+ * Returns whether an expression is the name of a variable. A `cell` counts as a name: the printers use a cell as a
+ * placeholder for a value that may be given a name later (see `Context.nameOrInline`).
+ */
 export function isName(expr: Doc): boolean {
   return typeof expr === 'string' ? identifier.test(expr) : !isArray(expr) && expr.kind === 'cell'
 }
 
+/** Writes a property access: `self.a`, or `self["my-field"]` when the name is not an identifier. */
 export function access(x: Doc, name: string): Doc {
   return identifier.test(name) ? [x, '.', name] : [x, '[', JSON.stringify(name), ']']
 }
 
-/** A property name in an object literal. Written plainly, `__proto__` would set the prototype. */
+/**
+ * Writes a property name for an object literal, quoted when it is not an identifier. `__proto__` is written as the
+ * computed name `["__proto__"]`, because a plain `__proto__: x` in an object literal sets the prototype of the object
+ * instead of defining a property.
+ */
 export function key(name: string): string {
   if (name === '__proto__') return '["__proto__"]'
   return identifier.test(name) ? name : JSON.stringify(name)
 }
 
-/** An expression as the body of an arrow function. An object literal gets parentheses: `x => ({ a: x })`. */
+/**
+ * Writes an expression as the body of an arrow function. An object literal is wrapped in parentheses, as in `x => ({ a:
+ * x })`, so that it is not read as a block.
+ */
 export function arrowBody(expr: Doc): Doc {
   return text(expr).startsWith('{') ? ['(', expr, ')'] : expr
 }
 
-/** `(name => expr)(value)` */
+/**
+ * Gives `value` the local name `name` inside the expression `expr`, by calling a function on the spot: `(name =>
+ * expr)(value)`. The printers use it where they write an expression and cannot declare a constant.
+ */
 export function bind(name: string, expr: Doc, value: Doc): Doc {
   return ['(', name, ' => ', expr, ')(', value, ')']
 }
 
-/** An object literal with the given entries: `{ ...self, a: f(self.a) }`. */
+/** Writes an object literal with the given entries: `{ ...self, a: f(self.a) }`. */
 export function objectLiteral(entries: ReadonlyArray<Doc>): Doc {
   return list('{', entries, '}', line)
 }
 
-/** The members of a `switch`. Constants of one member are kept out of the scope that the members share. */
+/**
+ * Writes a `switch` statement on `tag`, with one clause for each member. A clause that declares a constant is wrapped
+ * in braces. All clauses of a `switch` otherwise share one scope, where two clauses could not declare the same name.
+ */
 export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<string>; lines: Array<Doc> }>): Doc {
   return block(
     ['switch (', tag, ') {'],
@@ -109,7 +154,10 @@ export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<string
   )
 }
 
-/** An `if` statement. `otherwise` is what closes it: `}`, or an `else` branch. */
+/**
+ * Writes an `if` statement. `otherwise` is the text that closes it: `}` by default, or an `else` branch (`} else { ...
+ * }`).
+ */
 export function ifStatement(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
   return block(['if (', test, ') {'], lines, otherwise)
 }
