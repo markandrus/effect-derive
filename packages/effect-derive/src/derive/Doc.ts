@@ -87,7 +87,7 @@ export function block(head: Doc, lines: ReadonlyArray<Doc>, close: Doc = '}'): D
   return [head, indent(lines.map(statement => [hard, statement])), hard, close]
 }
 
-function isArray(doc: Doc): doc is ReadonlyArray<Doc> {
+export function isArray(doc: Doc): doc is ReadonlyArray<Doc> {
   return Array.isArray(doc)
 }
 

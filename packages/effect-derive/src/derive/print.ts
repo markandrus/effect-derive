@@ -4,7 +4,6 @@ import {
   block,
   braces,
   breaks,
-  type Cell,
   call,
   cell,
   cond,
@@ -12,6 +11,7 @@ import {
   type Doc,
   hard,
   indent,
+  isArray,
   join,
   late,
   line,
@@ -109,10 +109,11 @@ export class Mismatch extends DeriveError {
 
 /** What stands behind a referenced type. */
 export type Resolved =
-  /** An instance object that an `@instance` directive supplies. `expr` imports it and returns an expression. */
-  | { kind: 'instance'; expr: () => string }
-  /** A type of the standard library. `fn` imports the runtime's function for a method and returns its name. */
-  | { kind: 'builtin'; typeName: string; fn: (method: Method) => Doc }
+  /**
+   * An instance that an `@instance` directive supplies, or the runtime's functions for a type of the standard
+   * library. `fn` imports what has a method and returns an expression for it. `array` is for a built-in array.
+   */
+  | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean }
   /** One of the user's own types, to be derived as a private function. */
   | { kind: 'local'; d: Derivation }
   /** Nothing; `error` says how to supply an instance. */
@@ -126,22 +127,21 @@ export function fresh(base: string, taken: ReadonlyArray<string>): string {
 
 const identifier = /^[A-Za-z_$][\w$]*$/
 
-/** The calls of functions without parameters, each with the function: `rest1()`, with `rest1`. */
-const forced = new WeakMap<Cell, Doc>()
-/** For a name that may yet give way to its value ({@link Printer.placed}), the calls of it. */
-const calls = new WeakMap<Cell, Array<Cell>>()
-/** Functions without parameters that are written out, each with the expression it returns. */
-const thunks = new WeakMap<object, Doc>()
-/** Statements that assign to the accumulator of a `reduce`, each with the value. */
-const assigned = new WeakMap<object, Doc>()
-
-function isCell(doc: Doc): doc is Cell {
-  return typeof doc === 'object' && 'kind' in doc && doc.kind === 'cell'
+/**
+ * What folds the rest of a value in `reduceRightLazy`: a function without parameters, and its value. They are kept
+ * together so that the value of `() => e` is written `e`.
+ */
+interface Rest {
+  fn: Doc
+  value: Doc
 }
 
-/** Whether an expression is the name of a variable. */
+const named = (name: string): Rest => ({ fn: name, value: `${name}()` })
+const lazy = (value: Doc): Rest => ({ fn: ['() => ', body(value)], value: body(value) })
+
+/** Whether an expression is the name of a variable. A cell in this file stands for one ({@link Printer.given}). */
 function isName(expr: Doc): boolean {
-  return typeof expr === 'string' ? identifier.test(expr) : isCell(expr) && !forced.has(expr)
+  return typeof expr === 'string' ? identifier.test(expr) : !isArray(expr) && expr.kind === 'cell'
 }
 
 function access(x: Doc, name: string): Doc {
@@ -158,23 +158,9 @@ function body(expr: Doc): Doc {
   return text(expr).startsWith('{') ? ['(', expr, ')'] : expr
 }
 
-/** The value of a function without parameters, given an expression for the function. */
-function force(fn: Doc): Doc {
-  const value = typeof fn === 'object' ? thunks.get(fn) : undefined
-  if (value != null) return value
-  const made = cell([fn, '()'])
-  forced.set(made, fn)
-  if (isCell(fn)) calls.set(fn, [...(calls.get(fn) ?? []), made])
-  return made
-}
-
-/** A function without parameters that returns `expr`. */
-function thunk(expr: Doc): Doc {
-  const called = isCell(expr) ? forced.get(expr) : undefined
-  if (called != null && isName(called)) return called
-  const fn = ['() => ', body(expr)]
-  thunks.set(fn, body(expr))
-  return fn
+/** Whether an expression has a function in it. */
+function closes(expr: Doc): boolean {
+  return text(expr).includes('=>')
 }
 
 /** `(name => expr)(value)` */
@@ -210,8 +196,9 @@ function unchanged(x: Doc, kinds: Array<RuntimeKind>): Doc {
  */
 function returning(lines: Array<Doc>, b: Doc): { before: Array<Doc>; value: Doc } {
   const last = lines.at(-1)
-  const value = typeof last === 'object' ? assigned.get(last) : undefined
-  return value == null ? { before: lines, value: b } : { before: lines.slice(0, -1), value }
+  // An assignment is written `[b, ' = ', value]` ({@link Printer.reduce}).
+  const assigns = last != null && isArray(last) && last.length === 3 && last[0] === b && last[1] === ' = '
+  return assigns ? { before: lines.slice(0, -1), value: last[2] } : { before: lines, value: b }
 }
 
 /** The members of a `switch`. Constants of one member are kept out of the scope that the members share. */
@@ -235,15 +222,13 @@ function when(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
  * the record parameter whole and has none of its properties, as a part of a base functor that has only children does,
  * or an array of those. Its value is then left as it is, and no function of the type is called.
  */
-export function inert(shape: Shape): boolean {
+function inert(shape: Shape): boolean {
   if (shape.kind === 'TypeParam' || shape.kind === 'Fn') return false
   if (shape.kind !== 'App') return partsOf(shape).every(inert)
   return shape.recordParams.length > 0
     ? shape.together?.().shape.kind === 'Const'
     : shape.args.every(arg => inert(arg.shape))
 }
-
-const arrays = ['Array', 'ReadonlyArray']
 
 /** The longest element type that is written as the type argument of an array's `map`. */
 const maxElement = 60
@@ -312,12 +297,10 @@ export class Printer {
     return picked
   }
 
-  /** A name for a local variable that nothing else in this function uses. */
   private local(base: string): string {
     return `${base}${++this.locals}`
   }
 
-  /** A type as written. Whatever it names is imported. */
   private inDoc = (type: Type): Doc => this.e.inDoc(type)
 
   /** A type after mapping: each type parameter the function is over replaced by its output one. */
@@ -527,7 +510,7 @@ export class Printer {
   /** Whether `target` is an array that no `@instance` directive is about, so that it can be looped over. */
   private isArray(cls: Class, target: Target, type: Type): boolean {
     const resolved = this.e.resolve(cls, target, type, this.origin)
-    return resolved.kind === 'builtin' && arrays.includes(resolved.typeName)
+    return resolved.kind === 'instance' && resolved.array
   }
 
   /**
@@ -538,9 +521,8 @@ export class Printer {
   private callee(method: Method, target: Target, type: Type, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
     const resolved = this.e.resolve(classOf[method], target, type, this.origin)
     switch (resolved.kind) {
-      case 'instance':
-      case 'builtin': {
-        const fn = resolved.kind === 'builtin' ? resolved.fn(method) : `${resolved.expr()}.${method}`
+      case 'instance': {
+        const fn = resolved.fn(method)
         if (method !== 'traverse') return fn
         const id = text(fn)
         const names = [...this.hoisted.values()].map(({ name }) => name)
@@ -548,16 +530,37 @@ export class Printer {
         this.hoisted.set(id, { name, traversal: [fn, '(F)'] })
         return name
       }
-      case 'local': {
-        const name = this.e.ensureFunction(method, resolved.d)
-        const typeArgs = this.typeArgs(method, type, resolved.d, dir, done)
-        // Inside the function `go` that `traverse` returns, that is how it calls itself.
-        if (method === 'traverse') return [resolved.d === this.d ? 'go' : `${name}(F)`, typeArgs]
-        return [name, typeArgs]
-      }
+      case 'local':
+        return this.own(method, resolved.d, type, dir, done)
       case 'unknown':
         throw resolved.error
     }
+  }
+
+  /** The generated function of `d` for `method`, with its type arguments ({@link typeArgs}). */
+  private own(method: Method, d: Derivation, type: Type, dir: Dir = 'to', done: ReadonlyArray<number> = []): Doc {
+    const name = this.e.ensureFunction(method, d)
+    // Inside the function `go` that `traverse` returns, that is how it calls itself.
+    const fn = method !== 'traverse' ? name : d === this.d ? 'go' : `${name}(F)`
+    return [fn, this.typeArgs(method, type, d, dir, done)]
+  }
+
+  /**
+   * The call of another type's `reduce`, `reduceRightLazy` or `traverse` on `x`, then `acc`, then what `fn` writes for
+   * what the type is applied to: the type's own function over all of its arguments at once ({@link whole}), or the
+   * function over its one argument.
+   */
+  private delegate(
+    method: 'reduce' | 'reduceRightLazy' | 'traverse',
+    shape: App,
+    x: Doc,
+    acc: ReadonlyArray<Doc>,
+    fn: (arg: Arg) => Doc
+  ): Doc {
+    const all = this.whole(classOf[method], shape)
+    const [arg] = shape.args
+    if (all == null) return call(this.callee(method, arg.target, shape.type), [x, ...acc, fn(arg)])
+    return call(this.own(method, all, shape.type), [x, ...acc, this.functions(shape.args, all.names, fn)])
   }
 
   /**
@@ -599,31 +602,30 @@ export class Printer {
   }
 
   /**
-   * What `write` makes of a value that it is given a name for, or `null` when that is nothing: the code, which has a
-   * cell where it mentions the value, and how often it does. The cell holds the name, until the caller puts
-   * something else in its place.
+   * What `write` makes of `value`, or `null` when that is nothing. A value that is not a name already is handed to a
+   * function parameter when `keep` says so of what was written, given how often that mentions the value. Otherwise
+   * `inline` is written wherever the value is mentioned.
    */
-  private placed(
-    base: string,
-    write: (name: Cell) => Doc | null
-  ): { name: string; at: Cell; doc: Doc; uses: number } | null {
-    const name = this.local(base)
+  private given(
+    value: Doc,
+    write: (x: Doc) => Doc | null,
+    keep: (doc: Doc, uses: number) => boolean,
+    inline = value
+  ): Doc | null {
+    if (isName(value)) return write(value)
+    const name = this.local('x')
     const at = cell(name)
     const doc = write(at)
-    return doc == null ? null : { name, at, doc, uses: count(doc, at) }
+    if (doc == null) return null
+    if (keep(doc, count(doc, at))) return bind(name, body(doc), value)
+    at.doc = inline
+    return doc
   }
 
-  /**
-   * What `k` writes for a member of a union that TypeScript does not narrow `x` to, given the value: `x` cast to the
-   * member, and handed to a function parameter when it is mentioned more than once.
-   */
+  /** What `k` writes for a member of a union that TypeScript does not narrow `x` to, given `x` cast to the member. */
   private cast(c: Case, x: Doc, k: (x: Doc) => Doc | null, type = this.inDoc): Doc | null {
     const as = [x, ' as ', type(c.cast!)]
-    const e = this.placed('x', k)
-    if (e == null) return null
-    if (e.uses > 1 || text(e.doc).includes('=>')) return bind(e.name, body(e.doc), as)
-    e.at.doc = ['(', as, ')']
-    return e.doc
+    return this.given(as, k, (doc, uses) => uses > 1 || closes(doc), ['(', as, ')'])
   }
 
   /**
@@ -639,17 +641,9 @@ export class Printer {
     return rebuilt.length === 0 ? x : ['(', x, ' as Omit<typeof ', x, ', ', join(' | ', rebuilt), '>)']
   }
 
-  /**
-   * Narrowing a property path such as `self.a.b` does not carry into closures, so hand the narrowed value to a
-   * function parameter when the continuation needs it.
-   */
+  /** Narrowing a property path such as `self.a.b` does not carry into closures, which get the narrowed value by name. */
   private narrowed(x: Doc, k: (x: Doc) => Doc | null): Doc | null {
-    if (isName(x)) return k(x)
-    const e = this.placed('x', k)
-    if (e == null) return null
-    if (text(e.doc).includes('=>')) return bind(e.name, body(e.doc), x)
-    e.at.doc = x
-    return e.doc
+    return this.given(x, k, closes)
   }
 
   /** A test for `x` being one of `kinds` at runtime, or with `negate` none of them. */
@@ -1087,12 +1081,6 @@ export class Printer {
 
   // reduce ------------------------------------------------------------------------------------------------------------
 
-  private assign(b: Doc, value: Doc): Doc {
-    const statement = [b, ' = ', value]
-    assigned.set(statement, value)
-    return statement
-  }
-
   /** Statements that fold every type parameter in `x` into the accumulator variable `b`, left to right. */
   private reduce(shape: Shape, x: Doc, b: string): Array<Doc> {
     switch (shape.kind) {
@@ -1101,7 +1089,7 @@ export class Printer {
 
       case 'TypeParam': {
         const f = this.f(shape)
-        const set = this.assign(b, [f, '(', b, ', ', x, ')'])
+        const set = [b, ' = ', [f, '(', b, ', ', x, ')']]
         // One that the record has no function for is passed over.
         return [this.keyed(shape.index) ? ['if (', f, ' !== undefined) ', set] : set]
       }
@@ -1159,22 +1147,15 @@ export class Printer {
 
       case 'App': {
         if (inert(shape)) return []
-        const all = this.whole('Foldable', shape)
-        if (all != null) {
-          const fns = this.functions(shape.args, all.names, arg => this.reducer(arg.shape))
-          const fn = [this.e.ensureFunction('reduce', all), this.typeArgs('reduce', shape.type, all)]
-          return [this.assign(b, call(fn, [x, b, fns]))]
-        }
-        const [{ target, shape: arg }] = shape.args
-        if (this.isArray('Foldable', target, shape.type)) {
-          const v = arg.kind === 'TypeParam' ? 'a' : this.local('x')
-          const lines = this.reduce(arg, v, b)
+        const only = this.whole('Foldable', shape) == null ? shape.args[0] : undefined
+        if (only != null && this.isArray('Foldable', only.target, shape.type)) {
+          const v = only.shape.kind === 'TypeParam' ? 'a' : this.local('x')
+          const lines = this.reduce(only.shape, v, b)
           const head = ['for (const ', v, ' of ', x, ')']
           if (lines.length === 1 && !breaks(lines[0])) return [[head, ' ', lines[0]]]
           return lines.length === 0 ? [] : [block([head, ' {'], lines)]
         }
-        const fn = this.reducer(arg)
-        return [this.assign(b, call(this.callee('reduce', target, shape.type), [x, b, fn]))]
+        return [[b, ' = ', this.delegate('reduce', shape, x, [b], inner => this.reducer(inner.shape))]]
       }
 
       case 'Fn': {
@@ -1215,36 +1196,38 @@ export class Printer {
    * `rest` is written out where it is used. One that is not a name, and is used more than once, is given a name
    * first, so that the generated code does not double with every optional field.
    */
-  private shared(rest: Doc, write: (rest: Doc) => Doc | null): Doc | null {
-    if (isName(rest)) return write(rest)
-    const e = this.placed('rest', write)
-    if (e == null) return null
-    if (e.uses > 1) return bind(e.name, e.doc, rest)
-    for (const made of calls.get(e.at) ?? []) made.doc = force(rest)
-    e.at.doc = rest
-    return e.doc
+  private shared(rest: Rest, write: (rest: Rest) => Doc | null): Doc | null {
+    if (isName(rest.fn)) return write(rest)
+    const name = this.local('rest')
+    const at = { fn: cell(name), value: cell(`${name}()`) }
+    const doc = write(at)
+    if (doc == null) return null
+    if (count(doc, at.fn) + count(doc, at.value) > 1) return bind(name, doc, rest.fn)
+    at.fn.doc = rest.fn
+    at.value.doc = rest.value
+    return doc
   }
 
   /** The fields of an object, or the elements of a tuple, each as a fold that is given what folds those after it. */
-  private parts(shape: Struct | Tuple, x: Doc): Array<(rest: Doc) => Doc | null> {
+  private parts(shape: Struct | Tuple, x: Doc): Array<(rest: Rest) => Doc | null> {
     if (shape.kind === 'Tuple') {
       const xs = this.elems(shape, x)
-      return shape.elems.map((elem, i) => (rest: Doc) => this.right(elem.shape, xs[i], rest))
+      return shape.elems.map((elem, i) => (rest: Rest) => this.right(elem.shape, xs[i], rest))
     }
-    return shape.fields.map(field => (rest: Doc) => {
+    return shape.fields.map(field => (rest: Rest) => {
       const fx = field.name == null ? x : access(x, field.name)
       if (!field.optional) return this.right(field.shape, fx, rest)
       return this.shared(rest, k => {
         const e = this.narrowed(fx, y => this.right(field.shape, y, k))
-        return e == null ? null : cond([[fx, ' === undefined']], [force(k)], e)
+        return e == null ? null : cond([[fx, ' === undefined']], [k.value], e)
       })
     })
   }
 
   /** Fold one part after the other, each with the fold of those after it as its `rest`. */
-  private sequence(parts: Array<(rest: Doc) => Doc | null>, rest: Doc): Doc | null {
+  private sequence(parts: Array<(rest: Rest) => Doc | null>, rest: Rest): Doc | null {
     let e: Doc | null = null
-    for (const part of parts.toReversed()) e = part(e == null ? rest : thunk(e)) ?? e
+    for (const part of parts.toReversed()) e = part(e == null ? rest : lazy(e)) ?? e
     return e
   }
 
@@ -1259,7 +1242,8 @@ export class Printer {
       if (e != null) this.uses('self')
       return e ?? otherwise
     }
-    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple') return [['return ', or(this.right(shape, x, 'b'), 'b()')]]
+    if (shape.kind !== 'Struct' && shape.kind !== 'Tuple')
+      return [['return ', or(this.right(shape, x, named('b')), 'b()')]]
     const inner = shape.kind === 'Struct' ? shape.fields : shape.elems.filter(elem => elem.shape.kind !== 'Const')
     // The last one is followed by `b`, which has a name already.
     const twice = inner
@@ -1271,7 +1255,7 @@ export class Printer {
           part.shape.kind === 'Union' ||
           (part.shape.kind === 'TypeParam' && this.keyed(part.shape.index))
       )
-    if (inner.length <= 3 && !twice) return [['return ', or(this.sequence(this.parts(shape, x), 'b'), 'b()')]]
+    if (inner.length <= 3 && !twice) return [['return ', or(this.sequence(this.parts(shape, x), named('b')), 'b()')]]
 
     const lines: Array<Doc> = []
     let rest = 'b'
@@ -1281,7 +1265,7 @@ export class Printer {
         rest = this.local('rest')
         lines.push(['const ', rest, ' = () => ', body(e)])
       }
-      e = part(rest)
+      e = part(named(rest))
     }
     return [...lines, ['return ', or(e, `${rest}()`)]]
   }
@@ -1290,16 +1274,16 @@ export class Printer {
    * An expression for the lazy right fold of the type parameters in `x`, or `null` when it has none. `rest` is
    * an expression for the function that folds what comes after `x`; nothing after one is looked at until `f` calls it.
    */
-  private right(shape: Shape, x: Doc, rest: Doc): Doc | null {
+  private right(shape: Shape, x: Doc, rest: Rest): Doc | null {
     switch (shape.kind) {
       case 'Const':
         return null
 
       case 'TypeParam': {
         const f = this.f(shape)
-        if (!this.keyed(shape.index)) return call(f, [rest, x])
+        if (!this.keyed(shape.index)) return call(f, [rest.fn, x])
         // One that the record has no function for is passed over.
-        return this.shared(rest, k => cond([[f, ' === undefined']], [force(k)], call(f, [k, x])))
+        return this.shared(rest, k => cond([[f, ' === undefined']], [k.value], call(f, [k.fn, x])))
       }
 
       case 'Struct':
@@ -1312,7 +1296,7 @@ export class Printer {
             shape,
             x,
             inner => this.narrowed(x, y => this.right(inner, y, k)),
-            () => force(k)
+            () => k.value
           )
         )
 
@@ -1322,21 +1306,13 @@ export class Printer {
             shape,
             x,
             (inner, y) => this.right(inner, y, k),
-            () => force(k)
+            () => k.value
           )
         )
 
-      case 'App': {
+      case 'App':
         if (inert(shape)) return null
-        const all = this.whole('Foldable', shape)
-        if (all != null) {
-          const fns = this.functions(shape.args, all.names, arg => this.righter(arg.shape))
-          const fn = [this.e.ensureFunction('reduceRightLazy', all), this.typeArgs('reduceRightLazy', shape.type, all)]
-          return call(fn, [x, rest, fns])
-        }
-        const [{ target, shape: arg }] = shape.args
-        return call(this.callee('reduceRightLazy', target, shape.type), [x, rest, this.righter(arg)])
-      }
+        return this.delegate('reduceRightLazy', shape, x, [rest.fn], arg => this.righter(arg.shape))
 
       case 'Fn': {
         if (shape.params?.length !== 0) throw this.needsArguments('Foldable', shape)
@@ -1353,7 +1329,7 @@ export class Printer {
     if (arg.kind === 'TypeParam' && !this.keyed(arg.index)) return this.uses('f')
     const k = this.local('rest')
     const v = this.local('x')
-    return [`(${k}, ${v}) => `, this.right(arg, v, k) ?? `${k}()`]
+    return [`(${k}, ${v}) => `, this.right(arg, v, named(k)) ?? `${k}()`]
   }
 
   // traverse ----------------------------------------------------------------------------------------------------------
@@ -1362,15 +1338,26 @@ export class Printer {
     return call(['F.of', list('<', [type, this.R, this.O, this.E], '>')], [x])
   }
 
-  /** Combine effects left to right with `product`, then rebuild the value from their results. */
-  private combine(effects: Array<Doc>, vars: Array<string>, type: Doc, build: Doc): Doc {
-    let acc = effects[0]
-    let pattern = vars[0]
-    for (let i = 1; i < effects.length; i++) {
-      acc = call('F.product', [acc, effects[i]])
-      pattern = `[${pattern}, ${vars[i]}]`
+  /**
+   * The effects of a struct or a tuple, to combine left to right with `product`. `bind` adds one and returns the name
+   * of its result. `map` is what `build` rebuilds from the results, inside the applicative, or `null` without any
+   * effect; its type is `type`, or the mapped type of the shape.
+   */
+  private effects(shape: Struct | Tuple, type: Doc | null) {
+    const effects: Array<Doc> = []
+    const vars: Array<string> = []
+    return {
+      bind: (e: Doc): string => {
+        effects.push(e)
+        return vars[vars.push(this.local('v')) - 1]
+      },
+      map: (build: () => Doc): Doc | null => {
+        if (effects.length === 0) return null
+        const all = effects.reduce((acc, e) => call('F.product', [acc, e]))
+        const pattern = vars.reduce((acc, v) => `[${acc}, ${v}]`)
+        return call('F.map', [all, [`(${pattern}): `, type ?? this.outDoc(shape.type), ' => ', body(build())]])
+      }
     }
-    return call('F.map', [acc, [`(${pattern}): `, type, ' => ', body(build)]])
   }
 
   /**
@@ -1391,27 +1378,18 @@ export class Printer {
         return exact([this.f(shape), '(', x, ')'])
 
       case 'Struct': {
-        const effects: Array<Doc> = []
-        const vars: Array<string> = []
+        const effects = this.effects(shape, type)
         const parts: Array<Doc> = []
-        const effect = (e: Doc): string => {
-          const v = this.local('v')
-          effects.push(e)
-          vars.push(v)
-          return v
-        }
         for (const field of shape.fields) {
           if (field.name == null) {
-            const v = this.local('v')
-            effects.push(this.traverse(field.shape, x, null) ?? this.of(this.outDoc(field.type), x))
-            vars.push(v)
-            parts.push(`...${v}`)
+            const e = this.traverse(field.shape, x, null) ?? this.of(this.outDoc(field.type), x)
+            parts.push(`...${effects.bind(e)}`)
             continue
           }
           const fx = access(x, field.name)
           if (!field.optional) {
             const e = this.traverse(field.shape, fx, null)
-            if (e != null) parts.push(`${key(field.name)}: ${effect(e)}`)
+            if (e != null) parts.push(`${key(field.name)}: ${effects.bind(e)}`)
             continue
           }
           const present = this.outDoc(field.type)
@@ -1419,30 +1397,22 @@ export class Printer {
           const e = this.narrowed(fx, y => this.traverse(field.shape, y, optional))
           if (e == null) continue
           const absent = [fx, ' === undefined']
-          const v = effect(cond([absent], [this.of(optional, 'undefined')], e))
+          const v = effects.bind(cond([absent], [this.of(optional, 'undefined')], e))
           // Whether the property is there is decided on the input, as in `map`, not on what `f` returned; so the
           // result is said to be what it is when the property is there, which exactOptionalPropertyTypes asks for.
           parts.push(['...', cond([absent], ['{}'], record([[`${key(field.name)}: ${v} as `, present]]))])
         }
-        if (effects.length === 0) return null
-        const rebuilt = record([['...', this.spread(shape, x)], ...parts])
-        return this.combine(effects, vars, type ?? this.outDoc(shape.type), rebuilt)
+        return effects.map(() => record([['...', this.spread(shape, x)], ...parts]))
       }
 
       case 'Tuple': {
-        const effects: Array<Doc> = []
-        const vars: Array<string> = []
+        const effects = this.effects(shape, type)
         const xs = this.elems(shape, x)
         const elems = shape.elems.map((elem, i) => {
           const e = this.traverse(elem.shape, xs[i], null)
-          if (e != null) {
-            vars.push(this.local('v'))
-            effects.push(e)
-          }
-          return [elem.rest ? '...' : '', e == null ? xs[i] : vars.at(-1)!]
+          return [elem.rest ? '...' : '', e == null ? xs[i] : effects.bind(e)]
         })
-        if (effects.length === 0) return null
-        return this.combine(effects, vars, type ?? this.outDoc(shape.type), list('[', elems, ']'))
+        return effects.map(() => list('[', elems, ']'))
       }
 
       case 'Choice': {
@@ -1466,17 +1436,9 @@ export class Printer {
         )
       }
 
-      case 'App': {
+      case 'App':
         if (inert(shape)) return null
-        const all = this.whole('Traversable', shape)
-        if (all == null) {
-          const [arg] = shape.args
-          return exact(call(this.callee('traverse', arg.target, shape.type), [x, this.traverser(arg)]))
-        }
-        const name = this.e.ensureFunction('traverse', all)
-        const fn = [all === this.d ? 'go' : `${name}(F)`, this.typeArgs('traverse', shape.type, all)]
-        return exact(call(fn, [x, this.functions(shape.args, all.names, arg => this.traverser(arg))]))
-      }
+        return exact(this.delegate('traverse', shape, x, [], arg => this.traverser(arg)))
 
       case 'Fn': {
         if (shape.params?.length !== 0) throw this.needsArguments('Traversable', shape)

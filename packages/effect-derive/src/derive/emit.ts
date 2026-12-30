@@ -41,7 +41,6 @@ import {
   consumed,
   flip,
   fresh,
-  inert,
   type Method,
   Mismatch,
   methodsOf,
@@ -82,6 +81,7 @@ interface Builtin {
   missing?: Partial<Record<Class, string>>
 }
 
+const array: Builtin = { module: 'instances/Array' }
 const map: Builtin = { module: 'instances/Map' }
 // A function that returns a new object each time, as most do, gives equal elements unequal results. Mapping twice
 // then merges what mapping once with the composed function keeps apart, so no `map` of a Set obeys the laws.
@@ -96,8 +96,8 @@ const set: Builtin = {
 
 /** Types of the standard library that the runtime has functions for, over their last type parameter. */
 const builtins: Record<string, Builtin> = {
-  Array: { module: 'instances/Array' },
-  ReadonlyArray: { module: 'instances/Array' },
+  Array: array,
+  ReadonlyArray: array,
   Record: { module: 'instances/Record' },
   Map: map,
   ReadonlyMap: map,
@@ -158,12 +158,7 @@ type Assigned = Member | 'own'
  * `makeAt` of the runtime, which has the same ones in its signatures, and the one for what the function puts in its
  * place: `mapThese<"Out1", "Target", "TargetB">`.
  */
-const markers: Record<Member, { at: Doc; out: Doc }> = {
-  In: { at: '"In"', out: '"InB"' },
-  Out2: { at: '"Out2"', out: '"Out2B"' },
-  Out1: { at: '"Out1"', out: '"Out1B"' },
-  Target: { at: '"Target"', out: '"TargetB"' }
-}
+const marker = (member: Member): { at: Doc; out: Doc } => ({ at: `"${member}"`, out: `"${member}B"` })
 
 /** Those of the applicative in `traverse`. */
 const applied = ['"FIn"', '"FOut2"', '"FOut1"']
@@ -210,14 +205,9 @@ export class Emitter {
     return `${runtime}/${module}`
   }
 
-  /** The module specifier of another file's output. */
+  /** The module specifier of a source file, or of another file's output, which is next to its source. */
   private outputOf(file: string): string {
     return relativeModule(this.options.outDir, file.replace(/\.tsx?$/, this.options.importExtension))
-  }
-
-  private importSource(sourceFile: SourceFile): string {
-    const file = sourceFile.getFilePath().replace(/\.tsx?$/, this.options.importExtension)
-    return relativeModule(this.options.outDir, file)
   }
 
   private rebase(specifier: string, from: SourceFile): string {
@@ -232,7 +222,7 @@ export class Emitter {
 
   /** Import a declaration of the user's under the name it has in its own file: as a type, unless `typeOnly` is off. */
   private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true): void {
-    const module = this.importSource(decl.getSourceFile())
+    const module = this.outputOf(decl.getSourceFile().getFilePath())
     // The name it is exported under: its own, "default", or another one from `export { T as U }`.
     const symbol = decl.getSymbol()
     const exported = decl
@@ -363,15 +353,15 @@ export class Emitter {
   resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
     const tag = this.tagged(cls, target)
     if (tag != null) {
-      const expr = (): string => {
+      const fn = (method: Method): string => {
         const [root, ...rest] = tag.exportName.split('.')
         const module = this.rebase(tag.module, this.options.inputFile)
         // Imported under its own name, unless the generated file already uses that name for something else.
         const local = this.out.canImport(module, root) ? root : `${root}_`
         this.out.addNamed(module, root, local)
-        return [local, ...rest].join('.')
+        return [local, ...rest, method].join('.')
       }
-      return { kind: 'instance', expr }
+      return { kind: 'instance', fn, array: false }
     }
 
     // A type of another file of the run is one of the user's like any other (`local`, below): `ensureFunction`
@@ -397,7 +387,7 @@ export class Emitter {
           method === 'traverse' ? `traverse${typeName}` : `${method}${typeName.replace(/^Readonly/, '')}`,
           false
         )
-      return { kind: 'builtin', typeName, fn }
+      return { kind: 'instance', fn, array: entry === array }
     }
 
     if (target.local != null) return { kind: 'local', d: target.local() }
@@ -681,7 +671,7 @@ export class Emitter {
     const params = this.declared(own)
     const names = own.map(typeParam => typeParam.name)
     const lambda: Lambda = {
-      ref: names.length === 0 ? name : `${name}<${names.join(', ')}>`,
+      ref: generic(name, names),
       params,
       apply: names.length === 0 ? '' : `<${names.join(', ')}>()`,
       args
@@ -689,7 +679,7 @@ export class Emitter {
     this.lambdas.set(`${name}:${d.name}`, lambda)
 
     this.importDecl(d.declared)
-    const head = `export interface ${name}${params.length === 0 ? '' : `<${params.join(', ')}>`} extends `
+    const head = `export interface ${generic(name, params)} extends `
     this.out.chunks.push(block([head, this.runtimeType('HKT', 'TypeLambda'), ' {'], [['readonly type: ', type]]))
     return lambda
   }
@@ -702,16 +692,10 @@ export class Emitter {
    *
    * See "Why generated code writes type arguments out" in CONTRIBUTING.md for what this is for.
    */
-  private atMarkers(
-    method: Method,
-    d: Derivation,
-    lambda: Lambda,
-    fn: string,
-    target: { at: Doc; out: Doc } = markers.Target
-  ): Doc {
-    const all = { ...markers, Target: target }
-    const at = lambda.args(member => all[member].at)
-    const filled = lambda.args(member => all[member].out)
+  private atMarkers(method: Method, d: Derivation, lambda: Lambda, fn: string, target = marker('Target')): Doc {
+    const of = (member: Member): { at: Doc; out: Doc } => (member === 'Target' ? target : marker(member))
+    const at = lambda.args(member => of(member).at)
+    const filled = lambda.args(member => of(member).out)
     const outs = d.indices.map(index => filled[index])
     const typeArgs =
       method === 'reduce' || method === 'reduceRightLazy'
@@ -947,60 +931,35 @@ export class Emitter {
     }
   }
 
+  /** The file that {@link writable} writes to, which is never read. */
+  private trial: Emitter | undefined
+
   /**
-   * Whether the functions of a class can be written for `d`, which is decided from its shape and from those of the
-   * types it goes through, before anything is generated. Foldable and Traversable are ruled out by a function that
-   * takes parameters, and by a type of the standard library that has no instance. Covariant is for `map` over
-   * type parameters that no directive names: a type parameter that is consumed rules it out, and with `strict`,
-   * so does a type that no instance is known for.
+   * Whether `method` can be written for `d`: it is written, with all that it calls, into a file that is thrown away.
+   * It cannot when the class at hand has no function for a type parameter where it occurs ({@link Mismatch}), or does
+   * not fit the type ({@link Unsupported}); with `strict`, any other error is taken for the same, such as a type
+   * that no instance is known for.
    */
-  private derivable(cls: 'Covariant' | 'Foldable' | 'Traversable', d: Derivation, strict = false): boolean {
-    if (cls === 'Covariant' && this.varianceOf(d).some(v => (v & consumed) !== 0)) return false
-    const seen = new Set<Derivation>()
-    const all = (shapes: ReadonlyArray<Shape>): boolean => shapes.every(ok)
-    const visit = (other: Derivation): boolean => {
-      if (seen.has(other)) return true
-      seen.add(other)
-      return ok(other.shape)
+  private writable(method: Method, d: Derivation, strict = false): boolean {
+    this.trial ??= new Emitter(this.analyzer, this.options)
+    try {
+      this.trial.ensureFunction(method, d)
+      return true
+    } catch (error) {
+      // The file has the names of functions that were not written, so the next trial starts a new one.
+      this.trial = undefined
+      const cannot = error instanceof Mismatch || error instanceof Unsupported
+      if (cannot || (strict && error instanceof DeriveError)) return false
+      throw error
     }
-    const ok = (shape: Shape): boolean => {
-      switch (shape.kind) {
-        case 'Fn':
-          return (
-            (cls === 'Covariant' ? all((shape.params ?? []).map(param => param.shape)) : shape.params?.length === 0) &&
-            ok(shape.ret)
-          )
-        case 'App': {
-          if (inert(shape)) return true
-          if (!all(shape.args.map(arg => arg.shape))) return false
-          const supplied = shape.recordParams.length === 0 && shape.args.some(arg => this.supplied(arg.target))
-          const whole = shape.together == null || supplied ? null : shape.together()
-          if (whole != null && cls === 'Covariant' && shape.recordParams.length > 0) {
-            // Next to a record parameter, a type is converted over all of its arguments at once or not at all.
-            const vs = this.varianceOf(whole)
-            if (shape.args.some(arg => (vs[nameIndex(whole, arg.target.paramIndex)] & consumed) !== 0)) return false
-          }
-          if (whole != null && (cls !== 'Covariant' || whole.groups.length <= 2)) return visit(whole)
-          return shape.args.every(({ target }) => {
-            // A type that consumes its argument is converted with its `contramap`, and one that does both with `imap`.
-            const v = cls === 'Covariant' ? this.through(target) : produced
-            const needed = v === consumed ? 'Contravariant' : v === (produced | consumed) ? 'Invariant' : cls
-            const resolved = this.resolve(needed, target, shape.type, d.declared.origin)
-            if (resolved.kind === 'local') return visit(resolved.d)
-            return resolved.kind !== 'unknown' || !(strict || resolved.error instanceof Unsupported)
-          })
-        }
-        default:
-          return all(partsOf(shape))
-      }
-    }
-    return visit(d)
   }
 
   /** Whether {@link bimapOf} can be written for a base functor. */
   private bimappable(alias: Declared, over: ReadonlyArray<number>, children: number, strict = false): boolean {
-    const both = [this.analyzer.derivation(alias, over), this.analyzer.grouped(alias, [over, [children]])]
-    return both.every(d => this.derivable('Covariant', d, strict))
+    return (
+      this.writable('map', this.analyzer.derivation(alias, over), strict) &&
+      this.writable('bimap', this.analyzer.grouped(alias, [over, [children]]), strict)
+    )
   }
 
   /**
@@ -1082,7 +1041,9 @@ export class Emitter {
 
     this.aliases(copies)
     const covariant = this.instanceOf('Covariant', d, name)
-    for (const cls of ['Foldable', 'Traversable'] as const) if (this.derivable(cls, d)) this.instanceOf(cls, d, name)
+    for (const cls of ['Foldable', 'Traversable']) {
+      if (methodsOf(cls).every(method => this.writable(method, d))) this.instanceOf(cls, d, name)
+    }
     // Over what the `map` under the type's own name is over, and left out when the base functor is not Covariant in it.
     const over = wants.mapped
     if (over != null && this.bimappable(d.declared, over, params.length)) {
@@ -1095,42 +1056,29 @@ export class Emitter {
     const typeParams = this.declared(declared.params)
     const lambda = this.typeLambda(d, name)
     const mapF = this.ensureFunction('map', d, true)
-    /** The fold or the unfold as a plain function `fn`, which is `cata` or `ana` at the instances of the type. */
-    const scheme = (
-      fn: string,
-      X: string,
-      args: [string, string],
-      result: string,
-      value: (again: string) => Doc
-    ): void => {
-      this.fn(fn, signature([...typeParams, X], args, result), [
-        ['return ', value(`${fn}<${[...params, X].join(', ')}>`)]
-      ])
-    }
+    // The fold and the unfold as plain functions, which are `cata` and `ana` at the instances of the type.
 
     if (wants.recursive) {
       this.fixpoint('Recursive', declared, lambda, covariant, 't => t')
       const B = fresh('B', [...params, ...used])
-      const map = `${mapF}<${[...params, self, B].join(', ')}>`
-      scheme(
-        `cata${typeName}`,
-        B,
-        [`self: ${self}`, `alg: (layer: ${generic(name, [...params, B])}) => ${B}`],
-        B,
-        again => call('alg', [call(map, ['self', ['child => ', call(again, ['child', 'alg'])]])])
-      )
+      const again = `cata${typeName}<${[...params, B].join(', ')}>`
+      const children = call(`${mapF}<${[...params, self, B].join(', ')}>`, [
+        'self',
+        ['child => ', call(again, ['child', 'alg'])]
+      ])
+      const args = [`self: ${self}`, `alg: (layer: ${generic(name, [...params, B])}) => ${B}`]
+      this.fn(`cata${typeName}`, signature([...typeParams, B], args, B), [['return ', call('alg', [children])]])
     }
     if (wants.corecursive) {
       this.fixpoint('Corecursive', declared, lambda, covariant, 't => t')
       const S = fresh('S', [...params, ...used])
-      const map = `${mapF}<${[...params, S, self].join(', ')}>`
-      scheme(
-        `ana${typeName}`,
-        S,
-        [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`],
-        self,
-        again => call(map, ['coalg(seed)', ['next => ', call(again, ['next', 'coalg'])]])
-      )
+      const again = `ana${typeName}<${[...params, S].join(', ')}>`
+      const layer = call(`${mapF}<${[...params, S, self].join(', ')}>`, [
+        'coalg(seed)',
+        ['next => ', call(again, ['next', 'coalg'])]
+      ])
+      const args = [`seed: ${S}`, `coalg: (seed: ${S}) => ${generic(name, [...params, S])}`]
+      this.fn(`ana${typeName}`, signature([...typeParams, S], args, self), [['return ', layer]])
     }
   }
 
@@ -1144,7 +1092,7 @@ export class Emitter {
     if (readDirectives(decl, familyTag).length === 0) return undefined
     const members = raw.kind === 'Object' && declared.bases.length === 0 ? raw.members : []
     const params = declared.params.map(p => p.name)
-    const at = (sort: Declared): string => (params.length === 0 ? sort.name : `${sort.name}<${params.join(', ')}>`)
+    const at = (sort: Declared): string => generic(sort.name, params)
     const wrong = (what: string, member: Node): DeriveError =>
       new DeriveError(
         `${typeName} has a "// @${familyTag}" directive, which says that it is a family of types: a record whose every property is a sort, under its name. ${what}`,
@@ -1293,11 +1241,12 @@ export class Emitter {
     const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
     this.member(`${name}Instances`, whole, this.made('Covariant', lambda, make))
     // Each base functor has the folds and the traversal that its own shape allows.
-    for (const d of functors) {
-      if (!this.derivable('Foldable', d)) continue
-      for (const method of ['reduce', 'reduceRightLazy'] as const) this.ensureFunction(method, d, true)
+    for (const cls of ['Foldable', 'Traversable']) {
+      for (const d of functors) {
+        const methods = methodsOf(cls)
+        if (methods.every(method => this.writable(method, d))) for (const m of methods) this.ensureFunction(m, d, true)
+      }
     }
-    for (const d of functors) if (this.derivable('Traversable', d)) this.ensureFunction('traverse', d, true)
     // The family says what its type parameters are, so its base functors are mapped over all of them, whatever the
     // sorts derive for themselves. No directive asks for these functions: when one of them cannot be written, because
     // a type parameter is consumed somewhere or is in a position that no `map` is derived for, the family has none
