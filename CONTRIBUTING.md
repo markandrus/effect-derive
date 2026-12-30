@@ -40,7 +40,9 @@ All of it is in `packages/effect-derive/src/derive`.
 3. `analyze.ts` classifies how the type parameters of a derivation occur in
    a `Type`, as a `Shape` (`Shape.ts`). This follows GHC's `DeriveFunctor`.
    Every rejection of a type comes from here or from `lower.ts`.
-4. `print.ts` writes one function from a `Shape`.
+4. `print.ts` writes one function from a `Shape`: the header itself, and the
+   body with one of the four printers in `print/` (`convert.ts`, `reduce.ts`,
+   `right.ts`, `traverse.ts`). `print/context.ts` is what they share.
 5. `emit.ts` decides what a file contains: names, imports, TypeLambdas,
    instances, base functors and families.
 6. `derive.ts` drives the above for a file, or for several files that may
@@ -49,7 +51,7 @@ All of it is in `packages/effect-derive/src/derive`.
 The generator uses itself. `Type.ts` and `Shape.ts` have
 `// @derive BaseFunctor, Recursive`. Passes over a `Type` (substitution,
 "does it mention this parameter", printing) are algebras for the generated
-`cataType`, and the four printers of `print.ts` are algebras over `ShapeF`,
+`cataType`, and the four printers in `print/` are algebras over `ShapeF`,
 folded by `para`. `Type.derived.ts` and `Shape.derived.ts` are committed. If
 you break one, `git checkout` it and run `pnpm generate`. When you remove an
 export from `Type.ts` or `Shape.ts`, regenerate before deleting its last use:

@@ -1,0 +1,137 @@
+/**
+ * Writes the body of `reduce`: statements that fold every value of a type parameter into the accumulator `b`, left
+ * to right. An array is looped over, and another type is folded by its own `reduce`.
+ *
+ *     b = f(b, self.ann)
+ *     for (const x1 of self.args) b = reduceExpr<Ann, B>(x1, b, f)
+ *     return b
+ *
+ * This is the one printer that writes statements. The others write one expression.
+ */
+
+import { block, breaks, cond, type Doc, isArray } from '../Doc.ts'
+import type { ShapeF_Case } from '../Shape.derived.ts'
+import type { Shape } from '../Shape.ts'
+import { access, folded, inert, type Part, shapeOf, switchOn, when } from './common.ts'
+import type { Context } from './context.ts'
+
+/** `(x, b)`: the value, and the name of the accumulator. */
+type Reduce = (x: Doc, b: string) => Array<Doc>
+
+/**
+ * End the statements of a `reduce`: what comes before the `return`, and the value to return, which is the
+ * accumulator `b`, or what the last statement assigns to it.
+ */
+export function returning(lines: Array<Doc>, b: Doc): { before: Array<Doc>; value: Doc } {
+  const last = lines.at(-1)
+  // An assignment is written `[b, ' = ', value]` ({@link reduce}).
+  const assigns = last != null && isArray(last) && last.length === 3 && last[0] === b && last[1] === ' = '
+  return assigns ? { before: lines.slice(0, -1), value: last[2] } : { before: lines, value: b }
+}
+
+/** Statements that fold every type parameter in `x` into the accumulator variable `b`, left to right. */
+export function reduce(ctx: Context): (shape: Shape) => Reduce {
+  return folded<Reduce>(layer => (x, b) => {
+    switch (layer.kind) {
+      case 'Const':
+        return []
+
+      case 'TypeParam': {
+        const f = ctx.f(layer)
+        const set = [b, ' = ', [f, '(', b, ', ', x, ')']]
+        // One that the record has no function for is passed over.
+        return [ctx.keyed(layer.index) ? ['if (', f, ' !== undefined) ', set] : set]
+      }
+
+      case 'Struct':
+        return layer.fields.flatMap(({ name, optional, shape: [, reduce] }) => {
+          const fx = name == null ? x : access(x, name)
+          const lines = reduce(fx, b)
+          return optional && lines.length > 0 ? [when([fx, ' !== undefined'], lines)] : lines
+        })
+
+      case 'Tuple': {
+        const xs = ctx.elems(layer, x)
+        return layer.elems.flatMap(({ shape: [, reduce] }, i) => reduce(xs[i], b))
+      }
+
+      case 'Choice': {
+        let lines = layer.rest[1](x, b)
+        for (const {
+          kinds,
+          shape: [, reduce]
+        } of layer.cases.toReversed()) {
+          const inner = reduce(x, b)
+          if (inner.length > 0) {
+            lines = [when(ctx.is(x, kinds), inner, lines.length === 0 ? '}' : block('} else {', lines))]
+          } else if (lines.length > 0) {
+            lines = [when(ctx.is(x, kinds, true), lines)]
+          }
+        }
+        return lines
+      }
+
+      case 'Union': {
+        const member = (c: ShapeF_Case<Part<Reduce>>): Array<Doc> =>
+          c.shape[1](c.cast == null ? x : ['(', x, ' as ', ctx.inDoc(c.cast), ')'], b)
+        if (layer.tag == null) {
+          // From the last member back: each test has those of the members after it as what it does otherwise.
+          let lines: Array<Doc> = []
+          for (const c of layer.cases.toReversed()) {
+            const inner = member(c)
+            if (c.when == null) lines = inner
+            else if (inner.length === 0) {
+              if (lines.length > 0) lines = [when(ctx.test(x, layer, c, true), lines)]
+            } else {
+              const chained = lines.length > 0 && c !== layer.cases.at(-2)
+              const otherwise = lines.length === 0 ? '}' : chained ? ['} else ', lines] : block('} else {', lines)
+              lines = [when(ctx.test(x, layer, c), inner, otherwise)]
+            }
+          }
+          return lines
+        }
+        const members = layer.cases.flatMap(c => {
+          const lines = member(c)
+          return lines.length === 0 ? [] : [{ labels: ctx.labels(layer, c.values), lines: [...lines, 'break'] }]
+        })
+        return members.length === 0 ? [] : [switchOn(access(x, layer.tag), members)]
+      }
+
+      case 'App': {
+        if (inert(shapeOf(layer))) return []
+        const only = ctx.whole('Foldable', layer) == null ? layer.args[0] : undefined
+        if (only != null && ctx.isArray('Foldable', only.target, layer.type)) {
+          const [elem, reduce] = only.shape
+          const v = elem.kind === 'TypeParam' ? 'a' : ctx.local('x')
+          const lines = reduce(v, b)
+          const head = ['for (const ', v, ' of ', x, ')']
+          if (lines.length === 1 && !breaks(lines[0])) return [[head, ' ', lines[0]]]
+          return lines.length === 0 ? [] : [block([head, ' {'], lines)]
+        }
+        return [[b, ' = ', ctx.delegate('reduce', layer, x, [b], arg => reducer(ctx, arg.shape))]]
+      }
+
+      case 'Fn': {
+        if (layer.params?.length !== 0) throw ctx.needsArguments('Foldable', layer)
+        const r = ctx.local('r')
+        const lines = layer.ret[1](r, b)
+        return lines.length === 0 ? [] : [block('{', [['const ', r, ' = ', x, '()'], ...lines])]
+      }
+    }
+  })
+}
+
+/** The function to hand to another type's `reduce`: `f` itself, or one that folds what it is applied to. */
+function reducer(ctx: Context, [arg, reduce]: Part<Reduce>): Doc {
+  if (arg.kind === 'TypeParam' && !ctx.keyed(arg.index)) return ctx.uses('f')
+  const b1 = ctx.local('b')
+  const x1 = ctx.local('x')
+  const head = `(${b1}, ${x1}) => `
+  if (arg.kind === 'TypeParam') {
+    const f = ctx.f(arg)
+    return [head, cond([[f, ' === undefined']], [b1], [f, `(${b1}, ${x1})`])]
+  }
+  const { before, value } = returning(reduce(x1, b1), b1)
+  if (before.length === 0 && !breaks(value)) return [head, value]
+  return block([head, '{'], [...before, ['return ', value]])
+}

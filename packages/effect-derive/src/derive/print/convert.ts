@@ -1,0 +1,332 @@
+/**
+ * Writes the body of `map`, `contramap`, `imap`, `bimap` and `dimap`: one expression that rebuilds the value with
+ * every type parameter converted. Which of the five it is shows only in the functions at hand ({@link Context.fns}).
+ *
+ *     return { ...self, ann: f(self.ann), args: self.args.map<Expr<B>>(x1 => mapExpr<Ann, B>(x1, f)) }
+ *
+ * A function field gets a new function around it, whose parameters are converted the other way:
+ *
+ *     return { ...self, test: (a: B) => self.test(f(a)) }
+ */
+
+import { SyntaxKind } from 'ts-morph'
+import { overNames } from '../analyze.ts'
+import { braces, call, cond, type Doc, list, text } from '../Doc.ts'
+import { typeText } from '../lower.ts'
+import type { ShapeF_Arg } from '../Shape.derived.ts'
+import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../Shape.ts'
+import type { Type } from '../Type.ts'
+import {
+  access,
+  body,
+  type Dir,
+  folded,
+  inert,
+  isName,
+  key,
+  type Layer,
+  once,
+  opposite,
+  type Part,
+  record,
+  shapeOf
+} from './common.ts'
+import type { Context } from './context.ts'
+import { consumed, flip, Mismatch, produced } from './vocabulary.ts'
+
+/** `(x, dir)`: the value, and which way it is converted. */
+type Convert = (x: Doc, dir: Dir) => Doc | null
+
+/** Names that a generated function uses itself, which a parameter of a function field may therefore not have. */
+const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
+
+/** The longest element type that is written as the type argument of an array's `map`. */
+const maxElement = 60
+
+/**
+ * An expression for `x` with every type parameter converted, or `null` when `x` would be returned unchanged. In
+ * direction `to`, `x` is of the type as written and the result has them replaced; `from` is the other way around.
+ * The parameters of a function are converted in the opposite direction to the function itself.
+ */
+export function convert(ctx: Context): (shape: Shape) => Convert {
+  return folded<Convert>(layer => (x, dir) => {
+    const from = (type: Type): Doc => ctx.side(type, dir, false)
+    switch (layer.kind) {
+      case 'Const':
+        return null
+
+      case 'TypeParam':
+        return [fn(ctx, dir, layer), '(', x, ')']
+
+      case 'Struct': {
+        const parts: Array<Doc> = []
+        for (const {
+          name,
+          optional,
+          shape: [, convert]
+        } of layer.fields) {
+          if (name == null) {
+            parts.push(['...', convert(x, dir) ?? x])
+            continue
+          }
+          const fx = access(x, name)
+          const e = optional ? testing(ctx, fx, () => convert(fx, dir)) : convert(fx, dir)
+          if (e == null) continue
+          const entry = [key(name), ': ', e]
+          parts.push(optional ? ['...', cond([[fx, ' === undefined']], ['{}'], record([entry]))] : entry)
+        }
+        if (parts.length === 0) return null
+        return record([['...', ctx.spread(layer, x, from)], ...parts])
+      }
+
+      case 'Tuple': {
+        const xs = ctx.elems(layer, x, from)
+        const elems = layer.elems.map(({ shape: [, convert] }, i) => convert(xs[i], dir))
+        if (elems.every(e => e == null)) return null
+        const items = elems.map((e, i) => [layer.elems[i].rest ? '...' : '', e ?? xs[i]])
+        return ['(', list('[', items, ']'), ' satisfies ', ctx.side(layer.type, dir, true), ')']
+      }
+
+      case 'Choice':
+        return testing(ctx, x, () =>
+          ctx.choice(
+            layer,
+            x,
+            ([, convert]) => branch(ctx, convert(x, dir)),
+            value => value,
+            () => ctx.side(layer.type, dir, true)
+          )
+        )
+
+      case 'Union':
+        return testing(ctx, x, () =>
+          ctx.union(
+            layer,
+            x,
+            ([, convert], y) => convert(y, dir),
+            () => x,
+            (y, k) => k(y),
+            from
+          )
+        )
+
+      case 'App':
+        if (inert(shapeOf(layer))) return null
+        // Without a function of the type over all of its arguments, one argument after the other.
+        return (
+          together(ctx, layer, x, dir) ??
+          layer.args.reduce(
+            (e, arg, i) =>
+              apply(
+                ctx,
+                layer.type,
+                arg,
+                e,
+                dir,
+                layer.args.slice(0, i).map(earlier => earlier.target.paramIndex)
+              ),
+            x
+          )
+        )
+
+      case 'Fn': {
+        // Where a test has narrowed `x`, it is handed to a parameter first.
+        const narrowed = ctx.tested.some(path => text(x).includes(path))
+        const y = narrowed ? ctx.local('x') : x
+        let arrow: Doc
+        if (layer.params == null) {
+          arrow = returns(ctx, layer.ret, [y, '(...args)'], dir, [['...args: Parameters<', ctx.inDoc(layer.type), '>']])
+        } else {
+          const names = layer.params.map(({ param }) => paramName(ctx, param.name))
+          ctx.scope.push(...names)
+          const params = layer.params.map(({ param }, i) => [
+            `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
+            ctx.side(param.type, dir, true)
+          ])
+          const args = layer.params.map(({ param, shape: [, convert] }, i) => [
+            param.rest ? '...' : '',
+            convert(names[i], opposite(dir)) ?? names[i]
+          ])
+          arrow = returns(ctx, layer.ret, [y, list('(', args, ')')], dir, params)
+          ctx.scope.length -= names.length
+        }
+        return narrowed ? ['(', y, ' => ', arrow, ')(', x, ')'] : arrow
+      }
+    }
+  })
+}
+
+/**
+ * The function that converts a type parameter in direction `dir`. The class at hand may not have it. `at` is the
+ * type parameter, or for a type that is given the record parameter, that type and the index of one of the properties.
+ */
+function fn(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): Doc {
+  const param = ctx.fns[at.index][dir]
+  if (param != null) return ctx.at(param, at.index)
+  const { d, origin } = ctx
+  const [position, missing, other] =
+    dir === 'to'
+      ? ['a covariant position', 'Contravariant', 'Covariant']
+      : ['a contravariant position (a function parameter, or a type that consumes it)', 'Covariant', 'Contravariant']
+  const { node } = at.type
+  const where = `${overNames(origin, at.type)} occurs in ${position}`
+  if (origin != null) throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
+  const field = node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
+  const instead = ctx.e.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
+  const reason = ctx.keyed(at.index)
+    ? `a derivation over ${groupAt(d, at.index).kind === 'several' ? 'several type parameters at once is Covariant in each' : 'a record parameter is Covariant in each of its properties'}, and ${d.typeName} is not`
+    : `${d.typeName} has no ${missing} instance over it; derive ${instead} instead`
+  throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}, so ${reason}`, node, origin)
+}
+
+/** Whether the functions at hand convert every type parameter of `shape` in direction `dir`. */
+function can(ctx: Context, shape: Shape, dir: Dir): boolean {
+  return ctx.fns.every((fns, index) => {
+    const v = ctx.e.variance(shape, index)
+    const needs = dir === 'to' ? v : flip(v)
+    return ((needs & produced) === 0 || fns.to != null) && ((needs & consumed) === 0 || fns.from != null)
+  })
+}
+
+/** While `x` is narrowed by a test, write what the test guards. Closures written meanwhile do not rely on it. */
+function testing<T>(ctx: Context, x: Doc, guarded: () => T): T {
+  if (isName(x)) return guarded()
+  ctx.tested.push(text(x))
+  try {
+    return guarded()
+  } finally {
+    ctx.tested.pop()
+  }
+}
+
+/** The name of a parameter of a function field: its own, unless something else in reach has that name. */
+function paramName(ctx: Context, name: string): string {
+  const free = !reserved.has(name) && !ctx.scope.includes(name) && !/\d$/.test(name)
+  return free && ctx.e.out.reserve(name) === name ? name : ctx.local(name.replace(/\d+$/, '') || 'x')
+}
+
+function branch(ctx: Context, expr: Doc | null): Doc | null {
+  return typeof expr === 'object' && expr != null && ctx.arrows.has(expr) ? ['(', expr, ')'] : expr
+}
+
+/** The new function for a function field, given its result and the call of the old one. */
+function returns(ctx: Context, [ret, convert]: Part<Convert>, called: Doc, dir: Dir, params: Array<Doc>): Doc {
+  const r = once(ret) ? called : ctx.local('r')
+  const e = convert(r, dir) ?? r
+  const statements = [
+    ['const ', r, ' = ', called],
+    ['return ', e]
+  ]
+  const arrow = [list('(', params, ')'), ' => ', r === called ? body(e) : braces(statements)]
+  ctx.arrows.add(arrow)
+  return arrow
+}
+
+/**
+ * `x` with one argument of its type converted: with the type's `map` when it produces what it is applied to, its
+ * `contramap` when it consumes it, and its `imap` when it does both. For a type that does neither, or says nothing,
+ * it is whichever the functions at hand allow.
+ */
+function apply(ctx: Context, type: Type, arg: ShapeF_Arg<Part<Convert>>, x: Doc, dir: Dir, done: Array<number>): Doc {
+  const { target, shape: part } = arg
+  let v = ctx.e.through(target)
+  if (v === 0) v = can(ctx, part[0], dir) ? produced : can(ctx, part[0], opposite(dir)) ? consumed : produced | consumed
+  switch (v) {
+    case produced:
+      // Never `f` itself: `Array.prototype.map` would hand it the index too.
+      if (ctx.isArray('Covariant', target, type)) {
+        return call([x, '.map', elementArg(ctx, arg.type, dir)], [mapper(ctx, part, dir, true)])
+      }
+      return call(ctx.callee('map', target, type, dir, done), [x, mapper(ctx, part, dir)])
+    case consumed:
+      return call(ctx.callee('contramap', target, type, dir, done), [x, mapper(ctx, part, opposite(dir))])
+    default:
+      return call(ctx.callee('imap', target, type, dir, done), [
+        x,
+        mapper(ctx, part, dir),
+        mapper(ctx, part, opposite(dir))
+      ])
+  }
+}
+
+/**
+ * `x` converted by the one function that its type has over all of its parameters that are given something of the
+ * derivation, or `null` when it has none that fits. That function takes an argument for each group of the type's
+ * derivation: for a record parameter that the type is given whole, the record at hand; for one type parameter, a function
+ * that converts what it is applied to; for several, a record of those. Two type parameters with a function each
+ * are `bimap`, or `dimap` for a type that consumes the first.
+ */
+function together(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir: Dir): Doc | null {
+  const ours = ctx.d
+  const d = ctx.joint(shape)
+  if (d == null || d.groups.length > 2) return null
+  const vs = ctx.e.varianceOf(d)
+  const at = (arg: ShapeF_Arg<unknown>): number => nameIndex(d, arg.target.paramIndex)
+  for (const { group, paramIndex } of shape.recordParams) {
+    // Nothing else converts a record parameter, so this is where a type that is not Covariant in its fields is found out.
+    const start = nameIndex(d, paramIndex)
+    const index = dir === 'to' ? group.names.findIndex((_, i) => (vs[start + i] & consumed) !== 0) : 0
+    if (index >= 0) fn(ctx, 'from', { type: shape.type, index: group.start + index })
+  }
+  const typeArgs = ctx.typeArgs('map', shape.type, d, dir)
+  const argsOf = (group: Group) => shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
+
+  if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
+    if ((vs[1] & consumed) !== 0 || vs[0] === (produced | consumed)) return null
+    const [first, second] = d.groups.map(group => argsOf(group)[0].shape)
+    const method = (vs[0] & consumed) === 0 ? 'bimap' : 'dimap'
+    return call(
+      [ctx.e.ensureFunction(method, d), typeArgs],
+      [x, mapper(ctx, first, method === 'bimap' ? dir : opposite(dir)), mapper(ctx, second, dir)]
+    )
+  }
+
+  const consuming = shape.args.find(arg => (vs[at(arg)] & consumed) !== 0)
+  if (consuming != null) {
+    if (shape.recordParams.length === 0) return null
+    // Next to a record parameter there is no going through the type one argument after the other. The function into the
+    // type parameter is asked for, which is the error when there is none.
+    mapper(ctx, consuming.shape, opposite(dir))
+    throw new Mismatch(
+      `"${typeText(consuming.type)}" is in a contravariant position of ${d.typeName}, which is given a record parameter next to it`,
+      consuming.type.node,
+      ctx.origin
+    )
+  }
+  const fns = d.groups.map(group => {
+    const recordParam = shape.recordParams.find(candidate => candidate.paramIndex === group.indices[0])
+    if (recordParam != null) return ctx.uses(ctx.holders[ours.groups.indexOf(recordParam.group)])
+    if (group.kind === 'one') return mapper(ctx, argsOf(group)[0].shape, dir)
+    return ctx.functions(argsOf(group), group.names, arg => mapper(ctx, arg.shape, dir))
+  })
+  return call([ctx.e.ensureFunction(d.groups.length === 1 ? 'map' : 'bimap', d), typeArgs], [x, ...fns])
+}
+
+/**
+ * The type argument of `Array.prototype.map` on an array of the type at `node`: what the elements are after a
+ * conversion in direction `dir`. It is written for the same reason as {@link Context.typeArgs}, and measured the same way:
+ * TypeScript infers it from the callback and from the type the result is returned as, and in a family of 153 types
+ * with a type parameter, whose base functors have two, the output takes 1.7 seconds to check without it and 0.4 with.
+ *
+ * Two kinds of element type are left to be inferred: one that names a type which is not exported, since nothing
+ * else in the file may need that type by name, and one that is written inline and is too long to read as a type
+ * argument.
+ */
+function elementArg(ctx: Context, type: Type, dir: Dir): Doc {
+  if (!ctx.e.nameable(type)) return ''
+  const written = ctx.side(type, dir, true)
+  return text(written).length > maxElement ? '' : ['<', written, '>']
+}
+
+/**
+ * The function to hand to another type's `map`, `contramap` or `imap`: the one at hand itself, unless it has to
+ * be `wrapped`, or one that converts what that type is applied to.
+ */
+function mapper(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Doc {
+  if (arg.kind === 'TypeParam') {
+    const f = fn(ctx, dir, arg)
+    return wrapped ? ['a => ', f, '(a)'] : f
+  }
+  const v = ctx.local('x')
+  return [v, ' => ', body(convert(v, dir) ?? v)]
+}
