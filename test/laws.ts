@@ -3,6 +3,8 @@ import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
 import { type Applicative, make as makeApplicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
 import type { Bicovariant } from '@markandrus/effect-derive-runtime/typeclass/Bicovariant'
+import type { Bifoldable } from '@markandrus/effect-derive-runtime/typeclass/Bifoldable'
+import type { Bitraversable } from '@markandrus/effect-derive-runtime/typeclass/Bitraversable'
 import type { Contravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
 import { ana, type Corecursive } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import { ana as anaFamily, type CorecursiveFamily } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
@@ -412,6 +414,62 @@ export function checkBicovariantLaws<F extends TypeLambda, R, O>(
     'composition'
   )
   assert.deepStrictEqual(bimap(f, g)(sample), bimap(sample, f, g), 'data-last bimap')
+}
+
+/**
+ * Checks that Bifoldable and Bitraversable agree with Bicovariant, as Foldable and Traversable agree with Covariant
+ * in {@link checkLaws}:
+ *
+ * - `bimap` is `bitraverse` in the Identity applicative.
+ * - A `bitraverse` in Option fails when either function fails, and is otherwise a `bimap`.
+ * - `bireduce` visits the values that `bitraverse` visits, in the same order.
+ */
+export function checkBitraversableLaws<F extends TypeLambda, R, O>(
+  instances: { Bicovariant: Bicovariant<F>; Bifoldable: Bifoldable<F>; Bitraversable: Bitraversable<F> },
+  sample: Kind<F, R, O, number, number>
+): void {
+  const { bimap } = instances.Bicovariant
+  const { bireduce } = instances.Bifoldable
+  const { bitraverse } = instances.Bitraversable
+  const f = (n: number): string => `<${n}>`
+  const g = (n: number): boolean => n % 2 === 0
+  assert.deepStrictEqual(bitraverse(IdentityApplicative)(sample, f, g), bimap(sample, f, g), 'bimap is bitraverse')
+
+  const fo = (n: number): Option.Option<string> => (n % 5 === 0 ? Option.none() : Option.some(f(n)))
+  const go = (n: number): Option.Option<boolean> => (n % 3 === 0 ? Option.none() : Option.some(g(n)))
+  const visit = (seen: ReadonlyArray<string>, n: number, tag: string): ReadonlyArray<string> => [...seen, tag + n]
+  const none: ReadonlyArray<string> = []
+  const visited = bireduce(sample, none, (seen, n: number) => visit(seen, n, 'f'), (seen, n: number) => visit(seen, n, 'g')) // biome-ignore format: one line
+  const fails = visited.some(tagged => Number(tagged.slice(1)) % (tagged[0] === 'f' ? 5 : 3) === 0)
+  assert.deepStrictEqual(
+    bitraverse(OptionApplicative)(sample, fo, go),
+    fails ? Option.none() : Option.some(bimap(sample, f, g)),
+    'bitraverse in Option'
+  )
+  assert.deepStrictEqual(
+    bitraverse(CollectApplicative)<R, O, number, number, never, never, string, never, never>(
+      sample,
+      n => [`f${n}`],
+      n => [`g${n}`]
+    ),
+    visited,
+    'bireduce visits what bitraverse visits'
+  )
+  assert.deepStrictEqual(bitraverse(OptionApplicative)(fo, go)(sample), bitraverse(OptionApplicative)(sample, fo, go), 'data-last bitraverse') // biome-ignore format: one line
+  assert.deepStrictEqual(
+    bireduce(
+      0,
+      (sum: number, n: number) => sum + n,
+      (sum, n: number) => sum - n
+    )(sample),
+    bireduce(
+      sample,
+      0,
+      (sum, n: number) => sum + n,
+      (sum, n: number) => sum - n
+    ),
+    'data-last bireduce'
+  )
 }
 
 /**

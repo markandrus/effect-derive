@@ -4,6 +4,8 @@ import type { Both, That, These, This } from "./These.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBifoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Bifoldable"
+import { makeAt as makeBitraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Bitraversable"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
@@ -169,13 +171,60 @@ export function bimapThese<A, B, C, D>(self: These<A, B>, f: (a: A) => C, g: (b:
   }
 }
 
+function bireduceBoth<A, B, B1>(self: Both<A, B>, b: B1, f: (b: B1, a: A) => B1, g: (b: B1, a: B) => B1): B1 {
+  b = f(b, self.a)
+  return g(b, self.b)
+}
+
+export function bireduceThese<A, B, B1>(self: These<A, B>, b: B1, f: (b: B1, a: A) => B1, g: (b: B1, a: B) => B1): B1 {
+  switch (self.type) {
+    case "This":
+      return reduceThis<A, B1>(self, b, f)
+    case "That":
+      return reduceThat<B, B1>(self, b, g)
+    case "Both":
+      return bireduceBoth<A, B, B1>(self, b, f, g)
+  }
+}
+
+function bitraverseBoth<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, B, C, D, R, O, E>(
+    self: Both<A, B>,
+    f: (a: A) => Kind<F, R, O, E, C>,
+    g: (a: B) => Kind<F, R, O, E, D>
+  ): Kind<F, R, O, E, Both<C, D>> {
+    return F.map(F.product(f(self.a), g(self.b)), ([v1, v2]): Both<C, D> => ({ ...self, a: v1, b: v2 }))
+  }
+}
+
+export function bitraverseThese<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, B, C, D, R, O, E>(
+    self: These<A, B>,
+    f: (a: A) => Kind<F, R, O, E, C>,
+    g: (a: B) => Kind<F, R, O, E, D>
+  ): Kind<F, R, O, E, These<C, D>> {
+    switch (self.type) {
+      case "This":
+        return (traverseThis(F)<A, C, R, O, E>(self, f) as Kind<F, R, O, E, These<C, D>>)
+      case "That":
+        return (traverseThat(F)<B, D, R, O, E>(self, g) as Kind<F, R, O, E, These<C, D>>)
+      case "Both":
+        return (bitraverseBoth(F)<A, B, C, D, R, O, E>(self, f, g) as Kind<F, R, O, E, These<C, D>>)
+    }
+  }
+}
+
 export const TheseInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TheseTypeLambda>(mapThese<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TheseTypeLambda>(reduceThese<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<TheseTypeLambda>(
     F => traverseThese(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "NewOut1", "NewTarget">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "NewOut1", "NewTarget">),
+  Bifoldable: /*#__PURE__*/ makeBifoldableAt<TheseTypeLambda>(bireduceThese<"Out1", "Target", "NewTarget">),
+  Bitraversable: /*#__PURE__*/ makeBitraversableAt<TheseTypeLambda>(
+    F => bitraverseThese(F)<"Out1", "Target", "NewOut1", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const TheseLeftInstances = {

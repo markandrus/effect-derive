@@ -10,7 +10,7 @@
 type Fn = (...args: Array<any>) => any
 
 /**
- * Makes a data-first function of two or three arguments callable in data-last form too. When the result is called
+ * Makes a data-first function of two, three or four arguments callable in data-last form too. When the result is called
  * with one argument fewer, it returns a function that takes the first argument:
  *
  *     const map = dual(2, (self, f) => self.map(f))
@@ -23,9 +23,9 @@ type Fn = (...args: Array<any>) => any
  *
  * @internal
  */
-export function dual<DataLast extends Fn, DataFirst extends Fn>(arity: 2 | 3, body: DataFirst): DataLast & DataFirst
+export function dual<DataLast extends Fn, DataFirst extends Fn>(arity: 2 | 3 | 4, body: DataFirst): DataLast & DataFirst
 // These are function declarations because an arrow function has no `arguments` object of its own.
-export function dual(arity: 2 | 3, body: Fn): Fn {
+export function dual(arity: 2 | 3 | 4, body: Fn): Fn {
   function dual2(a: unknown, b: unknown) {
     // biome-ignore lint/complexity/noArguments: see above
     return arguments.length >= 2 ? body(a, b) : (self: unknown) => body(self, a)
@@ -34,5 +34,9 @@ export function dual(arity: 2 | 3, body: Fn): Fn {
     // biome-ignore lint/complexity/noArguments: see above
     return arguments.length >= 3 ? body(a, b, c) : (self: unknown) => body(self, a, b)
   }
-  return arity === 2 ? dual2 : dual3
+  function dual4(a: unknown, b: unknown, c: unknown, d: unknown) {
+    // biome-ignore lint/complexity/noArguments: see above
+    return arguments.length >= 4 ? body(a, b, c, d) : (self: unknown) => body(self, a, b, c)
+  }
+  return arity === 2 ? dual2 : arity === 3 ? dual3 : dual4
 }

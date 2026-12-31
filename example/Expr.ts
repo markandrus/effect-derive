@@ -1,7 +1,8 @@
 /** An expression tree in which every node carries an annotation, such as a source span or an inferred type. */
 // @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive
-// @derive Bifunctor for ExprF
+// @derive Functor, Foldable, Traversable for ExprF
+// @derive Bifunctor, Bifoldable, Bitraversable for ExprF
 export type Expr<Ann> =
   | { type: 'Lit'; ann: Ann; value: number }
   | { type: 'Var'; ann: Ann; name: string }

@@ -18,11 +18,13 @@ export interface Expr<P extends Phase> {
 // @family
 // @allow-unlawful
 // @derive BaseFunctor
+// @derive Covariant, Bicovariant for SqlF
+// @derive Covariant, Foldable for SqlF over P
 export type Sql<P extends Phase> = { DataType: DataType<P>; Expr: Expr<P> }
 
 export type Col<P extends Phase> = { type: 'Col'; ref: P['Column'] } | { type: 'Sub'; query: Query<P> }
 
-export type Query<P extends Phase> = { exprs: Col<P>[]; order: OrderBy<P>[]; limit: Limit<P> }
+export type Query<P extends Phase> = { exprs: Col<P>[]; from: P['Column']; order: OrderBy<P>[]; limit: Limit<P> }
 
 /**
  * `OrderBy` is not a sort of `Queries`, but the sort `Query` refers to it. The generated file therefore has a copy
@@ -33,8 +35,15 @@ export type OrderBy<P extends Phase> = { expr: Col<P>; desc: boolean }
 /** A sort that has no children. Its base functor does not use the record of carriers. */
 export type Limit<P extends Phase> = { rows: P['Column'] }
 
+/**
+ * This family asks for every class that a family's base functors can have. `Bicovariant`, `Bifoldable` and
+ * `Bitraversable` are over the properties of `P` and the children. `Query` has a property of `P` between its
+ * children, so a test can check the order in which the functions visit them.
+ */
 // @family
-// @derive BaseFunctor
+// @derive BaseFunctor, Recursive
+// @derive Covariant, Foldable, Traversable for QueriesF
+// @derive Bicovariant, Bifoldable, Bitraversable for QueriesF
 export type Queries<P extends Phase> = { Col: Col<P>; Query: Query<P>; Limit: Limit<P> }
 
 export type Item<A extends string, B> = { a: A; b: B; lists: List<A, B>[] }
@@ -53,31 +62,9 @@ export type List<A extends string, B> = { item: Item<A, B> }
  */
 // @family
 // @derive BaseFunctor
+// @derive Covariant for ListsF
+// @derive Covariant for ListsF over B
 export type Lists<A extends string, B> = { Item: Item<A, B>; List: List<A, B> }
-
-export type Opaque<A> = { a: WeakSet<object> & A; holders: Holder<A>[] }
-
-export type Holder<A> = { opaque: Opaque<A>; a: A }
-
-/**
- * `WeakSet<object> & A` is a position that no `map` over `A` can be derived for. The base functors of this family
- * therefore have no `bimap` and no `map` over `A`.
- */
-// @family
-// @derive BaseFunctor, Recursive
-export type Holders<A> = { Opaque: Opaque<A>; Holder: Holder<A> }
-
-export type Thunk = { t: 'a'; f: (n: number) => Chain }
-
-export type Chain = { t: 'b'; thunk: Thunk; chains: Chain[] }
-
-/**
- * `Thunk` has the sort `Chain` in the result of a function that takes a parameter. Its base functor,
- * `ThunksThunkF`, can be mapped but not folded or traversed. `ThunksChainF` has all three.
- */
-// @family
-// @derive BaseFunctor
-export type Thunks = { Thunk: Thunk; Chain: Chain }
 
 export interface Tree {
   label: number
@@ -88,6 +75,7 @@ export type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest 
 /** The record of sorts can be an interface instead of a type alias. */
 // @family
 // @derive BaseFunctor
+// @derive Covariant for RoseF
 export interface Rose {
   Forest: Forest
 }

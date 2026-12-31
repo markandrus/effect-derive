@@ -17,7 +17,7 @@
  * the three modules share.
  */
 
-import { block, braces, type Doc, hard, join, signature, text } from './Doc.ts'
+import { block, braces, type Doc, hard, join, list, signature, text } from './Doc.ts'
 import type { Emitter } from './Emitter.ts'
 import { Context } from './Printer/Context.ts'
 import { access, ifStatement, key, switchOn } from './Printer/common.ts'
@@ -36,11 +36,22 @@ export {
   type Method,
   Mismatch,
   methodOf,
+  overGroups,
   produced,
   type Resolved,
   through,
   type Variance
 } from './Printer/vocabulary.ts'
+
+/** The parts of the signature of a generated function, as the function declares them. */
+interface Signature {
+  typeParams: ReadonlyArray<Doc>
+  /** The parameters, each with its name and its type. */
+  params: ReadonlyArray<[name: string, type: Doc]>
+  result: Doc
+  /** For `traverse`, the type of the new structure, which the result has inside the applicative. */
+  output?: Doc
+}
 
 /**
  * Writes one generated function of one type, as a fold over the {@link Shape} of the type. The body of `reduce` is a
@@ -104,11 +115,12 @@ export class Printer {
   private declareOutputTypeParams(method: Method): Array<Doc> {
     const { ctx } = this
     const { d } = ctx
+    const folds = method === 'reduce' || method === 'bireduce'
     // A derivation over two type parameters with a function each names its outputs `C` and `D`, as Bicovariant and
     // Profunctor do.
     if (d.groups.length === 2 && d.groups.every(group => group.kind === 'one')) {
       ctx.outputTypeParams = [ctx.freshTypeParam('C'), ctx.freshTypeParam('D')]
-    } else if (!ctx.keyed() || method === 'map' || method === 'traverse' || method === 'bimap') {
+    } else if (!ctx.keyed() || !folds) {
       ctx.outputTypeParams = d.groups.flatMap(group =>
         group.kind === 'one' ? [ctx.B] : group.over.map(typeParam => ctx.freshTypeParam(typeParam.name))
       )
@@ -120,14 +132,122 @@ export class Printer {
   }
 
   /**
-   * Returns the type of the argument that `map` or `bimap` takes for a group. For one type parameter it is a function
-   * type, `(a: A) => B`, whose parameter is named `a`. For several type parameters, or for a record parameter, it is
-   * the type of a record of such functions (see {@link Printer.recordType}).
+   * Returns the type of the argument that a method takes for a group. For one type parameter it is the function type
+   * that `fn` writes, given the type parameter and its output type parameter: `(a: A) => B`. For several type
+   * parameters, or for a record parameter, it is the type of a record of such functions (see
+   * {@link Printer.recordType}). With `optional`, every function of a record may be left out.
    */
-  private mapArgumentType(group: Group, a = 'a'): Doc {
+  private argumentType(group: Group, fn: (a: string, out: string) => Doc, optional = false): Doc {
     const { ctx } = this
-    if (group.kind !== 'one') return this.recordType(group, (from, out) => `(a: ${from}) => ${out}`)
-    return `(${a}: ${group.names[0]}) => ${ctx.outputTypeParams[ctx.d.over.indexOf(group.over[0])]}`
+    if (group.kind !== 'one') return this.recordType(group, fn, optional)
+    return fn(group.names[0], ctx.outputTypeParams[ctx.d.over.indexOf(group.over[0])])
+  }
+
+  /**
+   * Returns the parts of the signature of the function for `method`. `at` writes the type of `self` and the type of
+   * the result from their type arguments. Unless {@link Printer.functionType} passes another, it writes the type of the
+   * derivation: `List<A>` and `List<B>`.
+   *
+   * For `traverse`, the signature is that of the inner function `go`, which the outer function returns:
+   *
+   *     <A, B, R, O, E>(self: List<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, List<B>>
+   */
+  private signatureOf(
+    method: Method,
+    at: (typeArgs: ReadonlyArray<string>) => Doc = typeArgs => `${this.ctx.d.typeName}<${typeArgs.join(', ')}>`
+  ): Signature {
+    const { ctx } = this
+    const { d, B } = ctx
+    const declared = ctx.emitter.declared(d.declared.params)
+    // The type parameters of the type, and those of the output type.
+    const typeParams = [...declared, ...this.declareOutputTypeParams(method)]
+    const [A, A2] = d.indices.map(i => d.params[i])
+    const [C, D] = ctx.outputTypeParams
+    const input = at(d.params)
+    const output = at(d.params.map((param, i) => ctx.outputTypeParams[d.indices.indexOf(i)] ?? param))
+    /** One parameter for each group, named `f` and `g`. `fn` writes the type of the function for one type parameter. */
+    const functions = (fn: (a: string, out: string, i: number) => Doc, optional = false): Array<[string, Doc]> =>
+      d.groups.map((group, i) => [ctx.groupParams[i], this.argumentType(group, (a, out) => fn(a, out, i), optional)])
+    const self: [string, Doc] = ['self', input]
+
+    switch (method) {
+      case 'map':
+        return { typeParams, params: [self, ...functions((a, out) => `(a: ${a}) => ${out}`)], result: output }
+      case 'bimap': {
+        // With a function for each of the two type parameters, the parameters of the functions are named `a` and `b`.
+        const letters = d.groups.every(group => group.kind === 'one') ? ['a', 'b'] : ['a', 'a']
+        const params = functions((a, out, i) => `(${letters[i]}: ${a}) => ${out}`)
+        return { typeParams, params: [self, ...params], result: output }
+      }
+      case 'contramap':
+        return { typeParams, params: [self, ['f', `(b: ${B}) => ${A}`]], result: output }
+      case 'imap': {
+        const params: Array<[string, Doc]> = [
+          ['to', `(a: ${A}) => ${B}`],
+          ['from', `(b: ${B}) => ${A}`]
+        ]
+        return { typeParams, params: [self, ...params], result: output }
+      }
+      case 'dimap': {
+        const params: Array<[string, Doc]> = [
+          ['f', `(c: ${C}) => ${A}`],
+          ['g', `(b: ${A2}) => ${D}`]
+        ]
+        return { typeParams, params: [self, ...params], result: output }
+      }
+      case 'reduce':
+      case 'bireduce': {
+        const params = functions(a => `(b: ${B}, a: ${a}) => ${B}`, true)
+        return { typeParams: [...declared, B], params: [self, ['b', B], ...params], result: B }
+      }
+      case 'traverse':
+      case 'bitraverse': {
+        const params = functions((a, out) => [`(a: ${a}) => `, ctx.kindOf(out)])
+        return {
+          typeParams: [...typeParams, ctx.R, ctx.O, ctx.E],
+          params: [self, ...params],
+          result: ctx.kindOf(output),
+          output
+        }
+      }
+    }
+  }
+
+  /**
+   * Returns the text that opens the outer function of `traverse`, which takes the applicative: `<F extends
+   * TypeLambda>(F: Applicative<F>)`.
+   */
+  private applicativeParam(): Doc {
+    const { ctx } = this
+    const applicative = ctx.emitter.runtimeType('typeclass/Applicative', 'Applicative')
+    return [`<${ctx.F} extends `, ctx.emitter.runtimeType('HKT', 'TypeLambda'), '>(F: ', applicative, `<${ctx.F}>)`]
+  }
+
+  /**
+   * Writes the type of the function for `method`, with the type of `self` and of the result as `at` writes them from
+   * their type arguments. A family uses it for the type of a record that has the function of every sort (see
+   * `Emitter/family.ts`). There, the derivation is that of the record of base functors, and `at` writes the base
+   * functor of one sort:
+   *
+   *     <R extends SyntaxSorts, B>(
+   *       self: SyntaxLayer<R, Sort>,
+   *       b: B,
+   *       f: { [K in keyof SyntaxSorts]?: (b: B, a: R[K]) => B }
+   *     ) => B
+   */
+  functionType(method: Method, at: (typeArgs: ReadonlyArray<string>) => Doc): Doc {
+    const { typeParams, params, result } = this.signatureOf(method, at)
+    const inner = [
+      list('<', typeParams, '>'),
+      list(
+        '(',
+        params.map(([name, type]) => [`${name}: `, type]),
+        ')'
+      ),
+      ' => ',
+      result
+    ]
+    return method === 'traverse' || method === 'bitraverse' ? [this.applicativeParam(), ' => ', inner] : inner
   }
 
   /**
@@ -135,112 +255,57 @@ export class Printer {
    * a project that compiles with `noUnusedParameters` accepts the file. For example, `map` over a type parameter that
    * no field of the type mentions declares `_f`.
    */
-  private declaration(
-    head: Doc,
-    typeParams: ReadonlyArray<Doc>,
-    params: ReadonlyArray<[name: string, type: Doc]>,
-    result: Doc,
-    lines: Array<Doc>
-  ): Doc {
+  private declaration(head: Doc, { typeParams, params, result }: Signature, lines: Array<Doc>): Doc {
     const declared = params.map(([name, type]) => [`${this.ctx.used.has(name) ? '' : '_'}${name}: `, type])
     return block([head, signature(typeParams, declared, result)], lines)
   }
 
   print(method: Method): Doc {
     const { ctx } = this
-    const { d, B } = ctx
-    const input = `${d.typeName}<${d.params.join(', ')}>`
-    const [A, A2] = d.indices.map(i => d.params[i])
-    const declared = ctx.emitter.declared(d.declared.params)
-    // The type parameters of the type, and those of the output type.
-    const params = [...declared, ...this.declareOutputTypeParams(method)]
-    const [C, D] = ctx.outputTypeParams
-    const output = `${d.typeName}<${d.params.map((param, i) => ctx.outputTypeParams[d.indices.indexOf(i)] ?? param).join(', ')}>`
-    const [first, second] = d.groups
+    const { d } = ctx
+    const header = this.signatureOf(method)
     const head = `function ${this.name}`
 
-    const converted = (args: Array<[name: string, type: Doc]>, fns: Context['converters']): Doc => {
+    const converted = (fns: Context['converters']): Doc => {
       ctx.converters = fns
       const lines = this.functionBody(d.shape, (shape, x) => [['return ', convert(ctx)(shape)(x, 'to') ?? x]])
       ctx.useParam('self')
-      return this.declaration(head, params, [['self', input], ...args], output, lines)
-    }
-    const fold = (b: string, lines: Array<Doc>): Doc => {
-      const fn = (a: string): string => `(b: ${b}, a: ${a}) => ${B}`
-      const f = ctx.keyed() ? this.recordType(first, fn, true) : fn(A)
-      ctx.used.add('b')
-      const args: Array<[string, Doc]> = [
-        ['self', input],
-        ['b', b],
-        ['f', f]
-      ]
-      return this.declaration(head, [...declared, B], args, B, lines)
+      return this.declaration(head, header, lines)
     }
 
     switch (method) {
       case 'map':
-        return converted(
-          [['f', this.mapArgumentType(first)]],
-          d.names.map(() => ({ to: 'f' }))
-        )
+        return converted(d.names.map(() => ({ to: 'f' })))
       case 'contramap':
-        return converted([['f', `(b: ${B}) => ${A}`]], [{ from: 'f' }])
+        return converted([{ from: 'f' }])
       case 'imap':
-        return converted(
-          [
-            ['to', `(a: ${A}) => ${B}`],
-            ['from', `(b: ${B}) => ${A}`]
-          ],
-          [{ to: 'to', from: 'from' }]
-        )
+        return converted([{ to: 'to', from: 'from' }])
       case 'bimap':
-        return converted(
-          [
-            ['f', this.mapArgumentType(first)],
-            ['g', this.mapArgumentType(second, first.kind === 'one' && second.kind === 'one' ? 'b' : 'a')]
-          ],
-          d.names.map((_, index) => ({ to: ctx.groupParams[d.groups.indexOf(groupAt(d, index))] }))
-        )
+        return converted(d.names.map((_, index) => ({ to: ctx.groupParams[d.groups.indexOf(groupAt(d, index))] })))
       case 'dimap':
-        return converted(
-          [
-            ['f', `(c: ${C}) => ${A}`],
-            ['g', `(b: ${A2}) => ${D}`]
-          ],
-          [{ from: 'f' }, { to: 'g' }]
-        )
+        return converted([{ from: 'f' }, { to: 'g' }])
       case 'reduce':
-        return fold(
-          B,
-          this.functionBody(d.shape, (shape, x) => {
-            const lines = reduce(ctx)(shape)(x, 'b')
-            // `self` is read only when there is something to fold.
-            if (lines.length > 0) ctx.useParam('self')
-            const { before, value } = splitReturn(lines, 'b')
-            return [...before, ['return ', value]]
-          })
-        )
-      case 'traverse': {
-        const applicative = ctx.emitter.runtimeType('typeclass/Applicative', 'Applicative')
-        const typeLambda = ctx.emitter.runtimeType('HKT', 'TypeLambda')
+      case 'bireduce': {
+        const lines = this.functionBody(d.shape, (shape, x) => {
+          const lines = reduce(ctx)(shape)(x, 'b')
+          // `self` is read only when there is something to fold.
+          if (lines.length > 0) ctx.useParam('self')
+          const { before, value } = splitReturn(lines, 'b')
+          return [...before, ['return ', value]]
+        })
+        ctx.used.add('b')
+        return this.declaration(head, header, lines)
+      }
+      case 'traverse':
+      case 'bitraverse': {
+        const { output } = header
         const lines = this.functionBody(d.shape, (shape, x) => [
-          ['return ', traverse(ctx)(shape)(x, output) ?? applicativeOf(output, x)]
+          ['return ', traverse(ctx)(shape)(x, output!) ?? applicativeOf(output!, x)]
         ])
         ctx.useParam('self')
-        const fn = (a: string, out: string): Doc => [`(a: ${a}) => `, ctx.kindOf(out)]
-        const f = ctx.keyed() ? this.recordType(first, fn) : fn(A, B)
-        const go = this.declaration(
-          'return function go',
-          [...params, ctx.R, ctx.O, ctx.E],
-          [
-            ['self', input],
-            ['f', f]
-          ],
-          ctx.kindOf(output),
-          lines
-        )
+        const go = this.declaration('return function go', header, lines)
         return block(
-          [head, `<${ctx.F} extends `, typeLambda, '>(F: ', applicative, `<${ctx.F}>) {`],
+          [head, this.applicativeParam(), ' {'],
           [...[...ctx.hoisted.values()].map(({ name, traversal }) => ['const ', name, ' = ', traversal]), go]
         )
       }

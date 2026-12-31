@@ -12,7 +12,8 @@
  *     }
  *
  * `// @derive Recursive` asks for the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the
- * unfolds (`ana`, `apo`, `futu`). `hylo` needs only the base functor, so it is always written.
+ * unfolds (`ana`, `apo`, `futu`). Every scheme calls `mapExprF`, so both need `// @derive Covariant for ExprF`. `hylo`
+ * needs nothing else, so it is written with Covariant.
  *
  * The text of each scheme is a fixed template with the names of the type filled in. Unlike the printers, this module
  * does not fold a `Shape`.
@@ -206,8 +207,8 @@ function alias(emitter: Emitter, names: Names, lambda: Lambda, of: 'Cofree' | 'F
 /** Writes `hyloFoo`. */
 function refold(emitter: Emitter, names: Names): void {
   const { typeName, name, params, typeParams, B, S, map } = names
-  // `hylo` unfolds and folds one layer at a time. It never builds a value of the type, so the base functor is all it
-  // needs.
+  // `hylo` unfolds and folds one layer at a time. It never builds a value of the type, so the `map` of the base
+  // functor is all it needs.
   const refold = call(`hylo${typeName}<${[...params, S, B].join(', ')}>`, ['next', 'alg', 'coalg'])
   const hyloArgs = [
     `seed: ${S}`,

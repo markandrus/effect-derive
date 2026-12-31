@@ -337,13 +337,9 @@ function convertArg(
  * when the other type has no such function that fits. The caller then converts one type argument at a time (see
  * {@link convertArg}).
  *
- * The function takes one argument for each group of the other type's derivation:
+ * The function takes one argument for each group of the other type's derivation (see `Context.groupArguments`):
  *
- * - For one type parameter, the argument is a function that converts the type argument.
- * - For several type parameters, the argument is a record of such functions: `mapBothOverAB<B, A, B2, A1>(self.swapped,
- *   { A: f.B, B: f.A })`.
- * - For a record parameter that the other type is passed whole, the argument is the record of functions that this
- *   function received itself: `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
+ *     mapBothOverAB<B, A, B2, A1>(self.swapped, { A: f.B, B: f.A })
  *
  * When the other type's derivation is over two type parameters with a function each, the call is the type's `bimap`, or
  * its `dimap` when the type consumes the first of the two:
@@ -352,7 +348,6 @@ function convertArg(
  *     dimapFn<A, B, C, D>(self.inner, f, g)
  */
 function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir: Dir): Doc | null {
-  const ours = ctx.d
   const d = ctx.jointDerivation(shape)
   if (d == null || d.groups.length > 2) return null
   const vs = ctx.emitter.varianceOf(d)
@@ -391,12 +386,7 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
       ctx.origin
     )
   }
-  const fns = d.groups.map(group => {
-    const recordParam = shape.recordParams.find(candidate => candidate.paramIndex === group.indices[0])
-    if (recordParam != null) return ctx.useParam(ctx.groupParams[ours.groups.indexOf(recordParam.group)])
-    if (group.kind === 'one') return mapCallback(ctx, argsOf(group)[0].shape, dir)
-    return ctx.recordOfFunctions(argsOf(group), group.names, arg => mapCallback(ctx, arg.shape, dir))
-  })
+  const fns = ctx.groupArguments(shape, d, arg => mapCallback(ctx, arg.shape, dir))
   return call([ctx.emitter.ensureFunction(d.groups.length === 1 ? 'map' : 'bimap', d), typeArgs], [x, ...fns])
 }
 

@@ -19,8 +19,8 @@
  *     }
  *
  * The schemes are the same ones that `schemes.ts` writes for a single type. `// @derive Recursive` asks for the folds
- * (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the unfolds (`ana`, `apo`, `futu`). `hylo` is
- * always written.
+ * (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the unfolds (`ana`, `apo`, `futu`). Both need
+ * `// @derive Covariant for SyntaxF`, and `hylo` is written with it.
  */
 
 import { block, call, commas, type Doc, group, indent, join, line, list } from '../Doc.ts'
@@ -406,8 +406,8 @@ function unfolds(emitter: Emitter, family: Family, pieces: Pieces): void {
 function refold(family: Family, pieces: Pieces): void {
   const { record, R } = family
   const { typeName, params, carrier, functor, functions, declare, own, map, over, widened } = pieces
-  // `hylo` unfolds and folds every sort one layer at a time. It never builds a value of a sort, so the base functors
-  // are all it needs.
+  // `hylo` unfolds and folds every sort one layer at a time. It never builds a value of a sort, so the `map` of each
+  // base functor is all it needs.
   const R2 = fresh(`${R}2`, [...params, R])
   const result = (sort: Sort): string => `${R2}[${JSON.stringify(sort.key)}]`
   declare(

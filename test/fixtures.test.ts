@@ -49,8 +49,25 @@ describe('the generated files of example and test/fixtures', () => {
   })
 
   test('directives for one base functor may be on separate lines', () => {
-    const out = derive('// @derive BaseFunctor\n// @derive Recursive\nexport type N = { t: "Z" } | { t: "S"; n: N }\n')
+    const out = derive(
+      '// @derive BaseFunctor\n// @derive Recursive\n// @derive Covariant for NF\nexport type N = { t: "Z" } | { t: "S"; n: N }\n'
+    )
     assert.match(out ?? '', /^export function cataN</m)
+  })
+
+  test('a family over several type parameters has an identity record for them, and one for its sorts', () => {
+    const out = derive(`export type T<A, B> = { a: A; b: B; us: U<A, B>[] }
+export type U<A, B> = { t: T<A, B> }
+// @family
+// @derive BaseFunctor
+// @derive Bicovariant for FF over A, B
+export type F<A, B> = { T: T<A, B>; U: U<A, B> }
+`)
+    assert.match(
+      out ?? '',
+      /^export function identityFFOverAB<A, B>\(\): \{ A: \(a: A\) => A; B: \(a: B\) => B \} \{$/m
+    )
+    assert.match(out ?? '', /^export function identityFF<R extends FSorts>\(\): \{ \[K in keyof R & keyof FSorts\]: /m)
   })
 
   test('a template literal without substitutions counts as a string when union members are told apart', () => {

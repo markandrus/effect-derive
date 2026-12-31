@@ -9,6 +9,7 @@ import {
   futu as futuFamily
 } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, histo, hylo, para, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
@@ -76,6 +77,8 @@ import { TheseInstances, TheseLeftInstances } from '../example/These.derived.ts'
 import type { These } from '../example/These.ts'
 import * as crossA from './fixtures/crossA.derived.ts'
 import * as crossB from './fixtures/crossB.derived.ts'
+import * as family from './fixtures/family.derived.ts'
+import type { Col, Queries, Query } from './fixtures/family.ts'
 import * as instance from './fixtures/instance.derived.ts'
 import { Cell, Sink } from './fixtures/instance.ts'
 import * as params from './fixtures/params.derived.ts'
@@ -88,6 +91,7 @@ import {
   anaArbitrary,
   checkBaseFunctorLaws,
   checkBicovariantLaws,
+  checkBitraversableLaws,
   checkContravariantLaws,
   checkFamilyLaws,
   checkInvariantLaws,
@@ -95,7 +99,8 @@ import {
   checkLawsOn,
   checkProfunctorLaws,
   checkRecursionLaws,
-  type Instances
+  type Instances,
+  OptionApplicative
 } from './laws.ts'
 
 /**
@@ -215,6 +220,14 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
       })
     ))
 
+  test('Bifoldable and Bitraversable agree with Bicovariant, for These and the base functor of Expr', () =>
+    fc.assert(
+      fc.property(these(fc.integer(), fc.integer()), exprLayer(1), (sample, layer) => {
+        checkBitraversableLaws(TheseInstances, sample)
+        checkBitraversableLaws(ExprFInstances, layer)
+      })
+    ))
+
   test('Predicate, and Rule through it', () =>
     fc.assert(
       fc.property(fc.integer(), fc.integer(), (limit, n) => {
@@ -312,6 +325,95 @@ describe('Recursive and Corecursive', () => {
         assert.deepStrictEqual(anaExpr(height, grow), ana(Corecursive)(grow)(height))
       })
     ))
+})
+
+describe('the classes of the base functors of a family', () => {
+  type Named = { Column: string }
+  type Sizes = { Col: number; Query: number; Limit: number }
+  const { Covariant, Foldable, Traversable, Bicovariant, Bifoldable, Bitraversable } = family.QueriesFInstances
+  // The properties of `P` are strings and the children are numbers, so that a test can tell them apart.
+  const layer: family.QueriesQueryF<Named, Sizes> = {
+    exprs: [1, 2],
+    from: 'a',
+    order: [{ expr: 3, desc: false }],
+    limit: 4
+  }
+  const inOrder = [1, 2, 'a', 3, 4]
+
+  test('every function visits the properties of P and the children in the order of the properties of the type', () => {
+    const seen: Array<unknown> = []
+    const see = <A>(a: A): A => {
+      seen.push(a)
+      return a
+    }
+    const seeAll = { Col: see<number>, Query: see<number>, Limit: see<number> }
+    const visits = (run: () => unknown): Array<unknown> => {
+      seen.length = 0
+      run()
+      return [...seen]
+    }
+    const push = (all: ReadonlyArray<unknown>, a: unknown): ReadonlyArray<unknown> => [...all, a]
+    const pushAll = { Col: push, Query: push, Limit: push }
+    const none: ReadonlyArray<unknown> = []
+    const children = inOrder.filter(a => typeof a === 'number')
+
+    assert.deepStrictEqual(visits(() => Covariant.map.Query<never, never, Named, Sizes, Sizes>(layer, seeAll)), children) // biome-ignore format: one line
+    assert.deepStrictEqual(Foldable.reduce.Query(layer, none, pushAll), children)
+    const traverse = Traversable.traverse.Query(IdentityApplicative)<Named, Sizes, Sizes, never, never, never>
+    assert.deepStrictEqual(
+      visits(() => traverse(layer, seeAll)),
+      children
+    )
+    assert.deepStrictEqual(
+      visits(() => Bicovariant.bimap.Query(layer, { Column: see<string> }, seeAll)),
+      inOrder
+    )
+    assert.deepStrictEqual(Bifoldable.bireduce.Query(layer, none, { Column: push }, pushAll), inOrder)
+    assert.deepStrictEqual(
+      visits(() => Bitraversable.bitraverse.Query(IdentityApplicative)(layer, { Column: see<string> }, seeAll)),
+      inOrder
+    )
+  })
+
+  test('bireduce skips what it has no function for, and bitraverse rebuilds the layer', () => {
+    const push = (all: ReadonlyArray<unknown>, a: unknown): ReadonlyArray<unknown> => [...all, a]
+    const none: ReadonlyArray<unknown> = []
+    assert.strictEqual(Bifoldable.bireduce.Query(layer, none, {}, {}), none)
+    assert.deepStrictEqual(Bifoldable.bireduce.Query(layer, none, { Column: push }, {}), ['a'])
+    assert.deepStrictEqual(Bifoldable.bireduce.Query(layer, none, {}, { Col: push }), [1, 2, 3])
+    const upper = Bitraversable.bitraverse.Query(OptionApplicative)<Named, Sizes, Named, Sizes, never, never, never>(
+      layer,
+      { Column: name => Option.some(name.toUpperCase()) },
+      { Col: n => Option.some(n + 1), Query: Option.some, Limit: n => (n > 9 ? Option.none() : Option.some(n)) }
+    )
+    assert.deepStrictEqual(
+      upper,
+      Option.some({ ...layer, exprs: [2, 3], from: 'A', order: [{ expr: 4, desc: false }] })
+    )
+  })
+
+  test('one function of the sort and the layer folds every sort, and the identity records change nothing', () => {
+    const col = (ref: string): Col<Named> => ({ type: 'Col', ref })
+    const query: Query<Named> = {
+      exprs: [col('a'), { type: 'Sub', query: { exprs: [col('b')], from: 't', order: [], limit: { rows: 'c' } } }],
+      from: 'u',
+      order: [{ expr: col('d'), desc: true }],
+      limit: { rows: 'e' }
+    }
+    const add = (n: number, m: number): number => n + m
+    const columns = family.cataQueries<Named, Sizes>(
+      bySort(Covariant.map)<family.QueriesF<Named, Sizes>, Sizes>(
+        (sort, sorted) =>
+        Bifoldable.bireduce[sort]<Named, Sizes, number>(sorted, 0, { Column: n => n + 1 }, { Col: add, Query: add, Limit: add }) // biome-ignore format: one line
+      )
+    )
+    assert.strictEqual(columns.Query(query), 7)
+
+    type Trees = Queries<Named>
+    const same = Bicovariant.bimap.Query<Named, Trees, Named, Trees>(query, family.identityQueriesFOverP<Named>(), family.identityQueriesF<Trees>()) // biome-ignore format: one line
+    assert.deepStrictEqual(same, query)
+    assert.strictEqual(same.limit, query.limit)
+  })
 })
 
 describe('the Recursive and Corecursive of a family', () => {

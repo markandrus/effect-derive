@@ -10,6 +10,7 @@ import type * as O from 'effect/Option'
 // @instance Covariant, Foldable, Traversable Option from "./boxes.ts#OptionInstance"
 // @derive Foldable
 // @derive BaseFunctor
+// @derive Covariant, Foldable, Traversable for NonEmptyListF
 export type NonEmptyList<A> = { head: A; tail: O.Option<NonEmptyList<A>> }
 
 export class Sink<A> {

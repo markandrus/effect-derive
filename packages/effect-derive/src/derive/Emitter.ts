@@ -3,11 +3,11 @@ import * as path from 'node:path'
 import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { type Analyzer, constrained } from './Analyzer.ts'
 import { block, type Cell, cell, commas, type Doc, list, text } from './Doc.ts'
-import { type InstanceTag, keyedClasses } from './directives.ts'
+import { type InstanceTag, keyedClasses, type PairClass } from './directives.ts'
 import { baseFunctor, type Wants } from './Emitter/baseFunctor.ts'
 import { generic, words } from './Emitter/common.ts'
 import { family, sortsOf } from './Emitter/family.ts'
-import { DeriveError, Unsupported } from './errors.ts'
+import { DeriveError } from './errors.ts'
 import {
   type Decl,
   type Declared,
@@ -545,9 +545,7 @@ export class Emitter {
     if (entry != null) {
       const reason = entry.missing?.[cls]
       if (reason != null) {
-        // The error is an `Unsupported`, which `writable` takes to mean that the class cannot be derived, and not that
-        // the run fails. A base functor that goes through such a type then still gets the classes that can be derived.
-        const error = new Unsupported(
+        const error = new DeriveError(
           `${reason}. To use an instance of your own, supply it with:\n` +
             `    // @instance ${cls} ${target.typeName} from "<module>#<export>"`,
           type.node,
@@ -697,13 +695,14 @@ export class Emitter {
    * Returns the name of the function for `method` of the derivation `d`: the method, followed by the name of the
    * derivation, as in `mapExpr`.
    *
-   * `bimap` and `dimap` are named differently. Their instance is kept in the object that holds the instances over the
-   * second of their two type parameters alone (`TheseInstances.Bicovariant`). So the function is named after the
-   * derivation over that type parameter: `bimapThese`. When another pair of type parameters of the same type has that
-   * name already, the function is named after both type parameters: `bimapTripleOverBC`.
+   * The methods over two groups (`bimap`, `dimap`, `bireduce` and `bitraverse`) are named differently. Their instance
+   * is kept in the object that holds the instances over the second of their two type parameters alone
+   * (`TheseInstances.Bicovariant`). So the function is named after the derivation over that type parameter:
+   * `bimapThese`. When another pair of type parameters of the same type has that name already, the function is named
+   * after both type parameters: `bimapTripleOverBC`.
    */
   private functionName(method: Method, d: Derivation): string {
-    if (method !== 'bimap' && method !== 'dimap') return `${method}${d.name}`
+    if (d.groups.length !== 2) return `${method}${d.name}`
     const name = `${method}${this.analyzer.nameOf(d.declared, d.groups[1].indices)}`
     const owner = this.pairs.get(name) ?? d
     this.pairs.set(name, owner)
@@ -769,13 +768,8 @@ export class Emitter {
     try {
       for (let next = this.pending.pop(); next != null; next = this.pending.pop()) {
         const { name, method, d } = next
-        // A type parameter that the function declares must not hide a name that the function writes in a type. Those
-        // names are the type parameters of the type, and every name in their constraints and in the type itself: a
-        // field of type `O.Option<A>` means that `traverse` cannot name a type parameter `O`.
-        const mentioned = [d.declared.body, ...d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])]
-        const taken = [...d.params, ...words(...mentioned.map(type => typeText(type)))]
         this.asked = []
-        written.set(name, { doc: new Printer(this, name, d, taken).print(method), calls: this.asked })
+        written.set(name, { doc: new Printer(this, name, d, this.takenBy(d)).print(method), calls: this.asked })
       }
     } finally {
       this.asked = undefined
@@ -798,6 +792,30 @@ export class Emitter {
         path.push({ name: callee, next: 0 })
       }
     }
+  }
+
+  /**
+   * Returns the names that a type parameter of a function of `d` must not have, because the function writes them in a
+   * type. They are the type parameters of the type, and every name in their constraints and in the type itself: a
+   * field of type `O.Option<A>` means that `traverse` cannot name a type parameter `O`.
+   */
+  private takenBy(d: Derivation): Array<string> {
+    const mentioned = [d.declared.body, ...d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])]
+    return [...d.params, ...words(...mentioned.map(type => typeText(type)))]
+  }
+
+  /**
+   * Writes the type of the function for `method` of `d`, without writing the function. `at` writes the type of `self`
+   * and the type of the result from their type arguments, and `taken` are more names that a type parameter of the
+   * function must not have (see `Printer.functionType`).
+   */
+  functionType(
+    method: Method,
+    d: Derivation,
+    at: (typeArgs: ReadonlyArray<string>) => Doc,
+    taken: ReadonlyArray<string>
+  ): Doc {
+    return new Printer(this, '', d, [...this.takenBy(d), ...taken]).functionType(method, at)
   }
 
   /**
@@ -953,15 +971,16 @@ export class Emitter {
     const at = lambda.args(member => of(member).at)
     const filled = lambda.args(member => of(member).out)
     const outs = d.indices.map(index => filled[index])
+    const traverses = method === 'traverse' || method === 'bitraverse'
     const typeArgs =
-      method === 'reduce'
+      method === 'reduce' || method === 'bireduce'
         ? [...at, target.out]
-        : method === 'traverse'
+        : traverses
           ? [...at, ...outs, ...applied]
           : [...at, ...outs]
     // `traverse` takes the applicative and returns the function that has the type parameters, so the type arguments go
     // on the returned function: `F => traverseThese(F)<...>`.
-    return [method === 'traverse' ? `F => ${fn}(F)` : fn, list('<', typeArgs, '>')]
+    return [traverses ? `F => ${fn}(F)` : fn, list('<', typeArgs, '>')]
   }
 
   /**
@@ -1019,23 +1038,18 @@ export class Emitter {
   }
 
   /**
-   * Derives Bicovariant or Profunctor over the type parameters at `first` and `second`. This writes the function over
-   * both (`bimap` or `dimap`) and the instance. The instance is kept in the same exported object as the instances over
-   * `second` alone: `TheseInstances.Bicovariant`.
+   * Derives a class over two type parameters (Bicovariant, Profunctor, Bifoldable or Bitraversable) over the type
+   * parameters at `first` and `second`. This writes the function over both, such as `bimap`, and the instance. The
+   * instance is kept in the same exported object as the instances over `second` alone: `TheseInstances.Bicovariant`.
    */
-  instanceOfTwo(
-    cls: 'Bicovariant' | 'Profunctor',
-    declared: Declared,
-    [first, second]: [number, number],
-    prefix: string
-  ): void {
+  instanceOfTwo(cls: PairClass, declared: Declared, [first, second]: [number, number], prefix: string): void {
     if (this.done.has(`${cls}Instance:${prefix}`)) {
       throw new DeriveError(`${prefix}Instances already has a ${cls}; name this one with "as"`, declared.decl)
     }
     this.done.add(`${cls}Instance:${prefix}`)
 
     const d = this.analyzer.grouped(declared, [[first], [second]])
-    // `grouped` accepts a record parameter in a group of its own. These two classes take a function for each type
+    // `grouped` accepts a record parameter in a group of its own. These classes take a function for each type
     // parameter, so a record parameter is rejected here.
     for (const { kind, over } of d.groups) if (kind !== 'one') throw constrained(declared, over[0])
     try {
@@ -1053,11 +1067,11 @@ export class Emitter {
    * Writes the function and the instance for {@link Emitter.instanceOfTwo}, given the derivation over the two type
    * parameters.
    */
-  pairInstance(cls: 'Bicovariant' | 'Profunctor', d: Derivation, prefix: string): void {
+  pairInstance(cls: PairClass, d: Derivation, prefix: string): void {
     const { declared } = d
     const [first, second] = d.indices
     const profunctor = cls === 'Profunctor'
-    const method = profunctor ? 'dimap' : 'bimap'
+    const method = methodOf(cls)
     const fn = this.ensureFunction(method, d, true)
     const single = this.assign(d, new Map([[second, 'Target']]))
     const assigned = this.assign(
@@ -1075,33 +1089,6 @@ export class Emitter {
         ? this.typeLambda(this.analyzer.derivation(declared, [second]), prefix)
         : this.lambda(`${prefix}${cls}TypeLambda`, d, assigned)
     this.addInstance(`${prefix}Instances`, declared, this.instance(cls, lambda, d, method, fn))
-  }
-
-  /** The emitter that {@link Emitter.writable} writes into. Its output is thrown away. */
-  private trial: Emitter | undefined
-
-  /**
-   * Whether `method` can be written for `d`. To find out, the function is written, with everything that it calls,
-   * into a file that is thrown away.
-   *
-   * The answer is "no" when the class has no function for a type parameter in the position where it occurs
-   * ({@link Mismatch}), or when the class does not fit the type ({@link Unsupported}). With `strict`, any other
-   * {@link DeriveError} also means "no", for example a type that no instance is known for. Without `strict`, such an
-   * error is thrown.
-   */
-  writable(method: Method, d: Derivation, strict = false): boolean {
-    this.trial ??= new Emitter(this.analyzer, this.options)
-    try {
-      this.trial.ensureFunction(method, d)
-      return true
-    } catch (error) {
-      // After a failure, the trial emitter has the names of functions that were never written. It is dropped, and the
-      // next call starts a new one.
-      this.trial = undefined
-      const cannot = error instanceof Mismatch || error instanceof Unsupported
-      if (cannot || (strict && error instanceof DeriveError)) return false
-      throw error
-    }
   }
 
   /**

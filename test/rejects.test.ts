@@ -183,6 +183,7 @@ export type Foo<A> = { get: () => A }`,
   [
     'a base functor whose child is consumed',
     `// @derive BaseFunctor
+// @derive Covariant for TF
 export type T = { f: (t: T) => number }`,
     /In the base functor of T, field "f": T occurs in a contravariant position \(a/
   ],
@@ -518,6 +519,7 @@ export type Fam<A> = { E: E<A>; S: S<A> }`,
 export type S = { t: 'b'; e: E }
 // @family
 // @derive BaseFunctor
+// @derive Covariant for FamF
 export type Fam = { E: E; S: S }`,
     /In the family Fam, in E, field "f": S occurs in a contravariant position \(a/
   ],
@@ -719,11 +721,12 @@ export type Bar<A> = { a: A }`,
   [
     'a derivation named as a part of a base functor',
     `// @derive BaseFunctor
+// @derive Covariant for EvenF
 export type Even = { t: 'Z' } | { t: 'S'; odd: Odd }
 export type Odd = { t: 'S'; even: Even }
 // @derive Covariant as EvenF_Odd
 export type Other<A> = { a: A }`,
-    /^Two types would export functions with the same names, such as mapEvenF_Odd\. The first is Other, which a directive names EvenF_Odd with "as", at \S*Foo\.ts:5:1\. The second is EvenF_Odd, which is a part of the base functor of Even\. An exported name never gets a number[^\n]*\n[^\n]*\n {4}at \/Foo\.ts:3:1$/
+    /^Two types would export functions with the same names, such as mapEvenF_Odd\. The first is Other, which a directive names EvenF_Odd with "as", at \S*Foo\.ts:6:1\. The second is EvenF_Odd, which is a part of the base functor of Even\. An exported name never gets a number[^\n]*\n[^\n]*\n {4}at \/Foo\.ts:4:1$/
   ],
   [
     'a derivation named as a base functor',
@@ -767,13 +770,39 @@ export type T<A> = { a: A; next: T<A>[] }`,
     /"for TF" needs "\/\/ @derive BaseFunctor" above T: "for" names the base functor/
   ],
   [
-    '"for" above a family',
-    `export type T<A> = { a: A; next: T<A>[] }
-// @family
+    'Recursive without the Covariant of the base functor',
+    `// @derive BaseFunctor, Recursive, Corecursive
+// @derive Foldable for TF
+export type T = { next: T[] }`,
+    /^Recursive and Corecursive of T need the base functor of T and its Covariant instance, because every recursion scheme maps one layer with the map of the base functor\. Add:\n {4}\/\/ @derive Covariant for TF\n {4}at \/Foo\.ts:3:1$/
+  ],
+  [
+    'Recursive without BaseFunctor',
+    `// @derive Recursive
+export type T = { next: T[] }`,
+    /Recursive of T needs the base functor of T and its Covariant instance, because every recursion scheme maps one layer with the map of the base functor\. Add:\n {4}\/\/ @derive BaseFunctor\n {4}\/\/ @derive Covariant for TF\n/
+  ],
+  [
+    '"for" with "over" for classes over the children and classes over two arguments',
+    `// @derive BaseFunctor
+// @derive Covariant, Bifoldable for TF over A
+export type T<A> = { a: A; next: T<A>[] }`,
+    /"over A" means two things here: Covariant for TF over A and not over the children, and Bifoldable over A and the children\. Write a directive for each/
+  ],
+  [
+    '"for" with "over" for a type without type parameters',
+    `// @derive BaseFunctor
+// @derive Foldable for TF over A
+export type T = { next: T[] }`,
+    /T has no type parameters, so TF has only its children, and "over A" names nothing/
+  ],
+  [
+    'Bifoldable through a type with three type arguments that the derivation is over',
+    `export type Three<A, B, C> = { a: A; b: B; c: C }
 // @derive BaseFunctor
-// @derive Foldable for FTF
-export type F<A> = { T: T<A> }`,
-    /"for FTF" is not supported for a family, and F is one \("\/\/ @family"\)/
+// @derive Bifoldable for TF
+export type T<A> = { three: Three<A, T<A>, A>; next: T<A>[] }`,
+    /In the base functor of T, field "three": "Three<A, X, A>" mentions the type parameters that this derivation is over in 3 of its type arguments\. Bifoldable can be derived through a type with at most two such type arguments, because the function of that type takes one argument for each/
   ],
   [
     'a class asked for with "for" that the base functor cannot have',
@@ -804,13 +833,6 @@ export type T<A> = { a: A; next: T<A>[] }`,
     /Bicovariant for TF is over different type parameters of T/
   ],
   [
-    '"for" with "over" and a class over the children',
-    `// @derive BaseFunctor
-// @derive Foldable for TF over A
-export type T<A> = { a: A; next: T<A>[] }`,
-    /Foldable for TF is over its children, and takes no "over"\. Only Bicovariant takes one/
-  ],
-  [
     '"for" with "as"',
     `// @derive BaseFunctor
 // @derive Bifunctor for TF as Foo
@@ -822,14 +844,14 @@ export type T<A> = { a: A; next: T<A>[] }`,
     `// @derive BaseFunctor
 // @derive Profunctor for TF
 export type T<A> = { a: A; next: T<A>[] }`,
-    /Profunctor cannot be derived with "for" yet; Covariant \(or Functor\), Foldable, Traversable and Bicovariant \(or/
+    /Profunctor cannot be derived with "for"; Covariant \(or Functor\), Foldable, Traversable, Bicovariant \(or Bifunctor\), Bifoldable and Bitraversable can/
   ],
   [
     'Bifunctor with "for" for a type without type parameters',
     `// @derive BaseFunctor
 // @derive Bifunctor for TF
 export type T = { next: T[] }`,
-    /T has no type parameters, so TF has only its children to map, and Bicovariant cannot be derived for it/
+    /T has no type parameters, so TF has only its children, and Bicovariant cannot be derived for it/
   ],
   [
     'Bifunctor with "for" twice',

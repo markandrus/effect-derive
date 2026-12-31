@@ -41,15 +41,22 @@ export const instanceClasses = singleClasses.filter(cls => cls !== 'TypeLambda')
 /** The classes that can also be derived over several type parameters at once: `// @derive Covariant over A, B`. */
 export const keyedClasses = ['Covariant', 'Foldable', 'Traversable']
 /** The classes that are over two type parameters. */
-export const pairClasses = ['Bicovariant', 'Profunctor']
+export const pairClasses = ['Bicovariant', 'Profunctor', 'Bifoldable', 'Bitraversable'] as const
+export type PairClass = (typeof pairClasses)[number]
 /** The classes of a recursive type: its base functor, and the recursion schemes that fold and unfold it. */
 export const baseClasses = ['BaseFunctor', 'Recursive', 'Corecursive']
 /**
- * The classes that a directive with `for` can derive for a base functor: `// @derive Traversable for SplitF`.
- * Covariant, Foldable and Traversable are over the children of the base functor. Bicovariant is over the children and
- * type parameters of the type itself.
+ * The classes that a directive with `for` can derive for a base functor over two things at once: type parameters of
+ * the type itself, and the children. `// @derive Bifoldable for ExprF` gives `bireduceExprF`.
  */
-export const forClasses = ['Covariant', 'Foldable', 'Traversable', 'Bicovariant']
+export const forPairClasses = ['Bicovariant', 'Bifoldable', 'Bitraversable'] as const
+export type ForPairClass = (typeof forPairClasses)[number]
+/**
+ * The classes that a directive with `for` can derive for a base functor: `// @derive Traversable for SplitF`.
+ * Covariant, Foldable and Traversable are over the children of the base functor, or with `over`, over type parameters
+ * of the type itself.
+ */
+export const forClasses = [...keyedClasses, ...forPairClasses]
 
 /** Other names that a directive may use for a class. */
 const aliases: Record<string, string> = { Functor: 'Covariant', Bifunctor: 'Bicovariant' }
@@ -80,7 +87,8 @@ export interface DeriveTag {
   classes: Array<string>
   /**
    * The name after `for`: the generated type that the classes are derived for, which is the base functor of the
-   * declaration. Without `for`, the classes are derived for the declaration itself.
+   * declaration. For a family, it is the record of the base functors of its sorts. Without `for`, the classes are
+   * derived for the declaration itself.
    */
   for: string | undefined
   /**
@@ -129,7 +137,7 @@ export function parseDeriveTag(text: string, at: Place): DeriveTag {
     if (known.includes(cls)) continue
     const meant = [...known, ...Object.keys(aliases)].find(name => distance(cls.toLowerCase(), name.toLowerCase()) <= 2)
     throw new DeriveError(
-      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Contravariant, Invariant, Foldable, Traversable, TypeLambda, Bicovariant (or Bifunctor), Profunctor, BaseFunctor, Recursive and Corecursive`,
+      `Unknown class "${cls}" in @derive${meant == null ? '.' : `; did you mean ${meant}?`} The classes are Covariant (or Functor), Contravariant, Invariant, Foldable, Traversable, TypeLambda, Bicovariant (or Bifunctor), Bifoldable, Bitraversable, Profunctor, BaseFunctor, Recursive and Corecursive`,
       at
     )
   }

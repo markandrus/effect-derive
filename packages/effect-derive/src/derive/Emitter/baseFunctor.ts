@@ -10,14 +10,17 @@
  *     export function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<Ann, B> { ... }
  *
  *     export const ExprFInstances = {
- *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
- *       ...
+ *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">)
  *     }
+ *
+ * `// @derive BaseFunctor` asks for the copy and its TypeLambda only. Every function and instance of the copy is asked
+ * for by a directive that names the copy with `for`, such as `// @derive Covariant for ExprF` (see {@link Wants}).
  *
  * `cut.ts` makes the copy, the emitter writes its functions and instances as it does for any type, and `schemes.ts`
  * writes `cataExpr` and the other schemes. `family.ts` does the same for a family of types.
  */
 
+import type { ForPairClass } from '../directives.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Declared, typeText } from '../lower.ts'
@@ -25,6 +28,13 @@ import { Mismatch, methodOf } from '../Printer.ts'
 import { generic, words } from './common.ts'
 import { cut, declareCopies } from './cut.ts'
 import { schemes } from './schemes.ts'
+
+/** A class that a directive asks for, with the type parameters of the type that the directive says it is over. */
+export interface Over<C extends string = string> {
+  cls: C
+  /** The indices of those type parameters, among the type parameters of the type. */
+  over: ReadonlyArray<number>
+}
 
 /** The parts of a base functor that the directives of a type ask for. */
 export interface Wants {
@@ -39,20 +49,29 @@ export interface Wants {
    */
   corecursive: boolean
   /**
-   * The classes that a directive asks of the base functor by naming it with `for`, as in `// @derive Foldable for
-   * ExprF`. Each of them is derived, and the run fails with the reason when one cannot be.
+   * The classes that are asked for over the children of the base functor: Covariant, Foldable or Traversable, from a
+   * directive such as `// @derive Covariant, Foldable for ExprF`.
    */
-  asked: ReadonlyArray<string>
+  classes: ReadonlyArray<string>
   /**
-   * Set when such a directive asks for Bicovariant: the indices of the type's own type parameters that `bimap` is over,
-   * next to the children.
+   * The same classes, asked for over type parameters of the type itself and not over the children: `// @derive
+   * Covariant for ExprF over Ann` gives `mapExprFOverAnn`.
    */
-  bimapped: ReadonlyArray<number> | undefined
+  own: ReadonlyArray<Over>
+  /**
+   * The classes that are asked for over type parameters of the type itself and the children together: `// @derive
+   * Bifoldable for ExprF over Ann` gives `bireduceExprF`.
+   */
+  pairs: ReadonlyArray<Over<ForPairClass>>
 }
 
+/** The classes over the children of a base functor, in the order in which their functions are written. */
+export const childClasses = ['Covariant', 'Foldable', 'Traversable']
+
 /**
- * Writes the base functor of `declared`, which is named `name`. Covariant is always derived for it. Foldable and
- * Traversable are derived when its shape allows them, or when a directive asks for them by name.
+ * Writes the base functor of `declared`, which is named `name`: the type and its TypeLambda. It then writes each class
+ * that `wants` lists, and the run fails with the reason when one of them cannot be derived. The recursion schemes
+ * are written when Covariant is among them, because every scheme maps one layer with `mapExprF`.
  */
 export function baseFunctor(emitter: Emitter, declared: Declared, name: string, wants: Wants): void {
   const typeName = declared.name
@@ -75,63 +94,55 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const functor = emitter.analyzer.derivation(copies[0], [params.length])
 
   declareCopies(emitter, copies)
-  const covariant = emitter.instanceOf('Covariant', functor, name)
-  for (const cls of ['Foldable', 'Traversable']) {
-    // A class that a directive asks for by name is written, or the run fails with the reason. Otherwise the class is
-    // written only when the shape of the base functor allows it.
-    if (wants.asked.includes(cls) || emitter.writable(methodOf(cls), functor)) {
-      emitter.instanceOf(cls, functor, name)
-    }
-  }
-  if (wants.bimapped != null) bimapOf(emitter, functor.declared, wants.bimapped, params.length, name)
+  emitter.typeLambda(functor, name)
+  // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first.
+  const [covariant] = childClasses.flatMap(cls =>
+    wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name) }] : []
+  )
+  for (const { cls, over } of wants.own) emitter.functionOf(cls, emitter.analyzer.derivation(functor.declared, over))
+  for (const { cls, over } of wants.pairs) pairOf(emitter, cls, functor.declared, over, params.length, name)
 
-  schemes(emitter, { declared, name, functor, covariant, used }, wants)
+  if (covariant?.cls === 'Covariant') {
+    schemes(emitter, { declared, name, functor, covariant: covariant.instance, used }, wants)
+  }
+}
+
+/** The class over one argument that a class over two arguments is, in each of its two arguments. */
+const single: Record<ForPairClass, string> = {
+  Bicovariant: 'Covariant',
+  Bifoldable: 'Foldable',
+  Bitraversable: 'Traversable'
 }
 
 /**
- * Writes `bimap` for a base functor, as Haskell's `Bifunctor` has it. One function maps the type's own type parameters,
- * at the indices `over`, and the children, which are the type parameter at the index `children`.
+ * Writes the function of a class over two arguments for a base functor, as Haskell's `Bifunctor`, `Bifoldable` and
+ * `Bitraversable` have it. One function is over the type's own type parameters, at the indices `over`, and over the
+ * children, which are the type parameter at the index `children`.
  *
  *     export function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D>
  *
- * `bimap` is the function of the derivation over those two groups. Each of its two arguments is therefore what the
- * `map` over that group alone takes. For one type parameter that is a function. For several type parameters, for the
+ * The function is that of the derivation over those two groups. Each of its two arguments is therefore what the
+ * function over that group alone takes. For one type parameter that is a function. For several type parameters, for the
  * properties of a record parameter, and for the sorts of a family, it is a record of functions. When both arguments are
- * functions, `bimap` is the method of Bicovariant, and the Bicovariant instance is written too.
- *
- * The `map` over the first group alone is exported with it: `mapExprFOverAnn`. It maps the type's own type parameters
- * in one layer, and leaves the children as they are. Its name follows the rule for every derivation that is not over
- * the last type parameter (see `Analyzer.nameOf`).
+ * functions, the function is the method of the class, and the instance of the class is written too.
  */
-export function bimapOf(
+export function pairOf(
   emitter: Emitter,
+  cls: ForPairClass,
   alias: Declared,
   over: ReadonlyArray<number>,
   children: number,
   prefix: string
-): void {
+): string {
   try {
-    emitter.ensureFunction('map', emitter.analyzer.derivation(alias, over), true)
     const d = emitter.analyzer.grouped(alias, [over, [children]])
-    if (d.groups.every(group => group.kind === 'one')) emitter.pairInstance('Bicovariant', d, prefix)
-    else emitter.ensureFunction('bimap', d, true)
+    if (d.groups.every(group => group.kind === 'one')) emitter.pairInstance(cls, d, prefix)
+    return emitter.ensureFunction(methodOf(cls), d, true)
   } catch (error) {
     if (!(error instanceof Mismatch)) throw error
     throw new DeriveError(
-      `${error.reason.replace(/; derive \w+ instead$/, '')}. Bicovariant for ${prefix} is Covariant over ${over.map(i => alias.params[i].name).join(', ')} and over the children`,
+      `${error.reason.replace(/; derive \w+ instead$/, '')}. ${cls} for ${prefix} is ${single[cls]} over ${over.map(i => alias.params[i].name).join(', ')} and over the children`,
       error.at
     )
   }
-}
-
-/**
- * Whether {@link bimapOf} can be written for a base functor. Any error counts as "no", including a type that no
- * instance is known for: the caller writes these functions without being asked, so it leaves them out instead of
- * failing.
- */
-export function bimappable(emitter: Emitter, alias: Declared, over: ReadonlyArray<number>, children: number): boolean {
-  return (
-    emitter.writable('map', emitter.analyzer.derivation(alias, over), true) &&
-    emitter.writable('bimap', emitter.analyzer.grouped(alias, [over, [children]]), true)
-  )
 }

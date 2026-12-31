@@ -18,4 +18,5 @@ export type Stmt =
 
 // @family
 // @derive BaseFunctor, Recursive, Corecursive
+// @derive Functor, Foldable for SyntaxF
 export type Syntax = { Expr: Expr; Stmt: Stmt }

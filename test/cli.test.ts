@@ -196,7 +196,7 @@ describe('the command line', () => {
 
   describe('--vendor', () => {
     const list =
-      "// @derive Covariant, Foldable, BaseFunctor, Recursive\nexport type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }\n"
+      "// @derive Covariant, Foldable, BaseFunctor, Recursive\n// @derive Covariant for ListF\nexport type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }\n"
     const use = `
 import { cataList, ListInstances } from './List.derived.ts'
 const list = { type: 'Cons' as const, head: 1, tail: { type: 'Cons' as const, head: 2, tail: { type: 'Nil' as const } } }
@@ -210,9 +210,9 @@ console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' 
       const dir = directory(files)
       const run = cli(dir, ...args)
       assert.deepStrictEqual([run.errors, run.status], ['', 0])
-      // `dual` and `internal/iterable` are there because the modules that the generated file names import them.
+      // `dual` and `Invariant` are there because the modules that the generated file names import them.
       // The instances of Map, Set and the other built-in types are not: this type holds none of them.
-      const copied = ['HKT', 'data/Cofree', 'data/Free', 'dual', 'internal/family', 'internal/iterable', 'typeclass/Applicative', 'typeclass/Corecursive', 'typeclass/Covariant', 'typeclass/CovariantFamily', 'typeclass/Foldable', 'typeclass/Invariant', 'typeclass/Recursive', 'typeclass/Traversable'] // biome-ignore format: one list
+      const copied = ['HKT', 'data/Cofree', 'data/Free', 'dual', 'internal/family', 'typeclass/Corecursive', 'typeclass/Covariant', 'typeclass/CovariantFamily', 'typeclass/Foldable', 'typeclass/Invariant', 'typeclass/Recursive'] // biome-ignore format: one list
       assert.deepStrictEqual(
         run.stdout.split('\n').slice(1, -1),
         [...copied.map(module => `${module}.ts`), 'LICENSE.md'].map(file => `wrote src/runtime/${file}`)
@@ -235,14 +235,17 @@ console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' 
       cli(dir, ...args)
       fs.appendFileSync(path.join(dir, 'src/runtime/HKT.ts'), '\n')
       fs.rmSync(path.join(dir, 'src/runtime/dual.ts'))
-      fs.writeFileSync(path.join(dir, 'src/List.ts'), list.replace(', BaseFunctor, Recursive', ''))
+      fs.writeFileSync(
+        path.join(dir, 'src/List.ts'),
+        list.replace(', BaseFunctor, Recursive', '').replace('// @derive Covariant for ListF\n', '')
+      )
       const run = cli(dir, '--check', ...args)
       assert.strictEqual(run.status, 1)
       assert.deepStrictEqual(run.errors.split('\n').slice(0, -2), [
         'stale src/List.derived.ts',
         'stale src/runtime/HKT.ts',
         'stale src/runtime/dual.ts',
-        ...['data/Cofree', 'data/Free', 'internal/family', 'internal/iterable', 'typeclass/Applicative', 'typeclass/Corecursive', 'typeclass/CovariantFamily', 'typeclass/Recursive', 'typeclass/Traversable'].map(module => `left over src/runtime/${module}.ts`) // biome-ignore format: one list
+        ...['data/Cofree', 'data/Free', 'internal/family', 'typeclass/Corecursive', 'typeclass/CovariantFamily', 'typeclass/Recursive'].map(module => `left over src/runtime/${module}.ts`) // biome-ignore format: one list
       ])
       // The run removes the modules that nothing needs any more, and leaves the file that it did not write.
       assert.match(cli(dir, ...args).stdout, /^removed src\/runtime\/data\/Cofree\.ts$/m)

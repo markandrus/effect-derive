@@ -11,6 +11,7 @@ import type { Declared, TParam } from './lower.ts'
  * with the generated `anaType`, and the passes over a type are algebras for the generated `cataType`.
  */
 // @derive BaseFunctor, Recursive, Corecursive
+// @derive Covariant, Foldable for TypeF
 export type Type =
   /** A type parameter, written by its name: `A`. */
   | { kind: 'Param'; node: Node; param: TParam }

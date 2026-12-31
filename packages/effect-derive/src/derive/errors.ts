@@ -68,6 +68,3 @@ export class DeriveErrors extends Error {
     this.errors = errors
   }
 }
-
-/** Thrown when a type can be analysed, but the requested class cannot be derived for it. */
-export class Unsupported extends DeriveError {}

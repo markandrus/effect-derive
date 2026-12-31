@@ -3,6 +3,7 @@
 
 /** A union without a tag. The generated code tells its members apart with `typeof` and `isArray`. */
 // @derive BaseFunctor
+// @derive Covariant, Foldable, Traversable for JsonF
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 
 export type Pair<X, Y = X> = { x: X; y: Y }
@@ -17,6 +18,7 @@ export type Split = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pai
 
 // @derive Foldable
 // @derive BaseFunctor
+// @derive Covariant for EvenF
 export type Even<A> = { type: 'Zero' } | { type: 'SuccEven'; head: A; tail: Odd<A> }
 
 // @derive Traversable
@@ -40,6 +42,8 @@ export type Entries<A, B> = { a: A; arms: ReadonlyArray<Arm<A, B>>; next: () => 
 
 /** `// @discriminator id` chooses `id` as the tag of the type. The base functor uses the same tag. */
 // @derive BaseFunctor
+// @derive Covariant for DiscriminatedF
+// @derive Covariant, Foldable, Traversable for DiscriminatedF over A
 // @discriminator id
 export type Discriminated<A> =
   { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A; next: Discriminated<A> }
@@ -67,6 +71,7 @@ export interface Aliasable {
 }
 
 // @derive BaseFunctor
+// @derive Covariant for CallF
 export interface Call extends Aliasable {}
 
 export type Neg = { type: 'Neg' /* why */; arg: E } // the argument

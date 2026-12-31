@@ -2,7 +2,7 @@
 
 import type { Arm, Both, Branch, Either, Entries, Even, Odd, Pair, Tree } from "./recursion.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import { isArray, traverseArray, traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
+import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { mapRecord, reduceRecord, traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -62,34 +62,6 @@ export interface SplitFTypeLambda extends TypeLambda {
   readonly type: SplitF<this["Target"]>
 }
 
-function mapPairOverXY<X, Y, X1, Y1>(self: Pair<X, Y>, f: { X: (a: X) => X1; Y: (a: Y) => Y1 }): Pair<X1, Y1> {
-  return { ...self, x: f.X(self.x), y: f.Y(self.y) }
-}
-
-export function mapSplitF<X, B>(self: SplitF<X>, f: (a: X) => B): SplitF<B> {
-  switch (self.type) {
-    case "Leaf":
-      return self
-    case "Split":
-      return { ...self, parts: mapPairOverXY<X, X, B, B>(self.parts, { X: f, Y: f }) }
-  }
-}
-
-function reducePairOverXY<X, Y, B>(self: Pair<X, Y>, b: B, f: { X?: (b: B, a: X) => B; Y?: (b: B, a: Y) => B }): B {
-  if (f.X !== undefined) b = f.X(b, self.x)
-  if (f.Y !== undefined) b = f.Y(b, self.y)
-  return b
-}
-
-export function reduceSplitF<X, B>(self: SplitF<X>, b: B, f: (b: B, a: X) => B): B {
-  switch (self.type) {
-    case "Leaf":
-      return b
-    case "Split":
-      return reducePairOverXY<X, X, B>(self.parts, b, { X: f, Y: f })
-  }
-}
-
 function traversePairOverXY<F extends TypeLambda>(F: Applicative<F>) {
   return function go<X, Y, X1, Y1, R, O, E>(
     self: Pair<X, Y>,
@@ -111,10 +83,6 @@ export function traverseSplitF<F extends TypeLambda>(F: Applicative<F>) {
         )
     }
   }
-}
-
-export function hyloSplit<S, B>(seed: S, alg: (layer: SplitF<B>) => B, coalg: (seed: S) => SplitF<S>): B {
-  return alg(mapSplitF<S, B>(coalg(seed), next => hyloSplit<S, B>(next, alg, coalg)))
 }
 
 export interface EvenTypeLambda extends TypeLambda {
@@ -154,42 +122,6 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
       return self
     case "SuccEven":
       return { ...self, tail: mapEvenF_Odd<A, X, B>(self.tail, f) }
-  }
-}
-
-export function reduceEvenF_Odd<A, X, B>(self: EvenF_Odd<A, X>, b: B, f: (b: B, a: X) => B): B {
-  return f(b, self.tail)
-}
-
-export function reduceEvenF<A, X, B>(self: EvenF<A, X>, b: B, f: (b: B, a: X) => B): B {
-  switch (self.type) {
-    case "Zero":
-      return b
-    case "SuccEven":
-      return reduceEvenF_Odd<A, X, B>(self.tail, b, f)
-  }
-}
-
-export function traverseEvenF_Odd<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<A, X, B, R, O, E>(
-    self: EvenF_Odd<A, X>,
-    f: (a: X) => Kind<F, R, O, E, B>
-  ): Kind<F, R, O, E, EvenF_Odd<A, B>> {
-    return F.map(f(self.tail), (v1): EvenF_Odd<A, B> => ({ ...self, tail: v1 }))
-  }
-}
-
-export function traverseEvenF<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<A, X, B, R, O, E>(
-    self: EvenF<A, X>,
-    f: (a: X) => Kind<F, R, O, E, B>
-  ): Kind<F, R, O, E, EvenF<A, B>> {
-    switch (self.type) {
-      case "Zero":
-        return F.of<EvenF<A, B>>(self)
-      case "SuccEven":
-        return F.map(traverseEvenF_Odd(F)<A, X, B, R, O, E>(self.tail, f), (v1): EvenF<A, B> => ({ ...self, tail: v1 }))
-    }
   }
 }
 
@@ -270,116 +202,6 @@ export interface EntriesFTypeLambda extends TypeLambda {
   readonly type: EntriesF<this["Out2"], this["Out1"], this["Target"]>
 }
 
-function mapEither<L, R, B>(self: Either<L, R>, f: (a: R) => B): Either<L, B> {
-  switch (self.t) {
-    case "l":
-      return self
-    case "r":
-      return { ...self, r: f(self.r) }
-  }
-}
-
-export function mapEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, f: (a: X) => B1): EntriesF_Arm<A, B, B1> {
-  return { ...self, rec: f(self.rec), e: mapEither<A, X, B1>(self.e, f) }
-}
-
-export function mapEntriesF<A, B, X, B1>(self: EntriesF<A, B, X>, f: (a: X) => B1): EntriesF<A, B, B1> {
-  return { ...self, arms: self.arms.map(x1 => mapEntriesF_Arm<A, B, X, B1>(x1, f)), next: () => f(self.next()) }
-}
-
-function reduceEither<L, R, B>(self: Either<L, R>, b: B, f: (b: B, a: R) => B): B {
-  switch (self.t) {
-    case "l":
-      return b
-    case "r":
-      return f(b, self.r)
-  }
-}
-
-export function reduceEntriesF_Arm<A, B, X, B1>(self: EntriesF_Arm<A, B, X>, b: B1, f: (b: B1, a: X) => B1): B1 {
-  b = f(b, self.rec)
-  return reduceEither<A, X, B1>(self.e, b, f)
-}
-
-export function reduceEntriesF<A, B, X, B1>(self: EntriesF<A, B, X>, b: B1, f: (b: B1, a: X) => B1): B1 {
-  for (const x1 of self.arms) b = reduceEntriesF_Arm<A, B, X, B1>(x1, b, f)
-  {
-    const r2 = self.next()
-    b = f(b, r2)
-  }
-  return b
-}
-
-function traverseEither<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<L, R, B, R1, O, E>(
-    self: Either<L, R>,
-    f: (a: R) => Kind<F, R1, O, E, B>
-  ): Kind<F, R1, O, E, Either<L, B>> {
-    switch (self.t) {
-      case "l":
-        return F.of<Either<L, B>>(self)
-      case "r":
-        return F.map(f(self.r), (v1): Either<L, B> => ({ ...self, r: v1 }))
-    }
-  }
-}
-
-export function traverseEntriesF_Arm<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<A, B, X, B1, R, O, E>(
-    self: EntriesF_Arm<A, B, X>,
-    f: (a: X) => Kind<F, R, O, E, B1>
-  ): Kind<F, R, O, E, EntriesF_Arm<A, B, B1>> {
-    return F.map(
-      F.product(f(self.rec), traverseEither(F)<A, X, B1, R, O, E>(self.e, f)),
-      ([v1, v2]): EntriesF_Arm<A, B, B1> => ({ ...self, rec: v1, e: v2 })
-    )
-  }
-}
-
-export function traverseEntriesF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseReadonlyArrayF = traverseReadonlyArray(F)
-  return function go<A, B, X, B1, R, O, E>(
-    self: EntriesF<A, B, X>,
-    f: (a: X) => Kind<F, R, O, E, B1>
-  ): Kind<F, R, O, E, EntriesF<A, B, B1>> {
-    return F.map(
-      F.product(
-        traverseReadonlyArrayF(self.arms, x1 => traverseEntriesF_Arm(F)<A, B, X, B1, R, O, E>(x1, f)),
-        (r3 => F.map(f(r3), (v4): (() => B1) => () => v4))(self.next())
-      ),
-      ([v2, v5]): EntriesF<A, B, B1> => ({ ...self, arms: v2, next: v5 })
-    )
-  }
-}
-
-function mapEitherOverL<L, R, B>(self: Either<L, R>, f: (a: L) => B): Either<B, R> {
-  switch (self.t) {
-    case "l":
-      return { ...self, l: f(self.l) }
-    case "r":
-      return self
-  }
-}
-
-export function mapEntriesF_ArmOverAB<A, B, X, A1, B2>(
-  self: EntriesF_Arm<A, B, X>,
-  f: { A: (a: A) => A1; B: (a: B) => B2 }
-): EntriesF_Arm<A1, B2, X> {
-  return {
-    ...self,
-    both: mapBothOverAB<A, B, A1, B2>(self.both, f),
-    swapped: mapBothOverAB<B, A, B2, A1>(self.swapped, { A: f.B, B: f.A }),
-    e: mapEitherOverL<A, X, A1>(self.e, f.A)
-  }
-}
-
-export function mapEntriesFOverAB<A, B, X, A1, B2>(
-  self: EntriesF<A, B, X>,
-  f: { A: (a: A) => A1; B: (a: B) => B2 }
-): EntriesF<A1, B2, X> {
-  return { ...self, a: f.A(self.a), arms: self.arms.map(x1 => mapEntriesF_ArmOverAB<A, B, X, A1, B2>(x1, f)) }
-}
-
 function bimapEither<L, R, C, D>(self: Either<L, R>, f: (a: L) => C, g: (b: R) => D): Either<C, D> {
   switch (self.t) {
     case "l":
@@ -416,14 +238,6 @@ export function bimapEntriesF<A, B, X, A1, B2, B1>(
   }
 }
 
-export function hyloEntries<A, B, S, B1>(
-  seed: S,
-  alg: (layer: EntriesF<A, B, B1>) => B1,
-  coalg: (seed: S) => EntriesF<A, B, S>
-): B1 {
-  return alg(mapEntriesF<A, B, S, B1>(coalg(seed), next => hyloEntries<A, B, S, B1>(next, alg, coalg)))
-}
-
 export type DiscriminatedF<A, X> = { type: 'Bar'; id: 1; value: A } | { type: 'Baz'; id: 2; value: A; next: X }
 
 export interface DiscriminatedFTypeLambda extends TypeLambda {
@@ -439,25 +253,34 @@ export function mapDiscriminatedF<A, X, B>(self: DiscriminatedF<A, X>, f: (a: X)
   }
 }
 
-export function reduceDiscriminatedF<A, X, B>(self: DiscriminatedF<A, X>, b: B, f: (b: B, a: X) => B): B {
+export function mapDiscriminatedFOverA<A, X, B>(self: DiscriminatedF<A, X>, f: (a: A) => B): DiscriminatedF<B, X> {
   switch (self.id) {
     case 1:
-      return b
+      return { ...self, value: f(self.value) }
     case 2:
-      return f(b, self.next)
+      return { ...self, value: f(self.value) }
   }
 }
 
-export function traverseDiscriminatedF<F extends TypeLambda>(F: Applicative<F>) {
+export function reduceDiscriminatedFOverA<A, X, B>(self: DiscriminatedF<A, X>, b: B, f: (b: B, a: A) => B): B {
+  switch (self.id) {
+    case 1:
+      return f(b, self.value)
+    case 2:
+      return f(b, self.value)
+  }
+}
+
+export function traverseDiscriminatedFOverA<F extends TypeLambda>(F: Applicative<F>) {
   return function go<A, X, B, R, O, E>(
     self: DiscriminatedF<A, X>,
-    f: (a: X) => Kind<F, R, O, E, B>
-  ): Kind<F, R, O, E, DiscriminatedF<A, B>> {
+    f: (a: A) => Kind<F, R, O, E, B>
+  ): Kind<F, R, O, E, DiscriminatedF<B, X>> {
     switch (self.id) {
       case 1:
-        return F.of<DiscriminatedF<A, B>>(self)
+        return F.map(f(self.value), (v1): DiscriminatedF<B, X> => ({ ...self, value: v1 }))
       case 2:
-        return F.map(f(self.next), (v1): DiscriminatedF<A, B> => ({ ...self, next: v1 }))
+        return F.map(f(self.value), (v2): DiscriminatedF<B, X> => ({ ...self, value: v2 }))
     }
   }
 }
@@ -497,25 +320,6 @@ export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
   return { ...(self as Omit<typeof self, "alias">), ...(self.alias === undefined ? {} : { alias: f(self.alias) }) }
 }
 
-export function reduceCallF<X, B>(self: CallF<X>, b: B, f: (b: B, a: X) => B): B {
-  if (self.alias !== undefined) {
-    b = f(b, self.alias)
-  }
-  return b
-}
-
-export function traverseCallF<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<X, B, R, O, E>(self: CallF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, CallF<B>> {
-    return F.map(
-      (self.alias === undefined ? F.of<B | undefined>(undefined) : (f(self.alias) as Kind<F, R, O, E, B | undefined>)),
-      (v2): CallF<B> => ({
-        ...(self as Omit<typeof self, "alias">),
-        ...(self.alias === undefined ? {} : { alias: v2 as B })
-      })
-    )
-  }
-}
-
 export function hyloCall<S, B>(seed: S, alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): B {
   return alg(mapCallF<S, B>(coalg(seed), next => hyloCall<S, B>(next, alg, coalg)))
 }
@@ -532,116 +336,10 @@ export interface EFTypeLambda extends TypeLambda {
   readonly type: EF<this["Target"]>
 }
 
-export function mapEF_Neg<X, B>(self: EF_Neg<X>, f: (a: X) => B): EF_Neg<B> {
-  return { ...self, arg: f(self.arg) }
-}
-
-export function mapEF_Add<X, B>(self: EF_Add<X>, f: (a: X) => B): EF_Add<B> {
-  return { ...self, right: f(self.right) }
-}
-
-export function mapEF_Mul<X, B>(self: EF_Mul<X>, f: (a: X) => B): EF_Mul<B> {
-  return { ...self, args: self.args.map(a => f(a)) }
-}
-
-export function mapEF<X, B>(self: EF<X>, f: (a: X) => B): EF<B> {
-  switch (self.type) {
-    case "Neg":
-      return mapEF_Neg<X, B>(self, f)
-    case "Add":
-      return mapEF_Add<X, B>(self, f)
-    case "Mul":
-      return mapEF_Mul<X, B>(self, f)
-  }
-}
-
-export function reduceEF_Neg<X, B>(self: EF_Neg<X>, b: B, f: (b: B, a: X) => B): B {
-  return f(b, self.arg)
-}
-
-export function reduceEF_Add<X, B>(self: EF_Add<X>, b: B, f: (b: B, a: X) => B): B {
-  return f(b, self.right)
-}
-
-export function reduceEF_Mul<X, B>(self: EF_Mul<X>, b: B, f: (b: B, a: X) => B): B {
-  for (const a of self.args) b = f(b, a)
-  return b
-}
-
-export function reduceEF<X, B>(self: EF<X>, b: B, f: (b: B, a: X) => B): B {
-  switch (self.type) {
-    case "Neg":
-      return reduceEF_Neg<X, B>(self, b, f)
-    case "Add":
-      return reduceEF_Add<X, B>(self, b, f)
-    case "Mul":
-      return reduceEF_Mul<X, B>(self, b, f)
-  }
-}
-
-export function traverseEF_Neg<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<X, B, R, O, E>(self: EF_Neg<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Neg<B>> {
-    return F.map(f(self.arg), (v1): EF_Neg<B> => ({ ...self, arg: v1 }))
-  }
-}
-
-export function traverseEF_Add<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<X, B, R, O, E>(self: EF_Add<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Add<B>> {
-    return F.map(f(self.right), (v1): EF_Add<B> => ({ ...self, right: v1 }))
-  }
-}
-
-export function traverseEF_Mul<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArrayF = traverseArray(F)
-  return function go<X, B, R, O, E>(self: EF_Mul<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF_Mul<B>> {
-    return F.map(traverseArrayF(self.args, f), (v1): EF_Mul<B> => ({ ...self, args: v1 }))
-  }
-}
-
-export function traverseEF<F extends TypeLambda>(F: Applicative<F>) {
-  return function go<X, B, R, O, E>(self: EF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, EF<B>> {
-    switch (self.type) {
-      case "Neg":
-        return (traverseEF_Neg(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, EF<B>>)
-      case "Add":
-        return (traverseEF_Add(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, EF<B>>)
-      case "Mul":
-        return (traverseEF_Mul(F)<X, B, R, O, E>(self, f) as Kind<F, R, O, E, EF<B>>)
-    }
-  }
-}
-
-export function hyloE<S, B>(seed: S, alg: (layer: EF<B>) => B, coalg: (seed: S) => EF<S>): B {
-  return alg(mapEF<S, B>(coalg(seed), next => hyloE<S, B>(next, alg, coalg)))
-}
-
 export type KeyedF<A, X> = { all: (keyof A)[]; first: [(keyof A)?]; rest: X[] }
 
 export interface KeyedFTypeLambda extends TypeLambda {
   readonly type: KeyedF<this["Out1"], this["Target"]>
-}
-
-export function mapKeyedF<A, X, B>(self: KeyedF<A, X>, f: (a: X) => B): KeyedF<A, B> {
-  return { ...self, rest: self.rest.map(a => f(a)) }
-}
-
-export function reduceKeyedF<A, X, B>(self: KeyedF<A, X>, b: B, f: (b: B, a: X) => B): B {
-  for (const a of self.rest) b = f(b, a)
-  return b
-}
-
-export function traverseKeyedF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseArrayF = traverseArray(F)
-  return function go<A, X, B, R, O, E>(
-    self: KeyedF<A, X>,
-    f: (a: X) => Kind<F, R, O, E, B>
-  ): Kind<F, R, O, E, KeyedF<A, B>> {
-    return F.map(traverseArrayF(self.rest, f), (v1): KeyedF<A, B> => ({ ...self, rest: v1 }))
-  }
-}
-
-export function hyloKeyed<A, S, B>(seed: S, alg: (layer: KeyedF<A, B>) => B, coalg: (seed: S) => KeyedF<A, S>): B {
-  return alg(mapKeyedF<A, S, B>(coalg(seed), next => hyloKeyed<A, S, B>(next, alg, coalg)))
 }
 
 export const JsonFInstances = {
@@ -653,8 +351,6 @@ export const JsonFInstances = {
 }
 
 export const SplitFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<SplitFTypeLambda>(mapSplitF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<SplitFTypeLambda>(reduceSplitF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<SplitFTypeLambda>(
     F => traverseSplitF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
@@ -665,11 +361,7 @@ export const EvenInstances = {
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EvenFTypeLambda>(reduceEvenF<"Out1", "Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EvenFTypeLambda>(
-    F => traverseEvenF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">)
 }
 
 export const OddInstances = {
@@ -678,20 +370,8 @@ export const OddInstances = {
   )
 }
 
-export const EntriesFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EntriesFTypeLambda>(mapEntriesF<"Out2", "Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EntriesFTypeLambda>(reduceEntriesF<"Out2", "Out1", "Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EntriesFTypeLambda>(
-    F => traverseEntriesF(F)<"Out2", "Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
-}
-
 export const DiscriminatedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<DiscriminatedFTypeLambda>(reduceDiscriminatedF<"Out1", "Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<DiscriminatedFTypeLambda>(
-    F => traverseDiscriminatedF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">)
 }
 
 export const TreeInstances = {
@@ -699,25 +379,5 @@ export const TreeInstances = {
 }
 
 export const CallFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<CallFTypeLambda>(reduceCallF<"Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<CallFTypeLambda>(
-    F => traverseCallF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
-}
-
-export const EFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EFTypeLambda>(mapEF<"Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<EFTypeLambda>(reduceEF<"Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<EFTypeLambda>(
-    F => traverseEF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
-}
-
-export const KeyedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<KeyedFTypeLambda>(mapKeyedF<"Out1", "Target", "NewTarget">),
-  Foldable: /*#__PURE__*/ makeFoldableAt<KeyedFTypeLambda>(reduceKeyedF<"Out1", "Target", "NewTarget">),
-  Traversable: /*#__PURE__*/ makeTraversableAt<KeyedFTypeLambda>(
-    F => traverseKeyedF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">)
 }

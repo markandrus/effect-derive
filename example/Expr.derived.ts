@@ -7,6 +7,8 @@ import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import { traverseReadonlyArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
+import { makeAt as makeBifoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Bifoldable"
+import { makeAt as makeBitraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Bitraversable"
 import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
@@ -146,21 +148,6 @@ export function traverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): ExprF<B, X> {
-  switch (self.type) {
-    case "Lit":
-      return { ...self, ann: f(self.ann) }
-    case "Var":
-      return { ...self, ann: f(self.ann) }
-    case "Neg":
-      return { ...self, ann: f(self.ann) }
-    case "Add":
-      return { ...self, ann: f(self.ann) }
-    case "Let":
-      return { ...self, ann: f(self.ann) }
-  }
-}
-
 export function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D> {
   switch (self.type) {
     case "Lit":
@@ -173,6 +160,54 @@ export function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, 
       return { ...self, ann: f(self.ann), args: self.args.map(a => g(a)) }
     case "Let":
       return { ...self, ann: f(self.ann), value: g(self.value), body: g(self.body) }
+  }
+}
+
+export function bireduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: Ann) => B, g: (b: B, a: X) => B): B {
+  switch (self.type) {
+    case "Lit":
+      return f(b, self.ann)
+    case "Var":
+      return f(b, self.ann)
+    case "Neg":
+      b = f(b, self.ann)
+      return g(b, self.arg)
+    case "Add":
+      b = f(b, self.ann)
+      for (const a of self.args) b = g(b, a)
+      return b
+    case "Let":
+      b = f(b, self.ann)
+      b = g(b, self.value)
+      return g(b, self.body)
+  }
+}
+
+export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseReadonlyArrayF = traverseReadonlyArray(F)
+  return function go<Ann, X, C, D, R, O, E>(
+    self: ExprF<Ann, X>,
+    f: (a: Ann) => Kind<F, R, O, E, C>,
+    g: (a: X) => Kind<F, R, O, E, D>
+  ): Kind<F, R, O, E, ExprF<C, D>> {
+    switch (self.type) {
+      case "Lit":
+        return F.map(f(self.ann), (v1): ExprF<C, D> => ({ ...self, ann: v1 }))
+      case "Var":
+        return F.map(f(self.ann), (v2): ExprF<C, D> => ({ ...self, ann: v2 }))
+      case "Neg":
+        return F.map(F.product(f(self.ann), g(self.arg)), ([v3, v4]): ExprF<C, D> => ({ ...self, ann: v3, arg: v4 }))
+      case "Add":
+        return F.map(
+          F.product(f(self.ann), traverseReadonlyArrayF(self.args, g)),
+          ([v5, v6]): ExprF<C, D> => ({ ...self, ann: v5, args: v6 })
+        )
+      case "Let":
+        return F.map(
+          F.product(F.product(f(self.ann), g(self.value)), g(self.body)),
+          ([[v7, v8], v9]): ExprF<C, D> => ({ ...self, ann: v7, value: v8, body: v9 })
+        )
+    }
   }
 }
 
@@ -234,7 +269,11 @@ export const ExprFInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(
     F => traverseExprF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">
   ),
-  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ExprFTypeLambda>(bimapExprF<"Out1", "Target", "NewOut1", "NewTarget">)
+  Bicovariant: /*#__PURE__*/ makeBicovariantAt<ExprFTypeLambda>(bimapExprF<"Out1", "Target", "NewOut1", "NewTarget">),
+  Bifoldable: /*#__PURE__*/ makeBifoldableAt<ExprFTypeLambda>(bireduceExprF<"Out1", "Target", "NewTarget">),
+  Bitraversable: /*#__PURE__*/ makeBitraversableAt<ExprFTypeLambda>(
+    F => bitraverseExprF(F)<"Out1", "Target", "NewOut1", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const ExprInstances = {

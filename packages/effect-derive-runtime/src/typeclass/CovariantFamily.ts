@@ -6,7 +6,8 @@
  * the base functors share one type parameter: a record that says which type each sort's children have.
  *
  * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`), the
- * class `CovariantFamily`, and `make` to write an instance by hand. Generated code uses `makeAt` and `Placeholders`.
+ * class `CovariantFamily`, `make` to write an instance by hand, and `forEachSort` and `bySort` to build a record with
+ * a property for each sort. Generated code uses `makeAt` and `Placeholders`.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { LayerAt } from '../internal/family.ts'
@@ -60,6 +61,58 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
 export const make = <F extends TypeLambda, S extends PropertyKey>(
   map: CovariantFamily<F, S>['map']
 ): CovariantFamily<F, S> => ({ map })
+
+/**
+ * Builds a record with one property for each sort, by calling `at` with the name of each sort.
+ *
+ * `sorts` can be any record that has the family's sorts as its keys, such as the `map` of the family's Covariant
+ * instance. Only its keys are read.
+ *
+ * `Out` is the type of the record that is built. The compiler does not infer it from `at`, so write it out, or give
+ * the result a type.
+ *
+ * Use `forEachSort` in code that is generic in the family, as the schemes of this package are. The compiler accepts
+ * the result of `at` as an `Out[K]` only when the sorts `S` are a type parameter. For a family whose sorts you know,
+ * use {@link bySort}.
+ */
+export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
+  sorts: Carriers<S>,
+  at: <K extends S>(sort: K) => Out[K]
+): Out => {
+  const out: Partial<Out> = {}
+  // `Reflect.ownKeys` returns string and symbol keys. A number key is returned as the string that it is stored as,
+  // which reads the same property, so the cast to `Array<S>` is safe.
+  for (const sort of Reflect.ownKeys(sorts) as Array<S>) out[sort] = at(sort)
+  // The cast is safe because the loop has set every property.
+  return out as Out
+}
+
+/**
+ * Builds a record with a function for each sort from one function that takes the name of the sort and the argument.
+ * The function for the sort `K` goes from `A[K]` to `B[K]`.
+ *
+ * Use it to write one generic function where a scheme takes a function for each sort. A layer of the sort `K` is
+ * `SyntaxF<R>[K]`, so the algebras of a fold are a record of functions from `SyntaxF<R>` to `R`:
+ *
+ *     type Sizes = { Expr: number; Stmt: number }
+ *     const size = cataSyntax<Sizes>(
+ *       bySort(SyntaxFInstances.Covariant.map)<SyntaxF<Sizes>, Sizes>((sort, layer) =>
+ *         SyntaxFInstances.Foldable.reduce[sort]<Sizes, number>(layer, 1, { Expr: (n, m) => n + m, Stmt: (n, m) => n + m })
+ *       )
+ *     )
+ *
+ * `sorts` can be any record that has the family's sorts as its keys. Only its keys are read. The compiler does not
+ * infer `A` and `B`, so write them out.
+ */
+export const bySort =
+  <S extends PropertyKey>(sorts: Carriers<S>) =>
+  <A extends Carriers<S>, B extends Carriers<S>>(f: <K extends S>(sort: K, a: A[K]) => B[K]): Functions<S, A, B> =>
+    forEachSort<S, Functions<S, A, B>>(
+      sorts,
+      <K extends S>(sort: K) =>
+        (a: A[K]): B[K] =>
+          f(sort, a)
+    )
 
 /**
  * A record of carriers that are placeholder types. The placeholder for the sort `K` is the tuple type

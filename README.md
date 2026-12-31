@@ -16,8 +16,10 @@ The type classes are the ones you may know from Haskell, Scala or
 | [Contravariant](#contravariant) | `contramapFoo` | [Contravariant][h_contravariant] | `contramap` |
 | [Invariant](#invariant) | `imapFoo` | [Invariant][h_invariant] | `invmap` |
 | <ul><li>[Bicovariant](#bicovariant)</li><li>Bifunctor</li></ul> | `bimapFoo` | [Bifunctor][h_bifunctor] | `bimap` |
+| [Bifoldable](#bifoldable) | `bireduceFoo` | [Bifoldable][h_bifoldable] | `bifoldl` |
+| [Bitraversable](#bitraversable) | `bitraverseFoo` | [Bitraversable][h_bitraversable] | `bitraverse` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
-| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>`mapFooF`</li><li>`hyloFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`</li></ul> |
+| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`</li></ul> |
 | <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`</li><li>`ana`, `apo`, `futu`</li></ul> |
 
 Each class also gives you an instance in Effect's
@@ -106,14 +108,15 @@ The runtime does not import `effect`. Its `TypeLambda` and `Kind` have the
 structure of the ones in `effect/HKT`. Covariant, Contravariant, Invariant,
 Bicovariant, Foldable, Traversable and Applicative are the same interfaces as
 in `@effect/typeclass`, so an instance from either library is an instance of
-the other's class. When you pass an instance from one library to a function
+the other's class. `@effect/typeclass` has no Bifoldable, Bitraversable or
+Profunctor, so those three are the runtime's own. When you pass an instance from one library to a function
 from the other, write the type argument out, because the compiler does not
 infer it: `traverseFoo<OptionTypeLambda>(Applicative)`. A generated file
 imports `effect` only when your type holds an `Option` or an `Effect`.
 
 ### Examples
 
-- [example/These.ts](example/These.ts): Functor, Foldable, Traversable and Bifunctor.
+- [example/These.ts](example/These.ts): Functor, Foldable, Traversable, Bifunctor, Bifoldable and Bitraversable.
 - [example/Codec.ts](example/Codec.ts): Contravariant, Invariant and Profunctor.
 - [example/Rule.ts](example/Rule.ts): a type that is Contravariant through a type from another file.
 - [example/Peano.ts](example/Peano.ts): the smallest recursive type, with its base functor.
@@ -133,6 +136,17 @@ below call this type parameter `A`.
 Each class in this section also exports the [TypeLambda](#typelambda) of the
 type, `FooTypeLambda`, and adds its instance to the object `FooInstances`:
 `FooInstances.Covariant`, for example.
+
+Every generated function visits the values of a structure in the order in
+which the type declares them: the properties of an object type from first to
+last, and the elements of an array or a tuple from first to last. For
+`{ left: A; label: string; right: A[] }`, that is `left` and then each
+element of `right`. A function over two type parameters, such as
+`bireduceFoo`, visits the values of both in that one order, and does not
+visit all of one before the other. There is one exception. When a property
+holds another type of yours that mentions the type parameters in three or
+more of its type arguments, `mapFoo` and `bimapFoo` convert that property
+once for each type argument.
 
 ### Covariant
 
@@ -296,6 +310,58 @@ Laws: identity and composition, in each parameter.
 The instance is `FooInstances.Bicovariant`. It is in the same object as the
 instances that are derived over the second of the two type parameters.
 
+### Bifoldable
+
+A type whose values of two type parameters can be combined into one value,
+in one pass. The two type parameters are chosen as for
+[Bicovariant](#bicovariant).
+
+#### `bireduceFoo`
+
+```ts
+function bireduceFoo<A, B, C>(self: Foo<A, B>, b: C, f: (b: C, a: A) => C, g: (b: C, a: B) => C): C
+```
+
+A strict fold from the left over every `A` and every `B`, in the order in
+which the structure holds them. `f` receives an `A`, and `g` a `B`.
+
+| Library | Class | Function |
+|:------- |:----- |:-------- |
+| Effect | none | |
+| Haskell | [`Bifoldable`][h_bifoldable] | `bifoldl` |
+
+The instance is `FooInstances.Bifoldable`, and its method is `bireduce`.
+
+### Bitraversable
+
+A type that can be mapped over two type parameters with functions that
+return effects, in one pass.
+
+#### `bitraverseFoo`
+
+```ts
+function bitraverseFoo<F extends TypeLambda>(F: Applicative<F>):
+  <A, B, C, D, R, O, E>(
+    self: Foo<A, B>,
+    f: (a: A) => Kind<F, R, O, E, C>,
+    g: (a: B) => Kind<F, R, O, E, D>
+  ) => Kind<F, R, O, E, Foo<C, D>>
+```
+
+It combines the effects in the order of `bireduceFoo`. The applicatives are
+those of [Traversable](#traversable).
+
+| Library | Class | Function |
+|:------- |:----- |:-------- |
+| Effect | none | |
+| Haskell | [`Bitraversable`][h_bitraversable] | `bitraverse` |
+
+Laws: identity, naturality and composition, as for Traversable. A traversal
+with `IdentityApplicative` returns what `bimapFoo` returns.
+
+The instance is `FooInstances.Bitraversable`, and its method is
+`bitraverse`.
+
 ### Profunctor
 
 A type that takes values of its first type parameter in and gives values of
@@ -351,7 +417,8 @@ The names follow Edward Kmett's [recursion-schemes][recursion_schemes].
 // example/Expr.ts
 // @derive Functor, Foldable, Traversable
 // @derive BaseFunctor, Recursive, Corecursive
-// @derive Bifunctor for ExprF
+// @derive Functor, Foldable, Traversable for ExprF
+// @derive Bifunctor, Bifoldable, Bitraversable for ExprF
 export type Expr<Ann> =
   | { type: 'Lit'; ann: Ann; value: number }
   | { type: 'Var'; ann: Ann; name: string }
@@ -374,28 +441,43 @@ export type ExprF<Ann, X> =
   | { type: 'Let'; ann: Ann; name: string; value: X; body: X }
 ```
 
-`ExprF` is Covariant over `X`, so you get `mapExprF`, `ExprFTypeLambda` and
-`ExprFInstances`. It is also Foldable and Traversable when its shape allows
-it. The shape does not allow it when `X` is in the parameter or the result of
-a function that takes arguments, because such a function cannot be folded.
-If you ask for Foldable or Traversable by name, the tool reports an error
-when the shape does not allow it:
+`// @derive BaseFunctor` declares the type `ExprF` and its
+[TypeLambda](#typelambda), `ExprFTypeLambda`, and nothing else. Ask for each
+class of the base functor by name, with `for`:
 
 ```ts
-// @derive BaseFunctor, Recursive, Corecursive
-// @derive Traversable for ExprF
+// @derive BaseFunctor
+// @derive Functor, Foldable, Traversable for ExprF
 ```
 
-Ask for Bifunctor in the same way. It is over one of the type's own type
-parameters and over `X`. The type's own parameter is the last one, unless
-`over` names another:
+These classes are over the children, `X`. You get `mapExprF`, `reduceExprF`
+and `traverseExprF`, and their instances in `ExprFInstances`.
+`Functor for ExprF` also gives you [`hyloExpr`](#hylofoo). The tool reports
+an error when the shape of the type does not allow a class. For example, a
+child in the result of a function that takes arguments cannot be folded.
+
+Bifunctor, Bifoldable and Bitraversable for a base functor are over one of
+the type's own type parameters and over the children. The type's own
+parameter is the last one, unless `over` names another:
 
 ```ts
-// @derive Bifunctor for ExprF over Ann
+// @derive Bifunctor, Bifoldable for ExprF over Ann
 ```
 
 ```ts
 function bimapExprF<Ann, X, C, D>(self: ExprF<Ann, X>, f: (a: Ann) => C, g: (b: X) => D): ExprF<C, D>
+function bireduceExprF<Ann, X, B>(self: ExprF<Ann, X>, b: B, f: (b: B, a: Ann) => B, g: (b: B, a: X) => B): B
+```
+
+Functor, Foldable and Traversable take `over` too. They are then over the
+type's own type parameters and leave the children as they are. This gives
+you the functions and no instances:
+
+```ts
+// @derive Functor for ExprF over Ann
+```
+
+```ts
 function mapExprFOverAnn<Ann, X, B>(self: ExprF<Ann, X>, f: (a: Ann) => B): ExprF<B, X>
 ```
 
@@ -412,6 +494,14 @@ base functor leaves it as it is. To fold more than one of the types, declare
 a [family](#families) instead.
 
 ### Recursive and Corecursive
+
+Both need the Functor of the base functor, because every scheme maps one
+layer with `mapExprF`:
+
+```ts
+// @derive BaseFunctor, Recursive, Corecursive
+// @derive Functor for ExprF
+```
 
 #### `cataFoo`
 
@@ -501,8 +591,8 @@ function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (
 ```
 
 Unfolds from a seed and folds the result in the same pass, one layer at a
-time. No `Expr` is built in between. `hyloFoo` only needs
-`// @derive BaseFunctor`.
+time. No `Expr` is built in between. `hyloFoo` comes with
+`// @derive Functor for ExprF`, and needs neither Recursive nor Corecursive.
 
 #### The schemes
 
@@ -586,12 +676,15 @@ export type Stmt =
 
 // @family
 // @derive BaseFunctor, Recursive, Corecursive
+// @derive Functor, Foldable for SyntaxF
 export type Syntax = { Expr: Expr; Stmt: Stmt }
 ```
 
 Each property of `Syntax` is called a sort. The sorts need no directives of
 their own. Each sort gets a base functor with one record parameter, `R`,
-which has the result type of every sort:
+which has the result type of every sort. `SyntaxF` is the record of the base
+functors, and a directive with `for SyntaxF` asks for a class of all of
+them:
 
 ```ts
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
@@ -603,6 +696,11 @@ export type SyntaxExprF<R extends SyntaxSorts> =
   | { type: 'Block'; body: R["Stmt"][]; result: R["Expr"] }
 
 export type SyntaxStmtF<R extends SyntaxSorts> = /* ... */
+
+export interface SyntaxF<R extends SyntaxSorts> {
+  Expr: SyntaxExprF<R>
+  Stmt: SyntaxStmtF<R>
+}
 ```
 
 #### The schemes, for a family
@@ -642,19 +740,81 @@ other schemes are generated for a family in the same way: `paraSyntax`,
 `futuSyntax` use `SyntaxCofree<R>` and `SyntaxFree<R>`, which are aliases for
 the runtime's `CofreeFamily` and `FreeFamily`.
 
-Each base functor has its own functions, such as `mapSyntaxExprF` and
-`reduceSyntaxExprF`. They take an object with a function for each sort. The
-compiler does not infer the two records of result types of `mapSyntaxExprF`,
-so write them out: `mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
-
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have every scheme in the table above for a
 family. The schemes take `SyntaxInstances.Recursive` or
 `SyntaxInstances.Corecursive`, and `hylo` takes
 `SyntaxFInstances.Covariant`.
 
+#### The classes of the base functors, for a family
+
+The classes are the ones that a [base functor](#basefunctor) of one type can
+have, and `for SyntaxF` asks for them. Each base functor gets a function of
+its own, such as `mapSyntaxExprF` and `reduceSyntaxExprF`. The functions take
+an object with a function for each sort. `reduce` skips a sort that the
+object leaves out. The compiler does not infer the two records of result
+types of `mapSyntaxExprF`, so write them out:
+`mapSyntaxExprF<R, R2>(layer, { Expr: f, Stmt: g })`.
+
+`SyntaxFInstances` has the same functions by the name of the sort:
+`SyntaxFInstances.Covariant.map.Expr` is `mapSyntaxExprF`, and
+`SyntaxFInstances.Foldable.reduce.Stmt` is `reduceSyntaxStmtF`. Code that is
+generic in the sort indexes these records with the sort. The type
+`SyntaxLayer<R, K>` is the base functor of the sort `K`. Write the type
+arguments of the function out, because the compiler does not infer them
+through `SyntaxLayer`:
+
+```ts
+function size<K extends keyof SyntaxSorts>(sort: K, layer: SyntaxLayer<Sizes, K>): number {
+  return SyntaxFInstances.Foldable.reduce[sort]<Sizes, number>(layer, 1, { Expr: add, Stmt: add })
+}
+```
+
+`bySort` of the runtime module `typeclass/CovariantFamily` builds the record
+that a scheme takes from one such function. The algebras of a fold go from
+`SyntaxF<Sizes>` to `Sizes`, sort by sort:
+
+```ts
+const sizes = cataSyntax<Sizes>(bySort(SyntaxFInstances.Covariant.map)<SyntaxF<Sizes>, Sizes>(size))
+```
+
 A family can have type parameters. Every sort must then be written with
-exactly those type parameters: `{ Expr: Expr<Ann>; Stmt: Stmt<Ann> }`.
+exactly those type parameters: `{ Expr: Expr<Ann>; Stmt: Stmt<Ann> }`. The
+generated schemes take the type parameters first: `cataSql<P, Sizes>(algs)`
+and `hyloSql<P, Seeds, Sizes>(algs, coalgs)`. The runtime's `hylo` takes a
+type parameter of the family as a type parameter of the functor:
+`hylo<SqlFTypeLambda, keyof SqlSorts, never, never, P>(SqlFInstances.Covariant)`.
+
+Bifunctor, Bifoldable and
+Bitraversable are over the family's last type parameter and the children.
+`over` names another type parameter. With a
+[record parameter](#record-parameters), the functions take an object for its
+properties and an object for the sorts:
+
+```ts
+// @family
+// @derive BaseFunctor, Recursive
+// @derive Functor, Bifunctor, Bifoldable for SqlF
+export type Sql<P extends Phase> = { Expr: Expr<P>; Query: Query<P> }
+```
+
+```ts
+// the number of `P['Column']` values in one layer, and in the layers below it
+bireduceSqlQueryF<P, Counts, number>(layer, 0, { Column: n => n + 1 }, { Expr: add, Query: add })
+SqlFInstances.Bifoldable.bireduce[sort]<P, Counts, number>(layer, 0, { Column: n => n + 1 }, { Expr: add, Query: add })
+```
+
+`map` and `bimap` need a function for every key of their objects.
+`identitySqlF<R>()` returns the object with the identity function for every
+sort, and `identitySqlFOverP<P>()` the one for every property of `P`. Spread
+one under the functions that change something:
+
+```ts
+bimapSqlQueryF<P, Sql<P>, P, Sql<P>>(query, { ...identitySqlFOverP<P>(), Column: rename }, identitySqlF<Sql<P>>())
+```
+
+A layer whose children are whole trees is a tree: `SqlLayer<P, Sql<P>, K>`
+and `Sql<P>[K]` are assignable to each other.
 
 What can be derived
 -------------------
@@ -763,11 +923,15 @@ This exports `mapThese` and `TheseInstances` over `B`, `mapTheseLeft` and
 
 `for` names the base functor of the type, and derives the class for the base
 functor instead of for the type. The class can be Functor, Foldable,
-Traversable or Bifunctor. See [BaseFunctor](#basefunctor). A directive with
-`for` cannot have `as`, and cannot be used with a [family](#families).
+Traversable, Bifunctor, Bifoldable or Bitraversable. A base functor has only
+the classes that a directive with `for` names. See
+[BaseFunctor](#basefunctor). For a [family](#families), `for` names the
+record of its base functors, such as `SyntaxF`. A directive with `for`
+cannot have `as`.
 
 ```ts
 // @derive BaseFunctor, Recursive
+// @derive Functor, Foldable for ExprF
 // @derive Bifunctor for ExprF over Ann
 export type Expr<Ann> = /* ... */
 ```
@@ -865,7 +1029,8 @@ to every type in a run.
 ### `@family`
 
 Marks the record type below it as a [family](#families). Use it with
-`// @derive BaseFunctor`, and add Recursive and Corecursive if you want them.
+`// @derive BaseFunctor`. Ask for the classes of the base functors with
+`for`, and add Recursive and Corecursive if you want them.
 
 Command line
 ------------
@@ -1019,6 +1184,8 @@ a fold over that classification.
 [h_invariant]: https://hackage.haskell.org/package/invariant/docs/Data-Functor-Invariant.html
 [h_bifunctor]: https://hackage.haskell.org/package/base/docs/Data-Bifunctor.html
 [h_bifunctors_th]: https://hackage.haskell.org/package/bifunctors/docs/Data-Bifunctor-TH.html
+[h_bifoldable]: https://hackage.haskell.org/package/base/docs/Data-Bifoldable.html
+[h_bitraversable]: https://hackage.haskell.org/package/base/docs/Data-Bitraversable.html
 [h_profunctor]: https://hackage.haskell.org/package/profunctors/docs/Data-Profunctor.html
 [recursion_schemes]: https://hackage.haskell.org/package/recursion-schemes
 [trees_that_grow]: https://www.microsoft.com/en-us/research/publication/trees-that-grow/

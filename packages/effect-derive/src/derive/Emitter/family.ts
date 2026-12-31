@@ -25,14 +25,16 @@
  */
 
 import { Node } from 'ts-morph'
-import { block, braces, commas, type Doc } from '../Doc.ts'
+import { block, braces, commas, type Doc, group, indent, line, list } from '../Doc.ts'
 import { familyTag, readDirectives } from '../directives.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { Declared, reachable } from '../lower.ts'
-import { methodOf } from '../Printer.ts'
+import { key } from '../Printer/common.ts'
+import { fresh, methodOf } from '../Printer.ts'
+import type { Derivation } from '../Shape.ts'
 import type { Type } from '../Type.ts'
-import { bimapOf, bimappable, type Wants } from './baseFunctor.ts'
+import { childClasses, pairOf, type Wants } from './baseFunctor.ts'
 import { generic } from './common.ts'
 import { cut, declareCopies } from './cut.ts'
 import { familySchemes } from './familySchemes.ts'
@@ -110,8 +112,8 @@ export function sortsOf(declared: Declared): Array<Sort> | undefined {
 }
 
 /**
- * Writes the base functors of the family that `declared` lists, their functions, and the instances and schemes of
- * the family.
+ * Writes the base functors of the family that `declared` lists and the TypeLambda of the family. It then writes the
+ * functions and the instances of each class that `wants` lists, and the schemes when Covariant is among them.
  *
  * The analyzer treats the new type parameter `R` as a record parameter. The functions of a base functor are
  * therefore those of a derivation over a record parameter, which take a record with a function for each sort. The
@@ -201,46 +203,163 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       each(sort => `${functorOf(sort.key)}<${[...params, R].join(', ')}>`)
     )
   )
+  // The base functor of one sort, by the name of the sort: `SyntaxLayer<R, "Expr">` is `SyntaxExprF<R>`. Code that is
+  // generic in the sort needs this type.
+  const layer = `${typeName}Layer`
+  const K = fresh('K', [...params, R])
+  emitter.out.declare(layer, 'type')
+  emitter.out.chunks.push([
+    `export type ${layer}<${typeParams}, ${K} extends keyof ${record}> =`,
+    group(indent([line, `${name}<${[...params, R].join(', ')}>[${K}]`]))
+  ])
   const lambda = emitter.typeLambda(emitter.analyzer.derivation(whole, index), name)
 
-  const maps = functors.map(d => emitter.ensureFunction('map', d, true))
-  emitter.out.addNamed(emitter.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
-  const Placeholders = emitter.runtimeType('typeclass/CovariantFamily', 'Placeholders')
-  // At placeholder types, the record of carriers is `Placeholders<"Target", keyof SyntaxSorts>` of the runtime: a
-  // record with one placeholder for each sort.
-  const carriers = {
-    at: [Placeholders, `<"Target", keyof ${record}>`],
-    out: [Placeholders, `<"NewTarget", keyof ${record}>`]
-  }
-  const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
-  const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
-  emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
-  // Each base functor gets `reduce` and `traverse`, when its own shape allows them.
-  for (const cls of ['Foldable', 'Traversable']) {
+  /**
+   * Adds the functions `fns` of a class to the instances of the family, as a record with the function of every sort
+   * under the name of the method. `d` is the derivation of the record of base functors that the class is over:
+   *
+   *     const SyntaxFFoldable: {
+   *       readonly reduce: {
+   *         readonly [Sort in keyof SyntaxSorts]: <R extends SyntaxSorts, B>(
+   *           self: SyntaxLayer<R, Sort>,
+   *           b: B,
+   *           f: { [K in keyof SyntaxSorts]?: (b: B, a: R[K]) => B }
+   *         ) => B
+   *       }
+   *     } = { reduce: { Expr: reduceSyntaxExprF, Stmt: reduceSyntaxStmtF } }
+   *
+   * The type of the record is mapped over the names of the sorts. TypeScript can therefore call
+   * `SyntaxFInstances.Foldable.reduce[sort]` when `sort` is a type parameter, which it cannot do with a record of
+   * functions that each have a type of their own.
+   */
+  const bySort = (cls: string, d: Derivation, fns: ReadonlyArray<string>): void => {
     const method = methodOf(cls)
-    for (const d of functors) {
-      if (emitter.writable(method, d)) emitter.ensureFunction(method, d, true)
-    }
-  }
-  // The base functors also get `bimap` over all type parameters of the family and the children, whatever the sorts
-  // derive for themselves. No directive asks for these functions. So when one of them cannot be written, because a type
-  // parameter is consumed somewhere or occurs where no `map` can be derived, none of the base functors gets them, and
-  // that is not an error.
-  if (params.length > 0) {
-    const over = params.map((_, i) => i)
-    let mappable: boolean
-    try {
-      mappable = functors.every(d => bimappable(emitter, d.declared, over, params.length))
-    } catch (error) {
-      if (!(error instanceof DeriveError)) throw error
-      mappable = false
-    }
-    if (mappable) for (const d of functors) bimapOf(emitter, d.declared, over, params.length, name)
+    const Sort = fresh('Sort', [...params, R])
+    const type = emitter.functionType(method, d, args => generic(layer, [...args, Sort]), [Sort])
+    const instance = `${name}${cls}`
+    emitter.out.declare(instance, 'value', false)
+    emitter.out.chunks.push([
+      block(`const ${instance}: {`, [
+        block(`readonly ${method}: {`, [[`readonly [${Sort} in keyof ${record}]: `, type]])
+      ]),
+      ` = { ${method}: `,
+      list(
+        '{',
+        each((_, i) => fns[i]),
+        '}',
+        line
+      ),
+      ' }'
+    ])
+    emitter.addInstance(`${name}Instances`, whole, { cls, value: instance })
   }
 
+  /** The names of the functions that {@link identityRecord} has written. */
+  const identities = new Set<string>()
+  let maps: Array<string> | undefined
+  if (wants.classes.includes('Covariant')) {
+    maps = functors.map(d => emitter.ensureFunction('map', d, true))
+    emitter.out.addNamed(emitter.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
+    const Placeholders = emitter.runtimeType('typeclass/CovariantFamily', 'Placeholders')
+    // At placeholder types, the record of carriers is `Placeholders<"Target", keyof SyntaxSorts>` of the runtime: a
+    // record with one placeholder for each sort.
+    const carriers = {
+      at: [Placeholders, `<"Target", keyof ${record}>`],
+      out: [Placeholders, `<"NewTarget", keyof ${record}>`]
+    }
+    const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps![i], carriers))
+    const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
+    emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
+    identityRecord(emitter, emitter.analyzer.derivation(whole, index), identities)
+  }
+  for (const cls of childClasses) {
+    if (cls === 'Covariant' || !wants.classes.includes(cls)) continue
+    const fns = functors.map(d => emitter.ensureFunction(methodOf(cls), d, true))
+    bySort(cls, emitter.analyzer.derivation(whole, index), fns)
+  }
+  for (const { cls, over } of wants.own) {
+    for (const d of functors) emitter.functionOf(cls, emitter.analyzer.derivation(d.declared, over))
+    if (cls === 'Covariant') identityRecord(emitter, emitter.analyzer.derivation(whole, over), identities)
+  }
+  for (const { cls, over } of wants.pairs) {
+    const fns = functors.map(d => pairOf(emitter, cls, d.declared, over, params.length, name))
+    bySort(cls, emitter.analyzer.grouped(whole, [over, index]), fns)
+    if (cls !== 'Bicovariant') continue
+    identityRecord(emitter, emitter.analyzer.derivation(whole, index), identities)
+    identityRecord(emitter, emitter.analyzer.derivation(whole, over), identities)
+  }
+
+  if (maps == null) return
   if (wants.recursive || wants.corecursive) {
     emitter.importDecl(declared)
     for (const sort of sorts) emitter.importDecl(sort.declared)
   }
   familySchemes(emitter, { declared, sorts, name, record, R, lambda, maps, typeParams, functorOf }, wants)
+}
+
+/**
+ * Writes a function that returns the record of identity functions for a group of `map` or `bimap` that takes a record
+ * of functions. `d` is the derivation of the record of base functors over that group alone. A call spreads the record
+ * under the functions that do change something:
+ *
+ *     export function identitySyntaxF<R extends SyntaxSorts>(): {
+ *       [K in keyof R & keyof SyntaxSorts]: (a: R[K]) => R[K]
+ *     }
+ *
+ *     mapSyntaxExprF<R, R>(layer, { ...identitySyntaxF<R>(), Expr: simplify })
+ *
+ * The function is named after the derivation, as `map` is: `identitySyntaxF` for the sorts, and `identitySqlFOverP`
+ * for the properties of the record parameter `P`. Nothing is written for a group of one type parameter, whose argument
+ * is a function and not a record. `written` has the names of the functions that exist already, and none is written
+ * twice.
+ */
+function identityRecord(emitter: Emitter, d: Derivation, written: Set<string>): void {
+  const [group] = d.groups
+  const fn = `identity${d.name}`
+  if (group.kind === 'one' || written.has(fn)) return
+  written.add(fn)
+  const typeParams = emitter.declared(group.over)
+  const P = group.over[0].name
+  const K = fresh(
+    'K',
+    group.over.map(typeParam => typeParam.name)
+  )
+  const head = (type: Doc): Doc => [`<${typeParams.join(', ')}>(): `, type, ' {']
+  if (group.kind === 'several') {
+    emitter.declareFunction(fn, head(braces(group.names.map(name => `${key(name)}: (a: ${name}) => ${name}`))), [
+      [
+        'return ',
+        list(
+          '{',
+          group.names.map(name => `${key(name)}: a => a`),
+          '}',
+          line
+        )
+      ]
+    ])
+    return
+  }
+  // A record parameter has a constraint: its properties are read from it.
+  const constraint = group.over[0].constraint!
+  const keys = emitter.typeAsWritten(constraint)
+  const type = [
+    `{ [${K} in keyof ${P} & keyof `,
+    constraint.kind === 'Ref' || constraint.kind === 'Object' ? keys : ['(', keys, ')'],
+    `]: (a: ${P}[${K}]) => ${P}[${K}] }`
+  ]
+  const at = (name: string): string => `${P}[${JSON.stringify(name)}]`
+  emitter.declareFunction(fn, head(type), [
+    [
+      'const same = ',
+      list(
+        '{',
+        group.names.map(name => `${key(name)}: (a: ${at(name)}): ${at(name)} => a`),
+        '}',
+        line
+      )
+    ],
+    '// The cast is needed because the type of the result is mapped over the keys of a type parameter, and TypeScript',
+    '// cannot check a record against such a type.',
+    ['return same as ', type]
+  ])
 }

@@ -6,8 +6,9 @@ import {
   baseClasses,
   checkDirectives,
   type DeriveTag,
-  familyTag,
+  type ForPairClass,
   forClasses,
+  forPairClasses,
   keyedClasses,
   pairClasses,
   parseDeriveTag,
@@ -110,12 +111,26 @@ interface Resolved {
    * `TheseTypeLambda`. The generated functions are named with it as well: `mapThese`.
    */
   prefix: string | undefined
+  /** Set for a directive with `for`, such as `// @derive Bifunctor for ExprF`. */
+  base: Base | undefined
+}
+
+/** A directive with `for`, which derives classes for the base functor of the declaration. */
+interface Base {
+  /** The classes over one argument: Covariant, Foldable or Traversable. */
+  single: Array<string>
   /**
-   * Set for a directive with `for`, such as `// @derive Bifunctor for ExprF`. `classes` are the classes to derive for
-   * the base functor. `over` is for Bicovariant: the indices of the type's own parameters that it maps, next to the
-   * children.
+   * The indices of the type parameters of the declaration that the classes of `single` are over. It is set when the
+   * directive has `over`. Without `over`, the classes are over the children.
    */
-  base: { classes: Array<string>; over: Array<number> | undefined } | undefined
+  own: Array<number> | undefined
+  /** The classes over two arguments: Bicovariant, Bifoldable or Bitraversable. */
+  pair: Array<ForPairClass>
+  /**
+   * The indices of the type parameters of the declaration that the classes of `pair` are over, together with the
+   * children. Without `over` in the directive, it is the last type parameter.
+   */
+  over: Array<number>
 }
 
 /**
@@ -138,19 +153,20 @@ function resolveTags(decl: Decl): Array<Resolved> {
 
   const tags = readDirectives(decl, 'derive').map(text => parseDeriveTag(text, decl))
   const based = tags.some(tag => tag.for == null && tag.classes.includes('BaseFunctor'))
-  let bicovariant = false
+  /** The classes over two arguments that a directive with `for` has asked for so far. Each can be asked for once. */
+  const pairs = new Set<string>()
 
   /**
    * Resolves a directive with `for`. Its classes are derived for the base functor of the declaration. The base functor
-   * has the type parameters of the declaration and one more, for the children.
+   * has the type parameters of the declaration and one more, for the children. For a family, the directive is about
+   * the base functor of every sort.
    */
   const forBase = (tag: DeriveTag): Resolved => {
     const { classes } = tag
     const base = `${name}F`
-    if (readDirectives(decl, familyTag).length > 0) {
-      throw fail(
-        `"for ${tag.for}" is not supported for a family, and ${name} is one ("// @${familyTag}"); "for" names the base functor of a single type`
-      )
+    const resolved = (over: Array<number>): Resolved => {
+      const own = tag.over == null ? undefined : over
+      return { tag, over: undefined, pair: undefined, prefix: undefined, base: { single, own, pair, over } }
     }
     if (!based) {
       throw fail(
@@ -165,7 +181,7 @@ function resolveTags(decl: Decl): Array<Resolved> {
     const other = classes.filter(cls => !forClasses.includes(cls))
     if (other.length > 0) {
       throw fail(
-        `${other.join(', ')} cannot be derived with "for" yet; Covariant (or Functor), Foldable, Traversable and Bicovariant (or Bifunctor) can`
+        `${other.join(', ')} cannot be derived with "for"; Covariant (or Functor), Foldable, Traversable, Bicovariant (or Bifunctor), Bifoldable and Bitraversable can`
       )
     }
     if (tag.as != null) {
@@ -173,42 +189,47 @@ function resolveTags(decl: Decl): Array<Resolved> {
         `The base functor of ${name} is named ${base}, and its instances ${base}Instances; "as" does not rename them`
       )
     }
-    const double = classes.includes('Bicovariant')
-    const single = classes.filter(cls => cls !== 'Bicovariant')
-    if (tag.over != null && single.length > 0) {
+    const pair = forPairClasses.filter(cls => classes.includes(cls))
+    const single = classes.filter(cls => !pair.some(other => other === cls))
+    if (tag.over != null && single.length > 0 && pair.length > 0) {
       throw fail(
-        `${single.join(', ')} for ${base} ${single.length > 1 ? 'are' : 'is'} over its children, and ${single.length > 1 ? 'take' : 'takes'} no "over". Only Bicovariant takes one: it is over type parameters of ${name} and the children`
+        `"over ${tag.over.join(', ')}" means two things here: ${single.join(', ')} for ${base} over ${tag.over.join(', ')} and not over the children, and ${pair.join(', ')} over ${tag.over.join(', ')} and the children. Write a directive for each`
       )
     }
-    if (!double) return { tag, over: undefined, pair: undefined, prefix: undefined, base: { classes, over: undefined } }
+    if (tag.over == null && pair.length === 0) return resolved([])
     if (typeParams.length === 0) {
       throw fail(
-        `${name} has no type parameters, so ${base} has only its children to map, and Bicovariant cannot be derived for it`
+        `${name} has no type parameters, so ${base} has only its children, and ${pair.length > 0 ? `${pair.join(', ')} cannot be derived for it` : `"over ${tag.over?.join(', ')}" names nothing`}`
       )
     }
-    if (bicovariant) throw fail(`${base}Instances already has a Bicovariant`)
-    bicovariant = true
-    // Default to the last type parameter of the type. With the children, that makes the last two type parameters of the
-    // base functor.
+    for (const cls of pair) {
+      if (pairs.has(cls)) throw fail(`${base}Instances already has a ${cls}`)
+      pairs.add(cls)
+    }
+    // A class over two arguments defaults to the last type parameter of the type. With the children, that makes the
+    // last two type parameters of the base functor.
     const over = (tag.over ?? typeParams.slice(-1)).map(param => {
       const index = typeParams.indexOf(param)
       if (index < 0) {
         throw fail(
-          `Bicovariant for ${base} is over type parameters of ${name} and the children, and ${name} has no type parameter named ${param}. Its type parameters are: ${typeParams.join(', ')}`
+          `${classes.join(', ')} for ${base} ${classes.length > 1 ? 'are' : 'is'} over type parameters of ${name}${pair.length > 0 ? ' and the children' : ''}, and ${name} has no type parameter named ${param}. Its type parameters are: ${typeParams.join(', ')}`
         )
       }
       return index
     })
-    if (new Set(over).size < over.length)
-      throw fail(`Bicovariant for ${base} is over different type parameters of ${name}`)
-    return { tag, over: undefined, pair: undefined, prefix: undefined, base: { classes, over } }
+    if (new Set(over).size < over.length) {
+      throw fail(
+        `${classes.join(', ')} for ${base} ${classes.length > 1 ? 'are' : 'is'} over different type parameters of ${name}`
+      )
+    }
+    return resolved(over)
   }
 
   return tags.map(tag => {
     if (tag.for != null) return forBase(tag)
     const { classes } = tag
     const single = classes.filter(cls => singleClasses.includes(cls))
-    const double = classes.filter(cls => pairClasses.includes(cls))
+    const double = classes.filter(cls => pairClasses.some(pair => pair === cls))
     const wanted = [...single, ...double]
     const said = tag.over?.join(', ')
     if (wanted.length === 0) {
@@ -373,7 +394,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
         if (!files.has(decl.getSourceFile())) return undefined
         const theirs = resolveTags(decl).find(
           ({ tag, over, pair }) =>
-            tag.classes.includes(cls) && (pairClasses.includes(cls) ? pair : over)?.join() === indices.join()
+            tag.classes.includes(cls) &&
+            (pairClasses.some(pair => pair === cls) ? pair : over)?.join() === indices.join()
         )
         if (theirs?.prefix == null) return undefined
         return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), prefix: theirs.prefix }
@@ -406,9 +428,8 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
             }
           }
           if (pair != null && prefix != null) {
-            for (const cls of tag.classes) {
-              if (cls === 'Bicovariant' || cls === 'Profunctor')
-                emitter.instanceOfTwo(cls, declaredOf(decl), pair, prefix)
+            for (const cls of pairClasses) {
+              if (tag.classes.includes(cls)) emitter.instanceOfTwo(cls, declaredOf(decl), pair, prefix)
             }
           }
         }
@@ -416,14 +437,30 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
         // can be spread over several `@derive` lines.
         const tags = resolved.get(decl) ?? []
         const classes = tags.flatMap(({ tag }) => (tag.for == null ? tag.classes : []))
-        if (classes.some(cls => baseClasses.includes(cls))) {
-          emitter.baseFunctor(declaredOf(decl), {
-            recursive: classes.includes('Recursive'),
-            corecursive: classes.includes('Corecursive'),
-            asked: tags.flatMap(({ base }) => base?.classes ?? []),
-            bimapped: tags.find(({ base }) => base?.over != null)?.base?.over
-          })
+        if (!classes.some(cls => baseClasses.includes(cls))) return
+        const bases = tags.flatMap(({ base }) => base ?? [])
+        const wants = {
+          recursive: classes.includes('Recursive'),
+          corecursive: classes.includes('Corecursive'),
+          classes: bases.flatMap(({ single, own }) => (own == null ? single : [])),
+          own: bases.flatMap(({ single, own }) => (own == null ? [] : single.map(cls => ({ cls, over: own })))),
+          pairs: bases.flatMap(({ pair, over }) => pair.map(cls => ({ cls, over })))
         }
+        // Every recursion scheme maps one layer with the `map` of the base functor, and the Recursive and Corecursive
+        // instances hold its Covariant instance.
+        const schemes = classes.filter(cls => cls === 'Recursive' || cls === 'Corecursive')
+        const missing = [
+          ...(classes.includes('BaseFunctor') ? [] : ['BaseFunctor']),
+          ...(wants.classes.includes('Covariant') ? [] : [`Covariant for ${decl.getName()}F`])
+        ]
+        if (schemes.length > 0 && missing.length > 0) {
+          throw new DeriveError(
+            `${schemes.join(' and ')} of ${decl.getName()} ${schemes.length > 1 ? 'need' : 'needs'} the base functor of ${decl.getName()} and its Covariant instance, because every recursion scheme maps one layer with the map of the base functor. Add:\n` +
+              missing.map(line => `    // @derive ${line}`).join('\n'),
+            decl
+          )
+        }
+        emitter.baseFunctor(declaredOf(decl), wants)
       })
     }
     attempt(roots[0], () => emitter.finish())

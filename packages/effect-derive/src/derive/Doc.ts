@@ -12,6 +12,7 @@ import { cataDoc, type DocF, paraDoc, reduceDocF } from './Doc.derived.ts'
  * {@link count} are algebras for the generated `cataDoc` and `paraDoc`.
  */
 // @derive BaseFunctor, Recursive
+// @derive Covariant, Foldable for DocF
 export type Doc = string | ReadonlyArray<Doc> | Cell | Group | Indent | Late | Line
 
 /**

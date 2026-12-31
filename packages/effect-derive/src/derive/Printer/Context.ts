@@ -14,7 +14,7 @@
 import { overNames } from '../Analyzer.ts'
 import { block, breaks, call, cell, cond, count, type Doc, join, late, list, text } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
-import { DeriveError, Unsupported } from '../errors.ts'
+import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
 import type { ShapeF_App, ShapeF_Arg, ShapeF_Case, ShapeF_Tuple, ShapeF_Union } from '../Shape.derived.ts'
 import { type Derivation, groupAt, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
@@ -31,7 +31,7 @@ import {
   objectLiteral,
   type Part
 } from './common.ts'
-import { type Class, classOf, fresh, type Method, type OptionFn } from './vocabulary.ts'
+import { type Class, classOf, fresh, type Method, type OptionFn, overGroups } from './vocabulary.ts'
 
 /** Returns whether an expression contains an arrow function. */
 function closes(expr: Doc): boolean {
@@ -213,11 +213,12 @@ export class Context {
   }
 
   /**
-   * Writes the function for a type parameter in `reduce` and `traverse`, where the parameter is always
-   * named `f`: `f`, or `f.A` in a record.
+   * Writes the function for a type parameter in `reduce` and `traverse`. The parameter that carries it is `f` for the
+   * first group of the derivation and `g` for the second: `f`, or `g.Expr` in a record.
    */
   functionFor(typeParam: TypeParam): Doc {
-    return this.functionAt('f', typeParam.index)
+    const group = this.d.groups.indexOf(groupAt(this.d, typeParam.index))
+    return this.functionAt(this.groupParams[group], typeParam.index)
   }
 
   // Telling the members of a union apart, and naming what is narrowed ---------------------------------------------------
@@ -507,7 +508,9 @@ export class Context {
     dir: Dir = 'to',
     done: ReadonlyArray<number> = []
   ): Doc {
-    const name = this.emitter.ensureFunction(method, d)
+    // A fold or a traversal over two groups is the `bireduce` or the `bitraverse` of the type.
+    const over = method === 'reduce' || method === 'traverse' ? overGroups(method, d.groups.length) : method
+    const name = this.emitter.ensureFunction(over, d)
     // `traverse` returns an inner function named `go`, and the function calls itself by that name. The `traverse` of
     // another type is applied to `F` first.
     const fn = method !== 'traverse' ? name : d === this.d ? 'go' : `${name}(F)`
@@ -521,8 +524,9 @@ export class Context {
    *     reduceList<Expr<A>, B>(self.items, b, (b1, x1) => reduceExpr<A, B>(x1, b1, f))
    *
    * When the other type has a derivation over all of its type arguments at once (see
-   * {@link Context.requireJointDerivation}), its function over all of them is called, with a record that holds a
-   * callback for each. Otherwise the function over its one type argument is called.
+   * {@link Context.requireJointDerivation}), its function over all of them is called, with one argument for each group
+   * of that derivation (see {@link Context.groupArguments}). Otherwise the function over its one type argument is
+   * called.
    */
   delegate<R>(
     method: 'reduce' | 'traverse',
@@ -534,11 +538,32 @@ export class Context {
     const all = this.requireJointDerivation(classOf[method], shape)
     const [arg] = shape.args
     if (all == null) return call(this.callee(method, arg.target, shape.type), [x, ...acc, fn(arg)])
-    return call(this.generatedFunction(method, all, shape.type), [
-      x,
-      ...acc,
-      this.recordOfFunctions(shape.args, all.names, fn)
-    ])
+    if (all.groups.length > 2) {
+      throw new DeriveError(
+        `"${typeText(shape.type)}" mentions the type parameters that this derivation is over in ${all.groups.length} of its type arguments. ${classOf[overGroups(method, 2)]} can be derived through a type with at most two such type arguments, because the function of that type takes one argument for each`,
+        shape.type.node,
+        this.origin
+      )
+    }
+    return call(this.generatedFunction(method, all, shape.type), [x, ...acc, ...this.groupArguments(shape, all, fn)])
+  }
+
+  /**
+   * Writes the arguments that are passed to another type's function over the groups of the derivation `d`, one
+   * argument for each group. `write` writes the function for one type argument.
+   *
+   * - For one type parameter, the argument is the function that `write` returns.
+   * - For several type parameters, the argument is a record of such functions (see {@link Context.recordOfFunctions}).
+   * - For a record parameter that the other type is passed whole, the argument is the record of functions that this
+   *   function received itself: the `f` of `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
+   */
+  groupArguments<R>(shape: Layer<'App', R>, d: Derivation, write: (arg: ShapeF_Arg<Part<R>>) => Doc): Array<Doc> {
+    return d.groups.map(group => {
+      const recordParam = shape.recordParams.find(candidate => candidate.paramIndex === group.indices[0])
+      if (recordParam != null) return this.useParam(this.groupParams[this.d.groups.indexOf(recordParam.group)])
+      const args = shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
+      return group.kind === 'one' ? write(args[0]) : this.recordOfFunctions(args, group.names, write)
+    })
   }
 
   /**
@@ -581,9 +606,8 @@ export class Context {
    *
    *     mapBothOverAB<B, A, B2, A1>(self.swapped, { A: f.B, B: f.A })
    *
-   * In two cases the record that this function received itself is passed on as it is (`f`). The first is when `args`
-   * are this derivation's own type parameters, under the same names. The second is a type that is passed the record
-   * parameter whole, for which `args` is empty.
+   * When `args` are this derivation's own type parameters, under the same names, the record that this function
+   * received itself is passed on as it is (`f`).
    */
   recordOfFunctions<R>(
     args: ReadonlyArray<ShapeF_Arg<Part<R>>>,
@@ -591,7 +615,6 @@ export class Context {
     write: (arg: ShapeF_Arg<Part<R>>) => Doc
   ): Doc {
     const ours = this.d
-    if (args.length === 0) return this.useParam('f')
     const [first] = args[0].shape
     const group = first.kind === 'TypeParam' ? groupAt(ours, first.index) : undefined
     const same =
@@ -645,11 +668,11 @@ export class Context {
   /**
    * Returns the error for a function field that takes parameters. `reduce` and `traverse` call a function field to reach the values behind it, which they can only do when the function field takes no arguments.
    */
-  needsArguments(cls: Class, shape: Layer<'Fn'>): Unsupported {
+  needsArguments(cls: Class, shape: Layer<'Fn'>): DeriveError {
     const name = overNames(this.origin, ...this.d.over)
     const where = shape.params?.some(param => param.shape[0].kind !== 'Const')
       ? 'a function parameter (a contravariant position)'
       : 'the result of a function that takes parameters'
-    return new Unsupported(`${name} occurs in ${where}; ${cls} cannot be derived`, shape.type.node, this.origin)
+    return new DeriveError(`${name} occurs in ${where}; ${cls} cannot be derived`, shape.type.node, this.origin)
   }
 }

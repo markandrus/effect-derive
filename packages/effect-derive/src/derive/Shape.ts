@@ -17,6 +17,7 @@ import type { FnParam, Type } from './Type.ts'
  * keep track of this as they go into function types.
  */
 // @derive BaseFunctor, Recursive
+// @derive Covariant, Foldable for ShapeF
 export type Shape = Const | TypeParam | Struct | Tuple | Union | Choice | App | Fn
 
 /** A type that mentions none of the type parameters. The generated code leaves its values as they are. */

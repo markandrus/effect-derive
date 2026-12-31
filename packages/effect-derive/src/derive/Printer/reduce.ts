@@ -154,7 +154,7 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
  *     reduceList(self.items, b, (b1, x1) => reduceExpr(x1, b1, f))
  */
 function reduceCallback(ctx: Context, [arg, reduce]: Part<Reduce>): Doc {
-  if (arg.kind === 'TypeParam' && !ctx.keyed(arg.index)) return ctx.useParam('f')
+  if (arg.kind === 'TypeParam' && !ctx.keyed(arg.index)) return ctx.functionFor(arg)
   const b1 = ctx.freshLocal('b')
   const x1 = ctx.freshLocal('x')
   const head = `(${b1}, ${x1}) => `

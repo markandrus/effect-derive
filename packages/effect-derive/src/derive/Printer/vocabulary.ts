@@ -20,9 +20,9 @@ import type { Derivation } from '../Shape.ts'
  *     mapList(self, f)                          one type parameter
  *     mapBothOverAB(self, { A: f1, B: f2 })     several type parameters
  *
- * `bimap` and `dimap` are over two groups and take `f` and `g`. The other methods are over one group and take `f`,
- * except `imap`, which takes the two functions `to` and `from`. `contramap`, `imap` and `dimap` are only generated for
- * a single type parameter, never for a record.
+ * `bimap`, `dimap`, `bireduce` and `bitraverse` are over two groups and take `f` and `g`. The other methods are over
+ * one group and take `f`, except `imap`, which takes the two functions `to` and `from`. `contramap`, `imap` and `dimap`
+ * are only generated for a single type parameter, never for a record.
  */
 export const classOf = {
   map: 'Covariant',
@@ -31,7 +31,9 @@ export const classOf = {
   reduce: 'Foldable',
   traverse: 'Traversable',
   bimap: 'Bicovariant',
-  dimap: 'Profunctor'
+  dimap: 'Profunctor',
+  bireduce: 'Bifoldable',
+  bitraverse: 'Bitraversable'
 } as const
 
 export type Method = keyof typeof classOf
@@ -48,6 +50,21 @@ export function methodOf(cls: string): Method {
   const method = methods.find(m => classOf[m] === cls)
   if (method == null) throw new Error(`"${cls}" is not a class that has a generated method`)
   return method
+}
+
+/**
+ * The method that does over two groups what each of these methods does over one. `bireduce` folds, as `reduce` does,
+ * and takes a function or a record of functions for each of two groups.
+ */
+const overTwo = { map: 'bimap', reduce: 'bireduce', traverse: 'bitraverse' } as const
+
+/**
+ * Returns the method that is generated from a derivation over `groups` groups, for a printer that writes `method`. The
+ * printers of `reduce` and `traverse` also write `bireduce` and `bitraverse`: for `reduce` and two groups, the
+ * result is `bireduce`.
+ */
+export function overGroups<M extends keyof typeof overTwo>(method: M, groups: number): M | (typeof overTwo)[M] {
+  return groups === 2 ? overTwo[method] : method
 }
 
 /**
