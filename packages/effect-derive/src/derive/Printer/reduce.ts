@@ -1,6 +1,6 @@
 /**
- * Writes the body of `reduce`: statements that fold every value of a type parameter into the accumulator `b`, left
- * to right. An array is looped over, the value of an Effect `Option` is read after a test, and another type is folded by
+ * Writes the body of `reduce`: statements that fold every value of a type parameter into the accumulator `b`, left to
+ * right. An array is looped over, the value of an Effect `Option` is read after a test, and another type is folded by
  * its own `reduce`.
  *
  *     b = f(b, self.ann)

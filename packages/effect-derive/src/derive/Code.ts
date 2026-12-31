@@ -30,7 +30,9 @@ export interface Name {
   name: string
 }
 
-/** A property of an object, or an element of a tuple when `name` is a number: `self.a`, `self["my-field"]`, `self[0]`. */
+/**
+ * A property of an object, or an element of a tuple when `name` is a number: `self.a`, `self["my-field"]`, `self[0]`.
+ */
 interface Member {
   kind: 'Member'
   object: Code
@@ -178,18 +180,17 @@ interface Block {
 const levels = { arrow: 0, operator: 1, primary: 2 } as const
 
 // Building code -------------------------------------------------------------------------------------------------------
+//
+// Each function below makes one case of `Code`, which is described on its type above. A function has a comment of its
+// own only where it does more than fill in the case.
 
-/** Makes a {@link Name}. */
 export const variable = (name: string): Name => ({ kind: 'Name', name })
 /** Makes a {@link Member}: `object.name`, or `object[name]` for a number or for a name that is not an identifier. */
 export const member = (object: Code, name: string | number): Code => ({ kind: 'Member', object, name })
 /** Makes code from a `Doc` that is written as it is, such as the name of an imported function or a type. */
 export const raw = (doc: Doc): Code => ({ kind: 'Tokens', level: levels.primary, texts: [doc], holes: [] })
-/** Makes a {@link Call}. */
 export const call = (fn: Code, args: ReadonlyArray<Code>): Code => ({ kind: 'Call', fn, args })
-/** Makes an {@link Arrow}. */
 export const lambda = (head: Doc, body: Code): Code => ({ kind: 'Arrow', head, body })
-/** Makes a {@link Conditional}. */
 export const conditional = (tests: ReadonlyArray<Code>, thens: ReadonlyArray<Code>, otherwise: Code): Code => ({
   kind: 'Conditional',
   tests,
@@ -198,26 +199,18 @@ export const conditional = (tests: ReadonlyArray<Code>, thens: ReadonlyArray<Cod
 })
 /** Makes an object literal from its entries (see {@link entry}). */
 export const objectOf = (items: ReadonlyArray<Code>): Code => ({ kind: 'List', of: 'object', items })
-/** Makes an array literal. */
 export const arrayOf = (items: ReadonlyArray<Code>): Code => ({ kind: 'List', of: 'array', items })
-/** Makes the statement `name = value`. */
 export const assign = (name: string, value: Code): Code => ({ kind: 'Assign', name, value })
-/** Makes the statement `const name = value`. */
 export const declare = (name: string, value: Code): Code => ({ kind: 'Declare', name, value })
-/** Makes the statement `return value`. */
 export const returns = (value: Code): Code => ({ kind: 'Return', value })
-/** Makes a {@link Guarded}. */
 export const guarded = (head: Code, body: ReadonlyArray<Code>): Code => ({ kind: 'Guarded', head, body })
-/** Makes an {@link If}. */
 export const ifElse = (
   test: Code,
   then: ReadonlyArray<Code>,
   otherwise: ReadonlyArray<Code> = [],
   chained = false
 ): Code => ({ kind: 'If', test, then, otherwise, chained })
-/** Makes a {@link Switch}. */
 export const switchOn = (subject: Code, clauses: ReadonlyArray<Clause>): Code => ({ kind: 'Switch', subject, clauses })
-/** Makes a {@link Block}. */
 export const block = (body: ReadonlyArray<Code>, hard = true): Code => ({ kind: 'Block', body, hard })
 
 /** An expression in a template of {@link code} that is never put in parentheses (see {@link loose}). */

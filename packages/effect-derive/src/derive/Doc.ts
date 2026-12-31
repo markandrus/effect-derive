@@ -81,15 +81,11 @@ export interface Line {
   broken: string
 }
 
-/** Makes a {@link Cell} whose text is `text` to begin with. */
+// One function for each case of `Doc` that is an object. The cases are described on their types, above.
 export const cell = (text: string): Cell => ({ kind: 'cell', text })
-/** Makes a {@link Group}: `doc` is written on one line when it fits. */
 export const group = (doc: Doc): Doc => ({ kind: 'group', doc })
-/** Makes an {@link Indent}: the line breaks inside `doc` are indented by two more columns. */
 export const indent = (doc: Doc): Doc => ({ kind: 'indent', doc })
-/** Makes a {@link Late} part: `doc` breaks its lines only after the code before it has. */
 export const late = (doc: Doc): Doc => ({ kind: 'late', doc })
-/** Makes a {@link Line}. It is written as `flat` when the line does not end there, and as `broken` when it does. */
 export const sep = (flat: string | null, broken = '\n'): Doc => ({ kind: 'line', flat, broken })
 /** A {@link Line} that is a space, or a line break. */
 export const line = sep(' ')
@@ -220,8 +216,9 @@ function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
 /**
  * Lays a document out as text. A group is written on one line when it fits in `width` columns.
  *
- * The text is kept as the lines that are finished and the line that is being written. A line break reads and cuts the
- * end of the text, and on one string for a whole file that would copy the file at every line break.
+ * The text is kept in two parts: the lines that are finished, and the line that is being written. A line break drops
+ * the spaces at the end of the line. With the two parts, it only has to read and cut the current line, and never the
+ * text of the whole file.
  */
 export function render(doc: Doc, width = 120): string {
   const finished: Array<string> = []

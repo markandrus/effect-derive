@@ -83,10 +83,10 @@ export function sortsOf(declared: Declared): Array<Sort> | undefined {
     if (sort == null) {
       throw wrong(`Its property "${key}" is "${written}", which is not a type alias or an interface of yours`, node)
     }
-    const theirs = sort.params.map(p => p.name)
-    if (theirs.join() !== params.join()) {
+    const sortParams = sort.params.map(p => p.name)
+    if (sortParams.join() !== params.join()) {
       throw wrong(
-        `Its sort ${key} is ${sort.name}, which has different type parameters from the family (<${theirs.join(', ')}> rather than <${params.join(', ')}>)`,
+        `Its sort ${key} is ${sort.name}, which has different type parameters from the family (<${sortParams.join(', ')}> rather than <${params.join(', ')}>)`,
         node
       )
     }
@@ -140,8 +140,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     sorts.map(sort => ({ declared: sort.declared, as: functorOf(sort.key), key: sort.key })),
     { constraint: made(record, undefined, []), keys: sorts.map(sort => sort.key) },
     {
-      through: (member, theirs, ours) =>
-        `The family ${typeName} goes through ${member.name}, which refers to a sort and has different type parameters from the family (${theirs} rather than ${ours}); such a family has no base functors`,
+      differentParams: (member, memberParams, ownerParams) =>
+        `The family ${typeName} goes through ${member.name}, which refers to a sort and has different type parameters from the family (${memberParams} rather than ${ownerParams}); such a family has no base functors`,
       elsewhere: (other, reference) =>
         `The family ${typeName} lists ${other} at the family's own type parameters, but ${other} is used here at other type arguments (${reference}); such a family has no base functors`,
       origin: {
@@ -281,9 +281,9 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
   for (const { cls, over } of wants.own) {
     const fns = functors.map(d => emitter.functionOf(cls, emitter.analyzer.derivation(d.declared, over)))
     const d = emitter.analyzer.derivation(whole, over)
-    // A derivation over one type parameter gets an instance, in an object that is named as the functions are:
-    // `mapListsItemFOverB` and `ListsFOverBInstances.Covariant.map.Item`. No instance is over several type parameters
-    // or over a record parameter.
+    // A derivation over one type parameter gets an instance. The object that holds the instance has the name of the
+    // derivation, as the functions do: `ListsFOverBInstances.Covariant.map.Item` and `mapListsItemFOverB`. No instance
+    // is over several type parameters or over a record parameter.
     if (d.groups[0].kind === 'one') bySort(cls, d, fns, d.name)
     else if (cls === 'Covariant') identityRecord(emitter, d, identities)
   }

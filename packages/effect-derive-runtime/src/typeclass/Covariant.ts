@@ -13,8 +13,8 @@ import type { Invariant } from './Invariant.ts'
  *
  * `map` takes the structure first or the function first:
  *
- *     ArrayCovariant.map([1, 2], n => n + 1) // [2, 3]
- *     ArrayCovariant.map((n: number) => n + 1)([1, 2]) // [2, 3]
+ *     ArrayCovariant.map([1, 2], n => n + 1)            // [2, 3]
+ *     ArrayCovariant.map((n: number) => n + 1)([1, 2])  // [2, 3]
  *
  * Laws:
  *
@@ -79,6 +79,9 @@ export const makeAt = <F extends TypeLambda>(
     f: (a: 'Target') => 'NewTarget'
   ) => Kind<F, 'In', 'Out2', 'Out1', 'NewTarget'>
 ): Covariant<F> =>
-  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // The cast replaces each placeholder type with a type parameter. It is sound when `map` is a generic function that
+  // was given the placeholders as its type arguments, as in the example above: a generic function has one body for
+  // every choice of type arguments, so it cannot treat a placeholder differently from any other type. Generated code
+  // always passes such a function. The cast would be unsound for a function that was written for the literal types
+  // `'Target'` and `'NewTarget'` themselves, which is why `makeAt` is internal.
   make<F>(map as DataFirst<F>)

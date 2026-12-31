@@ -39,7 +39,7 @@ export const classOf = {
 export type Method = keyof typeof classOf
 export type Class = (typeof classOf)[Method]
 
-// `classOf` is an object literal, so its keys are exactly the methods.
+// The keys of `classOf` are exactly the methods, because `classOf` is an object literal.
 const methods = Object.keys(classOf) as Array<Method>
 
 /**
@@ -53,8 +53,8 @@ export function methodOf(cls: string): Method {
 }
 
 /**
- * The method that does over two groups what each of these methods does over one. `bireduce` folds, as `reduce` does,
- * and takes a function or a record of functions for each of two groups.
+ * For each method over one group, the method that does the same over two groups. For example, `bireduce` folds as
+ * `reduce` does, and takes a function or a record of functions for each of its two groups.
  */
 const overTwo = { map: 'bimap', reduce: 'bireduce', traverse: 'bitraverse' } as const
 
@@ -95,7 +95,7 @@ export function flip(v: Variance): Variance {
  * type, where the other type has the variance `outer` in that argument. For example, `A[]` produces `A`, and
  * `Predicate<T>` consumes `T`, so `Predicate<A[]>` consumes `A`.
  */
-export function through(outer: Variance, inner: Variance): Variance {
+export function composeVariance(outer: Variance, inner: Variance): Variance {
   return (outer & produced ? inner : 0) | (outer & consumed ? flip(inner) : 0)
 }
 

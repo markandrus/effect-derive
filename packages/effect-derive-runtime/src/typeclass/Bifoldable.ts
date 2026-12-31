@@ -44,17 +44,11 @@ type DataFirst<F extends TypeLambda> = <R, O, E, A, B>(
 export const make = <F extends TypeLambda>(bireduce: DataFirst<F>): Bifoldable<F> => ({ bireduce: dual(4, bireduce) })
 
 /**
- * Builds a {@link Bifoldable} for generated code. Use {@link make} for an instance that you write by hand.
- *
- * `makeAt` takes a `bireduce` whose type arguments are already filled in with placeholder types. A placeholder type
- * is a string literal type that stands for any type. Generated code fills them in like this:
+ * Builds a {@link Bifoldable} for generated code, from a `bireduce` whose type arguments are placeholder types. See
+ * `makeAt` in `Covariant.ts` for what a placeholder type is and why generated code uses one.
  *
  *     makeAt<TheseTypeLambda>(bireduceThese<"Out1", "Target", "NewTarget">)
  *
- * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
- * keeps large generated files quick to type-check. See "Generated files" in the README.
- *
- * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"NewTarget"` stands for the type of the accumulator.
  *
  * @internal
@@ -67,6 +61,5 @@ export const makeAt = <F extends TypeLambda>(
     g: (b: 'NewTarget', a: 'Target') => 'NewTarget'
   ) => 'NewTarget'
 ): Bifoldable<F> =>
-  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // See the comment on the cast in `makeAt` of `Covariant.ts`.
   make<F>(bireduce as DataFirst<F>)

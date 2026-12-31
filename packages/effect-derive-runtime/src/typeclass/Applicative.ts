@@ -50,14 +50,14 @@ export interface Applicative<F extends TypeLambda> extends Covariant<F> {
 /**
  * The methods that {@link make} takes. `map`, `of` and `product` are required. `map` takes the structure first. A
  * `map` that can also be called with the function first, such as `Effect.map`, is accepted too.
+ *
+ * `imap`, `productMany` and `productAll` are optional. {@link make} writes each one that is missing with `map`, `of`
+ * and `product`.
  */
 export interface Methods<F extends TypeLambda> extends Pick<Applicative<F>, 'of' | 'product'> {
   readonly map: <R, O, E, A, B>(self: Kind<F, R, O, E, A>, f: (a: A) => B) => Kind<F, R, O, E, B>
-  /** Optional. Without it, `imap(self, to, from)` is `map(self, to)`. */
   readonly imap?: Applicative<F>['imap']
-  /** Optional. Without it, `productMany` is written with `map`, `of` and `product`. */
   readonly productMany?: Applicative<F>['productMany']
-  /** Optional. Without it, `productAll` is written with `map`, `of` and `product`. */
   readonly productAll?: Applicative<F>['productAll']
 }
 

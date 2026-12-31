@@ -15,7 +15,7 @@ export interface IdentityTypeLambda extends TypeLambda {
  * The Applicative that has no effect. `of` returns its argument, `map(a, f)` is `f(a)`, and `product` returns the
  * pair of its arguments.
  *
- *     traverseFoo(IdentityApplicative)(foo, f) // the same result as mapFoo(foo, f)
+ *     traverseFoo(IdentityApplicative)(foo, f)  // the same result as mapFoo(foo, f)
  */
 export const IdentityApplicative: Applicative<IdentityTypeLambda> = make<IdentityTypeLambda>({
   map: (self, f) => f(self),

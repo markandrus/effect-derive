@@ -62,11 +62,11 @@ export const traverseReadonlyArray = traverseArray as <F extends TypeLambda>(
   F: Applicative<F>
 ) => <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>) => Kind<F, R, O, E, ReadonlyArray<B>>
 
-/** `ArrayCovariant.map([1, 2], n => n + 1)` returns `[2, 3]`. */
+/** The Covariant instance for `Array`: `ArrayCovariant.map([1, 2], n => n + 1)` returns `[2, 3]`. */
 export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(mapArray)
-/** Folds the elements in order: `ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n)` returns `6`. */
+/** The Foldable instance for `Array`: `ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n)` returns `6`. */
 export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduceArray)
-/** Traverses the elements in order. See {@link traverseArray}. */
+/** The Traversable instance for `Array`. See {@link traverseArray}. */
 export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverseArray)
 
 /** The same as {@link ArrayCovariant}, for `ReadonlyArray`. The result of `map` is typed as a `ReadonlyArray`. */

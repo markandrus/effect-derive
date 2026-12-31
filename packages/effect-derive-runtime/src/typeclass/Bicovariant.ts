@@ -44,17 +44,11 @@ type DataFirst<F extends TypeLambda> = <R, O, E1, A, E2, B>(
 export const make = <F extends TypeLambda>(bimap: DataFirst<F>): Bicovariant<F> => ({ bimap: dual(3, bimap) })
 
 /**
- * Builds a {@link Bicovariant} for generated code. Use {@link make} for an instance that you write by hand.
- *
- * `makeAt` takes a `bimap` whose type arguments are already filled in with placeholder types. A placeholder type is a
- * string literal type that stands for any type. Generated code fills them in like this:
+ * Builds a {@link Bicovariant} for generated code, from a `bimap` whose type arguments are placeholder types. See
+ * `makeAt` in `Covariant.ts` for what a placeholder type is and why generated code uses one.
  *
  *     makeAt<TheseTypeLambda>(bimapThese<"Out1", "Target", "NewOut1", "NewTarget">)
  *
- * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
- * keeps large generated files quick to type-check. See "Generated files" in the README.
- *
- * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"NewOut1"` stands for the type that `f` returns, and `"NewTarget"` for the type that `g` returns.
  *
  * @internal
@@ -66,6 +60,5 @@ export const makeAt = <F extends TypeLambda>(
     g: (a: 'Target') => 'NewTarget'
   ) => Kind<F, 'In', 'Out2', 'NewOut1', 'NewTarget'>
 ): Bicovariant<F> =>
-  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // See the comment on the cast in `makeAt` of `Covariant.ts`.
   make<F>(bimap as DataFirst<F>)

@@ -24,7 +24,7 @@ import { traverseArray } from './Array.ts'
  * has (`In`, `Out2`, `Out1` and `Target`), which `Kind` fills in. You choose `K` where you name the TypeLambda, for
  * example in `Covariant<RecordTypeLambda<'a' | 'b'>>`, and `Kind` fills in the value type later:
  *
- *     Kind<RecordTypeLambda<'a' | 'b'>, unknown, never, never, number> // Record<'a' | 'b', number>
+ *     Kind<RecordTypeLambda<'a' | 'b'>, unknown, never, never, number>  // Record<'a' | 'b', number>
  *
  * `ReadonlyRecordTypeLambda` in `effect/Record` is declared the same way.
  */
@@ -39,8 +39,8 @@ export interface RecordTypeLambda<K extends PropertyKey = string> extends TypeLa
  */
 const keys = <K extends PropertyKey>(self: Record<K, unknown>): Array<K> => {
   const symbols = Object.getOwnPropertySymbols(self).filter(k => Object.prototype.propertyIsEnumerable.call(self, k))
-  // The cast is safe for the keys that are returned. A number key is stored as its string, which reads the same
-  // property, and every other key is a key of `self` as it is.
+  // Every key that is returned reads a property of `self`. A number key is returned as the string that it is stored
+  // as, which reads the same property, and every other key is returned unchanged.
   return [...Object.keys(self), ...symbols] as Array<K>
 }
 

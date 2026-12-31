@@ -1,9 +1,9 @@
 /**
- * `Cofree` is a value (`head`) together with a layer of a functor (`tail`) whose children are `Cofree`s again. The
+ * A `Cofree` is a value (`head`) together with a layer of a functor (`tail`) whose children are `Cofree`s again. The
  * `histo` scheme gives each child to its algebra as a `Cofree`: the child's result, and the layer that the result
  * was computed from.
  *
- * `CofreeFamily` is the same for a family of mutually recursive types.
+ * A `CofreeFamily` is the same for a family of mutually recursive types.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Carriers, Layer } from '../typeclass/CovariantFamily.ts'
@@ -24,7 +24,7 @@ export type Cofree<F extends TypeLambda, R, O, E, A> = {
 }
 
 /**
- * `Cofree` for the functor of a family. `histo` for a family gives each child to its algebras as one of these.
+ * The `Cofree` of the functor of a family. `histo` for a family gives each child to its algebras as one of these.
  *
  * It is a record with a `{ head, tail }` for each sort `K`: a value of type `A[K]`, and a layer of that sort. The
  * children of the layer are such records again, each for its own sort.

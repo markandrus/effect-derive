@@ -21,7 +21,7 @@ export function filled(params: ReadonlyArray<string>): Array<string> {
 
 /**
  * Returns the names that occur in the text of a type, outside its string literals. A name that the generator makes up
- * must be different from all of them.
+ * must be different from all of them. For `{ kind: 'Leaf'; value: Tree<A> }`, they are `kind`, `value`, `Tree` and `A`.
  */
 export function words(...texts: ReadonlyArray<string>): Array<string> {
   return texts.flatMap(text => text.replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '').match(/[\w$]+/g) ?? [])

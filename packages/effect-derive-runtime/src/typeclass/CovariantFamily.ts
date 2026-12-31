@@ -88,9 +88,9 @@ export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
 ): Out => {
   const out: Partial<Out> = {}
   // `Reflect.ownKeys` returns string and symbol keys. A number key is returned as the string that it is stored as,
-  // which reads the same property, so the cast to `Array<S>` is safe.
+  // which reads the same property, so every element can be used as an `S`.
   for (const sort of Reflect.ownKeys(sorts) as Array<S>) out[sort] = at(sort)
-  // The cast is safe because the loop has set every property.
+  // The loop has set every property, so `out` is a complete `Out`.
   return out as Out
 }
 
@@ -102,9 +102,10 @@ export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
  * `SyntaxF<R>[K]`, so the algebras of a fold are a record of functions from `SyntaxF<R>` to `R`:
  *
  *     type Sizes = { Expr: number; Stmt: number }
+ *     const add = (n: number, m: number) => n + m
  *     const size = cataSyntax<Sizes>(
  *       bySort(SyntaxFInstances.Covariant.map)<SyntaxF<Sizes>, Sizes>((sort, layer) =>
- *         SyntaxFInstances.Foldable.reduce[sort]<Sizes, number>(layer, 1, { Expr: (n, m) => n + m, Stmt: (n, m) => n + m })
+ *         SyntaxFInstances.Foldable.reduce[sort]<Sizes, number>(layer, 1, { Expr: add, Stmt: add })
  *       )
  *     )
  *
@@ -135,11 +136,8 @@ export const bySort =
 export type Placeholders<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
 
 /**
- * Builds a {@link CovariantFamily} for generated code. Use {@link make} for an instance that you write by hand.
- *
- * `makeAt` takes the `map` of each sort with its type arguments already filled in with placeholder types, which stand
- * for any type. With the placeholders in place, the compiler compares two concrete function types and has nothing to
- * infer. That keeps large generated files quick to type-check. See "Generated files" in the README.
+ * Builds a {@link CovariantFamily} for generated code, from the `map` of each sort with placeholder types as its type
+ * arguments. See `makeAt` in `Covariant.ts` for what a placeholder type is and why generated code uses one.
  *
  * The placeholder types are records made with {@link Placeholders}. `Placeholders<'Target', S>` stands for the children
  * that a layer has before `map`, and `Placeholders<'NewTarget', S>` for the children that it has afterwards.
@@ -154,6 +152,5 @@ export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
     ) => LayerAt<F, S, 'NewTarget', K>
   }
 ): CovariantFamily<F, S> =>
-  // The cast is safe. Generated code passes generic functions with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // See the comment on the cast in `makeAt` of `Covariant.ts`.
   make<F, S>(map as CovariantFamily<F, S>['map'])

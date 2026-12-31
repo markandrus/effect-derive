@@ -2,7 +2,7 @@ import { type Cell, cell, type Doc, hard, join, line, list, render } from './Doc
 import { DeriveError } from './errors.ts'
 import { parameterNames } from './Printer/vocabulary.ts'
 
-/** What one local name of the generated file imports. */
+/** The module and the export that one local name of the generated file is bound to. */
 interface Binding {
   module: string
   kind: 'named' | 'namespace' | 'default'
@@ -42,7 +42,8 @@ export class Out {
   /** The types and functions that the file imports from the runtime, by the local name that they ask for. */
   private readonly runtime = new Map<string, Deferred>()
   /**
-   * The modules of other packages that the file imports as a namespace, by module specifier (see {@link Out.addModule}).
+   * The modules of other packages that the file imports as a namespace, by module specifier (see
+   * {@link Out.addModule}).
    */
   private readonly modules = new Map<string, { name: string; root: string; local: Cell }>()
   readonly chunks: Array<Doc> = []
@@ -193,10 +194,10 @@ export class Out {
    * {@link Out.toString} decides when the file is complete:
    *
    * - When the file already imports the same namespace for its types, that import becomes the import of the module,
-   *   and keeps its local name. It is either a namespace import of `module` (`import type * as O from "effect/Option"`),
-   *   or an import of `name` from `root`, the main module of the package, which exports the same namespace under that
-   *   name (`import type { Option } from "effect"`). A type such as `Option.Option<A>` means the same through either
-   *   import.
+   *   and keeps its local name. It is either a namespace import of `module`
+   *   (`import type * as O from "effect/Option"`), or an import of `name` from `root`, the main module of the package,
+   *   which exports the same namespace under that name (`import type { Option } from "effect"`). A type such as
+   *   `Option.Option<A>` means the same through either import.
    * - Otherwise the namespace is imported as `name`. When something else in the file is called `name`, the import
    *   gets a `_` added to its local name: `Option_`.
    *

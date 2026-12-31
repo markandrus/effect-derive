@@ -81,13 +81,13 @@ import { mapThese, reduceThese, TheseInstances } from './These.derived.ts'
 
 mapThese(these, n => n + 1)
 reduceThese(these, 0, (sum, n) => sum + n)
-TheseInstances.Covariant.map(these, n => n + 1) // or .map(n => n + 1)(these)
+TheseInstances.Covariant.map(these, n => n + 1)  // or .map(n => n + 1)(these)
 ```
 
-The plain functions take the value first, both the generated ones and the
-runtime's (`mapArray`). The methods of an instance are in [`dual`][dual]
-form, as in Effect: they take the value first, or the other arguments first
-and the value in a second call.
+The generated functions take the value first, and so do the plain functions
+of the runtime, such as `mapArray`. The methods of an instance are in
+[`dual`][dual] form, as in Effect: they take the value first, or the other
+arguments first and the value in a second call.
 
 The generated file is plain TypeScript, and the compiler checks it like any
 other file. Commit it (see [Generated files](#generated-files)).
@@ -139,15 +139,20 @@ type, `FooTypeLambda`, and adds its instance to the object `FooInstances`:
 of the generated function without the name of the type: `map`, `bireduce`.
 
 Every generated function visits the values of a structure in the order in
-which the type declares them: the properties of an object type from first to
-last, and the elements of an array or a tuple from first to last. For
-`{ left: A; label: string; right: A[] }`, that is `left` and then each
+which the type declares them:
+
+- the properties of an object type, from first to last
+- the elements of an array or a tuple, from first to last
+
+For `{ left: A; label: string; right: A[] }`, that is `left` and then each
 element of `right`. A function over two type parameters, such as
-`bireduceFoo`, visits the values of both in that one order, and does not
-visit all of one before the other. There is one exception. When a property
-holds another type of yours that mentions the type parameters in three or
-more of its type arguments, `mapFoo` and `bimapFoo` convert that property
-once for each type argument.
+`bireduceFoo`, visits the values of both in that one order. It does not
+visit all of one before the other.
+
+There is one exception. Suppose a property holds another type of yours, and
+three or more type arguments of that type mention the type parameters.
+`mapFoo` and `bimapFoo` then convert that property once for each of those
+type arguments.
 
 ### Covariant
 
@@ -299,9 +304,10 @@ function bimapFoo<A, B, C, D>(self: Foo<A, B>, f: (a: A) => C, g: (b: B) => D): 
 
 Laws: identity and composition, in each parameter.
 
-The instances of the classes over two type parameters are in the same object
-as the instances over the second of the two: `FooInstances.Bicovariant` is
-next to `FooInstances.Covariant`.
+The instance of a class over two type parameters is a member of
+`FooInstances`, the object that holds the instances over the second of the
+two type parameters. `FooInstances.Bicovariant` is next to
+`FooInstances.Covariant`.
 
 ### Bifoldable
 
@@ -452,9 +458,10 @@ Bifunctor, Bifoldable and Bitraversable are over one type parameter of the
 type and over the children. When the type has several type parameters,
 `over` must name one of them: `// @derive Bifunctor for PairF over A`.
 
-The instances over `Ann` alone are in an object of their own, which is named
-as the functions are: `ExprFOverAnnInstances`, with the TypeLambda
-`ExprFOverAnnTypeLambda`. `over` can also name
+The instances over `Ann` alone are in a separate object,
+`ExprFOverAnnInstances`, with the TypeLambda `ExprFOverAnnTypeLambda`. Both
+names have `ExprFOverAnn` in them, as the names of the functions do. `over`
+can also name
 [several type parameters](#several-type-parameters-at-once) or a
 [record parameter](#record-parameters). The functions then take an object of
 functions for them, and there is no instance.
@@ -705,8 +712,8 @@ const print = cataSyntax<Printed>({
   Stmt: layer => /* ... */
 })
 
-print.Expr(expr) // a string
-print.Stmt(stmt) // lines
+print.Expr(expr)  // a string
+print.Stmt(stmt)  // lines
 ```
 
 `anaSyntax` does the same for unfolds, with a coalgebra for each sort. The
@@ -744,18 +751,22 @@ one type have the same names.
 `for SyntaxF` asks for a class of every base functor of the family. The
 classes are the ones that the [base functor](#basefunctor) of one type can
 have. Each base functor gets a function of its own, such as `mapSyntaxExprF`
-and `reduceSyntaxExprF`. The functions take an object with a function for
-each sort. `reduce` skips a sort that the object leaves out. `map` needs a
-function for every sort, and `identitySyntaxF<R>()` returns the object with
-the identity function for every sort, to spread under the functions that
-change something. The compiler does not infer the two records of result
-types of `mapSyntaxExprF`, so write them out:
+and `reduceSyntaxExprF`. Each function takes an object with a function for
+each sort:
+
+- `reduce` skips a sort that the object leaves out.
+- `map` needs a function for every sort. `identitySyntaxF<R>()` returns the
+  object with the identity function for every sort. Spread it under the
+  functions that change something.
+
+The compiler does not infer the two records of result types of
+`mapSyntaxExprF`, so write them out:
 
 ```ts
 mapSyntaxExprF<R, R>(layer, { ...identitySyntaxF<R>(), Expr: simplify })
 ```
 
-`SyntaxFInstances` has the same functions by the name of the sort:
+`SyntaxFInstances` holds the same functions, under the name of each sort:
 `SyntaxFInstances.Covariant.map.Expr` is `mapSyntaxExprF`, and
 `SyntaxFInstances.Foldable.reduce.Stmt` is `reduceSyntaxStmtF`. Code that is
 generic in the sort indexes these records with the sort. The type
@@ -769,9 +780,10 @@ function size<K extends keyof SyntaxSorts>(sort: K, layer: SyntaxLayer<Sizes, K>
 }
 ```
 
-`bySort` of the runtime module `typeclass/CovariantFamily` builds the record
-that a scheme takes from one such function. The algebras of a fold go from
-`SyntaxF<Sizes>` to `Sizes`, sort by sort:
+A scheme takes a record with a function for each sort. `bySort`, from the
+runtime module `typeclass/CovariantFamily`, builds that record from one
+function that is generic in the sort, such as `size`. The algebras of a fold
+go from `SyntaxF<Sizes>` to `Sizes`, sort by sort:
 
 ```ts
 const sizes = cataSyntax<Sizes>(bySort(SyntaxFInstances.Covariant.map)<SyntaxF<Sizes>, Sizes>(size))
@@ -816,8 +828,8 @@ bimapSqlQueryF<P, Sql<P>, P, Sql<P>>(query, { ...identitySqlFOverP<P>(), Column:
 
 `// @derive Functor for SqlF over P` gives the functions over `P` alone,
 such as `mapSqlQueryFOverP`. When `over` names a type parameter that is not
-a record parameter, the family also gets instances with those functions by
-the name of the sort. For a family `Ast<Ann>`, they are in
+a record parameter, the family also gets instances that hold those functions
+under the name of each sort. For a family `Ast<Ann>`, they are in
 `AstFOverAnnInstances`: `AstFOverAnnInstances.Covariant.map.Expr`.
 
 A layer whose children are whole trees is a tree: `SqlLayer<P, Sql<P>, K>`
@@ -869,7 +881,7 @@ never skips a type that it does not understand, and it writes no files when
 there is an error:
 
 ```
-effect-derive: Field "test": A occurs in a contravariant position (a function parameter, or a type that consumes it), so Predicate has no Covariant instance over it; derive Contravariant instead
+effect-derive: Property "test": A occurs in a contravariant position (a function parameter, or a type that consumes it), so Predicate has no Covariant instance over it; derive Contravariant instead
     at src/Predicate.ts:2:40
 ```
 
@@ -1019,8 +1031,8 @@ breaks the composition law when `A` is one of those values, or when `f`
 returns one:
 
 ```ts
-mapField(mapField(field, () => undefined), () => 1).value // undefined
-mapField(field, () => 1).value                             // 1
+mapField(mapField(field, () => undefined), () => 1).value  // undefined
+mapField(field, () => 1).value                              // 1
 ```
 
 The directive applies to the type that it is above. Above an interface, it
@@ -1132,11 +1144,11 @@ Limitations
 
 - **Generated code and the recursion schemes of the runtime recurse on the
   call stack.** A structure that is nested deeply enough overflows the
-  stack, with a RangeError. The depth at which
-  that happens depends on the function, on the type and on the stack size of
-  the JavaScript engine. Only depth counts, not width: a linked list of
-  10,000 cells is 10,000 levels deep, and an array of 10,000 elements is
-  one. `node --stack-size` raises the limit. There is no stack-safe mode.
+  stack, with a RangeError. The depth at which that happens depends on the
+  function, on the type and on the stack size of the JavaScript engine. Only
+  depth counts, not width: a linked list of 10,000 cells is 10,000 levels
+  deep, and an array of 10,000 elements is one. `node --stack-size` raises
+  the limit. There is no stack-safe mode.
 - The generated code rebuilds an object with a spread, so the result is a
   plain object. An instance of a class loses its prototype.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.
@@ -1160,9 +1172,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands and the code layout.
 Related work
 ------------
 
-The analysis follows [GHC's `DeriveFunctor`][ghc]. It classifies each field
-by how the type parameter occurs in it, and then generates each function as
-a fold over that classification.
+The analysis follows [GHC's `DeriveFunctor`][ghc]. It classifies each
+property by how the type parameter occurs in it, and then generates each
+function as a fold over that classification.
 
 [^carrier]: The type of those results, `B`, is called the carrier of the
     algebra.

@@ -209,13 +209,14 @@ function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>
   if (origin != null && d.declared.params[at.index] === origin.param) {
     throw new Mismatch(`${where}; ${origin.lacks}`, node, origin)
   }
-  // The message of an error inside a base functor already begins with the field, so the field is not named again here.
+  // The message of an error inside a base functor already begins with the property, so the property is not named again
+  // here.
   const field = origin != null ? undefined : node.getFirstAncestorByKind(SyntaxKind.PropertySignature)
   const instead = ctx.emitter.variance(d.shape, at.index) === (produced | consumed) ? 'Invariant' : other
   const reason = ctx.keyed(at.index)
     ? `. A derivation over ${groupAt(d, at.index).kind === 'several' ? `several type parameters at once needs ${d.typeName} to be Covariant in each of them` : `a record parameter needs ${d.typeName} to be Covariant in each of its properties`}`
     : `, so ${d.typeName} has no ${missing} instance over it; derive ${instead} instead`
-  throw new Mismatch(`${field == null ? '' : `Field "${field.getName()}": `}${where}${reason}`, node, origin)
+  throw new Mismatch(`${field == null ? '' : `Property "${field.getName()}": `}${where}${reason}`, node, origin)
 }
 
 /**
@@ -308,7 +309,7 @@ function convertArg(
   done: Array<number>
 ): Code {
   const { target, shape: part } = arg
-  let v = ctx.emitter.through(target)
+  let v = ctx.emitter.varianceIn(target)
   if (v === 0)
     v = canConvert(ctx, part[0], dir)
       ? produced

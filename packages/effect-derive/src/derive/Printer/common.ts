@@ -22,7 +22,6 @@ import type { Shape } from '../Shape.ts'
  */
 export type Dir = 'to' | 'from'
 
-/** Returns the other direction. */
 export function opposite(dir: Dir): Dir {
   return dir === 'to' ? 'from' : 'to'
 }

@@ -12,7 +12,7 @@ import type { Kind, TypeClass, TypeLambda } from '../HKT.ts'
  * A type class for types whose elements can be combined into one value. `reduce` is a strict left fold. It visits
  * every element, in order, and passes the result so far to `f` as `b`.
  *
- *     ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n) // 6
+ *     ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n)  // 6
  *
  * `reduce` takes the structure first or last: `F.reduce(self, b, f)` or `F.reduce(b, f)(self)`.
  *
@@ -35,17 +35,11 @@ type Reduce<F extends TypeLambda> = <R, O, E, A, B>(self: Kind<F, R, O, E, A>, b
 export const make = <F extends TypeLambda>(reduce: Reduce<F>): Foldable<F> => ({ reduce: dual(3, reduce) })
 
 /**
- * Builds a {@link Foldable} for generated code. Use {@link make} for an instance that you write by hand.
- *
- * `makeAt` takes a `reduce` whose type arguments are already filled in with placeholder types. A placeholder type is a
- * string literal type that stands for any type. Generated code fills them in like this:
+ * Builds a {@link Foldable} for generated code, from a `reduce` whose type arguments are placeholder types. See
+ * `makeAt` in `Covariant.ts` for what a placeholder type is and why generated code uses one.
  *
  *     makeAt<ListTypeLambda>(reduceList<"Target", "NewTarget">)
  *
- * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
- * keeps large generated files quick to type-check. See "Generated files" in the README.
- *
- * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"NewTarget"` stands for the type of the accumulator.
  *
  * @internal
@@ -57,8 +51,7 @@ export const makeAt = <F extends TypeLambda>(
     f: (b: 'NewTarget', a: 'Target') => 'NewTarget'
   ) => 'NewTarget'
 ): Foldable<F> =>
-  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // See the comment on the cast in `makeAt` of `Covariant.ts`.
   make<F>(reduce as Reduce<F>)
 
 /**
@@ -75,8 +68,8 @@ export interface Monoid<M> {
  * and the type of `combineMap` in `@effect/typeclass`.
  *
  *     const Sum = { empty: 0, combine: (a: number, b: number) => a + b }
- *     combineMap(ArrayFoldable)(Sum)(['a', 'bcd'], s => s.length) // 4
- *     combineMap(ArrayFoldable)(Sum)((s: string) => s.length)(['a', 'bcd']) // 4
+ *     combineMap(ArrayFoldable)(Sum)(['a', 'bcd'], s => s.length)            // 4
+ *     combineMap(ArrayFoldable)(Sum)((s: string) => s.length)(['a', 'bcd'])  // 4
  */
 export const combineMap =
   <F extends TypeLambda>(F: Foldable<F>) =>

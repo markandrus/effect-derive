@@ -9,14 +9,14 @@ export type Place = Node | { sourceFile: SourceFile; pos: number }
 /**
  * Returns the part of an error message that names the property a node is in, or the empty string when the node is not
  * inside any property. The node may be the property itself. Nested properties are joined with dots: for a node inside
- * `b` in `{ a: { b: string } }`, the result is `, field "a.b"`.
+ * `b` in `{ a: { b: string } }`, the result is `, property "a.b"`.
  */
 export function fieldPath(node: Node): string {
   const names = [node, ...node.getAncestors()].filter(Node.isPropertySignature).map(field => {
     const name = field.getNameNode()
     return Node.isStringLiteral(name) ? name.getLiteralValue() : field.getName()
   })
-  return names.length === 0 ? '' : `, field "${names.reverse().join('.')}"`
+  return names.length === 0 ? '' : `, property "${names.reverse().join('.')}"`
 }
 
 /** An error in the user's source. It has the location of the error when the error is about a place in a file. */
@@ -38,7 +38,7 @@ export class DeriveError extends Error {
 
   /**
    * Pass `within` when `at` is in a type that a base functor is generated from. The message then starts by naming the
-   * base functor and the property: `In the base functor of Expr, field "args": ...`.
+   * base functor and the property: `In the base functor of Expr, property "args": ...`.
    */
   constructor(reason: string, at?: Place, within?: { where(at: Node): string }) {
     let file: string | undefined

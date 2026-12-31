@@ -429,10 +429,8 @@ interface Context {
   allowUnlawful: boolean
 }
 
-/** A property of an object type. */
 type Property = Extract<Member, { kind: 'Property' }>
 
-/** An object type that is written out. */
 type ObjectType = Extract<Type, { kind: 'Object' }>
 
 /**
@@ -624,7 +622,7 @@ function wholeRecord(group: Group, how: string): string {
 /** Returns the error for a type parameter that is derived over and has a constraint, but is not a record parameter. */
 export function constrained(d: Declared, typeParam: TParam): DeriveError {
   return new DeriveError(
-    `${d.name}: the type parameter ${typeParam.name} is constrained (${typeParam.node?.getText() ?? paramText(typeParam)}), so the type is not a functor over it: map would have to accept a function to any type. Only the other type parameters may have constraints. (A type parameter may be constrained to an object type of yours when the derivation is over that type parameter alone: it is then a record parameter, and the derivation is over its properties, written ${typeParam.name}["..."])`,
+    `${d.name}: the type parameter ${typeParam.name} has a constraint (${typeParam.node?.getText() ?? paramText(typeParam)}), so the type is not a functor over ${typeParam.name}. The map of a functor accepts a function to any type, and the constraint does not allow every type. Remove the constraint, or derive over another type parameter. One kind of constraint is supported: an object type of yours, in a derivation over ${typeParam.name} alone. ${typeParam.name} is then a record parameter, and the derivation is over its properties, written ${typeParam.name}["..."]`,
     typeParam.node ?? d.decl,
     d.origin
   )
@@ -640,7 +638,7 @@ function unlawful(text: string, node: Node, kinds: Array<RuntimeKind>, at: TypeP
   const value = isChild(at.type, ctx.origin) ? `the value that replaces ${name}` : name
   const what = [...new Set(kinds)].map(kind => kindNames[kind]).join(' or ')
   return new DeriveError(
-    `"${text}" is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member and a later map leaves it alone, so mapping twice differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or accept this with a line "// @allow-unlawful" above ${directivePlace(node, ctx)} (--allow-unlawful does so for every type of a run)`,
+    `"${text}" is not a lawful functor position. When ${value} is itself ${what}, or f returns ${what}, the value is mistaken for the other member of the union, and a later map leaves it unchanged. Mapping twice then differs from mapping once with the composed function. Wrap ${name} in an object (for example Option), or add a line "// @allow-unlawful" above ${directivePlace(node, ctx)} to accept this. The flag --allow-unlawful accepts it for every type of a run`,
     node,
     ctx.origin
   )
@@ -662,11 +660,11 @@ function isValue(type: Type): boolean {
   return Node.isEnumDeclaration(type.decl) || Node.isEnumMember(type.decl)
 }
 
-/** What a property holds in one member of a union without a tag. See {@link Analyzer.held}. */
+/** The kind of value that a property holds in one member of an untagged union. See {@link Analyzer.held}. */
 type Held =
   /** A value that is never `null` or `undefined`. */
   | { kind: 'value' }
-  /** A type parameter, which could be `null` or `undefined` for all that the analysis knows. */
+  /** A type parameter. The analysis cannot rule out that its value is `null` or `undefined`. */
   | { kind: 'typeParam'; typeParam: TypeParam }
   /** Nothing but `null`, `undefined`, or both: `kinds` says which. */
   | { kind: 'absent'; kinds: Array<'null' | 'undefined'> }
@@ -675,8 +673,8 @@ type Held =
  * Returns the error for a union whose members cannot be told apart. `node` is the union, or the one member that is the
  * problem.
  *
- * The message starts with the type and the property that the union is in: `In Result, field "value": ...`. For a base
- * functor, {@link DeriveError} adds that start itself.
+ * The message starts with the type and the property that the union is in: `In Result, property "value": ...`. For a
+ * base functor, {@link DeriveError} adds that start itself.
  */
 function indistinct(reason: string, node: Node, ctx: Context): DeriveError {
   if (ctx.origin != null) return new DeriveError(reason, node, ctx.origin)
@@ -739,7 +737,7 @@ function ambiguous(prop: Property, kinds: Array<RuntimeKind>, at: TypeParam, ctx
   const value = isChild(at.type, ctx.origin) ? `the value that replaces ${name}` : name
   const what = kinds.map(kind => kindNames[kind]).join(' or ')
   return indistinct(
-    `The property "${written(prop, ctx.origin)}" is the only thing that distinguishes this member of the union from the others, where the property is ${what}. That is not a lawful functor position: when ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member, so mapping twice differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or accept this with a line "// @allow-unlawful" above ${directivePlace(prop.node, ctx)} (--allow-unlawful does so for every type of a run)`,
+    `The property "${written(prop, ctx.origin)}" is the only thing that tells this member of the union apart from the others, where the property is ${what}. That is not a lawful functor position. When ${value} is itself ${what}, or f returns ${what}, the value is mistaken for another member. Mapping twice then differs from mapping once with the composed function. Give the members a tag (for example kind: "..."), or add a line "// @allow-unlawful" above ${directivePlace(prop.node, ctx)} to accept this. The flag --allow-unlawful accepts it for every type of a run`,
     prop.node,
     ctx
   )
@@ -763,7 +761,7 @@ function isChild(type: Type, origin: Origin | undefined): boolean {
  * every child is replaced by a carrier, which can be any type, so nothing tells the members apart at runtime. The error
  * is reported at the property that the union is in, and its message shows each child wrapped in an object with a tag.
  */
-function carriers(type: Type, children: Array<Type>, others: Array<Type>, ctx: Context): DeriveError {
+function childInUnion(type: Type, children: Array<Type>, others: Array<Type>, ctx: Context): DeriveError {
   const names = children.map(child => overNames(ctx.origin, child))
   const family = children.some(child => withoutParens(child).kind === 'Indexed')
   const several = children.length > 1
@@ -838,7 +836,7 @@ function sameName(name: string, first: Named, second: Named): DeriveError {
       ? 'Rename one of the two types'
       : `Give ${pick.declared.name} another name with "as" in its directive, for example:\n    // @derive Covariant as My${pick.declared.name}`
   return new DeriveError(
-    `Two types would export functions with the same names, such as map${name}. The first is ${describe(first)}, at ${placeOf(first.declared.decl)}. The second is ${describe(second)}. An exported name never gets a number to make it differ. ${advice}`,
+    `Two types would export functions with the same names, such as map${name}. The first is ${describe(first)}, at ${placeOf(first.declared.decl)}. The second is ${describe(second)}. ${advice}`,
     second.declared.decl
   )
 }
@@ -1008,7 +1006,11 @@ export class Analyzer {
       derivation.shape = futuShape<Seed>({ type: declared.body, ctx }, this.layer)
       const { some, not } = ctx.discriminated
       if (!some && not != null) {
-        throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, not.node, ctx)
+        throw indistinct(
+          `"${ctx.discriminator}" does not tell the members of this union apart. Name a property in @discriminator that every member has, with a different literal value in each`,
+          not.node,
+          ctx
+        )
       }
     } catch (error) {
       // Remove a derivation that failed. A caller that goes on after the error would otherwise get it back without a
@@ -1020,9 +1022,9 @@ export class Analyzer {
   }
 
   /**
-   * Returns the index in {@link Derivation.names} of the type parameter that `type` is. For a record parameter, that is
-   * one of its properties, written `P['Column']`. Returns `undefined` when `type` is not exactly one of the things that
-   * the derivation is over.
+   * Returns the index in {@link Derivation.names} of a type that is exactly one of the type parameters that the
+   * derivation is over: `A`. For a record parameter, the type has to be one of its properties, written `P['Column']`.
+   * Returns `undefined` for any other type, such as `A[]`.
    *
    * Throws when `type` indexes a record parameter with something that is not one of its properties.
    */
@@ -1092,7 +1094,11 @@ export class Analyzer {
       case 'Tuple': {
         const elems = type.elems.map(elem => {
           if (elem.optional) {
-            throw new DeriveError('Optional tuple elements are not supported', elem.node, ctx.origin)
+            throw new DeriveError(
+              `Optional tuple elements are not supported; write the element without "?", with the type "${optionalText(elem.type, ctx.origin)} | undefined"`,
+              elem.node,
+              ctx.origin
+            )
           }
           return { type: elem.type, rest: elem.rest, shape: seed(elem.type, ctx) }
         })
@@ -1127,7 +1133,11 @@ export class Analyzer {
     }
 
     if (Node.isFunctionTypeNode(type.node)) {
-      throw new DeriveError('Generic function types are not supported', type.node, ctx.origin)
+      throw new DeriveError(
+        'Generic function types are not supported; write the function type without type parameters of its own',
+        type.node,
+        ctx.origin
+      )
     }
     const group = recordParamIn(type, ctx)
     const recordParam = group?.over[0].name
@@ -1251,9 +1261,9 @@ export class Analyzer {
           if (group.kind !== 'recordParam') continue
           return `The type parameter ${group.over[0].name} of ${typeName} is a record parameter, and "${written(args[group.indices[0]], ctx.origin)}" is not one: pass a type parameter that is constrained to the same object type`
         }
-        const ours = handed.group
-        if (group.kind === 'recordParam' && group.names.join() === ours.names.join()) continue
-        return `"${written(type, ctx.origin)}" passes the record parameter ${ours.over[0].name} on to ${typeName}, whose type parameter ${group.over[0].name} is not constrained to an object type with the same properties (${ours.names.join(', ')})`
+        const passed = handed.group
+        if (group.kind === 'recordParam' && group.names.join() === passed.names.join()) continue
+        return `"${written(type, ctx.origin)}" passes the record parameter ${passed.over[0].name} on to ${typeName}, whose type parameter ${group.over[0].name} is not constrained to an object type with the same properties (${passed.names.join(', ')})`
       }
       return undefined
     }
@@ -1334,7 +1344,8 @@ export class Analyzer {
 
   /**
    * Returns the type parameter that a type stands for, or `undefined` when it stands for none. A type stands for a
-   * type parameter when it is one, and also when it is one behind an alias such as `type Id<A> = A`: `Id<A>`.
+   * type parameter in two cases. The type is the type parameter itself: `A`. Or the type is a reference to an alias of
+   * the type parameter: `Id<A>`, with `type Id<A> = A`.
    *
    * The answer is needed before the shape of the type exists, so it is read from the type. `seen` are the shapes of
    * other declarations that the question has gone through (see {@link Analyzer.isTypeParam}).
@@ -1506,7 +1517,7 @@ export class Analyzer {
       lone.every(member => isChild(member, ctx.origin)) &&
       (lone.length > 1 || objectTypes.length > 0)
     ) {
-      throw carriers(type, lone, objectTypes, ctx)
+      throw childInUnion(type, lone, objectTypes, ctx)
     }
     if (lone.length > 1) {
       throw indistinct(
@@ -1638,13 +1649,9 @@ export class Analyzer {
   }
 
   /**
-   * Classifies what a property holds in one member of a union without a tag:
-   *
-   * - a value that is never `null` or `undefined`
-   * - a type parameter, which could be either for all that is known
-   * - nothing but `null`, `undefined`, or both. A property that is declared `prop?: never` holds `undefined`.
-   *
-   * Returns `undefined` for a property that is none of these, such as `string | null`.
+   * Returns the kind of value that a property holds in one member of an untagged union (see {@link Held}). A property
+   * that is declared `prop?: never` holds `undefined`. Returns `undefined` for a property that fits none of the kinds,
+   * such as `string | null`.
    */
   private held(prop: Property, ctx: Context): Held | undefined {
     const type = withoutParens(prop.type)
@@ -1681,8 +1688,9 @@ export class Analyzer {
    * A property that is a type parameter in its member is the last resort, taken only when no other property works. It
    * needs `allowUnlawful`, because the type parameter can be `undefined` as well.
    *
-   * When one property finds every member, it is the `tag` of the result, and the generated code switches on it as on a
-   * literal tag. The member in which the property has a value is the last case, and has no values.
+   * When every round takes the same property, that property is the `tag` of the result, and the generated code
+   * switches on it as on a literal tag. The member in which the property has a value is the last case, and has no
+   * values.
    */
   private untagged(type: Type, members: Array<Type>, ctx: Context): Layer<'Union'> | undefined {
     const props = members.map(member => propertiesOf(member, new Set()) ?? [])
@@ -1712,7 +1720,7 @@ export class Analyzer {
           if (mine.kind !== 'absent') {
             const absent = others.flatMap(other => (other?.kind === 'absent' ? [other.kinds] : []))
             if (absent.length < others.length) return []
-            const kinds = (['null', 'undefined'] as const).filter(kind => absent.some(theirs => theirs.includes(kind)))
+            const kinds = (['null', 'undefined'] as const).filter(kind => absent.some(other => other.includes(kind)))
             const typeParam = mine.kind === 'typeParam' ? mine.typeParam : undefined
             return [{ member, prop, when: { prop: name, kinds, present: true }, typeParam }]
           }

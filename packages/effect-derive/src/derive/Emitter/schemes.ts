@@ -90,18 +90,22 @@ export interface Target {
   pair: (result: string) => Doc
   /** Writes the children that `zygo` gives `main`: `readonly [H, B]`, or `Zipped<keyof SyntaxSorts, H, R>`. */
   both: (helper: string, result: string) => Doc
-  /** Writes the children that a coalgebra of `apo` returns: `{ seed: S } | { done: Expr<Ann> }`, or the record of them. */
+  /**
+   * Writes the children that a coalgebra of `apo` returns: `{ seed: S } | { done: Expr<Ann> }`, or the record of them.
+   */
   step: (seed: string) => Doc
   /**
    * Writes the parameter for an algebra, or for the algebras of a family, from a layer with the children `child` to
    * `result`: `alg: (layer: ExprF<Ann, child>) => B`.
    */
   alg: (child: Doc, result: string, as?: string) => Parameter
-  /** Writes the parameter for a coalgebra, or for the coalgebras of a family: `coalg: (seed: S) => ExprF<Ann, child>`. */
+  /**
+   * Writes the parameter for a coalgebra, or for the coalgebras of a family: `coalg: (seed: S) => ExprF<Ann, child>`.
+   */
   coalg: (child: Doc, seed: string) => Parameter
   /**
-   * True when the generated function takes the value to fold, or the seed to unfold, as its first parameter. A scheme of
-   * a family returns a record of functions instead.
+   * True when the generated function takes the value to fold, or the seed to unfold, as its first parameter. A scheme
+   * of a family returns a record of functions instead.
    */
   applied: boolean
   /**
@@ -275,9 +279,7 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   if (wants.recursive) {
     fixpoint('Recursive')
     fold('cata', [alg(B, B)])
-    // In `para`, each child is the pair of the child and its result.
     fold('para', [alg(target.pair(B), B)])
-    // In `zygo`, each child that `main` receives is the pair of the result of `helper` and the result of `main`.
     fold('zygo', [alg(H, H, 'helper'), alg(target.both(H, B), B, 'main')], [H, B])
     // In `histo`, each child is its result together with the layer that the result was computed from.
     fold('histo', [alg(alias('Cofree', B), B)])
@@ -285,14 +287,14 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   if (wants.corecursive) {
     fixpoint('Corecursive')
     unfold('ana', S)
-    // In `apo`, each child is a seed to continue from, or a finished value of the type.
     unfold('apo', target.step(S))
     // In `futu`, each child is a seed or another layer, whose children are of the same form.
     unfold('futu', alias('Free', S))
   }
-  // `hylo` never builds a value of the type, so it takes the Covariant instance of the base functor and neither of the
-  // instances of the type. The scheme of the runtime cannot infer the type parameters of the type from that instance,
-  // so they are passed as type arguments: `hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)(seed)`.
+  // The scheme `hylo` never builds a value of the type, so it takes the Covariant instance of the base functor and
+  // neither of the instances of the type. The scheme of the runtime cannot infer the type parameters of the type from
+  // that instance, so they are passed as type arguments:
+  // `hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)(seed)`.
   declare(
     'hylo',
     'Recursive',

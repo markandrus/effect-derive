@@ -16,7 +16,7 @@ export type Type =
   /** A type parameter, written by its name: `A`. */
   | { kind: 'Param'; node: Node; param: TParam }
   /**
-   * `this` in an interface. It is replaced by the interface itself when the declaration is completed (see
+   * The type `this` in an interface. It is replaced by the interface itself when the declaration is completed (see
    * `Declared.body` in `lower.ts`).
    */
   | { kind: 'This'; node: Node }
@@ -115,6 +115,5 @@ export interface FnParam {
   optional: boolean
   /** The type of the parameter. It is `any` for a parameter that is written without a type. */
   type: Type
-  /** Whether the parameter is written with a type. */
   typed: boolean
 }

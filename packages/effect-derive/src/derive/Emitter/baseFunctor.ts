@@ -78,8 +78,8 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const params = declared.params.map(p => p.name)
   const self = generic(typeName, params)
   const { copies } = cut(declared, name, [{ declared, as: name }], undefined, {
-    through: (member, theirs, ours) =>
-      `${typeName} recurs through ${member.name}, which has different type parameters (${theirs} rather than ${ours}); such a type has no base functor`,
+    differentParams: (member, memberParams, ownerParams) =>
+      `${typeName} recurs through ${member.name}, which has different type parameters (${memberParams} rather than ${ownerParams}); such a type has no base functor`,
     elsewhere: (other, reference, root) =>
       `${typeName} refers to ${root ? 'itself' : other} at different type arguments (${reference}); such a type has no base functor`,
     origin: {
@@ -101,9 +101,9 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   )
   for (const { cls, over } of wants.own) {
     const d = emitter.analyzer.derivation(functor.declared, over)
-    // A derivation over one type parameter gets an instance, in an object that is named as the function is:
-    // `mapExprFOverAnn` and `ExprFOverAnnInstances.Covariant`. No instance is over several type parameters or over a
-    // record parameter, so those derivations get the function only.
+    // A derivation over one type parameter gets an instance. The object that holds the instance has the name of the
+    // derivation, as the function does: `ExprFOverAnnInstances.Covariant` and `mapExprFOverAnn`. No instance is over
+    // several type parameters or over a record parameter, so those derivations get the function only.
     if (d.groups[0].kind === 'one') emitter.instanceOf(cls, d, d.name)
     else emitter.functionOf(cls, d)
   }
@@ -114,7 +114,10 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   }
 }
 
-/** The class over one argument that a class over two arguments is, in each of its two arguments. */
+/**
+ * For each class over two arguments, the class over one argument that it is in each of the two. For example, a
+ * Bicovariant type is Covariant in its first argument and Covariant in its second.
+ */
 const single: Record<ForPairClass, string> = {
   Bicovariant: 'Covariant',
   Bifoldable: 'Foldable',

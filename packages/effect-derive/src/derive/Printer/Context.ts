@@ -90,8 +90,9 @@ export class Context {
    */
   readonly used = new Set<string>()
   /**
-   * The traversals of built-in types and of supplied instances that `traverse` uses, by the `id` of the instance. Each one is applied to the applicative once, in a constant that is declared outside the inner function
-   * `go`. Otherwise `go` would apply it again at every node.
+   * The traversals of built-in types and of supplied instances that `traverse` uses, by the `id` of the instance. Each
+   * one is applied to the applicative once, in a constant that is declared outside the inner function `go`. Otherwise
+   * `go` would apply it again at every node.
    *
    *     const traverseArrayF = traverseArray(F)
    */
@@ -101,9 +102,10 @@ export class Context {
 
   /**
    * For each type parameter that the function is over, the names of the parameters that convert it, by direction. `map`
-   * has `{ to: 'f' }`, `contramap` has `{ from: 'f' }`, and `imap` has `{ to: 'to', from: 'from' }`. A direction that
-   * is missing is one that the class cannot convert in. The named parameter is the converting function itself, or a
-   * record that holds it under the name of the type parameter (see {@link Context.functionAt}).
+   * has `{ to: 'f' }`, `contramap` has `{ from: 'f' }`, and `imap` has `{ to: 'to', from: 'from' }`. When a
+   * direction is missing, the class has no function that converts in that direction. The named parameter is the
+   * converting function itself, or a record that holds it under the name of the type parameter (see
+   * {@link Context.functionAt}).
    */
   converters: Array<{ to?: string; from?: string }> = []
   /**
@@ -216,7 +218,7 @@ export class Context {
     return this.functionAt(this.groupParams[group], typeParam.index)
   }
 
-  // Telling the members of a union apart, and naming what is narrowed ---------------------------------------------------
+  // Telling the members of a union apart, and naming what is narrowed -------------------------------------------------
 
   /**
    * Writes one value of a tag, for a comparison with the tag: `"Lit"`, or `Kind.Leaf` for a member of an enum. The
@@ -386,7 +388,7 @@ export class Context {
     })
   }
 
-  // Calling the function of another type --------------------------------------------------------------------------------
+  // Calling the function of another type ------------------------------------------------------------------------------
 
   /**
    * Returns whether `target` is a built-in array for which no `@instance` directive supplies `cls`. The printers then
@@ -513,8 +515,8 @@ export class Context {
    *
    * - For one type parameter, the argument is the function that `write` returns.
    * - For several type parameters, the argument is a record of such functions (see {@link Context.recordOfFunctions}).
-   * - For a record parameter that the other type is passed whole, the argument is the record of functions that this
-   *   function received itself: the `f` of `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
+   * - When the other type is passed a record parameter whole, the argument is the record of functions that this
+   *   function received for that record parameter: the `f` of `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
    */
   groupArguments<R>(shape: Layer<'App', R>, d: Derivation, write: (arg: ShapeF_Arg<Part<R>>) => Code): Array<Code> {
     return d.groups.map(group => {
@@ -575,16 +577,16 @@ export class Context {
     names: ReadonlyArray<string>,
     write: (arg: ShapeF_Arg<Part<R>>) => Code
   ): Code {
-    const ours = this.d
+    const { d } = this
     const [first] = args[0].shape
-    const group = first.kind === 'TypeParam' ? groupAt(ours, first.index) : undefined
+    const group = first.kind === 'TypeParam' ? groupAt(d, first.index) : undefined
     const same =
       group?.kind === 'several' &&
       args.every(
         ({ shape: [shape] }, i) =>
-          shape.kind === 'TypeParam' && groupAt(ours, shape.index) === group && ours.names[shape.index] === names[i]
+          shape.kind === 'TypeParam' && groupAt(d, shape.index) === group && d.names[shape.index] === names[i]
       )
-    if (same) return variable(this.useParam(this.groupParams[ours.groups.indexOf(group)]))
+    if (same) return variable(this.useParam(this.groupParams[d.groups.indexOf(group)]))
     return objectOf(args.map((arg, i) => entry(names[i], write(arg))))
   }
 
@@ -622,7 +624,8 @@ export class Context {
   }
 
   /**
-   * Returns the error for a function field that takes parameters. `reduce` and `traverse` call a function field to reach the values behind it, which they can only do when the function field takes no arguments.
+   * Returns the error for a function field that takes parameters. `reduce` and `traverse` call a function field to
+   * reach the values behind it, which they can only do when the function field takes no arguments.
    */
   needsArguments(cls: Class, shape: Layer<'Fn'>): DeriveError {
     const name = overNames(this.origin, ...this.d.over)

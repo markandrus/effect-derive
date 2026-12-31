@@ -187,7 +187,7 @@ function distance(a: string, b: string): number {
 }
 
 /**
- * Returns an error for every directive of a file that would otherwise be ignored without a word:
+ * Returns an error for every directive of a file that would otherwise be ignored silently:
  *
  * - a directive that cannot be parsed
  * - a tag that is nearly the name of a known one, such as `@dervie`
@@ -244,7 +244,7 @@ export function checkDirectives(sourceFile: SourceFile, decls: ReadonlyArray<Dec
     if (family != null && !base) {
       errors.push(
         new DeriveError(
-          `"// @${familyTag}" above ${decl.getName()} does nothing by itself. It tells the line "// @derive BaseFunctor" (with Recursive and Corecursive, if wanted) that the record is a family, and that line is missing`,
+          `"// @${familyTag}" above ${decl.getName()} has no effect without a line "// @derive BaseFunctor" above the same type. Add that line, with Recursive and Corecursive if you want the recursion schemes`,
           family
         )
       )

@@ -45,11 +45,12 @@ and the root `tsconfig.json`. The generator uses the copy for two things:
   contains it, because `src` is published.
 
 Never edit the copy. `pnpm install` makes it (the root `prepare` script), and
-so does every command above that needs it, so the commands also work after
-`pnpm install --ignore-scripts`, and the copy is fresh after you change the
-runtime. `pnpm generate:check` fails when the copy differs from the runtime's
-sources, and makes the copy when there is none. If you run the tool or one test file by hand after you changed the
-runtime, run `node scripts/copy-runtime.js` first.
+so does every command above that needs it. The commands therefore also work
+after `pnpm install --ignore-scripts`, and the copy is fresh after you change
+the runtime. `pnpm generate:check` fails when the copy differs from the
+runtime's sources, and makes the copy when there is none. If you run the tool
+or one test file by hand after you changed the runtime, run
+`node scripts/copy-runtime.js` first.
 
 `scripts/generate.js` is what `pnpm generate` runs. It makes the copy first,
 because the generator cannot start without it. It then runs the command line
@@ -62,11 +63,17 @@ generated files. The diff shows what your change does to the output.
 
 # The pipeline
 
-The generator is in `packages/effect-derive/src/derive`. Files are named
-after their main export: `Emitter.ts` exports the class `Emitter`, and
-`lower.ts` exports functions. When a file is split into several modules, the
-modules are in a directory with the same name as the file: `Printer.ts` and
-`Printer/`.
+The pipeline is an unfold into a `Type`, an unfold of a `Shape` from the
+`Type`, folds of the `Shape` into `Code`, and a fold of the `Code` into a
+`Doc`. The steps below say which file does each part.
+
+The generator is in `packages/effect-derive/src/derive`. A file is named
+after its main export: `Emitter.ts` exports the class `Emitter`, and
+`lower.ts` exports the function `lower`. A file that has several exports and
+no main one is named for what the exports have in common: `directives.ts`,
+`errors.ts`, `Printer/common.ts`, `Printer/vocabulary.ts`. When a file is
+split into several modules, the modules are in a directory with the same name
+as the file: `Printer.ts` and `Printer/`.
 
 1. `directives.ts` reads the `// @...` lines above each declaration.
 2. `lower.ts` converts each declaration into a `Type`, which is declared in
@@ -91,14 +98,14 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    body. A module builds the body as a `Code`, which is declared in
    `Code.ts`: a tree of expressions and statements. `Code.ts` converts the
    tree to a `Doc`, and decides there where an expression needs parentheses
-   and whether a value needs a local name. Each module is named after the method that it writes: `map.ts`
-   (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`
-   (which also writes `bireduce`) and `traverse.ts` (which also writes
-   `bitraverse`). The three modules share `Printer/Context.ts`, which
-   holds the state of the function being written, and `Printer/common.ts`,
-   which has the helpers that need no state. `Printer/vocabulary.ts` has
-   the types and constants that the rest of the generator also uses: the
-   methods, the class of each method, and variance.
+   and whether a value needs a local name. Each module is named after the
+   method that it writes: `map.ts` (which also writes `contramap`, `imap`,
+   `bimap` and `dimap`), `reduce.ts` (which also writes `bireduce`) and
+   `traverse.ts` (which also writes `bitraverse`). The three modules share
+   `Printer/Context.ts`, which holds the state of the function being written,
+   and `Printer/common.ts`, which has the helpers that need no state.
+   `Printer/vocabulary.ts` has the types and constants that the rest of the
+   generator also uses: the methods, the class of each method, and variance.
 5. `Emitter.ts` decides what a generated file contains: names, imports,
    TypeLambdas and instances. `Out.ts` collects the imports and the
    declarations of the file, and keeps their names from clashing. The
@@ -109,8 +116,8 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    and the schemes of a family. Each scheme is a call of the scheme of the
    same name in the runtime. `schemes.ts` has one row for each scheme, and
    the schemes of a single type and of a family are written from the same
-   rows. `common.ts` has the helpers for text that these modules
-   write in the same way.
+   rows. `common.ts` has the helpers for text that these modules write in the
+   same way.
 6. `derive.ts` runs these steps for one file, or for several files whose
    generated files may import from each other. With `--vendor`, `vendor.ts`
    copies the modules of the runtime that the generated files import.
@@ -118,15 +125,10 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 `errors.ts` declares `DeriveError`, which every step throws, with the place
 in the source that the error is about.
 
-In short, the pipeline is an unfold into a `Type`, an unfold of a `Shape`
-from the `Type`, folds of the `Shape` into `Code`, and a fold of the `Code`
-into a `Doc`.
-
 The generator derives parts of itself. `Type.ts`, `Shape.ts`, `Code.ts` and
 `Doc.ts` have a `// @derive` directive, and their generated files
 (`Type.derived.ts`, `Shape.derived.ts`, `Code.derived.ts` and
-`Doc.derived.ts`) are committed. The generator uses
-them like this:
+`Doc.derived.ts`) are committed. The generator uses them like this:
 
 - `lower.ts` builds a `Type` with the generated `anaType`: it is an unfold
   from a syntax node.

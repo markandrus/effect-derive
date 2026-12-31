@@ -107,7 +107,6 @@ export class Declared {
   readonly isInterface: boolean
   /** Whether the declaration is outside the user's sources: in a package or in a declaration file. */
   readonly external: boolean
-  /** Whether the declaration has an `@allow-unlawful` directive. */
   allowUnlawful: boolean
   /** The property that the declaration's `@discriminator` directive names, when it has one. */
   discriminator: string | undefined
@@ -481,7 +480,6 @@ function pieces(node: Node): { texts: Array<string>; types: Array<Node>; levels:
 
 const or = (a: boolean, b: boolean): boolean => a || b
 
-/** Returns a type without the parentheses around it. */
 export function withoutParens(type: Type): Type {
   while (type.kind === 'Paren') type = type.type
   return type
@@ -773,7 +771,7 @@ function printType(type: Type, rename: (param: TParam) => Printed | undefined = 
   })
 }
 
-/** Prints a type on one line. */
+/** Returns the text of a type, on one line. */
 export function typeText(type: Type, rename?: (param: TParam) => Printed | undefined): string {
   return text(typeDoc(type, rename))
 }

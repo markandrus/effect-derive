@@ -41,9 +41,10 @@ export interface Root {
 /** The wording of the errors that {@link cut} reports, which differs between one type and a family. */
 export interface CutMessages {
   /**
-   * The message for a recursion that goes through the type `member`, whose type parameters `theirs` differ from `ours`.
+   * The message for a recursion that goes through the type `member`, whose type parameters `memberParams` differ from
+   * the type parameters `ownerParams` of the type that the base functor is for.
    */
-  through: (member: Declared, theirs: string, ours: string) => string
+  differentParams: (member: Declared, memberParams: string, ownerParams: string) => string
   /**
    * The message for a reference to the type `name` that is written as `reference`, with type arguments other than the
    * type parameters. `root` says whether `name` is a root.
@@ -113,9 +114,12 @@ export function cut(
   const sorts = new Set(roots.map(root => root.declared))
   const between = typesBetween(sorts)
   for (const member of between) {
-    const theirs = member.params.map(p => p.name)
-    if (theirs.join() !== params.join()) {
-      throw new DeriveError(messages.through(member, `<${theirs.join(', ')}>`, `<${params.join(', ')}>`), member.decl)
+    const memberParams = member.params.map(p => p.name)
+    if (memberParams.join() !== params.join()) {
+      throw new DeriveError(
+        messages.differentParams(member, `<${memberParams.join(', ')}>`, `<${params.join(', ')}>`),
+        member.decl
+      )
     }
   }
   const sources = [

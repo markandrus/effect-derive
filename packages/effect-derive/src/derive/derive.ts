@@ -88,7 +88,6 @@ export interface Options {
  * directive with `for` has only `base`.
  */
 interface Resolved {
-  /** The directive as it was parsed. */
   tag: DeriveTag
   /**
    * The indices of the type parameters that the instances of this directive are exported for.
@@ -97,9 +96,8 @@ interface Resolved {
    * is the usual case. Several indices mean a single derivation over all of them at once, as in `over A, B`.
    *
    * For the classes over two type parameters (Bicovariant, Bifoldable, Bitraversable and Profunctor), it is the second
-   * type parameter of `pair` alone. The instance of such a class is
-   * exported in the same object as the instances over its second type parameter: `TheseInstances.Bicovariant` is next
-   * to `TheseInstances.Covariant`, which is over `B`.
+   * type parameter of `pair` alone. The instance of such a class is exported in the same object as the instances over
+   * its second type parameter: `TheseInstances.Bicovariant` is next to `TheseInstances.Covariant`, which is over `B`.
    */
   over: Array<number> | undefined
   /**
@@ -401,13 +399,13 @@ function deriveOne(sourceFile: SourceFile, options: Options, errors: Array<Deriv
       runtimeDir: options.runtime == null ? undefined : path.resolve(options.runtime),
       exported: (decl, indices, cls) => {
         if (!files.has(decl.getSourceFile())) return undefined
-        const theirs = resolveTags(decl).find(
+        const directive = resolveTags(decl).find(
           ({ tag, over, pair }) =>
             tag.classes.includes(cls) &&
             (pairClasses.some(pair => pair === cls) ? pair : over)?.join() === indices.join()
         )
-        if (theirs?.prefix == null) return undefined
-        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), prefix: theirs.prefix }
+        if (directive?.prefix == null) return undefined
+        return { path: outputPath(decl.getSourceFile().getFilePath(), options.out), prefix: directive.prefix }
       }
     })
 

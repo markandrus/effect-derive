@@ -26,6 +26,7 @@ import { Out } from './Out.ts'
 import {
   type Class,
   classOf,
+  composeVariance,
   consumed,
   flip,
   type Method,
@@ -34,7 +35,6 @@ import {
   Printer,
   produced,
   type Resolved,
-  through,
   type Variance
 } from './Printer.ts'
 import { cataShape, reduceShapeF } from './Shape.derived.ts'
@@ -97,8 +97,9 @@ interface Builtin {
    */
   module: string
   /**
-   * The type parameter that the functions are over. It is the last one, unless this says `'first'`: the values of a
-   * `Map<K, V>`, but the value that an `Effect<A, E, R>` succeeds with.
+   * The type parameter that the functions are over. When this is left out, it is the last type parameter: the functions
+   * for `Map<K, V>` are over the values. With `'first'`, it is the first type parameter: the functions for
+   * `Effect<A, E, R>` are over the value that the Effect succeeds with.
    */
   over?: 'first'
   /**
@@ -110,9 +111,8 @@ interface Builtin {
 
 const array: Builtin = { module: 'instances/Array' }
 const map: Builtin = { module: 'instances/Map' }
-// A Set has no lawful `map`. A Set merges equal elements, so mapping it with `f` can merge two elements into one. When
-// `g` returns a new object on every call, as most functions do, mapping with `f` and then with `g` gives one element
-// where mapping once with `a => g(f(a))` gives two. That breaks the composition law.
+// A Set has no lawful `map`, because a Set merges equal elements. The top of `instances/Set.ts` in the runtime has an
+// example that breaks the composition law.
 const set: Builtin = {
   module: 'instances/Set',
   missing: {
@@ -123,7 +123,6 @@ const set: Builtin = {
   }
 }
 
-/** The built-in types, by name. */
 const builtins: Record<string, Builtin> = {
   Array: array,
   ReadonlyArray: array,
@@ -288,7 +287,8 @@ export class Emitter {
   /** The TypeLambdas declared so far, by name and derivation. */
   private readonly lambdas = new Map<string, Lambda>()
   /**
-   * The derivation over two type parameters that has each `bimap` and `dimap` name of the file (see
+   * The names of the functions over two groups, such as `bimapThese`, each with the derivation that the function is
+   * generated from. A second derivation that would get the same name is named differently (see
    * {@link Emitter.functionName}).
    */
   private readonly pairs = new Map<string, Derivation>()
@@ -326,8 +326,10 @@ export class Emitter {
 
   /**
    * Returns the module specifier for importing `file`, relative to the output directory. `file` is one of the user's
-   * source files, or the output of another file of the run, which is next to its source. Its `.ts` or `.tsx` extension
-   * is replaced by the extension from the options.
+   * source files, or the output of another file of the run. Its `.ts` or `.tsx` extension is replaced by the extension
+   * from the options. With the output directory `/app/src/generated` and the extension `.js`:
+   *
+   *     /app/src/Expr.ts    ../Expr.js
    */
   private outputOf(file: string): string {
     return relativeModule(this.options.outDir, file.replace(/\.tsx?$/, this.options.importExtension))
@@ -335,7 +337,11 @@ export class Emitter {
 
   /**
    * Rewrites a relative module specifier that is written in the file `from`, so that it is relative to the output
-   * directory. Any other specifier, such as the name of a package, is returned as it is.
+   * directory. Any other specifier, such as the name of a package, is returned as it is. For a specifier that is
+   * written in `/app/src/Expr.ts`, with the output directory `/app/src/generated`:
+   *
+   *     ./instances.ts    ../instances.ts
+   *     effect/Option     effect/Option
    */
   private rebase(specifier: string, from: SourceFile): string {
     if (!specifier.startsWith('.')) return specifier
@@ -606,7 +612,7 @@ export class Emitter {
    * built-in type produces it. One of the user's types has the variance of its own shape. The result is 0 when nothing
    * is known about the type.
    */
-  through(target: Target): Variance {
+  varianceIn(target: Target): Variance {
     if (this.tagged('Covariant', target) != null) return produced
     if (this.tagged('Contravariant', target) != null) return consumed
     if (this.tagged('Invariant', target) != null) return produced | consumed
@@ -673,7 +679,8 @@ export class Emitter {
           const own = given == null ? 0 : vs![nameIndex(whole!, given.paramIndex) + index - given.group.start]
           return layer.args.reduce(
             (v, arg) =>
-              v | through(vs?.[nameIndex(whole!, arg.target.paramIndex)] ?? this.through(arg.target), arg.shape),
+              v |
+              composeVariance(vs?.[nameIndex(whole!, arg.target.paramIndex)] ?? this.varianceIn(arg.target), arg.shape),
             own
           )
         }
@@ -726,19 +733,19 @@ export class Emitter {
    * A function that is asked for while another function is being written only gets its name at that point. It is
    * written when the other function is finished (see {@link Emitter.write}). Writing it straight away would nest the
    * printing of one function inside the printing of another. A chain of types that refer to one another would then be
-   * printed as many calls deep as the chain is long, and a chain of a few hundred types would overflow the stack.
+   * printed as many calls deep as the chain is long, and a long enough chain would overflow the stack.
    */
   ensureFunction(method: Method, d: Derivation, exported = false): string {
     // No directive asks for a function over two groups that takes a record. So no other file exports one, and there is
     // nothing to import.
     const directive = d.groups.length === 1 || d.groups.every(group => group.kind === 'one')
-    const theirs =
+    const elsewhere =
       !directive || d.declared.origin != null || d.declared.decl.getSourceFile() === this.options.inputFile
         ? undefined
         : this.options.exported?.(d.declared.decl, d.indices, classOf[method])
-    if (theirs != null) {
-      this.out.addNamed(this.outputOf(theirs.path), `${method}${theirs.prefix}`)
-      return `${method}${theirs.prefix}`
+    if (elsewhere != null) {
+      this.out.addNamed(this.outputOf(elsewhere.path), `${method}${elsewhere.prefix}`)
+      return `${method}${elsewhere.prefix}`
     }
 
     const name = this.functionName(method, d)
@@ -928,7 +935,7 @@ export class Emitter {
       )
       if (later != null) {
         throw new DeriveError(
-          `The constraint of ${typeParam.name} refers to ${later.name}, which is the ${assigned[typeParams.indexOf(later)]} of the TypeLambda, while ${typeParam.name} is one of the type parameters that the TypeLambda carries (${d.typeName} has more type parameters than Effect's TypeLambda has). Put ${typeParam.name} after the type parameters its constraint does not need`,
+          `The constraint of ${typeParam.name} refers to ${later.name}, which the TypeLambda of ${d.typeName} cannot express. ${d.typeName} has more type parameters than a TypeLambda has members, so the TypeLambda declares ${typeParam.name} as a type parameter of its own, and a type parameter of the TypeLambda cannot refer to ${later.name}, which is the ${assigned[typeParams.indexOf(later)]}. Declare ${typeParam.name} after the type parameters that its constraint does not mention`,
           typeParam.node ?? d.declared.decl,
           origin
         )
@@ -964,8 +971,8 @@ export class Emitter {
    * `make<TheseTypeLambda>(mapThese)`, is also correct, but TypeScript then has to infer one generic signature from the
    * other. For a type alias, that means working out how the alias varies in its type parameters, which visits every
    * type that the alias refers to, once for each instance. At placeholder types, the function and the parameter of
-   * `makeAt` have the same type, and nothing is inferred. A function of another type, or over another type parameter, is
-   * still a type error.
+   * `makeAt` have the same type, and nothing is inferred. A function of another type, or over another type parameter,
+   * is still a type error.
    *
    * For a chain of 150 types with two type parameters each, where every type refers to the next one and derives
    * Covariant, `tsc --extendedDiagnostics` reports about 12,600 instantiations with `makeAt` and about 27,000 with

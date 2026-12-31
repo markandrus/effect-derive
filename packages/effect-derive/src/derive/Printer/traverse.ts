@@ -111,9 +111,9 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
           if (e == null) continue
           const absent = op`${fx} === undefined`
           const v = effects.add(conditional([absent], [applicativeOf(optional, variable('undefined'))], e))
-          // The result has the property exactly when the input has it, as in `map`. What `f` returned does not decide
-          // it. So in the branch where the property is present, the value is cast to the type without `undefined`,
-          // which `exactOptionalPropertyTypes` requires.
+          // The result has the property exactly when the input has it, as in `map`. The value that `f` returned does
+          // not decide whether the property is present. So in the branch where the property is present, the value is
+          // cast to the type without `undefined`, which `exactOptionalPropertyTypes` requires.
           const kept = code`${key(field.name)}: ${v} as ${raw(present)}`
           parts.push(spread(conditional([absent], [raw('{}')], objectOf([kept]))))
         }

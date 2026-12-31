@@ -72,7 +72,7 @@ export type Foo<A> = { a: A }`,
     'an optional property that is the type parameter',
     `// @derive Covariant
 export type Foo<A> = { a?: A }`,
-    /^"a\?: A" is not a lawful functor position: when A is itself undefined, or f[\s\S]*\n {4}at \/Foo\.ts:2:24$/
+    /^"a\?: A" is not a lawful functor position\. When A is itself undefined, or f[\s\S]*\n {4}at \/Foo\.ts:2:24$/
   ],
   [
     'a directive under its declaration',
@@ -173,44 +173,44 @@ export type Foo<A> = { kind: Kind.One; a: A } | { kind: 0x1; b: A }`,
     'an array next to an object type that an array is a value of',
     `// @derive Covariant
 export type Foo<A> = { a: { length: number; label?: string } | A[] }`,
-    /In Foo, field "a": Cannot tell the members of this union apart at runtime: "\{ length: number; label\?: string \}" requires no property that an array lacks, so an array can be a value of it, and the test that recognises "A\[\]" \(isArray\) would take such a value for the wrong member\. Give "\{ length: number; label\?: string \}" a required property that arrays do not have \(for example kind: "\.\.\."\), or wrap the array in an object\n {4}at \/Foo\.ts:2:27$/
+    /In Foo, property "a": Cannot tell the members of this union apart at runtime: "\{ length: number; label\?: string \}" requires no property that an array lacks, so an array can be a value of it, and the test that recognises "A\[\]" \(isArray\) would take such a value for the wrong member\. Give "\{ length: number; label\?: string \}" a required property that arrays do not have \(for example kind: "\.\.\."\), or wrap the array in an object\n {4}at \/Foo\.ts:2:27$/
   ],
   [
     'a tag that one member does not write as literals',
     `// @derive Covariant
 export type Foo<A> = { kind: 'a'; a: A } | { kind: string; b: A }`,
-    /In Foo, field "kind": Cannot tell the members of this union apart at runtime: every member has the property "kind", but one writes it as "kind: string", which is not a literal or a union of literals\n {4}at \/Foo\.ts:2:46$/
+    /In Foo, property "kind": Cannot tell the members of this union apart at runtime: every member has the property "kind", but one writes it as "kind: string", which is not a literal or a union of literals\n {4}at \/Foo\.ts:2:46$/
   ],
   [
     'a child of a base functor next to null',
     `// @derive BaseFunctor
 export type Foo = { next: Foo | null }`,
-    /In the base functor of Foo, field "next": "Foo \| null" is not a lawful/
+    /In the base functor of Foo, property "next": "Foo \| null" is not a lawful/
   ],
   [
     'a constrained type parameter',
     `// @derive Functor
 export type T<P extends string> = { x: P }`,
-    /T: the type parameter P is constrained \(P extends string\), so the type is not/
+    /T: the type parameter P has a constraint \(P extends string\), so the type is not/
   ],
   [
     'Covariant over a consumed type parameter',
     `// @derive Covariant
 export type T<A> = { f: (t: T<A>) => A }`,
-    /Field "f": A occurs in a contravariant position \(a function parameter, or a/
+    /Property "f": A occurs in a contravariant position \(a function parameter, or a/
   ],
   [
     'Contravariant over a produced type parameter',
     `// @derive Contravariant
 export type Foo<A> = { get: () => A }`,
-    /Field "get": A occurs in a covariant position, so Foo has no Contravariant/
+    /Property "get": A occurs in a covariant position, so Foo has no Contravariant/
   ],
   [
     'a base functor whose child is consumed',
     `// @derive BaseFunctor
 // @derive Covariant for TF
 export type T = { f: (t: T) => number }`,
-    /In the base functor of T, field "f": T occurs in a contravariant position \(a/
+    /In the base functor of T, property "f": T occurs in a contravariant position \(a/
   ],
   [
     'Profunctor over one type parameter twice',
@@ -258,7 +258,7 @@ export type Foo<A> = { set: (a: A) => void }`,
     'Profunctor whose second type parameter is consumed',
     `// @derive Profunctor
 export type Fn<A, B> = { run: (b: B) => A }`,
-    /Field "run": B occurs in a contravariant position \(a function parameter, or a/
+    /Property "run": B occurs in a contravariant position \(a function parameter, or a/
   ],
   [
     'Foldable through a function that takes parameters',
@@ -276,7 +276,7 @@ export type P<A, B> = { a: A; b: B }`,
     'an optional tuple element',
     `// @derive Covariant
 export type Foo<A> = { as: [string, a?: A[]] }`,
-    /Optional tuple elements are not supported/
+    /Optional tuple elements are not supported; write the element without "\?", with the type "/
   ],
   [
     '@discriminator without a property',
@@ -332,7 +332,7 @@ export interface Foo<A> extends Array<A> { extra: A }`,
     'Covariant over several type parameters, one of them consumed',
     `// @derive Functor over A, B
 export type P<A, B> = { a: A; b: (b: B) => void }`,
-    /Field "b": B occurs in a contravariant position \(a function parameter, or a/
+    /Property "b": B occurs in a contravariant position \(a function parameter, or a/
   ],
   [
     'a destructured function parameter',
@@ -363,20 +363,20 @@ export type T<A> = { a: A; next: T<A>[] }`,
     `// @derive Functor over A, B
 // @allow-unlawful
 export type P<A, B> = { x: A | B }`,
-    /In P, field "x": Cannot tell the members of this union apart at runtime: "A"/
+    /In P, property "x": Cannot tell the members of this union apart at runtime: "A"/
   ],
   [
     'the type parameter next to an object type',
     `// @derive Covariant over A
 export type Foo<A, B> = { a: A | { x: number }; b: B }`,
-    /In Foo, field "a": Cannot tell the members of this union apart at runtime: A/,
+    /In Foo, property "a": Cannot tell the members of this union apart at runtime: A/,
     { allowUnlawful: true }
   ],
   [
     'an untagged union that only the type parameter tells apart',
     `// @derive Covariant
 export type Foo<A> = { a: A; b?: never } | { b: A; a?: never }`,
-    /In Foo, field "a": The property "a: A" is the only thing that distinguishes this member of the union from the/
+    /In Foo, property "a": The property "a: A" is the only thing that tells this member of the union apart from the/
   ],
   [
     'a second derivation without "as"',
@@ -404,14 +404,14 @@ export type All = { T: T }`,
     'a carried type parameter whose constraint refers to a later one',
     `// @derive Covariant
 export type P<K extends keyof A, X, Y, A> = { k: K; x: X; y: Y; a: A }`,
-    /The constraint of K refers to A, which is the Target of the TypeLambda, while/
+    /The constraint of K refers to A, which the TypeLambda of P cannot express\. /
   ],
   [
     'a discriminator that no union has',
     `// @discriminator id
 // @derive Covariant
 export type Foo<A> = { t: 'a'; a: A } | { t: 'b' }`,
-    /In Foo: "id" does not discriminate the members of this union/
+    /In Foo: "id" does not tell the members of this union apart\. Name a property in @discriminator/
   ],
   [
     'an intersection with a union',
@@ -460,7 +460,7 @@ export type Foo<A> = { a: A; b: (c: FooTypeLambda) => A }`,
     `export interface Base { alias?: Expr }
 // @derive BaseFunctor
 export interface Expr extends Base { args: Expr[] }`,
-    /^In the base functor of Expr, field "alias": "alias\?: Expr" is not a lawful[\s\S]*\n {4}at \/Foo\.ts:1:25$/
+    /^In the base functor of Expr, property "alias": "alias\?: Expr" is not a lawful[\s\S]*\n {4}at \/Foo\.ts:1:25$/
   ],
   [
     'a class that @instance cannot supply',
@@ -546,7 +546,7 @@ export type S = { t: 'b'; e: E }
 // @derive BaseFunctor
 // @derive Covariant for FamF
 export type Fam = { E: E; S: S }`,
-    /In the family Fam, in E, field "f": S occurs in a contravariant position \(a/
+    /In the family Fam, in E, property "f": S occurs in a contravariant position \(a/
   ],
   [
     'a sort at other type arguments',
@@ -597,7 +597,7 @@ export type Fam<A> = { E: E<A>; S: S<A> }`,
 export type Stmt = { type: 'Print'; expr: Expr } | { type: 'While'; cond: Expr; body: Stmt[] }
 // @family
 export type Syntax = { Expr: Expr; Stmt: Stmt }`,
-    /"\/\/ @family" above Syntax does nothing by itself\. It tells the line "\/\/ @derive BaseFunctor"/
+    /"\/\/ @family" above Syntax has no effect without a line "\/\/ @derive BaseFunctor" above the same type\. Add that line/
   ],
   [
     'a family that is not a record',
@@ -643,7 +643,7 @@ export interface Base<P extends Phase> { alias?: P['Binder'] }
 export interface Ident<P extends Phase> extends Base<P> { typ: 'Ident' }
 // @derive Covariant
 export interface Call<P extends Phase> extends Base<P> { typ: 'Call'; args: Ident<P>[] }`,
-    /"alias\?: P\['Binder'\]" is not a lawful functor position: when P\['Binder'\] is/
+    /"alias\?: P\['Binder'\]" is not a lawful functor position\. When P\['Binder'\] is/
   ],
   [
     'several sorts in one position',
@@ -654,7 +654,7 @@ export interface Expr<P extends Phase> { typ: 'Expr'; ref: P['Column']; cast?: D
 // @allow-unlawful
 // @derive BaseFunctor
 export type Sql<P extends Phase> = { DataType: DataType<P>; Expr: Expr<P> }`,
-    /In the family Sql, in DataType, field "arguments": This position holds one of/
+    /In the family Sql, in DataType, property "arguments": This position holds one of/
   ],
   [
     '@family with something after it',
@@ -694,26 +694,26 @@ export interface Foo<A> extends U<A> { extra: A }`,
 export type Id2<T> = Id<T>
 // @derive Covariant
 export type Foo<A> = { w?: Id<A> }`,
-    /"w\?: Id<A>" is not a lawful functor position: when A is itself undefined, or/
+    /"w\?: Id<A>" is not a lawful functor position\. When A is itself undefined, or/
   ],
   [
     'a base functor whose members only its children tell apart',
     `// @derive BaseFunctor
 export type Foo = { tail: Foo; end?: never } | { end: Foo; tail?: never }`,
-    /In the base functor of Foo, field "tail": The property "tail: Foo" is the only thing that distinguishes this/
+    /In the base functor of Foo, property "tail": The property "tail: Foo" is the only thing that tells this/
   ],
   [
     'the type parameter next to a primitive',
     `// @derive Covariant
 export type Foo<A> = { a: A | string }`,
-    /"A \| string" is not a lawful functor position: when A is itself a string, or/
+    /"A \| string" is not a lawful functor position\. When A is itself a string, or/
   ],
   [
     'a consumed property of a record parameter',
     `export interface Phase { Column: unknown; Table: unknown }
 // @derive Functor
 export type T<P extends Phase> = { run: (column: P['Column']) => void }`,
-    /Field "run": P\['Column'\] occurs in a contravariant position \(a function/
+    /Property "run": P\['Column'\] occurs in a contravariant position \(a function/
   ],
   [
     'recursion through a type at other type arguments',
@@ -727,7 +727,7 @@ export type Bar<A> = { foo: Foo<A> }`,
     `// @derive BaseFunctor
 export type List<A> = { typ: 'Nil' } | { typ: 'Cons'; head: A; tail: List<A> | End }
 export type End = { typ: 'End' }`,
-    /In the base functor of List, field "tail": This position holds List<A> itself/
+    /In the base functor of List, property "tail": This position holds List<A> itself/
   ],
   [
     'a misspelt class',
@@ -741,7 +741,7 @@ export type Foo<A> = { a: A }`,
 export type Foo<A> = { a: A }
 // @derive Covariant
 export type Bar<A> = { a: A }`,
-    /^Two types would export functions with the same names, such as mapBar\. The first is Foo, which a directive names Bar with "as", at \S*Foo\.ts:2:1\. The second is Bar\. An exported name never gets a number to make it differ\. Give Foo another name with "as" in its directive, for example:\n {4}\/\/ @derive Covariant as MyFoo\n {4}at \/Foo\.ts:4:1$/
+    /^Two types would export functions with the same names, such as mapBar\. The first is Foo, which a directive names Bar with "as", at \S*Foo\.ts:2:1\. The second is Bar\. Give Foo another name with "as" in its directive, for example:\n {4}\/\/ @derive Covariant as MyFoo\n {4}at \/Foo\.ts:4:1$/
   ],
   [
     'a derivation named as a part of a base functor',
@@ -751,7 +751,7 @@ export type Even = { t: 'Z' } | { t: 'S'; odd: Odd }
 export type Odd = { t: 'S'; even: Even }
 // @derive Covariant as EvenF_Odd
 export type Other<A> = { a: A }`,
-    /^Two types would export functions with the same names, such as mapEvenF_Odd\. The first is Other, which a directive names EvenF_Odd with "as", at \S*Foo\.ts:6:1\. The second is EvenF_Odd, which is a part of the base functor of Even\. An exported name never gets a number[^\n]*\n[^\n]*\n {4}at \/Foo\.ts:4:1$/
+    /^Two types would export functions with the same names, such as mapEvenF_Odd\. The first is Other, which a directive names EvenF_Odd with "as", at \S*Foo\.ts:6:1\. The second is EvenF_Odd, which is a part of the base functor of Even\. Give Other another name[^\n]*\n[^\n]*\n {4}at \/Foo\.ts:4:1$/
   ],
   [
     'a derivation named as a base functor',
@@ -765,14 +765,14 @@ export type Other<A> = { a: A }`,
     'Bicovariant whose first type parameter is consumed',
     `// @derive Bicovariant
 export type Fn<A, B> = { run: (a: A) => B }`,
-    /Field "run": A occurs in a contravariant position \(a function parameter, or a/
+    /Property "run": A occurs in a contravariant position \(a function parameter, or a/
   ],
   [
     'an untagged union in an interface that inherits',
     `export interface Base { id: number }
 // @derive Covariant
 export interface Foo<A> extends Base { u: { a: A } | { b: A } }`,
-    /In Foo, field "u": Cannot tell the members of this union apart at runtime:/
+    /In Foo, property "u": Cannot tell the members of this union apart at runtime:/
   ],
   [
     'BaseFunctor with "as"',
@@ -827,21 +827,21 @@ export type T = { next: T[] }`,
 // @derive BaseFunctor
 // @derive Bifoldable for TF
 export type T<A> = { three: Three<A, T<A>, A>; next: T<A>[] }`,
-    /In the base functor of T, field "three": "Three<A, X, A>" mentions the type parameters that this derivation is over in 3 of its type arguments\. Bifoldable can be derived through a type with at most two such type arguments, because the function of that type takes one argument for each/
+    /In the base functor of T, property "three": "Three<A, X, A>" mentions the type parameters that this derivation is over in 3 of its type arguments\. Bifoldable can be derived through a type with at most two such type arguments, because the function of that type takes one argument for each/
   ],
   [
     'a class asked for with "for" that the base functor cannot have',
     `// @derive BaseFunctor
 // @derive Traversable for TF
 export type T<A> = { a: A; next: (n: number) => T<A> }`,
-    /^In the base functor of T, field "next": T<A> occurs in the result of a function that takes parameters; Traversable cannot/
+    /^In the base functor of T, property "next": T<A> occurs in the result of a function that takes parameters; Traversable cannot/
   ],
   [
     'Bifunctor with "for" over a type parameter that is consumed',
     `// @derive BaseFunctor
 // @derive Bifunctor for TF
 export type T<A> = { a: (a: A) => void; next: T<A>[] }`,
-    /^In the base functor of T, field "a": A occurs in a contravariant position[^.]*, so TF has no Covariant instance over it\. Bicovariant for TF is Covariant over A and over the children/
+    /^In the base functor of T, property "a": A occurs in a contravariant position[^.]*, so TF has no Covariant instance over it\. Bicovariant for TF is Covariant over A and over the children/
   ],
   [
     'Bifunctor with "for" and without "over" for a type with several type parameters',

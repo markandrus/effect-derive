@@ -48,6 +48,7 @@ import { type Case, type Derivation, type Group, groupAt, type Shape } from './S
 export {
   type Class,
   classOf,
+  composeVariance,
   consumed,
   flip,
   fresh,
@@ -57,14 +58,12 @@ export {
   overGroups,
   produced,
   type Resolved,
-  through,
   type Variance
 } from './Printer/vocabulary.ts'
 
 /** The parts of the signature of a generated function, as the function declares them. */
 interface Signature {
   typeParams: ReadonlyArray<Doc>
-  /** The parameters, each with its name and its type. */
   params: ReadonlyArray<[name: string, type: Doc]>
   result: Doc
   /** For `traverse`, the type of the new structure, which the result has inside the applicative. */

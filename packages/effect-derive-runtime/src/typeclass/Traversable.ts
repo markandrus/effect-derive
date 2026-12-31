@@ -54,17 +54,11 @@ export const make = <T extends TypeLambda>(traverse: DataFirst<T>): Traversable<
 })
 
 /**
- * Builds a {@link Traversable} for generated code. Use {@link make} for an instance that you write by hand.
- *
- * `makeAt` takes a `traverse` whose type arguments are already filled in with placeholder types. A placeholder type is
- * a string literal type that stands for any type. Generated code fills them in like this:
+ * Builds a {@link Traversable} for generated code, from a `traverse` whose type arguments are placeholder types. See
+ * `makeAt` in `Covariant.ts` for what a placeholder type is and why generated code uses one.
  *
  *     makeAt<ListTypeLambda>(F => traverseList(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">)
  *
- * With the placeholders in place, the compiler compares two concrete function types and has nothing to infer. That
- * keeps large generated files quick to type-check. See "Generated files" in the README.
- *
- * `"In"`, `"Out2"`, `"Out1"` and `"Target"` stand for the TypeLambda's parameters of the same names.
  * `"NewTarget"` stands for the type of the new elements. The applicative `F` stays generic, and `"FIn"`, `"FOut2"` and
  * `"FOut1"` stand for its other three parameters.
  *
@@ -78,6 +72,5 @@ export const makeAt = <T extends TypeLambda>(
     f: (a: 'Target') => Kind<F, 'FIn', 'FOut2', 'FOut1', 'NewTarget'>
   ) => Kind<F, 'FIn', 'FOut2', 'FOut1', Kind<T, 'In', 'Out2', 'Out1', 'NewTarget'>>
 ): Traversable<T> =>
-  // The cast is safe. Generated code passes a generic function with the placeholder types filled in, and a generic
-  // function works the same way for every choice of type arguments.
+  // See the comment on the cast in `makeAt` of `Covariant.ts`.
   make<T>(traverse as DataFirst<T>)
