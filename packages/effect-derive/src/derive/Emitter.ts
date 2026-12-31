@@ -758,7 +758,7 @@ export class Emitter {
       this.out.export(name)
       // A function that is not written yet gets its `export ` when it is written (see {@link Emitter.write}).
       const written = this.functions.get(name)
-      if (written != null) written.doc = 'export '
+      if (written != null) written.text = 'export '
     }
     return name
   }

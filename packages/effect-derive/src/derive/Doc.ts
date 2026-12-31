@@ -1,4 +1,4 @@
-import { cataDoc, type DocF, paraDoc, reduceDocF } from './Doc.derived.ts'
+import { cataDoc, type DocF } from './Doc.derived.ts'
 
 /**
  * Generated code before it is laid out. A `Doc` is text plus the places where a line may end. {@link render} chooses
@@ -8,21 +8,21 @@ import { cataDoc, type DocF, paraDoc, reduceDocF } from './Doc.derived.ts'
  * A string is written as it is. An array is its documents, one after the other. The other cases are {@link Cell},
  * {@link Group}, {@link Indent}, {@link Late} and {@link Line}.
  *
- * The generator derives the base functor of this type with itself (see `Doc.derived.ts`). {@link text} and
- * {@link count} are algebras for the generated `cataDoc` and `paraDoc`.
+ * The generator derives the base functor of this type with itself (see `Doc.derived.ts`). {@link text} is an algebra
+ * for the generated `cataDoc`.
  */
 // @derive BaseFunctor, Recursive
 // @derive Covariant, Foldable for DocF
 export type Doc = string | ReadonlyArray<Doc> | Cell | Group | Indent | Late | Line
 
 /**
- * A placeholder whose text can be set after the code around it has been written. Assigning to `doc` changes what is
- * rendered. The generator uses a cell for the local name of an import, which is only known when the file is complete.
- * It also uses one for a variable: when the variable turns out to be used only once, its value replaces it.
+ * A placeholder whose text can be set after the code around it has been written. Assigning to `text` changes what is
+ * rendered. The generator uses a cell for the local name of an import, which is only known when the file is complete,
+ * and for the `export ` in front of a declaration.
  */
 export interface Cell {
   kind: 'cell'
-  doc: Doc
+  text: string
 }
 
 /**
@@ -81,8 +81,8 @@ export interface Line {
   broken: string
 }
 
-/** Makes a {@link Cell} whose text is `doc` to begin with. */
-export const cell = (doc: Doc): Cell => ({ kind: 'cell', doc })
+/** Makes a {@link Cell} whose text is `text` to begin with. */
+export const cell = (text: string): Cell => ({ kind: 'cell', text })
 /** Makes a {@link Group}: `doc` is written on one line when it fits. */
 export const group = (doc: Doc): Doc => ({ kind: 'group', doc })
 /** Makes an {@link Indent}: the line breaks inside `doc` are indented by two more columns. */
@@ -135,15 +135,6 @@ export function call(fn: Doc, args: ReadonlyArray<Doc>): Doc {
 }
 
 /**
- * Writes a chain of conditional expressions in parentheses: `(test ? then : test ? then : otherwise)`. `thens[i]` is
- * the result for `tests[i]`.
- */
-export function cond(tests: ReadonlyArray<Doc>, thens: ReadonlyArray<Doc>, otherwise: Doc): Doc {
-  const branches = tests.map((_, i) => [line, '? ', indent(thens[i]), line, ': ', indent(tests[i + 1] ?? otherwise)])
-  return group(['(', tests[0], indent(branches), ')'])
-}
-
-/**
  * Writes the signature of a function, from its type parameters to the `{` that opens its body:
  * `<A, B>(self: List<A>, f: (a: A) => B): List<B> {`. When the parameters and the result type do not fit on one line,
  * the parameters are written one to a line.
@@ -173,22 +164,31 @@ export function text(doc: Doc): string {
   return cataDoc<string>(doc, layer => {
     if (typeof layer === 'string') return layer
     if (isArray(layer)) return layer.join('')
+    if (layer.kind === 'cell') return layer.text
     return layer.kind === 'line' ? (layer.flat ?? '\n') : layer.doc
   })
 }
 
-/** Counts how many times a cell occurs in a document. */
-export function count(doc: Doc, target: Cell): number {
-  // The algebra compares each child of a layer with the cell, and adds the count from inside the child. The document
-  // is put in an array so that the document itself is a child too.
-  return paraDoc<number>([doc], layer =>
-    reduceDocF(layer, 0, (n, [child, inside]) => n + (child === target ? 1 : 0) + inside)
-  )
-}
+/** The answers that {@link breaks} has given, by document. A document never changes, except for the text of a cell. */
+const broken = new WeakMap<object, boolean>()
 
-/** Returns whether a document contains a {@link hard} line. Such a document cannot be written on one line. */
+/**
+ * Returns whether a document contains a {@link hard} line. Such a document cannot be written on one line.
+ *
+ * {@link call} and {@link render} ask this of a document and then of the documents inside it. The answer for each
+ * document is kept, so that all those questions together visit every document once.
+ */
 export function breaks(doc: Doc): boolean {
-  return text(doc).includes('\n')
+  if (typeof doc === 'string') return false
+  const known = broken.get(doc)
+  if (known != null) return known
+  const found = isArray(doc)
+    ? doc.some(breaks)
+    : doc.kind === 'line'
+      ? doc.flat == null
+      : doc.kind !== 'cell' && breaks(doc.doc)
+  broken.set(doc, found)
+  return found
 }
 
 /**
@@ -209,6 +209,7 @@ function fits(next: Item, rest: ReadonlyArray<Item>, room: number): boolean {
     const [by, flat, doc] = item
     if (typeof doc === 'string') room -= doc.length
     else if (isArray(doc)) for (let i = doc.length - 1; i >= 0; i--) stack.push([by, flat, doc[i]])
+    else if (doc.kind === 'cell') room -= doc.text.length
     else if (doc.kind !== 'line') stack.push([by, flat || doc.kind === 'late', doc.doc])
     else if (!flat || doc.flat == null) return true
     else room -= doc.flat.length
@@ -234,7 +235,9 @@ export function render(doc: Doc, width = 120): string {
       column += doc.length
     } else if (isArray(doc)) {
       for (let i = doc.length - 1; i >= 0; i--) stack.push([by, flat, doc[i]])
-    } else if (doc.kind === 'cell' || doc.kind === 'late') {
+    } else if (doc.kind === 'cell') {
+      stack.push([by, flat, doc.text])
+    } else if (doc.kind === 'late') {
       stack.push([by, flat, doc.doc])
     } else if (doc.kind === 'indent') {
       stack.push([by + 2, flat, doc.doc])

@@ -13,17 +13,34 @@
  * `map.ts` (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts` and `traverse.ts`. Each one is an
  * algebra over `ShapeF`, and `paraShape` folds the shape with it.
  *
+ * The modules do not write text. They build the body as a `Code` (see `Code.ts`), a tree of expressions and
+ * statements, and this file converts the finished tree to a `Doc`.
+ *
  * See `Printer/Context.ts` for the state of the function being written, and `Printer/common.ts` for the helpers that
  * the three modules share. `Printer/vocabulary.ts` has the types and constants that the rest of the generator also
  * uses, such as `Method` and `Mismatch`. This file exports them again.
  */
 
-import { block, braces, type Doc, hard, join, list, signature, text } from './Doc.ts'
+import {
+  type Code,
+  declare,
+  ifElse,
+  key,
+  member,
+  op,
+  raw,
+  returning,
+  returns,
+  sameAs,
+  statements,
+  switchOn,
+  variable
+} from './Code.ts'
+import { block, braces, type Doc, list, signature } from './Doc.ts'
 import type { Emitter } from './Emitter.ts'
 import { Context } from './Printer/Context.ts'
-import { access, ifStatement, key, switchOn } from './Printer/common.ts'
 import { convert } from './Printer/map.ts'
-import { reduce, splitReturn } from './Printer/reduce.ts'
+import { reduce } from './Printer/reduce.ts'
 import { applicativeOf, traverse } from './Printer/traverse.ts'
 import type { Method } from './Printer/vocabulary.ts'
 import { type Case, type Derivation, type Group, groupAt, type Shape } from './Shape.ts'
@@ -256,9 +273,9 @@ export class Printer {
    * a project that compiles with `noUnusedParameters` accepts the file. For example, `map` over a type parameter that
    * no field of the type mentions declares `_f`.
    */
-  private declaration(head: Doc, { typeParams, params, result }: Signature, lines: Array<Doc>): Doc {
+  private declaration(head: Doc, { typeParams, params, result }: Signature, body: Array<Code>): Doc {
     const declared = params.map(([name, type]) => [`${this.ctx.used.has(name) ? '' : '_'}${name}: `, type])
-    return block([head, signature(typeParams, declared, result)], lines)
+    return block([head, signature(typeParams, declared, result)], statements(body))
   }
 
   print(method: Method): Doc {
@@ -269,7 +286,7 @@ export class Printer {
 
     const converted = (fns: Context['converters']): Doc => {
       ctx.converters = fns
-      const lines = this.functionBody(d.shape, (shape, x) => [['return ', convert(ctx)(shape)(x, 'to') ?? x]])
+      const lines = this.functionBody(d.shape, (shape, x) => [returns(convert(ctx)(shape)(x, 'to') ?? x)])
       ctx.useParam('self')
       return this.declaration(head, header, lines)
     }
@@ -291,8 +308,7 @@ export class Printer {
           const lines = reduce(ctx)(shape)(x, 'b')
           // `self` is read only when there is something to fold.
           if (lines.length > 0) ctx.useParam('self')
-          const { before, value } = splitReturn(lines, 'b')
-          return [...before, ['return ', value]]
+          return returning(lines, 'b')
         })
         ctx.used.add('b')
         return this.declaration(head, header, lines)
@@ -301,7 +317,7 @@ export class Printer {
       case 'bitraverse': {
         const { output } = header
         const lines = this.functionBody(d.shape, (shape, x) => [
-          ['return ', traverse(ctx)(shape)(x, output!) ?? applicativeOf(output!, x)]
+          returns(traverse(ctx)(shape)(x, output!) ?? applicativeOf(output!, x))
         ])
         ctx.useParam('self')
         const go = this.declaration('return function go', header, lines)
@@ -314,7 +330,7 @@ export class Printer {
   }
 
   /**
-   * Writes the body of the function. `statements` writes the statements for one shape, given the name of the value.
+   * Writes the body of the function. `write` writes the statements for one shape, given the expression for the value.
    *
    * For a type that is not a union, the body is the statements for the type. For a union with a tag, the body is a
    * `switch` on the tag with a clause for each member. For a union without a tag, every member except the last gets an
@@ -323,28 +339,30 @@ export class Printer {
    * The value is named `self`, except in a member that TypeScript does not narrow `self` to. There, `self` is cast to
    * the type of the member and given a new name first: `const self1 = self as Leaf<A>`.
    */
-  private functionBody(shape: Shape, statements: (shape: Shape, x: string) => Array<Doc>): Array<Doc> {
+  private functionBody(shape: Shape, write: (shape: Shape, x: Code) => Array<Code>): Array<Code> {
     const { ctx } = this
-    if (shape.kind !== 'Union') return statements(shape, 'self')
-    const member = (c: Case): Array<Doc> => {
-      if (c.cast == null) return statements(c.shape, 'self')
+    const self = variable('self')
+    if (shape.kind !== 'Union') return write(shape, self)
+    const statementsOf = (c: Case): Array<Code> => {
+      if (c.cast == null) return write(c.shape, self)
       // The cast value gets a name, because the statements mention it more than once.
+      ctx.useParam('self')
       const x = ctx.freshLocal('self')
-      return [['const ', x, ' = ', ctx.useParam('self'), ' as ', ctx.inputType(c.cast)], ...statements(c.shape, x)]
+      return [declare(x, op`${self} as ${raw(ctx.inputType(c.cast))}`), ...write(c.shape, variable(x))]
     }
     if (shape.tag == null) {
-      const members = shape.cases.map(member)
+      const members = shape.cases.map(statementsOf)
       const last = members.at(-1)!
       // When the last tested member has the same statements as the final member, its test changes nothing, so the test
       // is dropped. The same check is then repeated for the test before it.
       const tested = members.slice(0, -1)
-      while (tested.length > 0 && text(join(hard, tested.at(-1)!)) === text(join(hard, last))) tested.pop()
-      return [
-        ...tested.map((lines, i) => ifStatement(ctx.memberTest(ctx.useParam('self'), shape, shape.cases[i]), lines)),
-        ...last
-      ]
+      const same = sameAs(last)
+      while (tested.length > 0 && same(tested.at(-1)!)) tested.pop()
+      if (tested.length > 0) ctx.useParam('self')
+      return [...tested.map((lines, i) => ifElse(ctx.memberTest(self, shape, shape.cases[i]), lines)), ...last]
     }
-    const members = shape.cases.map(c => ({ lines: member(c), labels: ctx.labels(c.values) }))
-    return [switchOn(access(ctx.useParam('self'), shape.tag), members)]
+    ctx.useParam('self')
+    const clauses = shape.cases.map(c => ({ body: statementsOf(c), labels: ctx.labels(c.values) }))
+    return [switchOn(member(self, shape.tag), clauses)]
   }
 }

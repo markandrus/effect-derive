@@ -34,7 +34,9 @@ derive('example/*.ts', 'test/fixtures/*.ts')
 // for this (`runtime`) is not on the command line, so the files are derived with `deriveFiles`. The generator is
 // imported here, and not at the top, because it cannot be loaded before the copy exists.
 const { deriveFiles } = await import('../packages/effect-derive/src/index.ts')
-const own = ['Doc.ts', 'Type.ts', 'Shape.ts'].map(file => path.join(root, 'packages/effect-derive/src/derive', file))
+const own = ['Doc.ts', 'Type.ts', 'Shape.ts', 'Code.ts'].map(file =>
+  path.join(root, 'packages/effect-derive/src/derive', file)
+)
 const results = deriveFiles(own, {
   runtime: path.join(root, 'packages/effect-derive/src/runtime'),
   tsConfigFilePath: path.join(root, 'tsconfig.json')

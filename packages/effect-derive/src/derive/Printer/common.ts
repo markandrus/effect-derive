@@ -1,19 +1,11 @@
 /**
- * Helpers shared by the three printers in this directory. None of them depends on the function that is being written.
- *
- * Some helpers are for folding a {@link Shape}: {@link Part}, {@link Layer} and {@link foldShape}. The others write
- * small pieces of generated code that every printer needs. For example:
- *
- *     self.a   self["my-field"]              access(x, name)
- *     { ...self, a: f(self.a) }              objectLiteral(entries)
- *     (r1 => f(b, r1))(self.get())           bind(name, expr, value)
- *     if (self.a !== undefined) { ... }      ifStatement(test, lines)
+ * Helpers shared by the three printers in this directory, for folding a {@link Shape}: {@link Part}, {@link Layer}
+ * and {@link foldShape}, and two questions about a shape. None of them depends on the function that is being written.
  *
  * See `Context.ts` for the helpers that do depend on the function being written: its names, its type parameters and the
- * emitter.
+ * emitter. See `../Code.ts` for the form that the printers build generated code in.
  */
 
-import { block, type Doc, hard, indent, isArray, join, line, list, text } from '../Doc.ts'
 import { cataShape, mapShapeF, paraShape, reduceShapeF, type ShapeF } from '../Shape.derived.ts'
 import type { Shape } from '../Shape.ts'
 
@@ -88,87 +80,11 @@ export function nothingToVisit(shape: Shape): boolean {
 /**
  * Returns whether the code for a value of this shape mentions the value only once. Such a value can be written inline,
  * and needs no local variable.
+ *
+ * `map` asks this of the result of a function field before it writes the code for the result. It cannot ask the
+ * written code afterwards: a local variable takes the next number when it is created (`r5`), and the code for the
+ * result creates variables of its own after it.
  */
 export function mentionsValueOnce(shape: Shape): boolean {
   return shape.kind === 'Const' || shape.kind === 'TypeParam' || shape.kind === 'App'
-}
-
-const identifier = /^[A-Za-z_$][\w$]*$/
-
-/**
- * Returns whether an expression is the name of a variable. A `cell` counts as a name: the printers use a cell as a
- * placeholder for a value that may be given a name later (see `Context.nameOrInline`).
- */
-export function isName(expr: Doc): boolean {
-  return typeof expr === 'string' ? identifier.test(expr) : !isArray(expr) && expr.kind === 'cell'
-}
-
-const path = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[(?:\d+|"[^"]*")\])*$/
-
-/**
- * Returns whether an expression is a variable, or a path of properties from one: `x1`, `self.a.b`, `self.t[0]` or
- * `self["my-field"]`. After a test of such an expression, TypeScript narrows its type. It does not narrow any other
- * expression, such as a call or a cast.
- */
-export function isPath(expr: Doc): boolean {
-  return isName(expr) || path.test(text(expr))
-}
-
-/** Writes a property access: `self.a`, or `self["my-field"]` when the name is not an identifier. */
-export function access(x: Doc, name: string): Doc {
-  return identifier.test(name) ? [x, '.', name] : [x, '[', JSON.stringify(name), ']']
-}
-
-/**
- * Writes a property name for an object literal, quoted when it is not an identifier. `__proto__` is written as the
- * computed name `["__proto__"]`, because a plain `__proto__: x` in an object literal sets the prototype of the object
- * instead of defining a property.
- */
-export function key(name: string): string {
-  if (name === '__proto__') return '["__proto__"]'
-  return identifier.test(name) ? name : JSON.stringify(name)
-}
-
-/**
- * Writes an expression as the body of an arrow function. An object literal is wrapped in parentheses, as in `x => ({ a:
- * x })`, so that it is not read as a block.
- */
-export function arrowBody(expr: Doc): Doc {
-  return text(expr).startsWith('{') ? ['(', expr, ')'] : expr
-}
-
-/**
- * Gives `value` the local name `name` inside the expression `expr`, by calling a function on the spot: `(name =>
- * expr)(value)`. The printers use it where they write an expression and cannot declare a constant.
- */
-export function bind(name: string, expr: Doc, value: Doc): Doc {
-  return ['(', name, ' => ', expr, ')(', value, ')']
-}
-
-/** Writes an object literal with the given entries: `{ ...self, a: f(self.a) }`. */
-export function objectLiteral(entries: ReadonlyArray<Doc>): Doc {
-  return list('{', entries, '}', line)
-}
-
-/**
- * Writes a `switch` statement on `tag`, with one clause for each member. A clause that declares a constant is wrapped
- * in braces. All clauses of a `switch` otherwise share one scope, where two clauses could not declare the same name.
- */
-export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<Doc>; lines: Array<Doc> }>): Doc {
-  return block(
-    ['switch (', tag, ') {'],
-    members.map(({ labels, lines }) => {
-      const body = indent(lines.map(statement => [hard, statement]))
-      const scoped = lines.some(statement => text(statement).startsWith('const '))
-      return scoped ? [join(hard, labels), ' {', body, hard, '}'] : [join(hard, labels), body]
-    })
-  )
-}
-
-/**
- * Writes an `if` statement. `otherwise` is the text that closes it: `}` by default, or an `else` branch (`} else { ...
- * }`).
- */
-export function ifStatement(test: Doc, lines: Array<Doc>, otherwise: Doc = '}'): Doc {
-  return block(['if (', test, ') {'], lines, otherwise)
 }

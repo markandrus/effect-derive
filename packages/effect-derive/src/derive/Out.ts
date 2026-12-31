@@ -177,7 +177,7 @@ export class Out {
       let free = name
       while (other(free) || this.clashes(free, binding.typeOnly)) free += '_'
       this.add(free, binding)
-      local.doc = free
+      local.text = free
     }
   }
 
@@ -218,7 +218,7 @@ export class Out {
       let free = existing?.[0] ?? name
       if (existing == null) while (this.bindings.has(free) || this.clashes(free, false)) free += '_'
       this.bindings.set(free, { module, kind: 'namespace', exportName: '*', typeOnly: false })
-      local.doc = free
+      local.text = free
     }
   }
 

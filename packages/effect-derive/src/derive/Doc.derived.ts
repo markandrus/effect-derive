@@ -6,11 +6,9 @@ import { isArray } from "../runtime/instances/Array.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
 import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
-import type { Doc, Line } from "./Doc.ts"
+import type { Cell, Doc, Line } from "./Doc.ts"
 
-export type DocF<X> = string | ReadonlyArray<X> | DocF_Cell<X> | DocF_Group<X> | DocF_Indent<X> | DocF_Late<X> | Line
-
-export type DocF_Cell<X> = { kind: 'cell'; doc: X }
+export type DocF<X> = string | ReadonlyArray<X> | Cell | DocF_Group<X> | DocF_Indent<X> | DocF_Late<X> | Line
 
 export type DocF_Group<X> = { kind: 'group'; doc: X }
 
@@ -20,10 +18,6 @@ export type DocF_Late<X> = { kind: 'late'; doc: X }
 
 export interface DocFTypeLambda extends TypeLambda {
   readonly type: DocF<this["Target"]>
-}
-
-export function mapDocF_Cell<X, B>(self: DocF_Cell<X>, f: (a: X) => B): DocF_Cell<B> {
-  return { ...self, doc: f(self.doc) }
 }
 
 export function mapDocF_Group<X, B>(self: DocF_Group<X>, f: (a: X) => B): DocF_Group<B> {
@@ -44,7 +38,7 @@ export function mapDocF<X, B>(self: DocF<X>, f: (a: X) => B): DocF<B> {
     : isArray(self)
     ? self.map(a => f(a))
     : (self.kind === "cell"
-        ? mapDocF_Cell<X, B>(self, f)
+        ? self
         : self.kind === "group"
         ? mapDocF_Group<X, B>(self, f)
         : self.kind === "indent"
@@ -52,10 +46,6 @@ export function mapDocF<X, B>(self: DocF<X>, f: (a: X) => B): DocF<B> {
         : self.kind === "late"
         ? mapDocF_Late<X, B>(self, f)
         : self))
-}
-
-export function reduceDocF_Cell<X, B>(self: DocF_Cell<X>, b: B, f: (b: B, a: X) => B): B {
-  return f(b, self.doc)
 }
 
 export function reduceDocF_Group<X, B>(self: DocF_Group<X>, b: B, f: (b: B, a: X) => B): B {
@@ -76,9 +66,6 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
       for (const a of self) b = f(b, a)
     } else {
       switch (self.kind) {
-        case "cell":
-          b = reduceDocF_Cell<X, B>(self, b, f)
-          break
         case "group":
           b = reduceDocF_Group<X, B>(self, b, f)
           break

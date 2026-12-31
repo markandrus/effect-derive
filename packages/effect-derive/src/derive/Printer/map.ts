@@ -14,23 +14,38 @@
 
 import { SyntaxKind } from 'ts-morph'
 import { overNames } from '../Analyzer.ts'
-import { braces, call, cond, type Doc, list, text } from '../Doc.ts'
+import {
+  arrayOf,
+  block,
+  type Code,
+  call,
+  code,
+  conditional,
+  contains,
+  declare,
+  entry,
+  lambda,
+  loose,
+  member,
+  objectOf,
+  op,
+  raw,
+  returns,
+  spread,
+  variable
+} from '../Code.ts'
+import { type Doc, list } from '../Doc.ts'
 import { typeText } from '../lower.ts'
 import type { ShapeF_Arg } from '../Shape.derived.ts'
 import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
 import type { Context } from './Context.ts'
 import {
-  access,
-  arrowBody,
   type Dir,
   foldShape,
-  isName,
-  key,
   type Layer,
   mentionsValueOnce,
   nothingToVisit,
-  objectLiteral,
   opposite,
   type Part,
   shapeOf
@@ -42,7 +57,7 @@ import { consumed, flip, Mismatch, parameterNames, produced } from './vocabulary
  * for the value (`x`) and the direction of the conversion (`dir`). It returns the converted expression, or `null` when
  * the value needs no conversion.
  */
-type Convert = (x: Doc, dir: Dir) => Doc | null
+type Convert = (x: Code, dir: Dir) => Code | null
 
 /**
  * Returns the algebra for `map` and the four functions like it. Folding a shape with it gives a {@link Convert}: a
@@ -61,35 +76,36 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
         return null
 
       case 'TypeParam':
-        return [converter(ctx, dir, layer), '(', x, ')']
+        return code`${converter(ctx, dir, layer)}(${loose(x)})`
 
       case 'Struct': {
-        const parts: Array<Doc> = []
+        const parts: Array<Code> = []
         for (const {
           name,
           optional,
           shape: [, convert]
         } of layer.fields) {
           if (name == null) {
-            parts.push(['...', convert(x, dir) ?? x])
+            parts.push(spread(convert(x, dir) ?? x))
             continue
           }
-          const fx = access(x, name)
+          const fx = member(x, name)
           const e = optional ? whileNarrowed(ctx, fx, () => convert(fx, dir)) : convert(fx, dir)
           if (e == null) continue
-          const entry = [key(name), ': ', e]
-          parts.push(optional ? ['...', cond([[fx, ' === undefined']], ['{}'], objectLiteral([entry]))] : entry)
+          const rebuilt = entry(name, e)
+          const absent = op`${fx} === undefined`
+          parts.push(optional ? spread(conditional([absent], [raw('{}')], objectOf([rebuilt]))) : rebuilt)
         }
         if (parts.length === 0) return null
-        return objectLiteral([['...', ctx.spread(layer, x, from)], ...parts])
+        return objectOf([spread(ctx.spread(layer, x, from)), ...parts])
       }
 
       case 'Tuple': {
         const xs = ctx.elems(layer, x, from)
         const elems = layer.elems.map(({ shape: [, convert] }, i) => convert(xs[i], dir))
         if (elems.every(e => e == null)) return null
-        const items = elems.map((e, i) => [layer.elems[i].rest ? '...' : '', e ?? xs[i]])
-        return ['(', list('[', items, ']'), ' satisfies ', ctx.typeAfter(layer.type, dir), ')']
+        const items = elems.map((e, i) => (layer.elems[i].rest ? spread(e ?? xs[i]) : (e ?? xs[i])))
+        return code`(${arrayOf(items)} satisfies ${raw(ctx.typeAfter(layer.type, dir))})`
       }
 
       case 'Choice':
@@ -97,7 +113,7 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
           ctx.choice(
             layer,
             x,
-            ([, convert]) => parenthesizeArrow(ctx, convert(x, dir)),
+            ([, convert]) => convert(x, dir),
             value => value,
             () => ctx.typeAfter(layer.type, dir)
           )
@@ -138,28 +154,27 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
       case 'Fn': {
         // When an enclosing test has narrowed `x`, the new function would not see the narrowing. So `x` is passed to a
         // parameter first: `(x1 => (a: B) => x1(f(a)))(self.test)`.
-        const narrowed = ctx.tested.some(path => text(x).includes(path))
-        const y = narrowed ? ctx.freshLocal('x') : x
-        let arrow: Doc
-        if (layer.params == null) {
-          arrow = wrappedFunction(ctx, layer.ret, [y, '(...args)'], dir, [
-            ['...args: Parameters<', ctx.inputType(layer.type), '>']
-          ])
-        } else {
-          const names = layer.params.map(({ param }) => paramName(ctx, param.name))
+        const { params } = layer
+        const wrap = (y: Code): Code => {
+          if (params == null) {
+            const rest = ['...args: Parameters<', ctx.inputType(layer.type), '>']
+            return wrappedFunction(ctx, layer.ret, code`${y}(...args)`, dir, [rest])
+          }
+          const names = params.map(({ param }) => paramName(ctx, param.name))
           ctx.scope.push(...names)
-          const params = layer.params.map(({ param }, i) => [
+          const declared = params.map(({ param }, i) => [
             `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
             ctx.typeAfter(param.type, dir)
           ])
-          const args = layer.params.map(({ param, shape: [, convert] }, i) => [
-            param.rest ? '...' : '',
-            convert(names[i], opposite(dir)) ?? names[i]
-          ])
-          arrow = wrappedFunction(ctx, layer.ret, [y, list('(', args, ')')], dir, params)
+          const args = params.map(({ param, shape: [, convert] }, i) => {
+            const arg = convert(variable(names[i]), opposite(dir)) ?? variable(names[i])
+            return param.rest ? spread(arg) : arg
+          })
+          const arrow = wrappedFunction(ctx, layer.ret, call(y, args), dir, declared)
           ctx.scope.length -= names.length
+          return arrow
         }
-        return narrowed ? ['(', y, ' => ', arrow, ')(', x, ')'] : arrow
+        return ctx.tested.some(tested => contains(x, tested)) ? ctx.named(x, wrap) : wrap(x)
       }
     }
   })
@@ -178,7 +193,7 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
  * a type has no shape for each property of `P`, so the caller passes the type `Stmt<P>` together with the index of one
  * property.
  */
-function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): Doc {
+function converter(ctx: Context, dir: Dir, at: Pick<TypeParam, 'type' | 'index'>): Code {
   const param = ctx.converters[at.index][dir]
   if (param != null) return ctx.functionAt(param, at.index)
   const { d, origin } = ctx
@@ -219,9 +234,9 @@ function canConvert(ctx: Context, shape: Shape, dir: Dir): boolean {
  * Runs `guarded`, which writes the code that a test on `x` guards. While `guarded` runs, `x` is recorded as narrowed. A
  * closure that is written inside is then given the value by name, and does not rely on the narrowing.
  */
-function whileNarrowed<T>(ctx: Context, x: Doc, guarded: () => T): T {
-  if (isName(x)) return guarded()
-  ctx.tested.push(text(x))
+function whileNarrowed<T>(ctx: Context, x: Code, guarded: () => T): T {
+  if (x.kind === 'Name') return guarded()
+  ctx.tested.push(x)
   try {
     return guarded()
   } finally {
@@ -247,14 +262,6 @@ function paramName(ctx: Context, name: string): string {
 }
 
 /**
- * Wraps `expr` in parentheses when it is an arrow function. An arrow function needs them as a branch of a conditional
- * expression.
- */
-function parenthesizeArrow(ctx: Context, expr: Doc | null): Doc | null {
-  return typeof expr === 'object' && expr != null && ctx.arrows.has(expr) ? ['(', expr, ')'] : expr
-}
-
-/**
  * Writes the new function that replaces a function field. `params` are its parameters, and `called` is the call of the
  * original function with the converted arguments. The first argument is the shape of the result, with the function that
  * converts it.
@@ -265,16 +272,17 @@ function parenthesizeArrow(ctx: Context, expr: Doc | null): Doc | null {
  *
  *     (x: B) => { const r5 = self.two(f(x)); return (x6: B) => r5(f(x6)) }
  */
-function wrappedFunction(ctx: Context, [ret, convert]: Part<Convert>, called: Doc, dir: Dir, params: Array<Doc>): Doc {
-  const r = mentionsValueOnce(ret) ? called : ctx.freshLocal('r')
-  const e = convert(r, dir) ?? r
-  const statements = [
-    ['const ', r, ' = ', called],
-    ['return ', e]
-  ]
-  const arrow = [list('(', params, ')'), ' => ', r === called ? arrowBody(e) : braces(statements)]
-  ctx.arrows.add(arrow)
-  return arrow
+function wrappedFunction(
+  ctx: Context,
+  [ret, convert]: Part<Convert>,
+  called: Code,
+  dir: Dir,
+  params: Array<Doc>
+): Code {
+  const head = list('(', params, ')')
+  if (mentionsValueOnce(ret)) return lambda(head, convert(called, dir) ?? called)
+  const r = ctx.freshLocal('r')
+  return lambda(head, block([declare(r, called), returns(convert(variable(r), dir) ?? variable(r))], false))
 }
 
 /**
@@ -295,10 +303,10 @@ function convertArg(
   ctx: Context,
   type: Type,
   arg: ShapeF_Arg<Part<Convert>>,
-  x: Doc,
+  x: Code,
   dir: Dir,
   done: Array<number>
-): Doc {
+): Code {
   const { target, shape: part } = arg
   let v = ctx.emitter.through(target)
   if (v === 0)
@@ -312,13 +320,13 @@ function convertArg(
       // The callback is always a new function (`a => f(a)`), never `f` itself: `Array.prototype.map` would pass `f` the
       // index and the array as well.
       if (ctx.isArray('Covariant', target, type)) {
-        return call([x, '.map'], [mapCallback(ctx, part, dir, true)])
+        return call(code`${x}.map`, [mapCallback(ctx, part, dir, true)])
       }
-      return call(ctx.callee('map', target, type, dir, done), [x, mapCallback(ctx, part, dir)])
+      return call(raw(ctx.callee('map', target, type, dir, done)), [x, mapCallback(ctx, part, dir)])
     case consumed:
-      return call(ctx.callee('contramap', target, type, dir, done), [x, mapCallback(ctx, part, opposite(dir))])
+      return call(raw(ctx.callee('contramap', target, type, dir, done)), [x, mapCallback(ctx, part, opposite(dir))])
     default:
-      return call(ctx.callee('imap', target, type, dir, done), [
+      return call(raw(ctx.callee('imap', target, type, dir, done)), [
         x,
         mapCallback(ctx, part, dir),
         mapCallback(ctx, part, opposite(dir))
@@ -341,7 +349,7 @@ function convertArg(
  *     bimapEither<A, X, A1, B1>(self.e, f.A, g)
  *     dimapFn<A, B, C, D>(self.inner, f, g)
  */
-function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir: Dir): Doc | null {
+function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Code, dir: Dir): Code | null {
   const d = ctx.jointDerivation(shape)
   if (d == null || d.groups.length > 2) return null
   const vs = ctx.emitter.varianceOf(d)
@@ -361,10 +369,11 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
     if ((vs[1] & consumed) !== 0 || vs[0] === (produced | consumed)) return null
     const [first, second] = d.groups.map(group => argsOf(group)[0].shape)
     const method = (vs[0] & consumed) === 0 ? 'bimap' : 'dimap'
-    return call(
-      [ctx.emitter.ensureFunction(method, d), typeArgs],
-      [x, mapCallback(ctx, first, method === 'bimap' ? dir : opposite(dir)), mapCallback(ctx, second, dir)]
-    )
+    return call(raw([ctx.emitter.ensureFunction(method, d), typeArgs]), [
+      x,
+      mapCallback(ctx, first, method === 'bimap' ? dir : opposite(dir)),
+      mapCallback(ctx, second, dir)
+    ])
   }
 
   const consuming = shape.args.find(arg => (vs[at(arg)] & consumed) !== 0)
@@ -381,7 +390,7 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
     )
   }
   const fns = ctx.groupArguments(shape, d, arg => mapCallback(ctx, arg.shape, dir))
-  return call([ctx.emitter.ensureFunction(d.groups.length === 1 ? 'map' : 'bimap', d), typeArgs], [x, ...fns])
+  return call(raw([ctx.emitter.ensureFunction(d.groups.length === 1 ? 'map' : 'bimap', d), typeArgs]), [x, ...fns])
 }
 
 /**
@@ -397,11 +406,11 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Doc, dir:
  *
  *     mapList<Expr<A>, Expr<B>>(self.items, x1 => mapExpr<A, B>(x1, f))
  */
-function mapCallback(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Doc {
+function mapCallback(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Code {
   if (arg.kind === 'TypeParam') {
     const f = converter(ctx, dir, arg)
-    return wrapped ? ['a => ', f, '(a)'] : f
+    return wrapped ? lambda('a', code`${f}(a)`) : f
   }
   const v = ctx.freshLocal('x')
-  return [v, ' => ', arrowBody(convert(v, dir) ?? v)]
+  return lambda(v, convert(variable(v), dir) ?? variable(v))
 }

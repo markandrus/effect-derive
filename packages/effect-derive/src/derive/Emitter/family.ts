@@ -25,12 +25,12 @@
  */
 
 import { Node } from 'ts-morph'
+import { key } from '../Code.ts'
 import { block, braces, commas, type Doc, group, indent, line, list } from '../Doc.ts'
 import { familyTag, readDirectives } from '../directives.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { Declared, reachable } from '../lower.ts'
-import { key } from '../Printer/common.ts'
 import { fresh, methodOf } from '../Printer.ts'
 import type { Derivation } from '../Shape.ts'
 import type { Type } from '../Type.ts'

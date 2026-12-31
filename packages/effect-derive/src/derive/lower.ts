@@ -671,7 +671,10 @@ export function reachable(from: Declared): Set<Declared> {
 
 // Type to text --------------------------------------------------------------------------------------------------------
 
-/** A printed type, with how tightly it binds (see {@link levelOf}). */
+/**
+ * A printed type, with how tightly it binds (see {@link levelOf}). `Code.ts` uses the same form for a printed
+ * expression, with levels of its own.
+ */
 export interface Printed {
   doc: Doc
   level: number
@@ -680,13 +683,14 @@ export interface Printed {
 const atom = (doc: Doc): Printed => ({ doc, level: 4 })
 
 /**
- * Returns a printed type for a position that takes types of `level` or tighter. A type that binds less tightly is put
- * in parentheses.
+ * Returns a printed type or expression for a position that takes one of `level` or tighter. One that binds less
+ * tightly is put in parentheses.
  */
-const fit = (printed: Printed, level: number): Doc => (printed.level < level ? ['(', printed.doc, ')'] : printed.doc)
+export const fit = (printed: Printed, level: number): Doc =>
+  printed.level < level ? ['(', printed.doc, ')'] : printed.doc
 
 /** Puts each of `types` between two of `texts`: `texts[0]`, `types[0]`, `texts[1]` and so on. */
-function weave(texts: ReadonlyArray<string>, types: ReadonlyArray<Doc>): Doc {
+export function weave(texts: ReadonlyArray<Doc>, types: ReadonlyArray<Doc>): Doc {
   return texts.flatMap((part, i) => (i === 0 ? [part] : [types[i - 1], part]))
 }
 

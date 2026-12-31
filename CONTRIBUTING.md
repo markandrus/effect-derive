@@ -55,7 +55,7 @@ runtime, run `node scripts/copy-runtime.js` first.
 because the generator cannot start without it. It then runs the command line
 for the examples and the fixtures, which import the runtime package as a
 user's files do. Last, it calls `deriveFiles` with the option `runtime` for
-the generator's own three files.
+the generator's own four files.
 
 After you change the generator, run `pnpm generate` and read the diff of the
 generated files. The diff shows what your change does to the output.
@@ -88,7 +88,10 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    explains the unfold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
    the function itself, and one of three modules in `Printer/` writes the
-   body. Each module is named after the method that it writes: `map.ts`
+   body. A module builds the body as a `Code`, which is declared in
+   `Code.ts`: a tree of expressions and statements. `Code.ts` converts the
+   tree to a `Doc`, and decides there where an expression needs parentheses
+   and whether a value needs a local name. Each module is named after the method that it writes: `map.ts`
    (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts`
    (which also writes `bireduce`) and `traverse.ts` (which also writes
    `bitraverse`). The three modules share `Printer/Context.ts`, which
@@ -116,11 +119,13 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 in the source that the error is about.
 
 In short, the pipeline is an unfold into a `Type`, an unfold of a `Shape`
-from the `Type`, and folds of the `Shape` into code.
+from the `Type`, folds of the `Shape` into `Code`, and a fold of the `Code`
+into a `Doc`.
 
-The generator derives parts of itself. `Type.ts`, `Shape.ts` and `Doc.ts`
-have a `// @derive` directive, and their generated files (`Type.derived.ts`,
-`Shape.derived.ts` and `Doc.derived.ts`) are committed. The generator uses
+The generator derives parts of itself. `Type.ts`, `Shape.ts`, `Code.ts` and
+`Doc.ts` have a `// @derive` directive, and their generated files
+(`Type.derived.ts`, `Shape.derived.ts`, `Code.derived.ts` and
+`Doc.derived.ts`) are committed. The generator uses
 them like this:
 
 - `lower.ts` builds a `Type` with the generated `anaType`: it is an unfold
@@ -134,12 +139,15 @@ them like this:
   type mentions a parameter) is an algebra for `cataType`.
 - The three printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
   folds a `Shape` with them.
-- `text` and `count` in `Doc.ts` are algebras for `cataDoc` and `paraDoc`.
+- The functions in `Code.ts` that convert a `Code` to a `Doc`, replace a
+  variable by its value, and count the mentions of a variable are algebras
+  for `cataCode` and `paraCode`.
+- `text` in `Doc.ts` is an algebra for `cataDoc`.
 
-The tool imports those three generated files when it runs. If you break one,
+The tool imports those four generated files when it runs. If you break one,
 restore it with `git checkout` and run `pnpm generate`. When you remove an
-export from `Type.ts`, `Shape.ts` or `Doc.ts`, run `pnpm generate` before you
-delete the last use of that export.
+export from `Type.ts`, `Shape.ts`, `Code.ts` or `Doc.ts`, run `pnpm generate`
+before you delete the last use of that export.
 
 Design notes are in comments, next to the code that they explain.
 

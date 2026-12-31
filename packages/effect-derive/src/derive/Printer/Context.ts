@@ -7,43 +7,43 @@
  *
  *     f.a                                   the function for a type parameter (functionAt, functionFor)
  *     typeof x === "string" ? ... : ...     telling the members of a union apart (kindTest, memberTest, choice, union)
- *     (x1 => ...)(self.a as Leaf<A>)        naming a value that is cast or narrowed (nameOrInline, narrowed)
+ *     (x1 => ...)(self.a as Leaf<A>)        naming a value that is cast or narrowed (named)
  *     mapTree<A, B>(self.left, f)           calling the function of another type (callee, delegate, typeArgs)
  */
 
 import { overNames } from '../Analyzer.ts'
-import { block, breaks, call, cell, cond, count, type Doc, join, late, list, text } from '../Doc.ts'
+import {
+  type Code,
+  call,
+  code,
+  conditional,
+  entry,
+  loose,
+  member,
+  named,
+  objectOf,
+  op,
+  raw,
+  sameAs,
+  separated,
+  variable
+} from '../Code.ts'
+import { type Doc, join, late, list } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
 import type { ShapeF_App, ShapeF_Arg, ShapeF_Case, ShapeF_Tuple, ShapeF_Union } from '../Shape.derived.ts'
 import { type Derivation, groupAt, type Literal, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
-import {
-  access,
-  arrowBody,
-  bind,
-  type Dir,
-  isName,
-  isPath,
-  key,
-  type Layer,
-  objectLiteral,
-  type Part
-} from './common.ts'
+import type { Dir, Layer, Part } from './common.ts'
 import { type Class, classOf, fresh, type Method, type OptionFn, overGroups } from './vocabulary.ts'
-
-/** Returns whether an expression contains an arrow function. */
-function closes(expr: Doc): boolean {
-  return text(expr).includes('=>')
-}
 
 /**
  * Writes a value that is known to be one of `kinds` at runtime. When the only kind is `null` or `undefined`, the
  * literal is written. Otherwise the expression `x` is written.
  */
-function unchanged(x: Doc, kinds: Array<RuntimeKind>): Doc {
-  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? kinds[0] : x
+function unchanged(x: Code, kinds: Array<RuntimeKind>): Code {
+  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? variable(kinds[0]) : x
 }
 
 /** The state of one generated function while it is being written. See the top of this file. */
@@ -107,17 +107,12 @@ export class Context {
    */
   converters: Array<{ to?: string; from?: string }> = []
   /**
-   * The property paths, such as `self.a.b`, that an enclosing test has narrowed. TypeScript does not carry that
+   * The expressions, such as `self.a.b`, that an enclosing test has narrowed. TypeScript does not carry that
    * narrowing into a closure, so a closure that is written inside the test must be given the narrowed value by name.
    */
-  readonly tested: Array<string> = []
+  readonly tested: Array<Code> = []
   /** The parameter names of the function fields that enclose the code being written, innermost last. */
   readonly scope: Array<string> = []
-  /**
-   * The arrow functions written so far. An arrow function that becomes a branch of a conditional expression must be
-   * wrapped in parentheses.
-   */
-  readonly arrows = new WeakSet<object>()
 
   constructor(emitter: Emitter, d: Derivation, taken: Array<string>) {
     this.emitter = emitter
@@ -207,15 +202,16 @@ export class Context {
    * Writes the function for the type parameter at `index`, given the parameter `param` that carries it: `f` when
    * `param` is the function itself, or `f.A` when `param` is a record of functions.
    */
-  functionAt(param: string, index: number): Doc {
-    return this.keyed(index) ? access(this.useParam(param), this.d.names[index]) : this.useParam(param)
+  functionAt(param: string, index: number): Code {
+    const carrier = variable(this.useParam(param))
+    return this.keyed(index) ? member(carrier, this.d.names[index]) : carrier
   }
 
   /**
    * Writes the function for a type parameter in `reduce` and `traverse`. The parameter that carries it is `f` for the
    * first group of the derivation and `g` for the second: `f`, or `g.Expr` in a record.
    */
-  functionFor(typeParam: TypeParam): Doc {
+  functionFor(typeParam: TypeParam): Code {
     const group = this.d.groups.indexOf(groupAt(this.d, typeParam.index))
     return this.functionAt(this.groupParams[group], typeParam.index)
   }
@@ -243,71 +239,44 @@ export class Context {
    * === "Lit"`. For a union without a tag, it tests the property that tells the member apart from the others. `negate`
    * is for a union without a tag only: it inverts the test, which then says that `x` is one of the members after `c`.
    */
-  memberTest(x: Doc, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Doc {
-    if (c.when != null) return this.kindTest(access(x, c.when.prop), c.when.kinds, c.when.present !== negate)
-    const tests = c.values.map(value => [access(x, shape.tag!), ' === ', this.tagValue(value)])
-    return tests.length === 1 ? tests[0] : ['(', join(' || ', tests), ')']
+  memberTest(x: Code, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Code {
+    if (c.when != null) return this.kindTest(member(x, c.when.prop), c.when.kinds, c.when.present !== negate)
+    const tests = c.values.map(value => op`${member(x, shape.tag!)} === ${raw(this.tagValue(value))}`)
+    return tests.length === 1 ? tests[0] : code`(${loose(separated(' || ', tests))})`
   }
 
   /**
    * Writes a runtime test for `x` being one of `kinds` (`typeof x === "string"`, `x === null`, `isArray(x)`). With
    * `negate`, the test is for `x` being none of them.
    */
-  kindTest(x: Doc, kinds: Array<RuntimeKind>, negate = false): Doc {
+  kindTest(x: Code, kinds: Array<RuntimeKind>, negate = false): Code {
     const eq = negate ? '!==' : '==='
-    const tests = kinds.map((kind): Doc => {
-      if (kind === 'null' || kind === 'undefined') return [x, ` ${eq} ${kind}`]
-      if (kind !== 'array') return ['typeof ', x, ` ${eq} ${JSON.stringify(kind)}`]
+    const tests = kinds.map(kind => {
+      if (kind === 'null' || kind === 'undefined') return op`${x} ${eq} ${kind}`
+      if (kind !== 'array') return op`typeof ${x} ${eq} ${JSON.stringify(kind)}`
       // `Array.isArray` does not narrow a readonly array. The `isArray` of the runtime is the same function, with a
       // type that does.
       this.emitter.out.addNamed(this.emitter.runtime('instances/Array'), 'isArray')
-      return [negate ? '!' : '', 'isArray(', x, ')']
+      return op`${negate ? '!' : ''}isArray(${loose(x)})`
     })
-    return negate ? join(' && ', tests) : tests.length === 1 ? tests[0] : ['(', join(' || ', tests), ')']
+    if (negate) return separated(' && ', tests)
+    return tests.length === 1 ? tests[0] : code`(${loose(separated(' || ', tests))})`
   }
 
   /**
-   * Writes code that mentions `value`, and decides afterwards whether `value` needs a name. Returns what `write`
-   * returns, or `null` when `write` returns `null`.
+   * Writes the code for a value that may need a local name: a value that a test has narrowed, or a value that is cast
+   * or computed. `write` is given the expression to mention the value by, and returns the code, or `null` when there
+   * is none. Returns what `write` returns, with the value named where it needs a name (see `named` in `Code.ts`):
    *
-   * A value that is already a variable name is passed to `write` as it is. For any other value, `needsName` is asked
-   * once the code is written, and is told how many times the code mentions the value. If the value needs a name, it
-   * is bound to a parameter: `(x1 => f(x1, x1))(self.a.b)`. If not, `inline` is written wherever the value is
-   * mentioned.
+   *     (x1 => F.map(f(x1.a), (v2): Leaf<B> => ({ ...x1, a: v2 })))(self.v as Leaf<A>)
+   *
+   * A value that is a variable already is passed to `write` as it is.
    */
-  nameOrInline(
-    value: Doc,
-    write: (x: Doc) => Doc | null,
-    needsName: (doc: Doc, uses: number) => boolean,
-    inline = value
-  ): Doc | null {
-    if (isName(value)) return write(value)
+  named(value: Code, write: (x: Code) => Code | null): Code | null {
+    if (value.kind === 'Name') return write(value)
     const name = this.freshLocal('x')
-    const at = cell(name)
-    const doc = write(at)
-    if (doc == null) return null
-    if (needsName(doc, count(doc, at))) return bind(name, arrowBody(doc), value)
-    at.doc = inline
-    return doc
-  }
-
-  /**
-   * Writes the code for a member of a union that TypeScript does not narrow `x` to. `write` is given `x` cast to the
-   * type of the member: `self.a as Leaf<A>`. The cast value gets a name when the code mentions it more than once, or
-   * inside a closure.
-   */
-  private cast(c: ShapeF_Case<unknown>, x: Doc, write: (x: Doc) => Doc | null, type = this.inputType): Doc | null {
-    const as = [x, ' as ', type(c.cast!)]
-    return this.nameOrInline(as, write, (doc, uses) => uses > 1 || closes(doc), ['(', as, ')'])
-  }
-
-  /**
-   * Writes the code for a value `x` that a test has narrowed. TypeScript does not carry the narrowing of a property
-   * path such as `self.a.b` into a closure. So when the code that `write` returns contains a closure, `x` is given a
-   * name first: `(x1 => ...)(self.a.b)`.
-   */
-  narrowed(x: Doc, write: (x: Doc) => Doc | null): Doc | null {
-    return this.nameOrInline(x, write, closes)
+    const body = write(variable(name))
+    return body == null ? null : named(name, value, body)
   }
 
   /**
@@ -319,12 +288,12 @@ export class Context {
    *
    *     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: v6 as B[] }) }
    */
-  spread(shape: Layer<'Struct'>, x: Doc, type = this.inputType): Doc {
+  spread(shape: Layer<'Struct'>, x: Code, type = this.inputType): Code {
     const rebuilt = shape.fields.flatMap((field): Array<Doc> => {
       if (field.name == null) return [['keyof ', type(field.type)]]
       return field.optional && field.shape[0].kind !== 'Const' ? [JSON.stringify(field.name)] : []
     })
-    return rebuilt.length === 0 ? x : ['(', x, ' as Omit<typeof ', x, ', ', join(' | ', rebuilt), '>)']
+    return rebuilt.length === 0 ? x : code`(${x} as Omit<typeof ${x}, ${raw(join(' | ', rebuilt))}>)`
   }
 
   /**
@@ -332,8 +301,8 @@ export class Context {
    *
    *     typeof x === "string" ? x : f(x)
    *
-   * `member` writes the code for one member, or returns `null` when that member holds nothing to work on. Such a member
-   * keeps its value, and `otherwise` writes the result for it from that value. Returns `null` when `member` returns
+   * `write` writes the code for one member, or returns `null` when that member holds nothing to work on. Such a member
+   * keeps its value, and `otherwise` writes the result for it from that value. Returns `null` when `write` returns
    * `null` for every member.
    *
    * When the last member is a type parameter itself, which only `allowUnlawful` permits, TypeScript also narrows the
@@ -342,15 +311,15 @@ export class Context {
    */
   choice<R>(
     shape: Layer<'Choice', R>,
-    x: Doc,
-    member: (inner: Part<R>, i: number) => Doc | null,
-    otherwise: (value: Doc) => Doc,
+    x: Code,
+    write: (inner: Part<R>, i: number) => Code | null,
+    otherwise: (value: Code) => Code,
     type?: () => Doc
-  ): Doc | null {
-    const [rest, ...branches] = [shape.rest, ...shape.cases.map(c => c.shape)].map(member)
+  ): Code | null {
+    const [rest, ...branches] = [shape.rest, ...shape.cases.map(c => c.shape)].map(write)
     if (rest == null && branches.every(e => e == null)) return null
-    const same = type != null && shape.rest[0].kind === 'TypeParam' ? ['(', x, ' as ', type(), ')'] : x
-    return cond(
+    const same = type != null && shape.rest[0].kind === 'TypeParam' ? code`(${x} as ${raw(type())})` : x
+    return conditional(
       shape.cases.map(c => this.kindTest(x, c.kinds)),
       shape.cases.map((c, i) => branches[i] ?? otherwise(unchanged(same, c.kinds))),
       rest ?? otherwise(x)
@@ -363,34 +332,35 @@ export class Context {
    *
    *     self.v.type === "a" ? { ...self.v, a: f(self.v.a) } : self.v
    *
-   * `member` writes the code for one member, given the value, or returns `null` when that member holds nothing to work
-   * on. `otherwise` then writes the result for that member. Returns `null` when `member` returns `null` for every
+   * `write` writes the code for one member, given the value, or returns `null` when that member holds nothing to work
+   * on. `otherwise` then writes the result for that member. Returns `null` when `write` returns `null` for every
    * member.
    *
    * In a member that TypeScript narrows `x` to, `narrow` decides how the value is passed on. By default that is
-   * {@link Context.narrowed}. In a member that TypeScript does not narrow `x` to, the value is cast to the type of the
-   * member, which `type` writes.
+   * {@link Context.named}. In a member that TypeScript does not narrow `x` to, the value is cast to the type of the
+   * member, which `type` writes: `self.a as Leaf<A>`. The cast value is passed on with {@link Context.named}.
    */
   union<R>(
     shape: Layer<'Union', R>,
-    x: Doc,
-    member: (inner: Part<R>, y: Doc) => Doc | null,
-    otherwise: () => Doc,
-    narrow = (y: Doc, k: (y: Doc) => Doc | null): Doc | null => this.narrowed(y, k),
+    x: Code,
+    write: (inner: Part<R>, y: Code) => Code | null,
+    otherwise: () => Code,
+    narrow = (y: Code, k: (y: Code) => Code | null): Code | null => this.named(y, k),
     type = this.inputType
-  ): Doc | null {
+  ): Code | null {
     const written = shape.cases.map(c => {
-      const write = (y: Doc): Doc | null => member(c.shape, y)
-      return c.cast == null ? narrow(x, write) : this.cast(c, x, write, type)
+      const member = (y: Code): Code | null => write(c.shape, y)
+      return c.cast == null ? narrow(x, member) : this.named(op`${x} as ${raw(type(c.cast))}`, member)
     })
     if (written.every(e => e == null)) return null
     const branches = written.map(e => e ?? otherwise())
     const last = branches.pop()!
     // In a union without a tag, a test whose branch is the same as the final branch changes nothing, so the test is
     // dropped.
-    while (shape.tag == null && branches.length > 0 && text(branches.at(-1)!) === text(last)) branches.pop()
+    const same = shape.tag == null ? sameAs([last]) : () => false
+    while (branches.length > 0 && same([branches.at(-1)!])) branches.pop()
     if (branches.length === 0) return last
-    return cond(
+    return conditional(
       branches.map((_, i) => this.memberTest(x, shape, shape.cases[i])),
       branches,
       last
@@ -405,16 +375,14 @@ export class Context {
    *
    *     (self.t.slice(2) as A[])
    */
-  elems(shape: ShapeF_Tuple<unknown>, x: Doc, type = this.inputType): Array<Doc> {
+  elems(shape: ShapeF_Tuple<unknown>, x: Code, type = this.inputType): Array<Code> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
     return shape.elems.map((elem, i) => {
-      if (rest < 0 || i < rest) return [x, `[${i}]`]
-      const from =
-        i === rest
-          ? [x, `.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')})`]
-          : [x, '[', x, `.length - ${n - i}]`]
-      return ['(', from, ' as ', type(elem.type), ')']
+      if (rest < 0 || i < rest) return member(x, i)
+      const as = raw(type(elem.type))
+      if (i > rest) return code`(${x}[${x}.length - ${String(n - i)}] as ${as})`
+      return code`(${x}.slice(${[rest, ...(i === n - 1 ? [] : [i + 1 - n])].join(', ')}) as ${as})`
     })
   }
 
@@ -440,20 +408,6 @@ export class Context {
     if (shape.args.length !== 1 || shape.together != null) return undefined
     const resolved = this.emitter.resolve(cls, shape.args[0].target, shape.type, this.origin)
     return resolved.kind === 'option' ? resolved.fn : undefined
-  }
-
-  /**
-   * Writes code that reads the value of an `Option` after testing it with `Option.isSome`. `write` is given the
-   * expression to test and to read `.value` from.
-   *
-   * TypeScript narrows a variable or a property path such as `self.a.b`, so `x` is passed to `write` as it is when it
-   * is one. Any other expression is given a name first, and so is a property path when the code that `write` returns
-   * contains a closure, because TypeScript does not carry the narrowing into a closure:
-   *
-   *     (x1 => (Option.isSome(x1) ? ... x1.value ... : ...))(self.t[self.t.length - 1] as Option<A>)
-   */
-  narrowedOption(x: Doc, write: (x: Doc) => Doc | null): Doc | null {
-    return this.nameOrInline(x, write, doc => !isPath(x) || closes(doc))
   }
 
   /**
@@ -535,13 +489,13 @@ export class Context {
   delegate<R>(
     method: 'reduce' | 'traverse',
     shape: Layer<'App', R>,
-    x: Doc,
-    acc: ReadonlyArray<Doc>,
-    fn: (arg: ShapeF_Arg<Part<R>>) => Doc
-  ): Doc {
+    x: Code,
+    acc: ReadonlyArray<Code>,
+    fn: (arg: ShapeF_Arg<Part<R>>) => Code
+  ): Code {
     const all = this.requireJointDerivation(classOf[method], shape)
     const [arg] = shape.args
-    if (all == null) return call(this.callee(method, arg.target, shape.type), [x, ...acc, fn(arg)])
+    if (all == null) return call(raw(this.callee(method, arg.target, shape.type)), [x, ...acc, fn(arg)])
     if (all.groups.length > 2) {
       throw new DeriveError(
         `"${typeText(shape.type)}" mentions the type parameters that this derivation is over in ${all.groups.length} of its type arguments. ${classOf[overGroups(method, 2)]} can be derived through a type with at most two such type arguments, because the function of that type takes one argument for each`,
@@ -549,7 +503,8 @@ export class Context {
         this.origin
       )
     }
-    return call(this.generatedFunction(method, all, shape.type), [x, ...acc, ...this.groupArguments(shape, all, fn)])
+    const args = [x, ...acc, ...this.groupArguments(shape, all, fn)]
+    return call(raw(this.generatedFunction(method, all, shape.type)), args)
   }
 
   /**
@@ -561,10 +516,12 @@ export class Context {
    * - For a record parameter that the other type is passed whole, the argument is the record of functions that this
    *   function received itself: the `f` of `mapQueriesF_OrderBy<P, R, R2>(x1, f)`.
    */
-  groupArguments<R>(shape: Layer<'App', R>, d: Derivation, write: (arg: ShapeF_Arg<Part<R>>) => Doc): Array<Doc> {
+  groupArguments<R>(shape: Layer<'App', R>, d: Derivation, write: (arg: ShapeF_Arg<Part<R>>) => Code): Array<Code> {
     return d.groups.map(group => {
       const recordParam = shape.recordParams.find(candidate => candidate.paramIndex === group.indices[0])
-      if (recordParam != null) return this.useParam(this.groupParams[this.d.groups.indexOf(recordParam.group)])
+      if (recordParam != null) {
+        return variable(this.useParam(this.groupParams[this.d.groups.indexOf(recordParam.group)]))
+      }
       const args = shape.args.filter(arg => group.indices.includes(arg.target.paramIndex))
       return group.kind === 'one' ? write(args[0]) : this.recordOfFunctions(args, group.names, write)
     })
@@ -616,8 +573,8 @@ export class Context {
   recordOfFunctions<R>(
     args: ReadonlyArray<ShapeF_Arg<Part<R>>>,
     names: ReadonlyArray<string>,
-    write: (arg: ShapeF_Arg<Part<R>>) => Doc
-  ): Doc {
+    write: (arg: ShapeF_Arg<Part<R>>) => Code
+  ): Code {
     const ours = this.d
     const [first] = args[0].shape
     const group = first.kind === 'TypeParam' ? groupAt(ours, first.index) : undefined
@@ -627,13 +584,8 @@ export class Context {
         ({ shape: [shape] }, i) =>
           shape.kind === 'TypeParam' && groupAt(ours, shape.index) === group && ours.names[shape.index] === names[i]
       )
-    if (same) return this.useParam(this.groupParams[ours.groups.indexOf(group)])
-    const entries = args.map((arg, i) => [key(names[i]), ': ', write(arg)])
-    if (!entries.some(breaks)) return objectLiteral(entries)
-    return block(
-      '{',
-      entries.map((entry, i) => [entry, i === entries.length - 1 ? '' : ','])
-    )
+    if (same) return variable(this.useParam(this.groupParams[ours.groups.indexOf(group)]))
+    return objectOf(args.map((arg, i) => entry(names[i], write(arg))))
   }
 
   /**
