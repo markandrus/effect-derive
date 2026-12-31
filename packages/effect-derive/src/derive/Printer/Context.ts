@@ -17,7 +17,7 @@ import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
 import type { ShapeF_App, ShapeF_Arg, ShapeF_Case, ShapeF_Tuple, ShapeF_Union } from '../Shape.derived.ts'
-import { type Derivation, groupAt, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
+import { type Derivation, groupAt, type Literal, type RuntimeKind, type Target, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
 import {
   access,
@@ -90,8 +90,7 @@ export class Context {
    */
   readonly used = new Set<string>()
   /**
-   * The traversals of built-in types and of supplied instances that `traverse` uses, by the expression for the
-   * traversal. Each one is applied to the applicative once, in a constant that is declared outside the inner function
+   * The traversals of built-in types and of supplied instances that `traverse` uses, by the `id` of the instance. Each one is applied to the applicative once, in a constant that is declared outside the inner function
    * `go`. Otherwise `go` would apply it again at every node.
    *
    *     const traverseArrayF = traverseArray(F)
@@ -148,7 +147,7 @@ export class Context {
    * (`x1`, `v2`).
    */
   freshLocal(base: string): string {
-    return `${base}${++this.locals}`
+    return this.emitter.out.local(`${base}${++this.locals}`)
   }
 
   /**
@@ -224,13 +223,19 @@ export class Context {
   // Telling the members of a union apart, and naming what is narrowed ---------------------------------------------------
 
   /**
-   * Returns the `case` labels for one member of a union with a tag, one label for each value of the tag. A member
-   * without values covers every value that the other members do not have, and gets `default:`. Enums that the labels
-   * name are imported.
+   * Writes one value of a tag, for a comparison with the tag: `"Lit"`, or `Kind.Leaf` for a member of an enum. The
+   * enum is imported as a value, and the member is written after the local name of that import.
    */
-  labels(shape: ShapeF_Union<unknown>, values: Array<string>): Array<string> {
-    for (const decl of shape.enums) this.emitter.importEnum(decl)
-    return values.length === 0 ? ['default:'] : values.map(v => `case ${v}:`)
+  private tagValue(value: Literal): Doc {
+    return value.enum == null ? value.text : [this.emitter.importEnum(value.enum), '.', value.text]
+  }
+
+  /**
+   * Returns the `case` labels for one member of a union with a tag, one label for each value of the tag. A member
+   * without values covers every value that the other members do not have, and gets `default:`.
+   */
+  labels(values: ReadonlyArray<Literal>): Array<Doc> {
+    return values.length === 0 ? ['default:'] : values.map(value => ['case ', this.tagValue(value), ':'])
   }
 
   /**
@@ -240,7 +245,7 @@ export class Context {
    */
   memberTest(x: Doc, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Doc {
     if (c.when != null) return this.kindTest(access(x, c.when.prop), c.when.kinds, c.when.present !== negate)
-    const tests = c.values.map(v => [access(x, shape.tag!), ' === ', v])
+    const tests = c.values.map(value => [access(x, shape.tag!), ' === ', this.tagValue(value)])
     return tests.length === 1 ? tests[0] : ['(', join(' || ', tests), ')']
   }
 
@@ -379,7 +384,6 @@ export class Context {
       return c.cast == null ? narrow(x, write) : this.cast(c, x, write, type)
     })
     if (written.every(e => e == null)) return null
-    for (const decl of shape.enums) this.emitter.importEnum(decl)
     const branches = written.map(e => e ?? otherwise())
     const last = branches.pop()!
     // In a union without a tag, a test whose branch is the same as the final branch changes nothing, so the test is
@@ -476,10 +480,10 @@ export class Context {
       case 'instance': {
         const fn = resolved.fn(method)
         if (method !== 'traverse') return fn
-        const id = text(fn)
         const names = [...this.hoisted.values()].map(({ name }) => name)
-        const name = this.hoisted.get(id)?.name ?? this.emitter.out.reserve(`traverse${target.typeName}F`, names)
-        this.hoisted.set(id, {
+        const name =
+          this.hoisted.get(resolved.id)?.name ?? this.emitter.out.reserve(`traverse${target.typeName}F`, names)
+        this.hoisted.set(resolved.id, {
           name,
           traversal: resolved.supplied ? [fn, `<${this.F}>(F)`] : [fn, '(F)']
         })

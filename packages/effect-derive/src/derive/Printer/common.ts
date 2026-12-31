@@ -154,7 +154,7 @@ export function objectLiteral(entries: ReadonlyArray<Doc>): Doc {
  * Writes a `switch` statement on `tag`, with one clause for each member. A clause that declares a constant is wrapped
  * in braces. All clauses of a `switch` otherwise share one scope, where two clauses could not declare the same name.
  */
-export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<string>; lines: Array<Doc> }>): Doc {
+export function switchOn(tag: Doc, members: ReadonlyArray<{ labels: Array<Doc>; lines: Array<Doc> }>): Doc {
   return block(
     ['switch (', tag, ') {'],
     members.map(({ labels, lines }) => {

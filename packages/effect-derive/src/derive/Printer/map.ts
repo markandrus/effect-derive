@@ -35,7 +35,7 @@ import {
   type Part,
   shapeOf
 } from './common.ts'
-import { consumed, flip, Mismatch, produced } from './vocabulary.ts'
+import { consumed, flip, Mismatch, parameterNames, produced } from './vocabulary.ts'
 
 /**
  * The result of folding a shape for `map`: a function that writes the code to convert a value. It takes the expression
@@ -43,12 +43,6 @@ import { consumed, flip, Mismatch, produced } from './vocabulary.ts'
  * the value needs no conversion.
  */
 type Convert = (x: Doc, dir: Dir) => Doc | null
-
-/**
- * The names that a generated function uses for its own parameters and locals. A parameter of a function field must not
- * shadow them, so a parameter with one of these names is renamed (see {@link paramName}).
- */
-const reserved = new Set(['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args'])
 
 /**
  * Returns the algebra for `map` and the four functions like it. Folding a shape with it gives a {@link Convert}: a
@@ -239,7 +233,7 @@ function whileNarrowed<T>(ctx: Context, x: Doc, guarded: () => T): T {
  * Chooses the name of a parameter of the new function that replaces a function field. The parameter keeps the name that
  * the user gave it when that name is free, as `x` usually is.
  *
- * A name is not free when the generated function uses it itself (see {@link reserved}), when an enclosing function
+ * A name is not free when the generated function uses it itself (see `parameterNames`), when an enclosing function
  * field has a parameter of that name, when the generated file declares or imports that name, or when the name ends in a
  * digit, as the generated local variables do. The parameter then gets a new local name: its name without the digits at
  * the end, followed by the next unused number.
@@ -248,7 +242,7 @@ function whileNarrowed<T>(ctx: Context, x: Doc, guarded: () => T): T {
  *     on: (f1: number, self2: string, b3: B, b4: boolean) => self.on(f1, self2, f(b3), b4)    in `contramap`
  */
 function paramName(ctx: Context, name: string): string {
-  const free = !reserved.has(name) && !ctx.scope.includes(name) && !/\d$/.test(name)
+  const free = !parameterNames.includes(name) && !ctx.scope.includes(name) && !/\d$/.test(name)
   return free && ctx.emitter.out.reserve(name) === name ? name : ctx.freshLocal(name.replace(/\d+$/, '') || 'x')
 }
 

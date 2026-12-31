@@ -7,9 +7,8 @@ import { ana, apo, type Corecursive, futu } from "../runtime/typeclass/Corecursi
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
 import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
-import type { Const, Derivation, Group, Presence, RuntimeKind, Shape, Target, TypeParam } from "./Shape.ts"
+import type { Const, Derivation, Group, Literal, Presence, RuntimeKind, Shape, Target, TypeParam } from "./Shape.ts"
 import type { FnParam, Type } from "./Type.ts"
-import type { EnumDeclaration } from "ts-morph"
 
 export type ShapeF<X> =
   | Const
@@ -29,15 +28,9 @@ export type ShapeF_Tuple<X> = { kind: 'Tuple'; type: Type; elems: Array<ShapeF_E
 
 export type ShapeF_Elem<X> = { type: Type; rest: boolean; shape: X }
 
-export type ShapeF_Union<X> = {
-  kind: 'Union'
-  type: Type
-  tag: string | null
-  enums: Array<EnumDeclaration>
-  cases: Array<ShapeF_Case<X>>
-}
+export type ShapeF_Union<X> = { kind: 'Union'; type: Type; tag: string | null; cases: Array<ShapeF_Case<X>> }
 
-export type ShapeF_Case<X> = { values: Array<string>; when?: Presence; cast?: Type; shape: X }
+export type ShapeF_Case<X> = { values: Array<Literal>; when?: Presence; cast?: Type; shape: X }
 
 export type ShapeF_Choice<X> = { kind: 'Choice'; type: Type; cases: Array<ShapeF_Alternative<X>>; rest: X }
 

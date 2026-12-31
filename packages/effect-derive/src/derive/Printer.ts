@@ -344,7 +344,7 @@ export class Printer {
         ...last
       ]
     }
-    const members = shape.cases.map(c => ({ lines: member(c), labels: ctx.labels(shape, c.values) }))
+    const members = shape.cases.map(c => ({ lines: member(c), labels: ctx.labels(c.values) }))
     return [switchOn(access(ctx.useParam('self'), shape.tag), members)]
   }
 }

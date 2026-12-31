@@ -82,20 +82,29 @@ export interface Union {
   kind: 'Union'
   type: Type
   tag: string | null
-  /**
-   * The enums that have a member among the values of the tag. The generated code compares the tag with those enum
-   * members, so the generated file imports the enums.
-   */
-  enums: Array<EnumDeclaration>
   cases: Array<Case>
+}
+
+/** One value that a tag can have. */
+export interface Literal {
+  /**
+   * The value as the generated code writes it in a comparison: `"a"`, `0x1`, `null`. For a member of an enum, it is
+   * the name of the member: the `Red` of `Color.Red`.
+   */
+  text: string
+  /**
+   * The enum that the value is a member of. The generated file imports the enum to compare with the member, and
+   * writes the member after the local name of that import.
+   */
+  enum: EnumDeclaration | undefined
 }
 
 export interface Case {
   /**
-   * The source text of each value that the tag has in this member: `"Cons"`, `Kind.Leaf`, `null`. The last case may
-   * have no values. It is then the `default` case, for the member whose tag is none of the values of the other cases.
+   * The values that the tag has in this member. The last case may have no values. It is then the `default` case, for
+   * the member whose tag is none of the values of the other cases.
    */
-  values: Array<string>
+  values: Array<Literal>
   /**
    * In a union without a tag, the test that recognises this member among the members that the earlier tests did not
    * match.

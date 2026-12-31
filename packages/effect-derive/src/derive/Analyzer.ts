@@ -28,6 +28,7 @@ import { futuShape, type ShapeF, type ShapeFree } from './Shape.derived.ts'
 import {
   Derivation,
   type Group,
+  type Literal,
   type Presence,
   type RuntimeKind,
   type Shape,
@@ -80,14 +81,6 @@ function nullish(type: Type): 'null' | 'undefined' | undefined {
   return type.kind === 'Literal' && type.text === 'null' ? 'null' : undefined
 }
 
-/** One value that a tag can have. */
-interface Literal {
-  /** The value as the generated code writes it in a comparison: `"a"`, `0x1`, `Color.Red`, `null`. */
-  text: string
-  /** The enum that the value is a member of. The generated file has to import the enum to compare with the member. */
-  enum: EnumDeclaration | undefined
-}
-
 /**
  * The values that a tag can have. The key of a value is the value itself, so that two ways of writing one value have
  * the same key, and a union in which two members have the same value of a property does not take that property as
@@ -127,13 +120,14 @@ function literalKey(text: string): string {
  * value the compiler does not compute is keyed by its name, which no other value has.
  */
 function enumLiteral(parent: EnumDeclaration, member: EnumMember): [string, Literal] {
-  const text = `${parent.getName()}.${member.getName()}`
   const value = member.getValue()
-  return literalOf(
-    value == null ? text : typeof value === 'string' ? JSON.stringify(value) : String(value),
-    text,
-    parent
-  )
+  const key =
+    value == null
+      ? `${parent.getName()}.${member.getName()}`
+      : typeof value === 'string'
+        ? JSON.stringify(value)
+        : String(value)
+  return literalOf(key, member.getName(), parent)
 }
 
 /**
@@ -1636,9 +1630,8 @@ export class Analyzer {
       kind: 'Union',
       type,
       tag: discriminator,
-      enums: [...new Set(values.flatMap(literals => [...literals.values()].flatMap(literal => literal.enum ?? [])))],
       cases: members.map((member, i) => ({
-        values: [...values[i].values()].map(literal => literal.text),
+        values: [...values[i].values()],
         shape: seed(member, ctx)
       }))
     }
@@ -1757,14 +1750,14 @@ export class Analyzer {
 
     const tag = steps[0].when.prop
     if (steps.some(step => step.when.prop !== tag)) {
-      return { kind: 'Union', type, tag: null, enums: [], cases: found.map(({ c }) => c) }
+      return { kind: 'Union', type, tag: null, cases: found.map(({ c }) => c) }
     }
     for (const { member, c } of found) {
       const mine = held(member, tag)
-      c.values = mine?.kind === 'absent' ? [...mine.kinds] : []
+      c.values = mine?.kind === 'absent' ? mine.kinds.map(kind => ({ text: kind, enum: undefined })) : []
       delete c.when
     }
     found.sort((a, b) => Number(a.c.values.length === 0) - Number(b.c.values.length === 0) || a.member - b.member)
-    return { kind: 'Union', type, tag, enums: [], cases: found.map(({ c }) => c) }
+    return { kind: 'Union', type, tag, cases: found.map(({ c }) => c) }
   }
 }

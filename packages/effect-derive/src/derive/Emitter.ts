@@ -356,6 +356,16 @@ export class Emitter {
    * functor makes, and the error then explains which types need to be exported.
    */
   private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true, inCopy = false): void {
+    const [module, exported] = this.exportOf(decl, name, inCopy)
+    if (exported === 'default') out.addDefault(module, name, typeOnly)
+    else out.addNamed(module, exported, name, typeOnly)
+  }
+
+  /**
+   * Returns the module specifier of the file that declares `decl`, and the name that the file exports `decl` under.
+   * Throws when the declaration is not exported. `name` is the name of the declaration in the error.
+   */
+  private exportOf(decl: Node & ExportableNode, name: string, inCopy = false): [module: string, exported: string] {
     const module = this.outputOf(decl.getSourceFile().getFilePath())
     // The name it is exported under: its own, "default", or another one from `export { T as U }`.
     const symbol = decl.getSymbol()
@@ -370,8 +380,7 @@ export class Emitter {
         : ''
       throw new DeriveError(`${name} must be exported so that the generated file can import it${copied}`, decl)
     }
-    if (exported === 'default') out.addDefault(module, name, typeOnly)
-    else out.addNamed(module, exported, name, typeOnly)
+    return [module, exported]
   }
 
   /**
@@ -526,16 +535,12 @@ export class Emitter {
   resolve(cls: Class, target: Target, type: Type, origin: Origin | undefined): Resolved {
     const tag = this.tagged(cls, target)
     if (tag != null) {
-      const fn = (method: Method): string => {
-        const [root, ...rest] = tag.exportName.split('.')
-        const module = this.rebase(tag.module, this.options.inputFile)
-        // The instance is imported under its own name. When the generated file already uses that name for something
-        // else, the import gets an underscore after it.
-        const local = this.out.canImport(module, root) ? root : `${root}_`
-        this.out.addNamed(module, root, local)
-        return [local, ...rest, method].join('.')
-      }
-      return { kind: 'instance', fn, array: false, supplied: true }
+      const [root, ...rest] = tag.exportName.split('.')
+      const module = this.rebase(tag.module, this.options.inputFile)
+      // The instance is imported under its own name, or under another name when the generated file already uses that
+      // name for something else (see `Out.addValue`).
+      const fn = (method: Method): Doc => [this.out.addValue(module, root, root), `.${[...rest, method].join('.')}`]
+      return { kind: 'instance', id: `${module}#${tag.exportName}`, fn, array: false, supplied: true }
     }
 
     // A type that is declared in another file of the run needs no case of its own here. It is one of the user's types
@@ -562,7 +567,7 @@ export class Emitter {
         // An `Option` has code of its own in each printer. An `Effect` is Covariant only, so `map` is its one method.
         return typeName === 'Option'
           ? { kind: 'option', fn: member }
-          : { kind: 'instance', fn: member, array: false, supplied: false }
+          : { kind: 'instance', id: entry.module, fn: member, array: false, supplied: false }
       }
       // `mapArray` also takes a readonly array, so `Readonly` is left out of the name of the function. A traversal
       // returns the type that it is given, so `traverseReadonlyArray` is a function of its own.
@@ -572,7 +577,7 @@ export class Emitter {
           method === 'traverse' ? `traverse${typeName}` : `${method}${typeName.replace(/^Readonly/, '')}`,
           false
         )
-      return { kind: 'instance', fn, array: entry === array, supplied: false }
+      return { kind: 'instance', id: `${entry.module}#${typeName}`, fn, array: entry === array, supplied: false }
     }
 
     if (target.local != null) return { kind: 'local', d: target.local() }
@@ -822,17 +827,18 @@ export class Emitter {
   }
 
   /**
-   * Imports an enum as a value, for the `case` labels of a `switch`. Throws when the enum is not declared at the top
-   * level of its file.
+   * Imports an enum as a value, for the `case` labels of a `switch`. Returns the local name of the import, which is not
+   * always the name of the enum (see `Out.addValue`). Throws when the enum is not declared at the top level of its
+   * file.
    */
-  importEnum(decl: EnumDeclaration): void {
+  importEnum(decl: EnumDeclaration): Doc {
     if (!Node.isSourceFile(decl.getParent())) {
       throw new DeriveError(
         `The enum ${decl.getName()} is not at the top level of its file, where the generated file could import it`,
         decl
       )
     }
-    this.importExported(decl, decl.getName(), this.out, false)
+    return this.out.addValue(...this.exportOf(decl, decl.getName()), decl.getName())
   }
 
   // Declarations ------------------------------------------------------------------------------------------------------

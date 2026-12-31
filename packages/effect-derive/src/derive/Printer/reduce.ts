@@ -106,7 +106,7 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
         }
         const members = layer.cases.flatMap(c => {
           const lines = member(c)
-          return lines.length === 0 ? [] : [{ labels: ctx.labels(layer, c.values), lines: [...lines, 'break'] }]
+          return lines.length === 0 ? [] : [{ labels: ctx.labels(c.values), lines: [...lines, 'break'] }]
         })
         return members.length === 0 ? [] : [switchOn(access(x, layer.tag), members)]
       }

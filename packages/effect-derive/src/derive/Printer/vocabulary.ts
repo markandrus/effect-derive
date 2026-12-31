@@ -77,6 +77,14 @@ export type Variance = number
 export const produced: Variance = 1
 export const consumed: Variance = 2
 
+/**
+ * The names that a generated function uses for its own parameters and for the local variables that have no number. No
+ * other name that the body of the function mentions may be one of them. A parameter of a function field with one of
+ * these names is renamed (see `paramName` in `map.ts`), and a value that the file imports under one of them gets
+ * another local name (see `Out.addValue`).
+ */
+export const parameterNames: ReadonlyArray<string> = ['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args']
+
 /** Swaps the two bits. This is what a function parameter does to the variance of the type parameters in it. */
 export function flip(v: Variance): Variance {
   return ((v & produced) << 1) | ((v & consumed) >> 1)
@@ -109,12 +117,13 @@ export type Resolved =
   /**
    * The type has an instance: one that an `@instance` directive supplies, the functions of the runtime for a type of
    * the standard library, or the functions of Effect for its `Effect` type. `fn` returns an expression for a method of
-   * the instance, and adds the import that the expression needs. `array` is true for a built-in array.
+   * the instance, and adds the import that the expression needs. `array` is true for a built-in array. `id` is a
+   * name that no other instance has.
    *
    * `supplied` is true for an instance from an `@instance` directive. The `traverse` of such an instance may need the
    * larger applicative of `@effect/typeclass` (see `Context.callee`).
    */
-  | { kind: 'instance'; fn: (method: Method) => Doc; array: boolean; supplied: boolean }
+  | { kind: 'instance'; id: string; fn: (method: Method) => Doc; array: boolean; supplied: boolean }
   /**
    * The type is Effect's `Option`, and no `@instance` directive is about it. The printers write the code for an
    * `Option` themselves, with the functions of `effect/Option`. `fn` returns an expression for one of those functions,

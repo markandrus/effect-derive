@@ -1,5 +1,6 @@
 import { type Cell, cell, type Doc, hard, join, line, list, render } from './Doc.ts'
 import { DeriveError } from './errors.ts'
+import { parameterNames } from './Printer/vocabulary.ts'
 
 /** What one local name of the generated file imports. */
 interface Binding {
@@ -7,6 +8,16 @@ interface Binding {
   kind: 'named' | 'namespace' | 'default'
   exportName: string
   typeOnly: boolean
+}
+
+/**
+ * An import whose local name {@link Out.toString} decides, when the file is complete. `name` is the local name that it
+ * gets when that name is free, and `local` is the cell that is written wherever the import is used.
+ */
+interface Deferred {
+  name: string
+  binding: Binding
+  local: Cell
 }
 
 /** Collects the imports and declarations of one generated file, and keeps their names from clashing. */
@@ -18,15 +29,18 @@ export class Out {
    */
   private readonly declared = { type: new Set<string>(), value: new Set<string>(), exported: new Set<string>() }
   /**
-   * The names of the constants that are declared inside generated functions. Two functions can each declare a constant
-   * of the same name.
+   * The names that generated functions give to their parameters, constants and local variables. Two functions can each
+   * use the same name. The file cannot declare a value with one of these names, or import one under it: inside the
+   * function, the name would refer to the parameter or the local variable.
    */
-  private readonly locals = new Set<string>()
+  private readonly locals = new Set<string>(parameterNames)
   /**
-   * The types and functions that the file imports from the runtime, by their exported name. `local` is a cell for the
-   * local name of the import, which {@link Out.toString} decides.
+   * The user's values that the bodies of generated functions mention: enums and supplied instances. The key is the
+   * module and the exported name. See {@link Out.addValue}.
    */
-  private readonly runtime = new Map<string, { module: string; typeOnly: boolean; local: Cell }>()
+  private readonly values = new Map<string, Deferred>()
+  /** The types and functions that the file imports from the runtime, by their exported name. */
+  private readonly runtime = new Map<string, Deferred>()
   /**
    * The modules of other packages that the file imports as a namespace, by module specifier (see {@link Out.addModule}).
    */
@@ -77,22 +91,21 @@ export class Out {
   }
 
   /**
+   * Records `name` as a local variable of a generated function, and returns it. A value that the file imports under
+   * that name gets another local name (see {@link Out.addValue}).
+   */
+  local(name: string): string {
+    this.locals.add(name)
+    return name
+  }
+
+  /**
    * Returns whether an import under the name `local` would clash with a declaration of the file. Every import names a
    * type. An import that is not type-only names a value as well.
    */
   private clashes(local: string, typeOnly: boolean): boolean {
     const { type, value, exported } = this.declared
     return exported.has(local) || type.has(local) || (!typeOnly && (value.has(local) || this.locals.has(local)))
-  }
-
-  /**
-   * Returns whether the export `name` of `module` can be imported under its own name. It can when nothing else in the
-   * file has that name, or when the file already has this very import.
-   */
-  canImport(module: string, name: string): boolean {
-    const existing = this.bindings.get(name)
-    if (this.clashes(name, false)) return false
-    return existing == null || (existing.kind === 'named' && existing.module === module && existing.exportName === name)
   }
 
   addNamed(module: string, exportName: string, local = exportName, typeOnly = false): void {
@@ -115,10 +128,57 @@ export class Out {
    * file is complete.
    */
   addRuntime(module: string, name: string, typeOnly = true): Cell {
-    const entry = this.runtime.get(name) ?? { module, typeOnly, local: cell(name) }
-    entry.typeOnly &&= typeOnly
+    const binding: Binding = { module, kind: 'named', exportName: name, typeOnly }
+    const entry = this.runtime.get(name) ?? { name, binding, local: cell(name) }
+    entry.binding.typeOnly &&= typeOnly
     this.runtime.set(name, entry)
     return entry.local
+  }
+
+  /**
+   * Imports one of the user's values that the body of a generated function mentions: an enum, for the `case` labels of
+   * a `switch`, or a supplied instance. Returns a cell to write wherever the value is used. The cell holds the local
+   * name of the import, which {@link Out.toString} decides when the file is complete.
+   *
+   * The local name is `name`, unless a generated function uses `name` for a parameter or a local variable, or the file
+   * has something else called `name`. The import then gets a `_` added to its local name. For an enum `F` that is the
+   * tag of a type with a `traverse`, whose applicative is the parameter `F`:
+   *
+   *     import { type F, F as F_ } from "./source.ts"
+   *
+   *     export function traverseT<F1 extends TypeLambda>(F: Applicative<F1>) {
+   *       ...
+   *         case F_.A:
+   */
+  addValue(module: string, exportName: string, name: string): Cell {
+    const kind = exportName === 'default' ? 'default' : 'named'
+    const key = `${module}#${exportName}`
+    const binding: Binding = { module, kind, exportName, typeOnly: false }
+    const entry = this.values.get(key) ?? { name, binding, local: cell(name) }
+    this.values.set(key, entry)
+    return entry.local
+  }
+
+  /**
+   * Decides the local name of each import in `deferred`, and adds the imports. A name is free for an import when
+   * nothing else in the file has it. The file may already have the same import under that name, for a type.
+   */
+  private importDeferred(deferred: Iterable<Deferred>): void {
+    for (const { name, binding, local } of deferred) {
+      const other = (as: string): boolean => {
+        const existing = this.bindings.get(as)
+        return (
+          existing != null &&
+          (existing.module !== binding.module ||
+            existing.kind !== binding.kind ||
+            existing.exportName !== binding.exportName)
+        )
+      }
+      let free = name
+      while (other(free) || this.clashes(free, binding.typeOnly)) free += '_'
+      this.add(free, binding)
+      local.doc = free
+    }
   }
 
   /**
@@ -228,13 +288,9 @@ export class Out {
    * `// @generated by effect-derive from ./Expr.ts. Do not edit.` The lines of `header` go below that line.
    */
   toString(source: string, header: ReadonlyArray<string> = []): string {
+    this.importDeferred(this.values.values())
     this.importModules()
-    for (const [name, { module, typeOnly, local }] of this.runtime) {
-      let free = name
-      while (this.bindings.has(free) || this.clashes(free, typeOnly)) free += '_'
-      this.addNamed(module, name, free, typeOnly)
-      local.doc = free
-    }
+    this.importDeferred(this.runtime.values())
     const lines = [`// @generated by effect-derive from ${source}. Do not edit.`, ...header]
     const imports = this.imports()
     const parts = [join(hard, lines), ...(imports.length === 0 ? [] : [join(hard, imports)]), ...this.chunks]
