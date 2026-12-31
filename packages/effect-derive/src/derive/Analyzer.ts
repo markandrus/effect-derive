@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { type EnumDeclaration, Node, type SourceFile, SyntaxKind } from 'ts-morph'
+import { type Type as CheckedType, type EnumDeclaration, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { DeriveError, fieldPath } from './errors.ts'
 import {
   type Decl,
@@ -79,6 +79,9 @@ type Literals = Map<string, EnumDeclaration | undefined>
 /**
  * Returns the literal values of a type that consists of literals only: a literal, a union of literals, a member of an
  * enum, or a whole enum. Type aliases are followed. Returns `undefined` for any other type.
+ *
+ * Some types name their literals without writing them, such as `(typeof names)[number]` and `keyof typeof table`.
+ * For these the type checker is asked (see {@link checkedLiteralsOf}).
  */
 function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefined {
   type = withoutParens(type)
@@ -112,6 +115,34 @@ function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefin
       return literalsOf(target.raw, new Set(seen).add(target))
     }
   }
+
+  if (type.kind === 'Indexed' || type.kind === 'Opaque') return checkedLiteralsOf(type.node.getType())
+  return undefined
+}
+
+/**
+ * Returns the literal values of a type as the type checker resolves it, or `undefined` when the type is anything but
+ * strings, numbers, booleans, `null` and `undefined`. The keys are the same as the ones that {@link literalsOf} makes
+ * from the syntax.
+ *
+ * A type that depends on a type parameter does not resolve to literals, so the answer is `undefined` for it. An enum
+ * member is not read here either: the generated file would have to import the enum, and only the syntax says which
+ * name to import.
+ */
+function checkedLiteralsOf(type: CheckedType): Literals | undefined {
+  if (type.isEnumLiteral()) return undefined
+  if (type.isUnion()) {
+    const out: Literals = new Map()
+    for (const member of type.getUnionTypes()) {
+      const more = checkedLiteralsOf(member)
+      if (more == null) return undefined
+      for (const literal of more) out.set(...literal)
+    }
+    return out
+  }
+  if (type.isStringLiteral()) return new Map([[JSON.stringify(type.getLiteralValue()), undefined]])
+  if (type.isNumberLiteral()) return new Map([[String(type.getLiteralValue()), undefined]])
+  if (type.isBooleanLiteral() || type.isNull() || type.isUndefined()) return new Map([[type.getText(), undefined]])
   return undefined
 }
 
@@ -614,6 +645,49 @@ function indistinct(reason: string, node: Node, ctx: Context): DeriveError {
   // inherited from.
   const decl = ownerOf(node)
   return new DeriveError(decl == null ? reason : `In ${decl.getName()}${fieldPath(node)}: ${reason}`, node)
+}
+
+/**
+ * Looks for a property that is nearly the tag of a union, and returns why it is not, with the node to report. The
+ * union is given by its `members` and the `tags` of each. Returns `undefined` when no property comes close.
+ *
+ * A property comes close when it has a literal type in at least one member, and every other member has it too. It
+ * fails to be the tag for one of two reasons: some member gives it a type that is not made of literals, or two members
+ * share a value of it. The property that `@discriminator` names is looked at first, then {@link preferredTags}.
+ */
+function nearTag(
+  members: ReadonlyArray<Type>,
+  tags: ReadonlyArray<Tags>,
+  ctx: Context
+): { reason: string; node: Node } | undefined {
+  const found = tags.flatMap(memberTags => [...memberTags.keys()])
+  const first = [ctx.discriminator, ...preferredTags].flatMap(prop =>
+    prop != null && found.includes(prop) ? [prop] : []
+  )
+  for (const prop of new Set([...first, ...found])) {
+    // The property as each member declares it, for the members where its type is not made of literals.
+    const others = members.flatMap((member, i) =>
+      tags[i].has(prop) ? [] : [membersOf(member)?.find(m => m.kind === 'Property' && m.name === prop)]
+    )
+    if (others.includes(undefined)) continue
+    const other = others[0]
+    if (other != null) {
+      return {
+        reason: `every member has the property "${prop}", but one writes it as "${written(other, ctx.origin)}", which is not a literal or a union of literals`,
+        node: other.node
+      }
+    }
+    const seen = new Set<string>()
+    for (const [i, member] of members.entries()) {
+      for (const value of tags[i].get(prop)?.keys() ?? []) {
+        if (seen.has(value)) {
+          return { reason: `the property "${prop}" is ${value} in more than one member`, node: member.node }
+        }
+        seen.add(value)
+      }
+    }
+  }
+  return undefined
 }
 
 /**
@@ -1526,6 +1600,8 @@ export class Analyzer {
     if (tag == null) {
       const untagged = this.untagged(type, members, ctx)
       if (untagged != null) return untagged
+      const near = nearTag(members.map(typeOf), tags, ctx)
+      if (near != null) throw indistinct(`${apart}: ${near.reason}`, near.node, ctx)
       throw indistinct(
         `${apart}: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others`,
         type.node,

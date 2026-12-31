@@ -157,6 +157,18 @@ export type Foo<A> = { a: A } | { b: A }`,
     /In Foo: Cannot tell the members of this union apart at runtime: they share no/
   ],
   [
+    'a tag with a value that two members share',
+    `// @derive Covariant
+export type Foo<A> = { kind: 'a' | 'b'; a: A } | { kind: 'b' | 'c'; b: A }`,
+    /In Foo: Cannot tell the members of this union apart at runtime: the property "kind" is "b" in more than one member\n {4}at \/Foo\.ts:2:50$/
+  ],
+  [
+    'a tag that one member does not write as literals',
+    `// @derive Covariant
+export type Foo<A> = { kind: 'a'; a: A } | { kind: string; b: A }`,
+    /In Foo, field "kind": Cannot tell the members of this union apart at runtime: every member has the property "kind", but one writes it as "kind: string", which is not a literal or a union of literals\n {4}at \/Foo\.ts:2:46$/
+  ],
+  [
     'a child of a base functor next to null',
     `// @derive BaseFunctor
 export type Foo = { next: Foo | null }`,

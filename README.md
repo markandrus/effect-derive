@@ -854,11 +854,13 @@ effect-derive: Field "test": A occurs in a contravariant position (a function pa
 The generated code has to tell the members of a union apart at runtime. The
 tool looks for a way to do that, in this order:
 
-1. A tag: a property that has a different literal type in every member. When
-   several properties could be the tag, the tool tries `_tag`, `type`,
-   `kind`, `tag`, `case` and `__typename` first, in that order.
-   [`@discriminator`](#discriminator) chooses another. Strings, numbers,
-   booleans, `null`, `undefined` and enum members can be tags.
+1. A tag: a property that is a literal or a union of literals in every
+   member, with no value in two members. When several properties could be
+   the tag, the tool tries `_tag`, `type`, `kind`, `tag`, `case` and
+   `__typename` first, in that order. [`@discriminator`](#discriminator)
+   chooses another. Strings, numbers, booleans, `null`, `undefined` and enum
+   members can be tags. The literals can also come from a value, as in
+   `(typeof names)[number]` and `keyof typeof table`.
 2. A property that has a value in one member and is absent or `never` in
    the others (`{ data: A; error?: never } | { error: string; data?: never }`).
 3. The kind of value that each member is at runtime, such as a string, an

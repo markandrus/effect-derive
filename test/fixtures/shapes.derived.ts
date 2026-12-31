@@ -14,6 +14,7 @@ import type {
   Intersected,
   Knot,
   Literals,
+  Looked,
   ManyValued,
   Maybe,
   Meta,
@@ -183,6 +184,21 @@ export interface ManyValuedTypeLambda extends TypeLambda {
 }
 
 export function mapManyValued<A, B>(self: ManyValued<A>, f: (a: A) => B): ManyValued<B> {
+  switch (self.type) {
+    case "nil":
+    case "none":
+      return self
+    case "one":
+    case "some":
+      return { ...self, value: f(self.value) }
+  }
+}
+
+export interface LookedTypeLambda extends TypeLambda {
+  readonly type: Looked<this["Target"]>
+}
+
+export function mapLooked<A, B>(self: Looked<A>, f: (a: A) => B): Looked<B> {
   switch (self.type) {
     case "nil":
     case "none":
@@ -627,6 +643,10 @@ export const MiddleInstances = {
 
 export const ManyValuedInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ManyValuedTypeLambda>(mapManyValued<"Target", "NewTarget">)
+}
+
+export const LookedInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<LookedTypeLambda>(mapLooked<"Target", "NewTarget">)
 }
 
 export const IntersectedInstances = {

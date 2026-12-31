@@ -596,6 +596,7 @@ describe('the fixtures', () => {
 
   test('unions whose members are told apart by a tag', () => {
     checkSamples(shapes.ManyValuedInstances, [{ type: 'none' }, []], [{ type: 'some', value: 1 }, [1]])
+    checkSamples(shapes.LookedInstances, [{ type: 'none' }, []], [{ type: 'some', value: 1 }, [1]])
     checkSamples(shapes.IntersectedInstances, [{ id: 0, type: 'a', a: 1 }, [1]], [{ id: 0, type: 'b' }, []])
     checkSamples(shapes.EndedInstances, [
       { typ: 'Cons', head: 1, tail: { typ: 'Cons', head: 2, tail: { typ: 'End' } } },

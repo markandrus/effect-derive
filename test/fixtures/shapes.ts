@@ -48,6 +48,13 @@ type Empty = 'nil' | 'none'
 // @derive Covariant
 export type ManyValued<A> = { type: Empty } | { type: 'one' | 'some'; value: A }
 
+const empties = ['nil', 'none'] as const
+const full = { one: 1, some: 2 }
+
+/** The values of the tags are not written in the type: they are the elements of an array and the keys of an object. */
+// @derive Covariant
+export type Looked<A> = { type: (typeof empties)[number] } | { type: keyof typeof full; value: A }
+
 /** Each member of the union is an intersection of object types. The tag is in the second part of each. */
 // @derive Covariant
 export type Intersected<A> = ({ id: number } & { type: 'a'; a: A }) | ({ id: number } & { type: 'b' })
