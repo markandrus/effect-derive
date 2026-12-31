@@ -1,7 +1,8 @@
 /**
  * Covariant, Foldable and Traversable instances for records: plain objects that are used as dictionaries, such as
- * `Record<string, A>` or `{ [key: string]: A }`. The instances are over the values. Only own, enumerable,
- * string-keyed properties are visited, in the order of `Object.keys`.
+ * `Record<string, A>` or `{ [key: string]: A }`. The instances are over the values. Only own, enumerable properties
+ * are visited: the string keys first, in the order of `Object.keys`, and then the symbol keys, in the order of
+ * `Object.getOwnPropertySymbols`.
  *
  * The key type is a type parameter of the TypeLambda, so each instance is a function that you call with the key
  * type: `RecordCovariant<'a' | 'b'>()`.
@@ -31,9 +32,17 @@ export interface RecordTypeLambda<K extends PropertyKey = string> extends TypeLa
   readonly type: Record<K, this['Target']>
 }
 
-// The cast is safe for the keys that are visited. `Object.keys` returns strings: a number key is stored as its
-// string, which reads the same property, and symbol keys are not returned.
-const keys = <K extends PropertyKey>(self: Record<K, unknown>): Array<K> => Object.keys(self) as Array<K>
+/**
+ * Returns the own, enumerable keys of a record: the string keys in the order of `Object.keys`, and then the symbol
+ * keys in the order of `Object.getOwnPropertySymbols`. `mapRecord`, `reduceRecord` and `traverseRecord` all visit the
+ * values in this order.
+ */
+const keys = <K extends PropertyKey>(self: Record<K, unknown>): Array<K> => {
+  const symbols = Object.getOwnPropertySymbols(self).filter(k => Object.prototype.propertyIsEnumerable.call(self, k))
+  // The cast is safe for the keys that are returned. A number key is stored as its string, which reads the same
+  // property, and every other key is a key of `self` as it is.
+  return [...Object.keys(self), ...symbols] as Array<K>
+}
 
 /**
  * Sets a property of the result. Assigning to a key named `__proto__` would change the object's prototype instead
@@ -53,15 +62,15 @@ export const mapRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, f: (a
   return out
 }
 
-/** A strict left fold over the values, in the order of `Object.keys`. The keys are not passed to `f`. */
+/** A strict left fold over the values: string keys first, then symbol keys. The keys are not passed to `f`. */
 export const reduceRecord = <K extends PropertyKey, A, B>(self: Record<K, A>, b: B, f: (b: B, a: A) => B): B => {
   for (const k of keys(self)) b = f(b, self[k])
   return b
 }
 
 /**
- * Calls `f` on every value, in the order of `Object.keys`, and returns a new plain object with the same keys inside
- * the applicative `F`.
+ * Calls `f` on every value, string keys first and then symbol keys, and returns a new plain object with the same keys
+ * inside the applicative `F`.
  */
 export const traverseRecord =
   <F extends TypeLambda>(F: Applicative<F>) =>
@@ -88,7 +97,7 @@ export const traverseRecord =
  */
 export const RecordCovariant = <K extends PropertyKey = string>(): Covariant<RecordTypeLambda<K>> =>
   makeCovariant<RecordTypeLambda<K>>(mapRecord)
-/** The Foldable instance for `Record<K, _>`. It folds the values in the order of `Object.keys`. */
+/** The Foldable instance for `Record<K, _>`. It folds the values in the order of {@link reduceRecord}. */
 export const RecordFoldable = <K extends PropertyKey = string>(): Foldable<RecordTypeLambda<K>> =>
   makeFoldable<RecordTypeLambda<K>>(reduceRecord)
 /** The Traversable instance for `Record<K, _>`. See {@link traverseRecord}. */

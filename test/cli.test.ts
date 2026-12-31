@@ -120,7 +120,7 @@ describe('the command line', () => {
     fs.writeFileSync(path.join(dir, 'Good.ts'), plain)
     const run = cli(dir, 'Good.ts', 'Other.ts')
     assert.deepStrictEqual([run.stdout, run.status], ['removed Good.derived.ts\n', 0])
-    assert.strictEqual(run.errors, 'effect-derive: no "// @derive" directive in the 2 file(s) given\n')
+    assert.strictEqual(run.errors, 'effect-derive: no "// @derive" directive in the 2 file(s) read\n')
     assert.deepStrictEqual(run.list(), ['Good.ts', 'Other.derived.ts', 'Other.ts'])
   })
 
@@ -191,6 +191,22 @@ describe('the command line', () => {
       assert.strictEqual(run.status, 1)
       assert.match(run.errors, /a\/X\.ts and b\/X\.ts would both be written to gen\/X\.ts/)
       assert.deepStrictEqual(run.list(), ['a', 'a/X.ts', 'b', 'b/X.ts'])
+    })
+
+    test('a source whose path matches the pattern is not read, and the tool says so', () => {
+      const dir = directory({ 'src/gen/A.ts': good, 'src/B.ts': good })
+      const run = cli(dir, '--out', '{dir}/gen/{name}.ts', 'src/gen/A.ts', 'src/B.ts')
+      assert.deepStrictEqual([run.stdout, run.status], ['wrote src/gen/B.ts\n', 0])
+      assert.strictEqual(
+        run.errors,
+        'effect-derive: skipped src/gen/A.ts: its path matches the output pattern "{dir}/gen/{name}.ts", so it is taken for a generated file and is not read. Rename it, or give another pattern with --out\n'
+      )
+      // The generated file `src/gen/B.ts` matches the pattern as well, and is left out without a message.
+      const again = cli(dir, '--out', '{dir}/gen/{name}.ts', 'src/gen/B.ts')
+      assert.strictEqual(
+        again.errors,
+        'effect-derive: every file given matches the output pattern, so no file was read\n'
+      )
     })
   })
 

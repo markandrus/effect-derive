@@ -163,6 +163,19 @@ export type Foo<A> = { kind: 'a' | 'b'; a: A } | { kind: 'b' | 'c'; b: A }`,
     /In Foo: Cannot tell the members of this union apart at runtime: the property "kind" is "b" in more than one member\n {4}at \/Foo\.ts:2:50$/
   ],
   [
+    'a tag with one value that two members write differently',
+    `export enum Kind { One = 1 }
+// @derive Covariant
+export type Foo<A> = { kind: Kind.One; a: A } | { kind: 0x1; b: A }`,
+    /In Foo: Cannot tell the members of this union apart at runtime: the property "kind" is 1 in more than one member\n {4}at \/Foo\.ts:3:49$/
+  ],
+  [
+    'an array next to an object type that an array is a value of',
+    `// @derive Covariant
+export type Foo<A> = { a: { length: number; label?: string } | A[] }`,
+    /In Foo, field "a": Cannot tell the members of this union apart at runtime: "\{ length: number; label\?: string \}" requires no property that an array lacks, so an array can be a value of it, and the test that recognises "A\[\]" \(isArray\) would take such a value for the wrong member\. Give "\{ length: number; label\?: string \}" a required property that arrays do not have \(for example kind: "\.\.\."\), or wrap the array in an object\n {4}at \/Foo\.ts:2:27$/
+  ],
+  [
     'a tag that one member does not write as literals',
     `// @derive Covariant
 export type Foo<A> = { kind: 'a'; a: A } | { kind: string; b: A }`,
@@ -293,8 +306,8 @@ export type P<A, B> = { a: A; b: B }`,
   [
     'an optional function parameter',
     `// @derive Contravariant
-export type Foo<A> = { set: (a?: A[]) => void }`,
-    /A occurs in an optional parameter; write it as "a: A\[\] \| undefined"/
+export type Foo<A> = { set: (on?: (a: A) => void) => void }`,
+    /A occurs in an optional parameter; write it as "on: \(\(a: A\) => void\) \| undefined"/
   ],
   [
     '@allow-unlawful with something after it',
@@ -418,7 +431,7 @@ export type These<A, B> = { a: A; b: B }`,
     `// @derive BaseFunctor
 export type Foo<A> = { bar: Bar | null }
 export type Bar = { foo: Foo<string> }`,
-    /Foo recurs through Bar, which has different type parameters \(<> rather than/
+    /^Foo recurs through Bar, which has different type parameters \(<> rather than <A>\); such a type has no base functor\n {4}at /
   ],
   [
     'a type named as a generated export',

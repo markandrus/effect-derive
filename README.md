@@ -1107,12 +1107,11 @@ Limitations
 -----------
 
 - **Generated code recurses on the call stack.** A structure that is nested
-  deeply enough overflows the stack, with a RangeError. On Node.js 23 with
-  the default stack size, that happens somewhere between 1,250 and 9,000
-  levels of nesting, depending on the function and the type. Only depth
-  counts, not width: a linked list of 10,000 cells is 10,000 levels deep,
-  and an array of 10,000 elements is one. `node --stack-size` raises the
-  limit. There is no stack-safe mode.
+  deeply enough overflows the stack, with a RangeError. The depth at which
+  that happens depends on the function, on the type and on the stack size of
+  the JavaScript engine. Only depth counts, not width: a linked list of
+  10,000 cells is 10,000 levels deep, and an array of 10,000 elements is
+  one. `node --stack-size` raises the limit. There is no stack-safe mode.
 - The generated code rebuilds an object with a spread, so the result is a
   plain object. An instance of a class loses its prototype.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.

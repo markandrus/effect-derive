@@ -14,7 +14,8 @@
  * algebra over `ShapeF`, and `paraShape` folds the shape with it.
  *
  * See `Printer/Context.ts` for the state of the function being written, and `Printer/common.ts` for the helpers that
- * the three modules share.
+ * the three modules share. `Printer/vocabulary.ts` has the types and constants that the rest of the generator also
+ * uses, such as `Method` and `Mismatch`. This file exports them again.
  */
 
 import { block, braces, type Doc, hard, join, list, signature, text } from './Doc.ts'

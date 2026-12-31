@@ -796,12 +796,15 @@ export class Emitter {
 
   /**
    * Returns the names that a type parameter of a function of `d` must not have, because the function writes them in a
-   * type. They are the type parameters of the type, and every name in their constraints and in the type itself: a
-   * field of type `O.Option<A>` means that `traverse` cannot name a type parameter `O`.
+   * type. They are the name of the type, its type parameters, and every name in their constraints and in the type
+   * itself. A field of type `O.Option<A>` means that `traverse` cannot name a type parameter `O`, and `map` for a type
+   * named `B` names its second type parameter `B1`:
+   *
+   *     export function mapB<A, B1>(self: B<A>, f: (a: A) => B1): B<B1>
    */
   private takenBy(d: Derivation): Array<string> {
     const mentioned = [d.declared.body, ...d.declared.params.flatMap(typeParam => typeParam.constraint ?? [])]
-    return [...d.params, ...words(...mentioned.map(type => typeText(type)))]
+    return [d.typeName, ...d.params, ...words(...mentioned.map(type => typeText(type)))]
   }
 
   /**

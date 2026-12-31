@@ -22,7 +22,9 @@ pnpm test               # run the tests
 pnpm test:effect3       # run the tests that import effect, against Effect 3
 pnpm check              # lint and check formatting with Biome
 pnpm fix                # apply Biome's fixes
+pnpm build              # compile both packages to lib/
 pnpm smoke              # build, then load the runtime as an ES module and as CommonJS
+pnpm test:all           # pnpm test, pnpm test:effect3 and pnpm smoke
 ```
 
 Node.js runs the TypeScript sources directly. The custom export condition
@@ -74,9 +76,15 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    these is a function over `Type`.
 3. `Analyzer.ts` classifies how the type parameters of a derivation occur in
    a `Type`. The result is a `Shape`, which is declared in `Shape.ts`. The
-   classification follows GHC's `DeriveFunctor`. Every error that rejects a
-   type is raised here or in `lower.ts`. The analysis is a fold over the
-   `Type`. The comment above the class `Analyzer` explains the fold.
+   classification follows GHC's `DeriveFunctor`. The errors that reject a
+   type whatever the class are raised here, and in `lower.ts` for a type
+   that cannot be found or completed. The later steps raise the errors that
+   depend on the class or on the generated file: `Printer/map.ts` raises the
+   variance error (`Mismatch`), `Printer/Context.ts` rejects a position that
+   a class cannot be derived for, the modules in `Emitter/` reject a type
+   that has no base functor, and `Emitter.ts` and `Out.ts` reject names that
+   the generated file cannot declare or import. The analysis is a fold over
+   the `Type`. The comment above the class `Analyzer` explains the fold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
    the function itself, and one of three modules in `Printer/` writes the
    body. Each module is named after the method that it writes: `map.ts`
@@ -84,15 +92,24 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    (which also writes `bireduce`) and `traverse.ts` (which also writes
    `bitraverse`). The three modules share `Printer/Context.ts`, which
    holds the state of the function being written, and `Printer/common.ts`,
-   which has the helpers that need no state.
+   which has the helpers that need no state. `Printer/vocabulary.ts` has
+   the types and constants that the rest of the generator also uses: the
+   methods, the class of each method, and variance.
 5. `Emitter.ts` decides what a generated file contains: names, imports,
-   TypeLambdas and instances. The modules in `Emitter/` write base functors.
-   `cut.ts` copies a type and replaces each recursive reference with a type
-   parameter. `baseFunctor.ts` and `schemes.ts` write the base functor and
-   the recursion schemes of a single type. `family.ts` and
-   `familySchemes.ts` write them for a family.
+   TypeLambdas and instances. `Out.ts` collects the imports and the
+   declarations of the file, and keeps their names from clashing. The
+   modules in `Emitter/` write base functors. `cut.ts` copies a type and
+   replaces each recursive reference with a type parameter. `baseFunctor.ts`
+   and `schemes.ts` write the base functor and the recursion schemes of a
+   single type. `family.ts` and `familySchemes.ts` write them for a family.
+   `common.ts` has the helpers for text that these modules write in the
+   same way.
 6. `derive.ts` runs these steps for one file, or for several files whose
-   generated files may import from each other.
+   generated files may import from each other. With `--vendor`, `vendor.ts`
+   copies the modules of the runtime that the generated files import.
+
+`errors.ts` declares `DeriveError`, which every step throws, with the place
+in the source that the error is about.
 
 In short, the pipeline is an unfold into a `Type`, a fold of the `Type` into
 a `Shape`, and folds of the `Shape` into code.
@@ -123,15 +140,8 @@ Design notes are in comments, next to the code that they explain.
 
 # Tests
 
-There are three kinds of file outside the packages:
-
-- Examples (`example/`): the types that the README shows, each with its
-  committed generated file.
-- Fixtures (`test/fixtures/`): one small type for every shape and directive
-  that the tool supports, each with its committed generated file.
-- Tests (`test/`): everything else.
-
-The test files:
+The examples and the fixtures are described under [Layout](#layout). The
+test files:
 
 - `test/fixtures.test.ts` checks that the committed generated files of the
   examples and fixtures are what the tool writes now.

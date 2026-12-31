@@ -406,6 +406,22 @@ describe('the built-in instances', () => {
     ])
   })
 
+  test('Record visits symbol keys after the string keys', () => {
+    const s = Symbol('s')
+    const sample: Record<PropertyKey, number> = { [s]: 1, a: 2 }
+    assert.deepStrictEqual(
+      RecordCovariant<PropertyKey>().map(sample, n => n + 1),
+      { a: 3, [s]: 2 }
+    )
+    assert.deepStrictEqual(
+      RecordFoldable<PropertyKey>().reduce(sample, [] as Array<number>, (ns, n) => [...ns, n]),
+      [2, 1]
+    )
+    const visited: Array<number> = []
+    const traversed = RecordTraversable<PropertyKey>().traverse(IdentityApplicative)(sample, n => visited.push(n))
+    assert.deepStrictEqual([traversed, visited], [{ a: 1, [s]: 2 }, [2, 1]])
+  })
+
   test('Map and ReadonlyMap keep their keys, in order', async () => {
     const maps = entries.map(pairs => new Map(pairs))
     await checkLawsOn({ Covariant: MapCovariant(), Foldable: MapFoldable(), Traversable: MapTraversable() }, maps)

@@ -1,11 +1,19 @@
 import * as path from 'node:path'
-import { type Type as CheckedType, type EnumDeclaration, Node, type SourceFile, SyntaxKind } from 'ts-morph'
+import {
+  type Type as CheckedType,
+  type EnumDeclaration,
+  type EnumMember,
+  Node,
+  type SourceFile,
+  SyntaxKind
+} from 'ts-morph'
 import { DeriveError, fieldPath } from './errors.ts'
 import {
   type Decl,
   type Declared,
   declaredOf,
   isExternal,
+  levelOf,
   lower,
   memberText,
   type Origin,
@@ -58,6 +66,21 @@ function written(of: Type | Member, origin: Origin | undefined): string {
   return of.kind === 'Property' || of.kind === 'IndexSignature' || of.kind === 'Other' ? memberText(of) : typeText(of)
 }
 
+/**
+ * Returns a type as it is written before `| undefined`, for an error message. A type that binds less tightly than a
+ * union, such as a function type, gets parentheses:
+ *
+ *     A[]               A[] | undefined
+ *     (a: A) => void    ((a: A) => void) | undefined
+ */
+function optionalText(type: Type, origin: Origin | undefined): string {
+  const text = written(type, origin)
+  return levelOf(type) < levelOfUnion ? `(${text})` : text
+}
+
+/** How tightly a union binds (see `levelOf` in `lower.ts`). */
+const levelOfUnion = 1
+
 /** Returns the name of a member, or `undefined` for an index signature and for a member without a plain name. */
 function propertyName(member: Member): string | undefined {
   return member.kind === 'IndexSignature' ? undefined : member.name
@@ -69,12 +92,61 @@ function nullish(type: Type): 'null' | 'undefined' | undefined {
   return type.kind === 'Literal' && type.text === 'null' ? 'null' : undefined
 }
 
+/** One value that a tag can have. */
+interface Literal {
+  /** The value as the generated code writes it in a comparison: `"a"`, `0x1`, `Color.Red`, `null`. */
+  text: string
+  /** The enum that the value is a member of. The generated file has to import the enum to compare with the member. */
+  enum: EnumDeclaration | undefined
+}
+
 /**
- * The values that a tag can have, keyed by their source text. Examples of keys are a string literal `"a"`, a number
- * `1`, an enum member `Color.Red`, `null` and `undefined`. An enum member maps to its enum, because the generated file
- * has to import the enum to compare with the member. Every other key maps to `undefined`.
+ * The values that a tag can have. The key of a value is the value itself, so that two ways of writing one value have
+ * the same key, and a union in which two members have the same value of a property does not take that property as
+ * its tag:
+ *
+ *     'a'                            "a"
+ *     1, 1.0 and 0x1                 1
+ *     10n and 1_0n                   10n
+ *     true, null and undefined       true, null and undefined
+ *     Color.Red in enum Color { Red, Green }    0
  */
-type Literals = Map<string, EnumDeclaration | undefined>
+type Literals = Map<string, Literal>
+
+/** Returns the one entry of {@link Literals} for a value that is written as `text` in the user's source. */
+function literalOf(key: string, text: string, of?: EnumDeclaration): [string, Literal] {
+  return [key, { text, enum: of }]
+}
+
+/**
+ * Returns the key in {@link Literals} of a literal that is not a string, from its source text. A number and a bigint
+ * are keyed by their value: `1` for `1.0` and for `0x1`, and `-10n` for `-1_0n`. `true`, `false` and `null` are keyed
+ * by their text.
+ */
+function literalKey(text: string): string {
+  const negative = text.startsWith('-')
+  const digits = text.slice(negative ? 1 : 0).replaceAll('_', '')
+  if (!/^[\d.]/.test(digits)) return text
+  if (digits.endsWith('n')) {
+    const value = BigInt(digits.slice(0, -1))
+    return `${negative ? -value : value}n`
+  }
+  return String(negative ? -Number(digits) : Number(digits))
+}
+
+/**
+ * Returns the entry of {@link Literals} for a member of an enum. The key is the value of the member. A member whose
+ * value the compiler does not compute is keyed by its name, which no other value has.
+ */
+function enumLiteral(parent: EnumDeclaration, member: EnumMember): [string, Literal] {
+  const text = `${parent.getName()}.${member.getName()}`
+  const value = member.getValue()
+  return literalOf(
+    value == null ? text : typeof value === 'string' ? JSON.stringify(value) : String(value),
+    text,
+    parent
+  )
+}
 
 /**
  * Returns the literal values of a type that consists of literals only: a literal, a union of literals, a member of an
@@ -85,11 +157,13 @@ type Literals = Map<string, EnumDeclaration | undefined>
  */
 function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefined {
   type = withoutParens(type)
-  if (type.kind === 'Keyword') return type.text === 'undefined' ? new Map([['undefined', undefined]]) : undefined
-  // A string is keyed by its JSON form. `null`, a number (also `-1`), a bigint and a boolean are keyed by their source
-  // text, which is also how the generated code compares with them.
-  if (type.kind === 'Literal')
-    return new Map([[type.value == null ? type.text : JSON.stringify(type.value), undefined]])
+  if (type.kind === 'Keyword')
+    return type.text === 'undefined' ? new Map([literalOf('undefined', 'undefined')]) : undefined
+  // A string is keyed and written by its JSON form. Any other literal is written as it is in the source.
+  if (type.kind === 'Literal') {
+    const text = type.value == null ? type.text : JSON.stringify(type.value)
+    return new Map([literalOf(type.value == null ? literalKey(text) : text, text)])
+  }
 
   if (type.kind === 'Union') {
     const out: Literals = new Map()
@@ -104,13 +178,8 @@ function literalsOf(type: Type, seen: ReadonlySet<Declared>): Literals | undefin
   if (type.kind === 'Ref' && type.args.length === 0) {
     const { decl, target } = type
     if (decl == null || isExternal(decl.getSourceFile())) return undefined
-    if (Node.isEnumMember(decl)) {
-      const parent = decl.getParent()
-      return new Map([[`${parent.getName()}.${decl.getName()}`, parent]])
-    }
-    if (Node.isEnumDeclaration(decl)) {
-      return new Map(decl.getMembers().map(member => [`${decl.getName()}.${member.getName()}`, decl]))
-    }
+    if (Node.isEnumMember(decl)) return new Map([enumLiteral(decl.getParent(), decl)])
+    if (Node.isEnumDeclaration(decl)) return new Map(decl.getMembers().map(member => enumLiteral(decl, member)))
     if (target != null && !target.isInterface && target.params.length === 0 && !seen.has(target)) {
       return literalsOf(target.raw, new Set(seen).add(target))
     }
@@ -140,10 +209,14 @@ function checkedLiteralsOf(type: CheckedType): Literals | undefined {
     }
     return out
   }
-  if (type.isStringLiteral()) return new Map([[JSON.stringify(type.getLiteralValue()), undefined]])
-  if (type.isNumberLiteral()) return new Map([[String(type.getLiteralValue()), undefined]])
-  if (type.isBooleanLiteral() || type.isNull() || type.isUndefined()) return new Map([[type.getText(), undefined]])
-  return undefined
+  const text = type.isStringLiteral()
+    ? JSON.stringify(type.getLiteralValue())
+    : type.isNumberLiteral()
+      ? String(type.getLiteralValue())
+      : type.isBooleanLiteral() || type.isNull() || type.isUndefined()
+        ? type.getText()
+        : undefined
+  return text == null ? undefined : new Map([literalOf(text, text)])
 }
 
 /**
@@ -218,7 +291,7 @@ function tagsOfMembers(members: ReadonlyArray<Member>): Tags {
     if (member.kind !== 'Property') continue
     const literals = literalsOf(member.type, new Set())
     // An optional property can be absent, and is then read as `undefined`.
-    if (member.optional) literals?.set('undefined', undefined)
+    if (member.optional) literals?.set(...literalOf('undefined', 'undefined'))
     if (literals != null) out.set(member.name, literals)
   }
   return out
@@ -284,6 +357,56 @@ function kindsOf(type: Type, seen: ReadonlySet<Declared>): Array<RuntimeKind | '
     }
     default:
       return undefined
+  }
+}
+
+/**
+ * The names of the properties that every array has: `length`, and the methods of `Array.prototype` and
+ * `Object.prototype`, as the Node.js that runs the generator has them.
+ */
+const arrayProperties = new Set([
+  'length',
+  ...Object.getOwnPropertyNames(Array.prototype),
+  ...Object.getOwnPropertyNames(Object.prototype)
+])
+
+/**
+ * Returns whether an array could be a value of an object type, going by the names of its properties. That is the case
+ * when every property that the object type requires is one of {@link arrayProperties}, and so also for an object type
+ * that requires no property:
+ *
+ *     { length: number; a?: string }    true
+ *     {}                                true
+ *     { [index: number]: string }       true
+ *     { value: string }                 false
+ *     { [key: string]: string }         false: an array has no index signature for strings
+ *
+ * Type aliases, interfaces and intersections are followed. The types of the properties are not compared.
+ */
+function arrayFits(type: Type, seen: ReadonlySet<Declared>): boolean {
+  type = withoutParens(type)
+  const isNumber = (key: Type): boolean => key.kind === 'Keyword' && key.text === 'number'
+  switch (type.kind) {
+    case 'Object':
+      return type.members.every(member => {
+        if (member.kind === 'IndexSignature') return isNumber(withoutParens(member.key))
+        if (member.kind === 'Property') return member.optional || arrayProperties.has(member.name)
+        return member.name != null && arrayProperties.has(member.name)
+      })
+    case 'Intersection':
+      return type.types.every(member => arrayFits(member, seen))
+    case 'Union':
+      return type.types.some(member => arrayFits(member, seen))
+    case 'Ref': {
+      const { target } = type
+      if (target == null)
+        return type.name === 'Record' && type.args.length === 2 && isNumber(withoutParens(type.args[0]))
+      if (seen.has(target)) return false
+      const next = new Set(seen).add(target)
+      return arrayFits(target.raw, next) && target.bases.every(base => arrayFits(base, next))
+    }
+    default:
+      return false
   }
 }
 
@@ -1118,7 +1241,7 @@ export class Analyzer {
           }
           if (param.optional) {
             throw new DeriveError(
-              `${names()} occurs in an optional parameter; write it as "${param.name}: ${written(typeOf(param.type), ctx.origin)} | undefined"`,
+              `${names()} occurs in an optional parameter; write it as "${param.name}: ${optionalText(typeOf(param.type), ctx.origin)} | undefined"`,
               param.node,
               ctx.origin
             )
@@ -1523,6 +1646,16 @@ export class Analyzer {
       return result
     })
     const objects = nodes.filter((_, i) => kinds[i][0] === 'object')
+    const array = members.find((_, i) => kinds[i].includes('array'))
+    const fits = array == null ? undefined : objectTypes.find(member => arrayFits(member, new Set()))
+    if (array != null && fits != null) {
+      const [object, other] = [fits, array].map(member => `"${written(member, ctx.origin)}"`)
+      throw indistinct(
+        `${apart}: ${object} requires no property that an array lacks, so an array can be a value of it, and the test that recognises ${other} (isArray) would take such a value for the wrong member. Give ${object} a required property that arrays do not have (for example kind: "..."), or wrap the array in an object`,
+        fits.node,
+        ctx
+      )
+    }
     if (typeParam != null) {
       if (objects.length > 0) {
         const object = typeOf(objects[0])
@@ -1615,8 +1748,11 @@ export class Analyzer {
       kind: 'Union',
       type,
       tag: discriminator,
-      enums: [...new Set(values.flatMap(literals => [...literals.values()].flatMap(e => e ?? [])))],
-      cases: members.map((member, i) => ({ values: [...values[i].keys()], shape: shapeOf(member, ctx) }))
+      enums: [...new Set(values.flatMap(literals => [...literals.values()].flatMap(literal => literal.enum ?? [])))],
+      cases: members.map((member, i) => ({
+        values: [...values[i].values()].map(literal => literal.text),
+        shape: shapeOf(member, ctx)
+      }))
     }
   }
 

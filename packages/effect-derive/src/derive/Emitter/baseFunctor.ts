@@ -79,7 +79,7 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const self = generic(typeName, params)
   const { copies } = cut(declared, name, [{ declared, as: name }], undefined, {
     through: (member, theirs, ours) =>
-      `${typeName} recurs through ${member.name}, which has different type parameters (${theirs} rather than ${ours}); such a family has no base functor`,
+      `${typeName} recurs through ${member.name}, which has different type parameters (${theirs} rather than ${ours}); such a type has no base functor`,
     elsewhere: (other, reference, root) =>
       `${typeName} refers to ${root ? 'itself' : other} at different type arguments (${reference}); such a type has no base functor`,
     origin: {

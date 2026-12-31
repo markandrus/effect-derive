@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as url from 'node:url'
 import * as util from 'node:util'
-import { deriveFiles, generated, outputPath } from './derive/derive.ts'
+import { defaultOut, deriveFiles, generated, isOutput, outputPath } from './derive/derive.ts'
 import { DeriveErrors } from './derive/errors.ts'
 import { isVendored } from './derive/vendor.ts'
 
@@ -130,6 +130,15 @@ function run(argv: Array<string>): number {
   }
 
   const files = expand(positionals)
+  // `deriveFiles` does not read a file whose path matches the output pattern, which is how `src/**/*.ts` leaves out the
+  // generated files. A file that this tool did not write, and whose path matches all the same, is a source that the
+  // user expects to be read, so the user is told that it is not.
+  const outputs = files.filter(file => isOutput(file, values.out))
+  for (const file of outputs.filter(output => !isGenerated(output))) {
+    process.stderr.write(
+      `effect-derive: skipped ${relative(file)}: its path matches the output pattern "${values.out ?? defaultOut}", so it is taken for a generated file and is not read. Rename it, or give another pattern with --out\n`
+    )
+  }
   const results = deriveFiles(files, {
     importExtension: extension === 'none' ? '' : extension,
     allowUnlawful: values['allow-unlawful'],
@@ -185,8 +194,12 @@ function run(argv: Array<string>): number {
     fs.rmSync(output)
     process.stdout.write(`removed ${relative(output)}\n`)
   }
-  if (results.length === 0) {
-    process.stderr.write(`effect-derive: no "// @derive" directive in the ${files.length} file(s) given\n`)
+  const read = files.length - outputs.length
+  if (results.length === 0 && read > 0) {
+    process.stderr.write(`effect-derive: no "// @derive" directive in the ${read} file(s) read\n`)
+  }
+  if (read === 0) {
+    process.stderr.write('effect-derive: every file given matches the output pattern, so no file was read\n')
   }
   return 0
 }

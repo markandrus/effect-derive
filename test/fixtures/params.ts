@@ -108,6 +108,13 @@ export type Renamed<A> = { a: ReadonlyArray<A> }
 // @derive Traversable
 export type Kind<A> = { kind: A }
 
+/**
+ * The type is named `F`, which is the name that `traverse` would give to its own type parameter for the applicative.
+ * That type parameter is named `F1` here.
+ */
+// @derive Traversable
+export type F<A> = { a: A }
+
 // Record parameters ---------------------------------------------------------------------------------------------------
 
 /**

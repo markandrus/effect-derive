@@ -5,6 +5,7 @@ import type {
   Constrained,
   DefaultFns,
   Defaults,
+  F,
   Fns,
   Guard,
   HasKey,
@@ -204,6 +205,16 @@ export function traverseKind<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
+export interface FTypeLambda extends TypeLambda {
+  readonly type: F<this["Target"]>
+}
+
+export function traverseF<F1 extends TypeLambda>(F: Applicative<F1>) {
+  return function go<A, B, R, O, E>(self: F<A>, f: (a: A) => Kind_<F1, R, O, E, B>): Kind_<F1, R, O, E, F<B>> {
+    return F.map(f(self.a), (v1): F<B> => ({ ...self, a: v1 }))
+  }
+}
+
 export function mapIndexed<A, P extends { X: object; 'a-b': object }, P1 extends { X: object; 'a-b': object }>(
   self: Indexed<A, P>,
   f: { [K in keyof P1 & keyof { X: object; 'a-b': object }]: (a: P[K]) => P1[K] }
@@ -272,5 +283,11 @@ export const ReadonlyArrayInstances = {
 export const KindInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<KindTypeLambda>(
     F => traverseKind(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const FInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<FTypeLambda>(
+    F => traverseF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
