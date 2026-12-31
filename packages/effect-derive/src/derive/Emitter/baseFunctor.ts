@@ -55,7 +55,7 @@ export interface Wants {
   classes: ReadonlyArray<string>
   /**
    * The same classes, asked for over type parameters of the type itself and not over the children: `// @derive
-   * Covariant for ExprF over Ann` gives `mapExprFOverAnn`.
+   * Covariant for ExprF over Ann` gives `mapExprFOverAnn` and the instance `ExprFOverAnnInstances.Covariant`.
    */
   own: ReadonlyArray<Over>
   /**
@@ -99,7 +99,14 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const [covariant] = childClasses.flatMap(cls =>
     wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name) }] : []
   )
-  for (const { cls, over } of wants.own) emitter.functionOf(cls, emitter.analyzer.derivation(functor.declared, over))
+  for (const { cls, over } of wants.own) {
+    const d = emitter.analyzer.derivation(functor.declared, over)
+    // A derivation over one type parameter gets an instance, in an object that is named as the function is:
+    // `mapExprFOverAnn` and `ExprFOverAnnInstances.Covariant`. No instance is over several type parameters or over a
+    // record parameter, so those derivations get the function only.
+    if (d.groups[0].kind === 'one') emitter.instanceOf(cls, d, d.name)
+    else emitter.functionOf(cls, d)
+  }
   for (const { cls, over } of wants.pairs) pairOf(emitter, cls, functor.declared, over, params.length, name)
 
   if (covariant?.cls === 'Covariant') {

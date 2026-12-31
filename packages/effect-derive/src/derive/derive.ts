@@ -128,7 +128,7 @@ interface Base {
   pair: Array<ForPairClass>
   /**
    * The indices of the type parameters of the declaration that the classes of `pair` are over, together with the
-   * children. Without `over` in the directive, it is the last type parameter.
+   * children. Without `over` in the directive, it is the only type parameter of the declaration.
    */
   over: Array<number>
 }
@@ -206,9 +206,16 @@ function resolveTags(decl: Decl): Array<Resolved> {
       if (pairs.has(cls)) throw fail(`${base}Instances already has a ${cls}`)
       pairs.add(cls)
     }
-    // A class over two arguments defaults to the last type parameter of the type. With the children, that makes the
-    // last two type parameters of the base functor.
-    const over = (tag.over ?? typeParams.slice(-1)).map(param => {
+    // Without "over", a class over two arguments is over the only type parameter of the type. A type with several has
+    // no default, because the last type parameter of the base functor is the children, and nothing says which of the
+    // others the class is about.
+    if (tag.over == null && typeParams.length > 1) {
+      throw fail(
+        `${classes.join(', ')} for ${base} ${classes.length > 1 ? 'are' : 'is'} over a type parameter of ${name} and the children, and ${name} has ${typeParams.length} type parameters (${typeParams.join(', ')}). Name the type parameter with "over", for example:\n` +
+          `    // @derive ${classes.join(', ')} for ${base} over ${typeParams.at(-1)}`
+      )
+    }
+    const over = (tag.over ?? typeParams).map(param => {
       const index = typeParams.indexOf(param)
       if (index < 0) {
         throw fail(

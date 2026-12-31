@@ -819,6 +819,13 @@ export type T<A> = { a: (a: A) => void; next: T<A>[] }`,
     /^In the base functor of T, field "a": A occurs in a contravariant position[^.]*, so TF has no Covariant instance over it\. Bicovariant for TF is Covariant over A and over the children/
   ],
   [
+    'Bifunctor with "for" and without "over" for a type with several type parameters',
+    `// @derive BaseFunctor
+// @derive Bifunctor, Bifoldable for TF
+export type T<A, B> = { a: A; b: B; next: T<A, B>[] }`,
+    /Bicovariant, Bifoldable for TF are over a type parameter of T and the children, and T has 2 type parameters \(A, B\)\. Name the type parameter with "over", for example:\n {4}\/\/ @derive Bicovariant, Bifoldable for TF over B\n/
+  ],
+  [
     '"for" with "over" a type parameter that the base functor does not have',
     `// @derive BaseFunctor
 // @derive Bifunctor for TF over B

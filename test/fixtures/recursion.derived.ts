@@ -253,6 +253,10 @@ export function mapDiscriminatedF<A, X, B>(self: DiscriminatedF<A, X>, f: (a: X)
   }
 }
 
+export interface DiscriminatedFOverATypeLambda extends TypeLambda {
+  readonly type: DiscriminatedF<this["Target"], this["Out1"]>
+}
+
 export function mapDiscriminatedFOverA<A, X, B>(self: DiscriminatedF<A, X>, f: (a: A) => B): DiscriminatedF<B, X> {
   switch (self.id) {
     case 1:
@@ -372,6 +376,18 @@ export const OddInstances = {
 
 export const DiscriminatedFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">)
+}
+
+export const DiscriminatedFOverAInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFOverATypeLambda>(
+    mapDiscriminatedFOverA<"Target", "Out1", "NewTarget">
+  ),
+  Foldable: /*#__PURE__*/ makeFoldableAt<DiscriminatedFOverATypeLambda>(
+    reduceDiscriminatedFOverA<"Target", "Out1", "NewTarget">
+  ),
+  Traversable: /*#__PURE__*/ makeTraversableAt<DiscriminatedFOverATypeLambda>(
+    F => traverseDiscriminatedFOverA(F)<"Target", "Out1", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
 }
 
 export const TreeInstances = {

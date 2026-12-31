@@ -169,6 +169,23 @@ describe('Covariant, Foldable and Traversable', () => {
     await checkLawsOn(PeanoFInstances, fc.integer().map(pred))
   })
 
+  test('the base functor of a type and of a family, over a type parameter of the type', async () => {
+    const layers: fc.Arbitrary<recursion.DiscriminatedF<number, string>> = fc.oneof(
+      record({ type: fc.constant('Bar' as const), id: fc.constant(1 as const), value: fc.integer() }),
+      record({ type: fc.constant('Baz' as const), id: fc.constant(2 as const), value: fc.integer(), next: fc.string() })
+    )
+    await checkLawsOn<recursion.DiscriminatedFOverATypeLambda, never, never, string>(
+      recursion.DiscriminatedFOverAInstances,
+      layers
+    )
+    // The instance of a family has the function of each sort under the name of the sort.
+    const item: family.ListsItemF<'a', number, { Item: boolean; List: boolean }> = { a: 'a', b: 1, lists: [true] }
+    assert.deepStrictEqual(
+      family.ListsFOverBInstances.Covariant.map.Item(item, n => n + 1),
+      { ...item, b: 2 }
+    )
+  })
+
   test('the elements are visited in the order of the declaration', () => {
     const expr: Expr<number> = {
       type: 'Let',

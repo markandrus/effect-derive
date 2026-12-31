@@ -1023,18 +1023,18 @@ export class Emitter {
   }
 
   /**
-   * Exports the functions of a class for a derivation over several type parameters, or over a record parameter. They
-   * are kept in no instance, because no type class of Effect's encoding is over more than two type parameters. Throws
-   * for any class other than Covariant, Foldable and Traversable.
+   * Exports the function of a class for a derivation over several type parameters, or over a record parameter, and
+   * returns its name. The function is kept in no instance, because no type class of Effect's encoding is over more
+   * than two type parameters. Throws for any class other than Covariant, Foldable and Traversable.
    */
-  functionOf(cls: string, d: Derivation): void {
+  functionOf(cls: string, d: Derivation): string {
     if (!keyedClasses.includes(cls)) {
       throw new DeriveError(
         `${cls} cannot be derived for ${d.typeName} over ${d.groups[0].kind === 'recordParam' ? `the properties of ${d.over[0].name}` : `${d.names.length} type parameters at once`} (${d.names.join(', ')}); Covariant, Foldable and Traversable can`,
         d.declared.decl
       )
     }
-    this.ensureFunction(methodOf(cls), d, true)
+    return this.ensureFunction(methodOf(cls), d, true)
   }
 
   /**

@@ -759,6 +759,15 @@ export function mapListsListFOverB<A extends string, B, R extends ListsSorts, B1
   return self
 }
 
+const ListsFOverBCovariant: {
+  readonly map: {
+    readonly [Sort in keyof ListsSorts]: <A extends string, B, R extends ListsSorts, B1>(
+      self: ListsLayer<A, B, R, Sort>,
+      f: (a: B) => B1
+    ) => ListsLayer<A, B1, R, Sort>
+  }
+} = { map: { Item: mapListsItemFOverB, List: mapListsListFOverB } }
+
 export function hyloLists<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(algs: {
   Item: (layer: ListsItemF<A, B, R2>) => R2["Item"]
   List: (layer: ListsListF<A, B, R2>) => R2["List"]
@@ -884,6 +893,10 @@ export const ListsFInstances = {
       Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
     >
   })
+}
+
+export const ListsFOverBInstances = {
+  Covariant: ListsFOverBCovariant
 }
 
 export const RoseFInstances = {

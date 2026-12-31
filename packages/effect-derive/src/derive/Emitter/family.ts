@@ -216,7 +216,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
 
   /**
    * Adds the functions `fns` of a class to the instances of the family, as a record with the function of every sort
-   * under the name of the method. `d` is the derivation of the record of base functors that the class is over:
+   * under the name of the method. `d` is the derivation of the record of base functors that the class is over. The
+   * instances are the object `<prefix>Instances`, which is `SyntaxFInstances` unless `prefix` says otherwise:
    *
    *     const SyntaxFFoldable: {
    *       readonly reduce: {
@@ -232,11 +233,11 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
    * `SyntaxFInstances.Foldable.reduce[sort]` when `sort` is a type parameter, which it cannot do with a record of
    * functions that each have a type of their own.
    */
-  const bySort = (cls: string, d: Derivation, fns: ReadonlyArray<string>): void => {
+  const bySort = (cls: string, d: Derivation, fns: ReadonlyArray<string>, prefix = name): void => {
     const method = methodOf(cls)
     const Sort = fresh('Sort', [...params, R])
     const type = emitter.functionType(method, d, args => generic(layer, [...args, Sort]), [Sort])
-    const instance = `${name}${cls}`
+    const instance = `${prefix}${cls}`
     emitter.out.declare(instance, 'value', false)
     emitter.out.chunks.push([
       block(`const ${instance}: {`, [
@@ -251,7 +252,7 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       ),
       ' }'
     ])
-    emitter.addInstance(`${name}Instances`, whole, { cls, value: instance })
+    emitter.addInstance(`${prefix}Instances`, whole, { cls, value: instance })
   }
 
   /** The names of the functions that {@link identityRecord} has written. */
@@ -278,8 +279,13 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     bySort(cls, emitter.analyzer.derivation(whole, index), fns)
   }
   for (const { cls, over } of wants.own) {
-    for (const d of functors) emitter.functionOf(cls, emitter.analyzer.derivation(d.declared, over))
-    if (cls === 'Covariant') identityRecord(emitter, emitter.analyzer.derivation(whole, over), identities)
+    const fns = functors.map(d => emitter.functionOf(cls, emitter.analyzer.derivation(d.declared, over)))
+    const d = emitter.analyzer.derivation(whole, over)
+    // A derivation over one type parameter gets an instance, in an object that is named as the functions are:
+    // `mapListsItemFOverB` and `ListsFOverBInstances.Covariant.map.Item`. No instance is over several type parameters
+    // or over a record parameter.
+    if (d.groups[0].kind === 'one') bySort(cls, d, fns, d.name)
+    else if (cls === 'Covariant') identityRecord(emitter, d, identities)
   }
   for (const { cls, over } of wants.pairs) {
     const fns = functors.map(d => pairOf(emitter, cls, d.declared, over, params.length, name))
