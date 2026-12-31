@@ -487,14 +487,44 @@ export function withoutParens(type: Type): Type {
   return type
 }
 
+/** The set for a type that mentions no type parameter. Every such type has this one set. */
+const noTypeParams: ReadonlySet<TParam> = new Set()
+
+/** The result of {@link mentioned} for every type that it was asked for, and for every type below those. */
+const mentionedBy = new WeakMap<Type, ReadonlySet<TParam>>()
+
+/**
+ * Returns the type parameters that are written in a type or anywhere below it. It is a fold over the type, and the
+ * result is kept for every node, so a second question about the type or about a part of it is a lookup.
+ *
+ *     A                {A}
+ *     string           {}
+ *     Map<K, A[]>      {K, A}
+ */
+export function mentioned(type: Type): ReadonlySet<TParam> {
+  let all = mentionedBy.get(type)
+  if (all == null) {
+    all =
+      type.kind === 'Param'
+        ? new Set([type.param])
+        : reduceTypeF<Type, ReadonlySet<TParam>>(type, noTypeParams, (some, child) => {
+            const more = mentioned(child)
+            // Most types have at most one child that mentions a type parameter, and they share the set of that child.
+            if (more.size === 0) return some
+            return some.size === 0 ? more : new Set([...some, ...more])
+          })
+    mentionedBy.set(type, all)
+  }
+  return all
+}
+
 /**
  * Returns whether a type mentions one of the type parameters in `among`. Without `among`, returns whether it mentions
  * any type parameter at all.
  */
 export function mentions(type: Type, among?: ReadonlyArray<TParam>): boolean {
-  return cataType<boolean>(type, layer =>
-    layer.kind === 'Param' ? among == null || among.includes(layer.param) : reduceTypeF(layer, false, or)
-  )
+  const all = mentioned(type)
+  return among == null ? all.size > 0 : among.some(typeParam => all.has(typeParam))
 }
 
 /**

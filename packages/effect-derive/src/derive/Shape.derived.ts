@@ -2,6 +2,8 @@
 
 import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
+import type { Free } from "../runtime/data/Free.ts"
+import type { Corecursive } from "../runtime/typeclass/Corecursive.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
 import type { Recursive } from "../runtime/typeclass/Recursive.ts"
@@ -238,6 +240,25 @@ export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) 
   return go(self).head
 }
 
+export function anaShape<S>(seed: S, coalg: (seed: S) => ShapeF<S>): Shape {
+  return mapShapeF<S, Shape>(coalg(seed), next => anaShape<S>(next, coalg))
+}
+
+export function apoShape<S>(seed: S, coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): Shape {
+  return mapShapeF<{ seed: S } | { done: Shape }, Shape>(
+    coalg(seed),
+    next => ("seed" in next ? apoShape<S>(next.seed, coalg) : next.done)
+  )
+}
+
+export type ShapeFree<S> = Free<ShapeFTypeLambda, never, never, never, S>
+
+export function futuShape<S>(seed: S, coalg: (seed: S) => ShapeF<ShapeFree<S>>): Shape {
+  const build = (fa: ShapeF<ShapeFree<S>>): Shape =>
+    mapShapeF<ShapeFree<S>, Shape>(fa, free => build(free.type === "Pure" ? coalg(free.value) : free.layer))
+  return build(coalg(seed))
+}
+
 export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {
   return alg(mapShapeF<S, B>(coalg(seed), next => hyloShape<S, B>(next, alg, coalg)))
 }
@@ -251,5 +272,9 @@ export const ShapeInstances = {
   Recursive: {
     F: ShapeFInstances.Covariant,
     project: t => t
-  } satisfies Recursive<Shape, ShapeFTypeLambda> as Recursive<Shape, ShapeFTypeLambda>
+  } satisfies Recursive<Shape, ShapeFTypeLambda> as Recursive<Shape, ShapeFTypeLambda>,
+  Corecursive: {
+    F: ShapeFInstances.Covariant,
+    embed: t => t
+  } satisfies Corecursive<Shape, ShapeFTypeLambda> as Corecursive<Shape, ShapeFTypeLambda>
 }

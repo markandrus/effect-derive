@@ -7,16 +7,17 @@ import type { FnParam, Type } from './Type.ts'
  * parameter, over several, or over the properties of a record parameter (see {@link Derivation}). The printers read
  * nothing but the shape: `map`, `reduce` and `traverse` are folds over a `Shape`.
  *
- * The generator derives the base functor of this type with itself (see `Shape.derived.ts`), as it does for `Type`, and
- * writes those folds as algebras for it. In the base functor, the children of a shape are the shapes directly inside
- * it. A shape that is behind a {@link Derivation} is not one of them.
+ * The generator derives the base functor of this type with itself (see `Shape.derived.ts`), as it does for `Type`.
+ * `Analyzer.ts` builds a shape with the generated `futuShape`, as an unfold from a `Type`, and the printers are
+ * algebras that the generated `paraShape` folds a shape with. In the base functor, the children of a shape are the
+ * shapes directly inside it. A shape that is behind a {@link Derivation} is not one of them.
  *
  * The cases mirror the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A `Shape` does
  * not record whether a type parameter is produced or consumed. That depends on the function parameters that the type
  * parameter is inside: it is consumed inside one, and produced again inside a parameter of that parameter. The printers
  * keep track of this as they go into function types.
  */
-// @derive BaseFunctor, Recursive
+// @derive BaseFunctor, Recursive, Corecursive
 // @derive Covariant, Foldable for ShapeF
 export type Shape = Const | TypeParam | Struct | Tuple | Union | Choice | App | Fn
 

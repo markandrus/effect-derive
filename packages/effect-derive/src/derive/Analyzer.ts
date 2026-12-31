@@ -16,18 +16,17 @@ import {
   levelOf,
   lower,
   memberText,
+  mentions,
   type Origin,
   paramText,
+  type Ref,
   TParam,
   typeText,
   withoutParens
 } from './lower.ts'
+import { futuShape, type ShapeF, type ShapeFree } from './Shape.derived.ts'
 import {
-  type Case,
-  type Choice,
   Derivation,
-  type Elem,
-  type Field,
   type Group,
   type Presence,
   type RuntimeKind,
@@ -35,18 +34,7 @@ import {
   type Target,
   type TypeParam
 } from './Shape.ts'
-import {
-  cataType,
-  histoType,
-  mapTypeF,
-  mapTypeF_FnParam,
-  mapTypeF_Member,
-  reduceTypeF,
-  reduceTypeF_Member,
-  type TypeCofree,
-  type TypeF,
-  type TypeF_Member
-} from './Type.derived.ts'
+import { reduceTypeF_Member } from './Type.derived.ts'
 import type { Member, Type } from './Type.ts'
 
 /** Returns the type alias or the interface that a node is written in, or `undefined` when it is in neither. */
@@ -447,90 +435,38 @@ interface Context {
   allowUnlawful: boolean
 }
 
-// The two representations of a type -----------------------------------------------------------------------------------
-//
-// The analysis reads a type in two representations:
-//
-// - A `Type` is the plain tree that `lower.ts` builds.
-// - An `AnalysedNode` is a node of the same tree during the fold. It has the plain `Type` of the node, the result of
-//   the analysis for the node, and the nodes below it, which are `AnalysedNode`s again.
-//
-// Both are needed. `literalsOf`, `tagsOf`, `kindsOf` and `membersOf` only read a type, and they follow a reference into
-// the declaration that it names, which the fold does not visit. So they take a plain `Type`. The analysis of a union
-// asks the members of the union for their shapes, so it takes `AnalysedNode`s.
-//
-// A few operations exist for both representations. The two versions have the same name, and the version for an
-// `AnalysedNode` starts with `analysed`: `withoutParens` and `analysedWithoutParens`, `unionMembers` and
-// `analysedUnionMembers`, `Property` and `AnalysedProperty`. `typeOf` and `plainMember` go from the analysed
-// representation back to the plain one.
-
-/**
- * The result of the analysis for one node of a {@link Type}. It is the carrier of the fold that {@link Analyzer} runs
- * over a type.
- */
-interface Analysed {
-  /**
-   * The node as a plain `Type`. The fold gives the algebra a copy of the node whose children are analysed, so the
-   * algebra builds the plain node again from the plain types of the children.
-   */
-  type: Type
-  /**
-   * The type parameters that are written in the node or anywhere below it: `K` and `A` for `Map<K, A[]>`. It is the
-   * union of the sets of the children, so asking whether a node mentions a type parameter is a lookup.
-   */
-  mentioned: ReadonlySet<TParam>
-  /**
-   * Returns the shape of the node in a context. Throws a `DeriveError` for a type that cannot be derived over. See
-   * {@link Analyzer} for why the shape is a function of the context.
-   */
-  shape: (ctx: Context) => Shape
-}
-
-/**
- * A node of a type during the fold. `head` is the result of the analysis for the node. `tail` is the node itself, as a
- * layer whose children are `AnalysedNode`s. `histoType` gives the algebra one of these for each child.
- *
- * For `(A | null)[]`, the algebra is called for the array with `layer.elem` as an `AnalysedNode`:
- *
- *     layer.elem.head.shape(ctx)       // the shape of (A | null)
- *     layer.elem.tail.kind             // 'Paren'
- *     layer.elem.tail.type.tail.types  // the two members of the union, as AnalysedNodes
- */
-type AnalysedNode = TypeCofree<Analysed>
-
-/** One layer of a {@link Type} whose children are {@link AnalysedNode}s. `K` selects the cases of the layer by kind. */
-type AnalysedLayer<K extends Type['kind'] = Type['kind']> = Extract<TypeF<AnalysedNode>, { kind: K }>
-
-/** A member of an object type, with the types inside it analysed. */
-type AnalysedMember = TypeF_Member<AnalysedNode>
-
 /** A property of an object type. */
 type Property = Extract<Member, { kind: 'Property' }>
 
-/** A property of an object type, with its type analysed. */
-type AnalysedProperty = Extract<AnalysedMember, { kind: 'Property' }>
+/** An object type that is written out. */
+type ObjectType = Extract<Type, { kind: 'Object' }>
 
-/** Returns the plain type of an analysed node. */
-const typeOf = (node: AnalysedNode): Type => node.head.type
-
-/** Returns the type parameters that an analysed node mentions. */
-const mentionedOf = (node: AnalysedNode): ReadonlySet<TParam> => node.head.mentioned
-
-/** Returns the shape of an analysed node in a context. */
-const shapeOf = (node: AnalysedNode, ctx: Context): Shape => node.head.shape(ctx)
-
-/** Returns a member of an object type as a plain member: each analysed type in it is replaced by its plain type. */
-function plainMember(member: AnalysedProperty): Property
-function plainMember(member: AnalysedMember): Member
-function plainMember(member: AnalysedMember): Member {
-  return mapTypeF_Member(member, typeOf)
+/**
+ * A type to analyse, and the context to analyse it in. The analysis unfolds a {@link Shape} from a seed (see
+ * {@link Analyzer}).
+ */
+interface Seed {
+  type: Type
+  ctx: Context
 }
 
-/** Returns an analysed node without the parentheses around it. It is `withoutParens` for an {@link AnalysedNode}. */
-function analysedWithoutParens(node: AnalysedNode): AnalysedNode {
-  while (node.tail.kind === 'Paren') node = node.tail.type
-  return node
-}
+/**
+ * A child of a layer that the analysis returns. It is a seed, which is analysed next, or a layer that is known
+ * already, whose children are again one or the other.
+ */
+type Next = ShapeFree<Seed>
+
+/** One layer of a {@link Shape} whose children are not unfolded yet. `K` selects the cases of the layer by kind. */
+type Layer<K extends Shape['kind'] = Shape['kind']> = Extract<ShapeF<Next>, { kind: K }>
+
+/** Returns the child that is unfolded from `type` in the context `ctx`. */
+const seed = (type: Type, ctx: Context): Next => ({ type: 'Pure', value: { type, ctx } })
+
+/** Returns the child whose layer is known already. */
+const known = (layer: Layer): Next => ({ type: 'Free', layer })
+
+/** The child for values that the generated code leaves as they are. */
+const unchanged: Next = known({ kind: 'Const' })
 
 /**
  * Returns the members of a union, with the unions among them flattened: `A | (B | C)` gives `A`, `B` and `C`. A type
@@ -541,44 +477,33 @@ function unionMembers(type: Type): Array<Type> {
   return type.kind === 'Union' ? type.types.flatMap(unionMembers) : [type]
 }
 
-/** Returns the members of an analysed union, flattened. It is {@link unionMembers} for an {@link AnalysedNode}. */
-function analysedUnionMembers(node: AnalysedNode): Array<AnalysedNode> {
-  node = analysedWithoutParens(node)
-  return node.tail.kind === 'Union' ? node.tail.types.flatMap(analysedUnionMembers) : [node]
-}
-
-/** The set for a node that mentions no type parameter. Every such node has this one set. */
-const noTypeParams: ReadonlySet<TParam> = new Set()
-
-/** Returns `all` with the type parameters that `child` mentions. It is the step of the two folds below. */
-function withMentioned(all: ReadonlySet<TParam>, child: AnalysedNode): ReadonlySet<TParam> {
-  const more = mentionedOf(child)
-  // Most layers have at most one child that mentions a type parameter, and they share the set of that child.
-  if (more.size === 0) return all
-  return all.size === 0 ? more : new Set([...all, ...more])
+/** Returns whether a member of an object type mentions one of `typeParams`, in its type or in the type of its key. */
+function memberMentions(member: Member, typeParams: ReadonlyArray<TParam>): boolean {
+  return reduceTypeF_Member(member, false, (found, type) => found || mentions(type, typeParams))
 }
 
 /**
- * Returns the type parameters that a layer mentions, given the type parameters that each of its children mentions. A
- * `Param` mentions its own type parameter. Any other layer mentions what its children mention:
- *
- *     A                {A}
- *     string           {}
- *     Map<K, A[]>      {K} and {A} from the two type arguments give {K, A}
+ * Returns the properties of an object type. Aliases and intersections are followed. The properties that an interface
+ * inherits come after its own, so the first property of a given name is the one that applies. Returns `undefined` when
+ * some part of the type is not an object type.
  */
-function mentionedIn(layer: AnalysedLayer): ReadonlySet<TParam> {
-  if (layer.kind === 'Param') return new Set([layer.param])
-  return reduceTypeF(layer, noTypeParams, withMentioned)
-}
-
-/** Returns the type parameters that a member of an object type mentions, in its type or in the type of its key. */
-function mentionedInMember(member: AnalysedMember): ReadonlySet<TParam> {
-  return reduceTypeF_Member(member, noTypeParams, withMentioned)
-}
-
-/** Returns whether one of `typeParams` is among `mentioned`, the type parameters that a type mentions. */
-function mentionsAny(mentioned: ReadonlySet<TParam>, typeParams: ReadonlyArray<TParam>): boolean {
-  return typeParams.some(typeParam => mentioned.has(typeParam))
+function propertiesOf(type: Type, visited: ReadonlySet<Declared>): Array<Property> | undefined {
+  type = withoutParens(type)
+  if (type.kind === 'Object') return type.members.filter(member => member.kind === 'Property')
+  if (type.kind === 'Intersection') {
+    const parts = type.types.map(member => propertiesOf(member, visited))
+    return parts.includes(undefined) ? undefined : parts.flatMap(part => part ?? [])
+  }
+  if (type.kind !== 'Ref' || type.target == null || visited.has(type.target)) return undefined
+  const { target } = type
+  const next = new Set(visited).add(target)
+  const out = propertiesOf(target.raw, next)
+  for (const base of target.bases) {
+    const more = propertiesOf(base, next)
+    if (out == null || more == null) return undefined
+    out.push(...more)
+  }
+  return out
 }
 
 /**
@@ -687,12 +612,9 @@ function directivePlace(node: Node, { origin, declared }: Context): string {
     : `${owner.getName()}, which declares the property, or above a type that inherits it`
 }
 
-/**
- * Returns the group of the record parameter that is among `mentioned`, the type parameters that a type mentions.
- * Returns `undefined` when no record parameter is among them.
- */
-function recordParamIn(mentioned: ReadonlySet<TParam>, ctx: Context): Group | undefined {
-  return ctx.groups.find(group => group.kind === 'recordParam' && mentionsAny(mentioned, group.over))
+/** Returns the group of the record parameter that a type mentions, or `undefined` when it mentions none. */
+function recordParamIn(type: Type, ctx: Context): Group | undefined {
+  return ctx.groups.find(group => group.kind === 'recordParam' && mentions(type, group.over))
 }
 
 /**
@@ -931,45 +853,28 @@ function sameName(name: string, first: Named, second: Named): DeriveError {
  * Analyses declarations into {@link Shape}s. It does not inline other types: a reference to another generic type
  * becomes an `App`. The emitter later resolves an `App` to an instance or to a derived helper.
  *
- * The analysis of one type is a fold over its {@link Type} with the generated `histoType`. The algebra of the fold is
- * {@link Analyzer.analyse}. It is called once for every node, children first, and returns an {@link Analysed} for the
- * node: the plain type of the node, the type parameters that the node mentions, and the shape of the node as a
- * function of the context.
+ * The analysis of one type is an unfold of its shape with the generated `futuShape`. The seed is a {@link Type} with
+ * the {@link Context} to analyse it in, and the coalgebra is {@link Analyzer.layer}. It returns one layer of the
+ * shape, with a seed for each child, and `futuShape` calls it again for those seeds. So a type is analysed after the
+ * type that it is written in, and an error is found from the top down: a union reports that its members cannot be
+ * told apart before a member reports an error of its own.
  *
- * The shape is a function of the context, and not a `Shape`, for two reasons:
+ * The context is part of the seed because it is not the same for every node of a type. A property that is inherited
+ * from a declaration with an `@allow-unlawful` directive is analysed with `allowUnlawful` on, and the properties
+ * next to it are not.
  *
- * - The context is not the same for every node of a type. A property that is inherited from a declaration with an
- *   `@allow-unlawful` directive is analysed with `allowUnlawful` on, and the properties next to it are not. A node
- *   gets its context from its parent, and the fold reaches the node before the parent.
- * - The function delays the analysis until the parent asks for the shape. So the errors are found from the top down:
- *   a union reports that its members cannot be told apart before a member reports an error of its own. A type that
- *   mentions no type parameter of the derivation is a `Const`, and nothing below it is asked for a shape, so
- *   unsupported syntax in it is no error.
+ * The scheme is `futuShape`, and not `anaShape`, because some types give more than one layer at once. In `futuShape`
+ * a child of a layer is a seed or another layer (see {@link Next}). `A[] | { value: A } | null` in a derivation over
+ * `A` is one type and two layers: a `Choice` that tests for `null`, whose `rest` is the `Choice` that tests for an
+ * array. `anaShape` would need a type to unfold that `rest` from, and no type is written there.
  *
- * The fold is `histoType`, and not `cataType` or `paraType`, because two cases look further down than their direct
- * children. `cataType` gives the algebra only the results of the direct children. `paraType` adds the plain types of
- * the children, but the nodes below those have no results. `histoType` gives every node below with its result (see
- * {@link AnalysedNode}).
+ * Two questions about a child have to be answered before the child is unfolded, so they are answered from its
+ * {@link Type}. {@link Analyzer.standsFor} asks whether a type stands for a type parameter. A union of object types
+ * without a tag asks what the properties of its members hold (see {@link Analyzer.untagged}).
  *
- * The first case is a union with a union among its members. The outer union has two children, and three members to
- * tell apart. It asks each of the three for a shape, and two of them are below the parentheses:
- *
- *     type Tree<A> =
- *       | { kind: 'leaf'; value: A }
- *       | ({ kind: 'node'; left: Tree<A>; right: Tree<A> } | { kind: 'empty' })
- *
- * The second case is a union of object types without a tag. Its members are told apart by the types of their
- * properties, which are children of the members (see {@link Analyzer.untagged}). When such a type is a reference, as
- * `Id<A>` is here, the union asks that property for its shape to find out whether it stands for a type parameter:
- *
- *     type Result<A> =
- *       | { data: Id<A>; error?: never }
- *       | { error: string; data?: never }
- *
- * The analysis leaves the tree that is folded in two places, and both are marked in the code. A reference to another
- * of the user's types gets the derivation of that type from the memo table (`local` in {@link Analyzer.reference}).
- * The properties of a union member behind an alias or an interface are in another declaration, whose type is folded
- * with the same algebra ({@link Analyzer.analysedNodeOf}).
+ * The unfold does not go into the declaration that a reference names. That declaration has a derivation of its own,
+ * which comes from the memo table of {@link Analyzer.grouped} when it is asked for (`local` in
+ * {@link Analyzer.reference}).
  */
 export class Analyzer {
   /**
@@ -1106,7 +1011,7 @@ export class Analyzer {
       allowUnlawful: this.allowUnlawful || declared.allowUnlawful
     }
     try {
-      derivation.shape = histoType(declared.body, this.analyse).shape(ctx)
+      derivation.shape = futuShape<Seed>({ type: declared.body, ctx }, this.layer)
       const { some, not } = ctx.discriminated
       if (!some && not != null) {
         throw indistinct(`"${ctx.discriminator}" does not discriminate the members of this union`, not.node, ctx)
@@ -1153,85 +1058,56 @@ export class Analyzer {
   }
 
   /**
-   * The algebra that `histoType` folds a type with. It is called for one layer of the type, when the children of the
-   * layer are analysed already, and returns the {@link Analysed} of the layer.
+   * The coalgebra that `futuShape` unfolds a shape with. It returns one layer of the shape of `type`. Each child of
+   * the layer is a seed, or a layer that is known already (see {@link Next}). Throws a `DeriveError` for a type that
+   * cannot be derived over.
    *
-   * It does no analysis itself. It builds the plain type, collects the type parameters that are mentioned, and
-   * returns a `shape` function that analyses the layer when the parent calls it. For `A[]` in a derivation over `A`:
+   * A type that mentions no type parameter of the derivation is a `Const`, which has no children. So nothing below
+   * such a type is analysed, and unsupported syntax in it is no error. For `{ a: A[]; b: keyof Date }` in a derivation
+   * over `A`:
    *
-   *     layer      { kind: 'Array', readonly: false, elem: <the AnalysedNode of A> }
-   *     type       { kind: 'Array', readonly: false, elem: <the Type A> }
-   *     mentioned  {A}
-   *     shape(ctx) an App of Array, with elem.head.shape(ctx) as the shape of its argument
-   *
-   * `histoType` gives the algebra a copy of the layer and not the original node, so `type` is a new object that is
-   * equal to the original node. Each of its children is the `type` of a child, so nothing is copied twice.
+   *     { a: A[]; b: keyof Date }    a Struct with the field a, whose child is the seed A[]
+   *     A[]                          an App of Array, whose child is the seed A
+   *     A                            a TypeParam
    */
-  private readonly analyse = (layer: AnalysedLayer): Analysed => {
-    const type: Type = mapTypeF<AnalysedNode, Type>(layer, typeOf)
-    const mentioned = mentionedIn(layer)
-    return {
-      type,
-      mentioned,
-      shape: ctx => (mentionsAny(mentioned, ctx.over) ? this.shape(type, layer, ctx) : { kind: 'Const' })
-    }
-  }
-
-  /**
-   * Analyses a type that is not part of the type being folded, and returns its root as an {@link AnalysedNode}.
-   * {@link Analyzer.propertiesOf} uses it for the type of another declaration, to read the properties of that type
-   * with their shapes. This is one of the two places where the analysis leaves the tree (the other is `local` in
-   * {@link Analyzer.reference}).
-   *
-   * The body is the definition of `histoType`, written with `cataType`. `histoType` returns only the `head` of the
-   * root, and the properties of an object type are in the `tail`.
-   */
-  private analysedNodeOf(type: Type): AnalysedNode {
-    return cataType<AnalysedNode>(type, tail => ({ head: this.analyse(tail), tail }))
-  }
-
-  /**
-   * Returns the shape of a type that mentions a type parameter of the derivation. `type` is the plain type and `layer`
-   * is the same node with its children analysed. Throws a `DeriveError` for a type that cannot be derived over.
-   */
-  private shape(type: Type, layer: AnalysedLayer, ctx: Context): Shape {
-    if (layer.kind === 'Paren') return shapeOf(layer.type, ctx)
+  private readonly layer = ({ type, ctx }: Seed): Layer => {
+    type = withoutParens(type)
+    if (!mentions(type, ctx.over)) return { kind: 'Const' }
     const index = this.typeParamAt(type, ctx)
     if (index != null) return { kind: 'TypeParam', type, index }
     const names = (): string => overNames(ctx.origin, ...ctx.over)
 
-    switch (layer.kind) {
+    switch (type.kind) {
       case 'Param': {
         // The type parameter is derived over, and `typeParamAt` did not find it. So it is a record parameter that is
         // used by itself, and not through one of its properties.
-        const group = recordParamIn(mentionedIn(layer), ctx)
-        if (group == null) throw new Error(`${layer.param.name} is derived over, and has no place among the groups`)
+        const group = recordParamIn(type, ctx)
+        if (group == null) throw new Error(`${type.param.name} is derived over, and has no place among the groups`)
         throw new DeriveError(wholeRecord(group, 'it is used here as a type of its own'), type.node, ctx.origin)
       }
       case 'Ref':
-        return this.reference(type, layer, ctx)
+        return this.reference(type, ctx)
       case 'Object':
-        return this.struct(type, layer, ctx)
+        return this.struct(type, ctx)
       case 'Union':
-        // The members of a union that is itself a member are below the direct children of this layer.
-        return this.union(type, layer.types.flatMap(analysedUnionMembers), ctx)
+        return this.union(type, unionMembers(type), ctx)
       case 'Intersection':
-        return this.intersection(type, layer, ctx)
+        return this.intersection(type, ctx)
       case 'Array':
-        return this.builtin(type, layer.readonly ? 'ReadonlyArray' : 'Array', layer.elem, ctx)
+        return this.builtin(type, type.readonly ? 'ReadonlyArray' : 'Array', type.elem, ctx)
       case 'Tuple': {
-        const elems = layer.elems.map((elem): Elem => {
+        const elems = type.elems.map(elem => {
           if (elem.optional) {
             throw new DeriveError('Optional tuple elements are not supported', elem.node, ctx.origin)
           }
-          return { type: typeOf(elem.type), rest: elem.rest, shape: shapeOf(elem.type, ctx) }
+          return { type: elem.type, rest: elem.rest, shape: seed(elem.type, ctx) }
         })
         return { kind: 'Tuple', type, elems }
       }
       case 'Fn': {
-        const named = layer.params.every(param => param.plain)
-        for (const param of layer.params) {
-          if (!mentionsAny(mentionedOf(param.type), ctx.over)) continue
+        const named = type.params.every(param => param.plain)
+        for (const param of type.params) {
+          if (!mentions(param.type, ctx.over)) continue
           if (!named) {
             throw new DeriveError(
               `${names()} occurs in a parameter of a function whose parameters cannot be written out again; give each of them a plain name and a type, and leave out "this"`,
@@ -1241,7 +1117,7 @@ export class Analyzer {
           }
           if (param.optional) {
             throw new DeriveError(
-              `${names()} occurs in an optional parameter; write it as "${param.name}: ${optionalText(typeOf(param.type), ctx.origin)} | undefined"`,
+              `${names()} occurs in an optional parameter; write it as "${param.name}: ${optionalText(param.type, ctx.origin)} | undefined"`,
               param.node,
               ctx.origin
             )
@@ -1250,10 +1126,8 @@ export class Analyzer {
         return {
           kind: 'Fn',
           type,
-          params: named
-            ? layer.params.map(param => ({ param: mapTypeF_FnParam(param, typeOf), shape: shapeOf(param.type, ctx) }))
-            : null,
-          ret: shapeOf(layer.ret, ctx)
+          params: named ? type.params.map(param => ({ param, shape: seed(param.type, ctx) })) : null,
+          ret: seed(type.ret, ctx)
         }
       }
     }
@@ -1261,7 +1135,7 @@ export class Analyzer {
     if (Node.isFunctionTypeNode(type.node)) {
       throw new DeriveError('Generic function types are not supported', type.node, ctx.origin)
     }
-    const group = recordParamIn(mentionedIn(layer), ctx)
+    const group = recordParamIn(type, ctx)
     const recordParam = group?.over[0].name
     // No hint for a base functor: its record parameter is one that the generator made up, and the user has never seen
     // it.
@@ -1280,7 +1154,7 @@ export class Analyzer {
    * Returns the `App` for a type of the standard library that is written with syntax of its own: `A[]` is `Array<A>`,
    * and `{ [key: string]: A }` is `Record<string, A>`.
    */
-  private builtin(type: Type, typeName: string, arg: AnalysedNode, ctx: Context, paramIndex = 0, arity = 1): Shape {
+  private builtin(type: Type, typeName: string, arg: Type, ctx: Context, paramIndex = 0, arity = 1): Layer<'App'> {
     const target: Target = {
       typeName,
       paramIndex,
@@ -1291,13 +1165,7 @@ export class Analyzer {
       declared: null,
       local: null
     }
-    return {
-      kind: 'App',
-      type,
-      args: [{ type: typeOf(arg), target, shape: shapeOf(arg, ctx) }],
-      recordParams: [],
-      together: null
-    }
+    return { kind: 'App', type, args: [{ type: arg, target, shape: seed(arg, ctx) }], recordParams: [], together: null }
   }
 
   /**
@@ -1322,12 +1190,10 @@ export class Analyzer {
    * these. An example is `[A, X]` in `Both<[A, X], B>`, in a derivation over the record `A, B` and over `X`. `together`
    * is then `null`.
    */
-  private reference(type: Type, layer: AnalysedLayer<'Ref'>, ctx: Context): Shape {
-    const { decl, target } = layer
-    const args = layer.args.map(typeOf)
-    const mentioned = layer.args.map(mentionedOf)
+  private reference(type: Ref, ctx: Context): Layer<'App'> {
+    const { decl, target, args } = type
     const fail = (reason: string): DeriveError => new DeriveError(reason, type.node, ctx.origin)
-    const indices = mentioned.flatMap((params, i) => (mentionsAny(params, ctx.over) ? [i] : []))
+    const indices = args.flatMap((arg, i) => (mentions(arg, ctx.over) ? [i] : []))
     const recordParams = indices.flatMap(paramIndex => {
       const arg = withoutParens(args[paramIndex])
       const group = ctx.groups.find(
@@ -1338,13 +1204,13 @@ export class Analyzer {
     // A record parameter that is passed on whole must not be mentioned in another type argument as well:
     // `Stmt<P, P['Column']>`.
     const again = recordParams.find(({ group, paramIndex }) =>
-      indices.some(i => i !== paramIndex && mentionsAny(mentioned[i], group.over))
+      indices.some(i => i !== paramIndex && mentions(args[i], group.over))
     )
     const external = target?.external ?? (decl == null || isExternal(decl.getSourceFile()))
     const own = target != null && !external
     const alone = ctx.groups.length === 1 && ctx.groups[0].kind === 'one'
     if (indices.length === 0 || again != null || (indices.length > 1 && alone && !own)) {
-      const group = again == null ? recordParamIn(mentionedIn(layer), ctx) : again.group
+      const group = again == null ? recordParamIn(type, ctx) : again.group
       if (group != null) {
         const how =
           again != null
@@ -1358,7 +1224,7 @@ export class Analyzer {
     }
 
     const typeParams = target?.params ?? []
-    const typeName = target?.name ?? layer.name.split('.').pop()!
+    const typeName = target?.name ?? type.name.split('.').pop()!
 
     // `Partial`, `Pick`, `NonNullable` and the like compute their result. Where a type parameter ends up in it depends
     // on what they are applied to, so the syntax does not show it.
@@ -1401,11 +1267,10 @@ export class Analyzer {
      * Returns a function that derives for the type over `groups`. That function throws when the type is not one of the
      * user's, and when it is declared inside a namespace.
      *
-     * This is one of the two places where the analysis leaves the tree that is being folded (the other is
-     * {@link Analyzer.analysedNodeOf}). The type that is referred to is another declaration, with a derivation of its
-     * own. The function gets that derivation from the memo table of {@link Analyzer.grouped}, which analyses the
-     * declaration the first time. It is a function, and not the derivation, so that a recursive type does not ask
-     * for its own derivation while that derivation is being made.
+     * The type that is referred to is another declaration, with a derivation of its own, and the unfold of this type
+     * does not go into it. The function gets that derivation from the memo table of {@link Analyzer.grouped}, which
+     * analyses the declaration the first time. It is a function, and not the derivation, so that a recursive type does
+     * not ask for its own derivation while that derivation is being made.
      *
      * The emitter calls the function many times. The record parameters of a derivation are checked the first time
      * only, because the check compares every property name of each record parameter, and a family has one property
@@ -1437,7 +1302,7 @@ export class Analyzer {
     if (alone && rest.length > 1) groups.push(rest)
     else
       for (const i of rest) {
-        const inGroups = ctx.groups.flatMap((group, k) => (mentionsAny(mentioned[i], group.over) ? [k] : []))
+        const inGroups = ctx.groups.flatMap((group, k) => (mentions(args[i], group.over) ? [k] : []))
         if (inGroups.every(k => ctx.groups[k].kind === 'one')) groups.push([i])
         else if (inGroups.length > 1) fits = false
         else if (records.has(inGroups[0])) records.get(inGroups[0])!.push(i)
@@ -1467,49 +1332,77 @@ export class Analyzer {
     return {
       kind: 'App',
       type,
-      args: rest.map(i => ({ type: args[i], target: targetOf(i), shape: shapeOf(layer.args[i], ctx) })),
+      args: rest.map(i => ({ type: args[i], target: targetOf(i), shape: seed(args[i], ctx) })),
       recordParams,
       together: fits && (recordParams.length > 0 || rest.length > 1) ? local(groups) : null
     }
   }
 
   /**
-   * Returns the type parameter that a shape stands for, or `undefined` when it stands for none. A shape stands for a
+   * Returns the type parameter that a type stands for, or `undefined` when it stands for none. A type stands for a
    * type parameter when it is one, and also when it is one behind an alias such as `type Id<A> = A`: `Id<A>`.
+   *
+   * The answer is needed before the shape of the type exists, so it is read from the type. `seen` are the shapes of
+   * other declarations that the question has gone through (see {@link Analyzer.isTypeParam}).
    */
-  private typeParamIn(shape: Shape, seen = new Set<Shape>()): TypeParam | undefined {
-    if (shape.kind === 'TypeParam') return shape
-    if (shape.kind !== 'App' || shape.args.length !== 1 || seen.has(shape)) return undefined
+  private standsFor(type: Type, ctx: Context, seen = new Set<Shape>()): TypeParam | undefined {
+    type = withoutParens(type)
+    const index = this.typeParamAt(type, ctx)
+    if (index != null) return { kind: 'TypeParam', type, index }
+    if (type.kind !== 'Ref' || !mentions(type, ctx.over)) return undefined
+    const [arg, ...more] = this.reference(type, ctx).args
+    if (arg == null || more.length > 0 || arg.target.local == null) return undefined
+    const inner = this.standsFor(arg.type, ctx, seen)
+    return inner != null && this.isTypeParamAlias(arg.target.declared, arg.target.local, seen) ? inner : undefined
+  }
+
+  /**
+   * Returns whether the shape of a declaration is a type parameter, directly or behind an alias. It is
+   * {@link Analyzer.standsFor} for a shape that exists already. A shape in `seen` is one that the question came from,
+   * so the answer for it is no: `type Loop<A> = Loop<A>` stands for no type parameter.
+   */
+  private isTypeParam(shape: Shape, seen: Set<Shape>): boolean {
+    if (shape.kind === 'TypeParam') return true
+    if (shape.kind !== 'App' || shape.args.length !== 1 || seen.has(shape)) return false
     const [{ target, shape: arg }] = shape.args
-    if (target.local == null) return undefined
+    if (target.local == null) return false
     seen.add(shape)
-    const inner = this.typeParamIn(arg, seen)
-    if (inner == null) return undefined
+    return this.isTypeParam(arg, seen) && this.isTypeParamAlias(target.declared, target.local, seen)
+  }
+
+  /**
+   * Returns whether one of the user's types is an alias for its type parameter, as `type Id<A> = A` is. `declared` and
+   * `local` are those of the {@link Target}: the declaration of the type, and its derivation over the type parameter.
+   */
+  private isTypeParamAlias(declared: Declared | null, local: () => Derivation, seen: Set<Shape>): boolean {
     // Only an alias that is declared as a type parameter, a reference or an indexed access can stand for a type
-    // parameter. Return here for any other type, before its shape is asked for. Asking would analyse that type in the
-    // middle of this one, and for types that refer to one another inside unions, each analysis would start the next.
-    const { declared } = target
+    // parameter. Return here for any other type, before its derivation is asked for. Asking would analyse that type in
+    // the middle of this one, and for types that refer to one another inside unions, each analysis would start the
+    // next.
     const body = declared == null || declared.isInterface ? undefined : withoutParens(declared.raw).kind
-    if (declared != null && body !== 'Param' && body !== 'Ref' && body !== 'Indexed') return undefined
-    // `target.local()` leaves the type that is being folded: it returns the derivation of the alias, which is another
-    // declaration (see `local` in `Analyzer.reference`).
-    return this.typeParamIn(target.local().shape, seen) != null ? inner : undefined
+    if (declared != null && body !== 'Param' && body !== 'Ref' && body !== 'Indexed') return false
+    return this.isTypeParam(local().shape, seen)
   }
 
   /**
    * Returns the `Struct` of an object type. An object type that is nothing but an index signature is a `Record`
    * instead.
    */
-  private struct(type: Type, layer: AnalysedLayer<'Object'>, ctx: Context): Shape {
-    const fields: Array<Field> = []
-    for (const member of layer.members) {
-      if (!mentionsAny(mentionedInMember(member), ctx.over)) continue
-      if (member.kind === 'IndexSignature' && layer.members.length === 1) {
-        return this.builtin(type, 'Record', member.type, ctx, 1, 2)
-      }
+  private struct(type: ObjectType, ctx: Context): Layer<'Struct' | 'App'> {
+    const [only] = type.members
+    if (type.members.length === 1 && only.kind === 'IndexSignature' && memberMentions(only, ctx.over)) {
+      return this.builtin(type, 'Record', only.type, ctx, 1, 2)
+    }
+    return { kind: 'Struct', type, fields: this.fields(type, ctx) }
+  }
+
+  /** Returns the fields of an object type: its properties that mention a type parameter of the derivation. */
+  private fields(type: ObjectType, ctx: Context): Layer<'Struct'>['fields'] {
+    return type.members.flatMap(member => {
+      if (!memberMentions(member, ctx.over)) return []
       if (member.kind !== 'Property') {
         throw new DeriveError(
-          `Unsupported member (${member.node.getKindName()}); use a property with a plain name: ${written(plainMember(member), ctx.origin)}`,
+          `Unsupported member (${member.node.getKindName()}); use a property with a plain name: ${written(member, ctx.origin)}`,
           member.node,
           ctx.origin
         )
@@ -1517,12 +1410,11 @@ export class Analyzer {
       // An `@allow-unlawful` directive above the declaration that a property is inherited from also applies inside the
       // property.
       const allowUnlawful = ctx.allowUnlawful || member.allowed
-      const shape = shapeOf(member.type, allowUnlawful === ctx.allowUnlawful ? ctx : { ...ctx, allowUnlawful })
-      const lone = member.optional && !allowUnlawful ? this.typeParamIn(shape) : undefined
-      if (lone != null) throw unlawful(written(plainMember(member), ctx.origin), member.node, ['undefined'], lone, ctx)
-      fields.push({ name: member.name, optional: member.optional, type: typeOf(member.type), shape })
-    }
-    return { kind: 'Struct', type, fields }
+      const inside = allowUnlawful === ctx.allowUnlawful ? ctx : { ...ctx, allowUnlawful }
+      const lone = member.optional && !allowUnlawful ? this.standsFor(member.type, inside) : undefined
+      if (lone != null) throw unlawful(written(member, ctx.origin), member.node, ['undefined'], lone, ctx)
+      return [{ name: member.name, optional: member.optional, type: member.type, shape: seed(member.type, inside) }]
+    })
   }
 
   /**
@@ -1539,12 +1431,11 @@ export class Analyzer {
    *       extra: f(self.intersection.extra)
    *     }
    */
-  private intersection(type: Type, layer: AnalysedLayer<'Intersection'>, ctx: Context): Shape {
-    const fields: Array<Field> = []
+  private intersection(type: Extract<Type, { kind: 'Intersection' }>, ctx: Context): Layer<'Struct'> {
+    const fields: Layer<'Struct'>['fields'] = []
     const names = new Map<string, boolean>()
 
-    for (const node of layer.types) {
-      const member = typeOf(node)
+    for (const member of type.types) {
       const props = membersOf(member)
       if (props == null || props.some(prop => propertyName(prop) == null)) {
         throw new DeriveError(
@@ -1554,15 +1445,12 @@ export class Analyzer {
         )
       }
 
-      // For an object type that is written out, each property is checked by itself, and `props` are its members in the
-      // order written. For a reference to an object type, the whole reference is checked.
-      const object = analysedWithoutParens(node).tail
-      for (const [i, prop] of props.entries()) {
+      // For an object type that is written out, each property is checked by itself. For a reference to an object type,
+      // the whole reference is checked.
+      const object = withoutParens(member)
+      for (const prop of props) {
         const name = propertyName(prop)!
-        const mentioned = mentionsAny(
-          object.kind === 'Object' ? mentionedInMember(object.members[i]) : mentionedOf(node),
-          ctx.over
-        )
+        const mentioned = object.kind === 'Object' ? memberMentions(prop, ctx.over) : mentions(member, ctx.over)
         if (names.has(name) && (mentioned || names.get(name))) {
           throw new DeriveError(
             `Property "${name}" is in more than one member of this intersection, and ${overNames(ctx.origin, ...ctx.over)} occurs in it; such an overlap is not supported`,
@@ -1573,9 +1461,10 @@ export class Analyzer {
         names.set(name, mentioned)
       }
 
-      const shape = shapeOf(node, ctx)
-      if (shape.kind === 'Struct') fields.push(...shape.fields)
-      else if (shape.kind !== 'Const') fields.unshift({ name: null, optional: false, type: member, shape })
+      if (object.kind === 'Object') fields.push(...this.fields(object, ctx))
+      else if (mentions(member, ctx.over)) {
+        fields.unshift({ name: null, optional: false, type: member, shape: seed(member, ctx) })
+      }
     }
 
     if (fields.filter(field => field.name == null).length > 1) {
@@ -1593,15 +1482,16 @@ export class Analyzer {
    * `A`, `B` and `null` for `A | (B | null)`. `null` and `undefined` are taken out first, as the one case of a
    * `Choice`. The other members are told apart by {@link Analyzer.discriminate}.
    */
-  private union(type: Type, members: Array<AnalysedNode>, ctx: Context): Shape {
-    const absent = members.map(member => nullish(typeOf(member)))
+  private union(type: Type, members: Array<Type>, ctx: Context): Layer {
+    const absent = members.map(nullish)
     const rest = members.filter((_, i) => absent[i] == null)
-    const inner = rest.length === 1 ? shapeOf(rest[0], ctx) : this.discriminate(type, rest, ctx)
+    const [only] = rest
+    const inner = rest.length === 1 ? this.layer({ type: only, ctx }) : this.discriminate(type, rest, ctx)
     if (rest.length === members.length) return inner
     const kinds = (['null', 'undefined'] as const).filter(kind => absent.includes(kind))
-    const lone = ctx.allowUnlawful ? undefined : this.typeParamIn(inner)
+    const lone = ctx.allowUnlawful || rest.length !== 1 ? undefined : this.standsFor(only, ctx)
     if (lone != null) throw unlawful(written(type, ctx.origin), type.node, kinds, lone, ctx)
-    return { kind: 'Choice', type, cases: [{ kinds, shape: { kind: 'Const' } }], rest: inner }
+    return { kind: 'Choice', type, cases: [{ kinds, shape: unchanged }], rest: known(inner) }
   }
 
   /**
@@ -1612,11 +1502,10 @@ export class Analyzer {
    * primitive or an array gets a test, and the object types are the `rest` that fails every test. With `allowUnlawful`,
    * the `rest` can be a type parameter instead, as in `A | string`.
    */
-  private discriminate(type: Type, all: Array<AnalysedNode>, ctx: Context): Shape {
+  private discriminate(type: Type, all: Array<Type>, ctx: Context): Layer<'Choice' | 'Union'> {
     const apart = 'Cannot tell the members of this union apart at runtime'
-    const nodes = all.filter(node => this.typeParamAt(typeOf(node), ctx) == null)
-    const members = nodes.map(typeOf)
-    const lone = all.filter(node => !nodes.includes(node)).map(typeOf)
+    const members = all.filter(member => this.typeParamAt(member, ctx) == null)
+    const lone = all.filter(member => !members.includes(member))
     const objectTypes = members.filter(member => kindsOf(member, new Set())?.[0] === 'object')
     if (
       lone.length > 0 &&
@@ -1645,7 +1534,7 @@ export class Analyzer {
       }
       return result
     })
-    const objects = nodes.filter((_, i) => kinds[i][0] === 'object')
+    const objects = members.filter((_, i) => kinds[i][0] === 'object')
     const array = members.find((_, i) => kinds[i].includes('array'))
     const fits = array == null ? undefined : objectTypes.find(member => arrayFits(member, new Set()))
     if (array != null && fits != null) {
@@ -1658,25 +1547,24 @@ export class Analyzer {
     }
     if (typeParam != null) {
       if (objects.length > 0) {
-        const object = typeOf(objects[0])
+        const [object] = objects
         throw indistinct(
           `${apart}: ${overNames(ctx.origin, typeParam.type)} can be anything, and so can only stand next to null, undefined, primitives and arrays, not next to the object type "${written(object, ctx.origin)}"`,
           object.node,
           ctx
         )
       }
-    } else if (objects.length === nodes.length) return this.taggedUnion(type, nodes, ctx)
+    } else if (objects.length === members.length) return this.taggedUnion(type, members, ctx)
 
-    const cases: Choice['cases'] = []
-    const unchanged = new Set<RuntimeKind>()
-    for (const [i, node] of nodes.entries()) {
+    const cases: Layer<'Choice'>['cases'] = []
+    const same = new Set<RuntimeKind>()
+    for (const [i, member] of members.entries()) {
       if (kinds[i][0] === 'object') continue
-      const shape = shapeOf(node, ctx)
-      if (shape.kind === 'Const') for (const kind of kinds[i]) unchanged.add(kind as RuntimeKind)
-      else cases.push({ kinds: kinds[i] as Array<RuntimeKind>, shape })
+      if (mentions(member, ctx.over)) cases.push({ kinds: kinds[i] as Array<RuntimeKind>, shape: seed(member, ctx) })
+      else for (const kind of kinds[i]) same.add(kind as RuntimeKind)
     }
     const tested = cases.flatMap(c => c.kinds)
-    const clash = tested.find((kind, i) => tested.indexOf(kind) !== i || unchanged.has(kind))
+    const clash = tested.find((kind, i) => tested.indexOf(kind) !== i || same.has(kind))
     if (clash != null) {
       throw indistinct(`${apart}: more than one of them can be ${kindNames[clash]}`, type.node, ctx)
     }
@@ -1685,14 +1573,14 @@ export class Analyzer {
       throw unlawful(written(type, ctx.origin), type.node, kinds.flat() as Array<RuntimeKind>, typeParam, ctx)
     }
 
-    let rest: Shape = { kind: 'Const' }
-    if (typeParam != null) rest = typeParam
-    else if (objects.some(node => mentionsAny(mentionedOf(node), ctx.over))) {
-      rest = objects.length === 1 ? shapeOf(objects[0], ctx) : this.taggedUnion(type, objects, ctx)
+    let rest = unchanged
+    if (typeParam != null) rest = known(typeParam)
+    else if (objects.some(member => mentions(member, ctx.over))) {
+      rest = objects.length === 1 ? seed(objects[0], ctx) : known(this.taggedUnion(type, objects, ctx))
     }
     // The generated code rebuilds the `rest`. The members that mention no type parameter must not get there, so they
     // get a case of their own that returns them as they are.
-    if (rest.kind !== 'Const' && unchanged.size > 0) cases.unshift({ kinds: [...unchanged], shape: { kind: 'Const' } })
+    if (rest !== unchanged && same.size > 0) cases.unshift({ kinds: [...same], shape: unchanged })
     return { kind: 'Choice', type, cases, rest }
   }
 
@@ -1702,9 +1590,9 @@ export class Analyzer {
    * chosen, then the first of {@link preferredTags}, then the first that was found. When none qualifies,
    * {@link Analyzer.untagged} is tried.
    */
-  private taggedUnion(type: Type, members: Array<AnalysedNode>, ctx: Context): Shape {
+  private taggedUnion(type: Type, members: Array<Type>, ctx: Context): Layer<'Union'> {
     const apart = 'Cannot tell the members of this union apart at runtime'
-    const tags = members.map(typeOf).map(member => {
+    const tags = members.map(member => {
       const result = tagsOf(member, new Set())
       if (result == null)
         throw indistinct(`${apart}: "${written(member, ctx.origin)}" is not an object type`, member.node, ctx)
@@ -1733,7 +1621,7 @@ export class Analyzer {
     if (tag == null) {
       const untagged = this.untagged(type, members, ctx)
       if (untagged != null) return untagged
-      const near = nearTag(members.map(typeOf), tags, ctx)
+      const near = nearTag(members, tags, ctx)
       if (near != null) throw indistinct(`${apart}: ${near.reason}`, near.node, ctx)
       throw indistinct(
         `${apart}: they share no literal-typed property with distinct values, and no property that has a value in one of them and is null, undefined or never in the others`,
@@ -1751,7 +1639,7 @@ export class Analyzer {
       enums: [...new Set(values.flatMap(literals => [...literals.values()].flatMap(literal => literal.enum ?? [])))],
       cases: members.map((member, i) => ({
         values: [...values[i].values()].map(literal => literal.text),
-        shape: shapeOf(member, ctx)
+        shape: seed(member, ctx)
       }))
     }
   }
@@ -1763,22 +1651,18 @@ export class Analyzer {
    * - a type parameter, which could be either for all that is known
    * - nothing but `null`, `undefined`, or both. A property that is declared `prop?: never` holds `undefined`.
    *
-   * Returns `undefined` for a property that is none of these, such as `string | null`, and for a property that the
-   * member does not declare.
+   * Returns `undefined` for a property that is none of these, such as `string | null`.
    */
-  private held(prop: AnalysedProperty | undefined, ctx: Context): Held | undefined {
-    if (prop == null) return undefined
-    const type = typeOf(analysedWithoutParens(prop.type))
+  private held(prop: Property, ctx: Context): Held | undefined {
+    const type = withoutParens(prop.type)
     if (type.kind === 'Keyword' && type.text === 'never') {
       return prop.optional ? { kind: 'absent', kinds: ['undefined'] } : undefined
     }
-    const members = analysedUnionMembers(prop.type)
-    const kinds = members
-      .map(typeOf)
-      .map(member => (isValue(member) ? ['object' as const] : kindsOf(member, new Set())))
+    const members = unionMembers(type)
+    const kinds = members.map(member => (isValue(member) ? ['object' as const] : kindsOf(member, new Set())))
     if (kinds.includes(undefined)) {
       if (prop.optional) return undefined
-      const typeParam = members.map(member => this.asTypeParam(member, ctx)).find(found => found != null)
+      const typeParam = members.map(member => this.standsFor(member, ctx)).find(found => found != null)
       return typeParam == null ? undefined : { kind: 'typeParam', typeParam }
     }
     const all = kinds.flatMap(known => known ?? [])
@@ -1787,47 +1671,6 @@ export class Analyzer {
     )
     if (absent.length === 0) return { kind: 'value' }
     return all.every(kind => kind === 'null' || kind === 'undefined') ? { kind: 'absent', kinds: absent } : undefined
-  }
-
-  /** Returns the type parameter that a node is, directly or behind an alias, or `undefined` when it is none. */
-  private asTypeParam(node: AnalysedNode, ctx: Context): TypeParam | undefined {
-    const type = typeOf(node)
-    const index = this.typeParamAt(type, ctx)
-    if (index != null) return { kind: 'TypeParam', type, index }
-    const reference = withoutParens(type).kind === 'Ref' && mentionsAny(mentionedOf(node), ctx.over)
-    return reference ? this.typeParamIn(shapeOf(node, ctx)) : undefined
-  }
-
-  /**
-   * Returns the properties of an object type, with their types analysed. Aliases and intersections are followed. The
-   * properties that an interface inherits come after its own, so the first property of a given name is the one that
-   * applies. Returns `undefined` when some part of the type is not an object type.
-   *
-   * A property that is written in the type itself is below `node`, so the fold has analysed it already. A property
-   * behind an alias or an interface is written in another declaration, and {@link Analyzer.analysedNodeOf} analyses
-   * the type of that declaration here. In this example, `data` comes from the fold and `error` from the declaration
-   * of `Failed`:
-   *
-   *     interface Failed { error: string; data?: never }
-   *     type Result<A> = { data: A; error?: never } | Failed
-   */
-  private propertiesOf(node: AnalysedNode, visited: ReadonlySet<Declared>): Array<AnalysedProperty> | undefined {
-    const layer = analysedWithoutParens(node).tail
-    if (layer.kind === 'Object') return layer.members.filter(member => member.kind === 'Property')
-    if (layer.kind === 'Intersection') {
-      const parts = layer.types.map(member => this.propertiesOf(member, visited))
-      return parts.includes(undefined) ? undefined : parts.flatMap(part => part ?? [])
-    }
-    if (layer.kind !== 'Ref' || layer.target == null || visited.has(layer.target)) return undefined
-    const { target } = layer
-    const next = new Set(visited).add(target)
-    const out = this.propertiesOf(this.analysedNodeOf(target.raw), next)
-    for (const base of target.bases) {
-      const more = this.propertiesOf(this.analysedNodeOf(base), next)
-      if (out == null || more == null) return undefined
-      out.push(...more)
-    }
-    return out
   }
 
   /**
@@ -1848,18 +1691,18 @@ export class Analyzer {
    * When one property finds every member, it is the `tag` of the result, and the generated code switches on it as on a
    * literal tag. The member in which the property has a value is the last case, and has no values.
    */
-  private untagged(type: Type, members: Array<AnalysedNode>, ctx: Context): Shape | undefined {
-    const props = members.map(member => this.propertiesOf(member, new Set()) ?? [])
-    const known = new Map<AnalysedProperty, Held | undefined>()
+  private untagged(type: Type, members: Array<Type>, ctx: Context): Layer<'Union'> | undefined {
+    const props = members.map(member => propertiesOf(member, new Set()) ?? [])
+    const classified = new Map<Property, Held | undefined>()
     const held = (member: number, name: string): Held | undefined => {
       const prop = props[member].find(candidate => candidate.name === name)
-      if (prop != null && !known.has(prop)) known.set(prop, this.held(prop, ctx))
-      return prop == null ? undefined : known.get(prop)
+      if (prop != null && !classified.has(prop)) classified.set(prop, this.held(prop, ctx))
+      return prop == null ? undefined : classified.get(prop)
     }
 
     interface Step {
       member: number
-      prop: AnalysedProperty
+      prop: Property
       when: Presence
       typeParam: TypeParam | undefined
     }
@@ -1891,7 +1734,7 @@ export class Analyzer {
       const step = candidates.find(candidate => candidate.typeParam == null) ?? candidates[0]
       if (step == null) return undefined
       if (step.typeParam != null && !ctx.allowUnlawful) {
-        throw ambiguous(plainMember(step.prop), step.when.kinds, step.typeParam, ctx)
+        throw ambiguous(step.prop, step.when.kinds, step.typeParam, ctx)
       }
       steps.push(step)
       left = left.filter(member => member !== step.member)
@@ -1906,9 +1749,9 @@ export class Analyzer {
     //       : (x2 => ({ ...x2, x1: f(x2.x1) }))(self.v as { x1: A; b?: never })
     const unsure = steps.findIndex(step => step.typeParam != null)
     const found = [...steps.map(step => step.member), left[0]].map((member, at) => {
-      const c: Case = { values: [], shape: shapeOf(members[member], ctx) }
+      const c: Layer<'Union'>['cases'][number] = { values: [], shape: seed(members[member], ctx) }
       if (at < steps.length) c.when = steps[at].when
-      if (unsure >= 0 && at >= unsure) c.cast = typeOf(members[member])
+      if (unsure >= 0 && at >= unsure) c.cast = members[member]
       return { member, c }
     })
 

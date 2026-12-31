@@ -83,8 +83,9 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    variance error (`Mismatch`), `Printer/Context.ts` rejects a position that
    a class cannot be derived for, the modules in `Emitter/` reject a type
    that has no base functor, and `Emitter.ts` and `Out.ts` reject names that
-   the generated file cannot declare or import. The analysis is a fold over
-   the `Type`. The comment above the class `Analyzer` explains the fold.
+   the generated file cannot declare or import. The analysis is an unfold of
+   the `Shape` from the `Type`. The comment above the class `Analyzer`
+   explains the unfold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
    the function itself, and one of three modules in `Printer/` writes the
    body. Each module is named after the method that it writes: `map.ts`
@@ -111,8 +112,8 @@ modules are in a directory with the same name as the file: `Printer.ts` and
 `errors.ts` declares `DeriveError`, which every step throws, with the place
 in the source that the error is about.
 
-In short, the pipeline is an unfold into a `Type`, a fold of the `Type` into
-a `Shape`, and folds of the `Shape` into code.
+In short, the pipeline is an unfold into a `Type`, an unfold of a `Shape`
+from the `Type`, and folds of the `Shape` into code.
 
 The generator derives parts of itself. `Type.ts`, `Shape.ts` and `Doc.ts`
 have a `// @derive` directive, and their generated files (`Type.derived.ts`,
@@ -121,10 +122,11 @@ them like this:
 
 - `lower.ts` builds a `Type` with the generated `anaType`: it is an unfold
   from a syntax node.
-- `Analyzer.ts` folds a `Type` into a `Shape` with the generated `histoType`.
-  The algebra gets every child with its result and with the nodes below it,
-  because the analysis of a union reads the members of a nested union and
-  the properties of its members.
+- `Analyzer.ts` builds a `Shape` with the generated `futuShape`: it is an
+  unfold from a `Type` and the context to analyse the type in. The coalgebra
+  returns one layer of the shape, and each child of the layer is a seed or
+  another layer. A union such as `A[] | { value: A } | null` gives two
+  layers at once.
 - Any other pass over a `Type` (substitution, printing, checking whether a
   type mentions a parameter) is an algebra for `cataType`.
 - The three printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
