@@ -71,7 +71,7 @@ export const childClasses = ['Covariant', 'Foldable', 'Traversable']
 /**
  * Writes the base functor of `declared`, which is named `name`: the type and its TypeLambda. It then writes each class
  * that `wants` lists, and the run fails with the reason when one of them cannot be derived. The recursion schemes
- * are written when Covariant is among them, because every scheme maps one layer with `mapExprF`.
+ * are written when Covariant is among them, because every scheme maps one layer with the Covariant instance of `ExprF`.
  */
 export function baseFunctor(emitter: Emitter, declared: Declared, name: string, wants: Wants): void {
   const typeName = declared.name

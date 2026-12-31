@@ -21,6 +21,13 @@
  * The schemes are the same ones that `schemes.ts` writes for a single type. `// @derive Recursive` asks for the folds
  * (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the unfolds (`ana`, `apo`, `futu`). Both need
  * `// @derive Covariant for SyntaxF`, and `hylo` is written with it.
+ *
+ * `schemes.ts` writes each scheme of a single type as a call of the scheme of the runtime. This module writes the body
+ * of each scheme in full instead, because the compiler rejects that call for `cata`, `zygo` and `hylo` of a family.
+ * The runtime gives an algebra a layer at the record `{ Expr: R["Expr"]; Stmt: R["Stmt"] }`, and the generated
+ * function declares the layer at `R`. When the base functor of a sort is an alias of an object type, such as
+ * `QueriesQueryF<P, R>` in `test/fixtures/family.ts`, the compiler compares the two layers by their type arguments,
+ * and that record is not assignable to the type parameter `R`.
  */
 
 import { block, call, commas, type Doc, group, indent, join, line, list } from '../Doc.ts'

@@ -573,10 +573,17 @@ time. No `Expr` is built in between.
 
 #### The schemes
 
-Each generated function is the recursion scheme of the same name, written
-out for one type. The runtime has every scheme as a generic function that
-takes an instance, `ExprInstances.Recursive<Ann>()` or
-`ExprInstances.Corecursive<Ann>()`:
+Each generated function calls the recursion scheme of the same name in the
+runtime, and passes it the instance of the type:
+
+```ts
+export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return cata(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+}
+```
+
+The schemes of the runtime are generic functions that take an instance,
+`ExprInstances.Recursive<Ann>()` or `ExprInstances.Corecursive<Ann>()`:
 
 - `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo` and `hylo`.
   `hylo` takes only the Covariant instance of the base functor:
@@ -1106,8 +1113,9 @@ Generated files
 Limitations
 -----------
 
-- **Generated code recurses on the call stack.** A structure that is nested
-  deeply enough overflows the stack, with a RangeError. The depth at which
+- **Generated code and the recursion schemes of the runtime recurse on the
+  call stack.** A structure that is nested deeply enough overflows the
+  stack, with a RangeError. The depth at which
   that happens depends on the function, on the type and on the stack size of
   the JavaScript engine. Only depth counts, not width: a linked list of
   10,000 cells is 10,000 levels deep, and an array of 10,000 elements is

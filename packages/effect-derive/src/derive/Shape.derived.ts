@@ -3,10 +3,10 @@
 import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
 import type { Free } from "../runtime/data/Free.ts"
-import type { Corecursive } from "../runtime/typeclass/Corecursive.ts"
+import { ana, apo, type Corecursive, futu } from "../runtime/typeclass/Corecursive.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
-import type { Recursive } from "../runtime/typeclass/Recursive.ts"
+import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
 import type { Const, Derivation, Group, Presence, RuntimeKind, Shape, Target, TypeParam } from "./Shape.ts"
 import type { FnParam, Type } from "./Type.ts"
 import type { EnumDeclaration } from "ts-morph"
@@ -212,11 +212,11 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
 }
 
 export function cataShape<B>(self: Shape, alg: (layer: ShapeF<B>) => B): B {
-  return alg(mapShapeF<Shape, B>(self, child => cataShape<B>(child, alg)))
+  return cata(ShapeInstances.Recursive)<B>(alg)(self)
 }
 
 export function paraShape<B>(self: Shape, alg: (layer: ShapeF<[Shape, B]>) => B): B {
-  return alg(mapShapeF<Shape, [Shape, B]>(self, child => [child, paraShape<B>(child, alg)]))
+  return para(ShapeInstances.Recursive)<B>(alg)(self)
 }
 
 export function zygoShape<H, B>(
@@ -224,43 +224,31 @@ export function zygoShape<H, B>(
   helper: (layer: ShapeF<H>) => H,
   main: (layer: ShapeF<readonly [H, B]>) => B
 ): B {
-  return cataShape<readonly [H, B]>(
-    self,
-    layer => [helper(mapShapeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
+  return zygo(ShapeInstances.Recursive)<H, B>(helper, main)(self)
 }
 
 export type ShapeCofree<B> = Cofree<ShapeFTypeLambda, never, never, never, B>
 
 export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) => B): B {
-  const go = (child: Shape): ShapeCofree<B> => {
-    const tail = mapShapeF<Shape, ShapeCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
+  return histo(ShapeInstances.Recursive)<B>(alg)(self)
 }
 
 export function anaShape<S>(seed: S, coalg: (seed: S) => ShapeF<S>): Shape {
-  return mapShapeF<S, Shape>(coalg(seed), next => anaShape<S>(next, coalg))
+  return ana(ShapeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export function apoShape<S>(seed: S, coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): Shape {
-  return mapShapeF<{ seed: S } | { done: Shape }, Shape>(
-    coalg(seed),
-    next => ("seed" in next ? apoShape<S>(next.seed, coalg) : next.done)
-  )
+  return apo(ShapeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export type ShapeFree<S> = Free<ShapeFTypeLambda, never, never, never, S>
 
 export function futuShape<S>(seed: S, coalg: (seed: S) => ShapeF<ShapeFree<S>>): Shape {
-  const build = (fa: ShapeF<ShapeFree<S>>): Shape =>
-    mapShapeF<ShapeFree<S>, Shape>(fa, free => build(free.type === "Pure" ? coalg(free.value) : free.layer))
-  return build(coalg(seed))
+  return futu(ShapeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {
-  return alg(mapShapeF<S, B>(coalg(seed), next => hyloShape<S, B>(next, alg, coalg)))
+  return hylo(ShapeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export const ShapeFInstances = {

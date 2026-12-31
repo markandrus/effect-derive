@@ -5,7 +5,7 @@ import type { Cofree } from "../runtime/data/Cofree.ts"
 import { isArray } from "../runtime/instances/Array.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
-import type { Recursive } from "../runtime/typeclass/Recursive.ts"
+import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
 import type { Doc, Line } from "./Doc.ts"
 
 export type DocF<X> = string | ReadonlyArray<X> | DocF_Cell<X> | DocF_Group<X> | DocF_Indent<X> | DocF_Late<X> | Line
@@ -95,32 +95,25 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
 }
 
 export function cataDoc<B>(self: Doc, alg: (layer: DocF<B>) => B): B {
-  return alg(mapDocF<Doc, B>(self, child => cataDoc<B>(child, alg)))
+  return cata(DocInstances.Recursive)<B>(alg)(self)
 }
 
 export function paraDoc<B>(self: Doc, alg: (layer: DocF<[Doc, B]>) => B): B {
-  return alg(mapDocF<Doc, [Doc, B]>(self, child => [child, paraDoc<B>(child, alg)]))
+  return para(DocInstances.Recursive)<B>(alg)(self)
 }
 
 export function zygoDoc<H, B>(self: Doc, helper: (layer: DocF<H>) => H, main: (layer: DocF<readonly [H, B]>) => B): B {
-  return cataDoc<readonly [H, B]>(
-    self,
-    layer => [helper(mapDocF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
+  return zygo(DocInstances.Recursive)<H, B>(helper, main)(self)
 }
 
 export type DocCofree<B> = Cofree<DocFTypeLambda, never, never, never, B>
 
 export function histoDoc<B>(self: Doc, alg: (layer: DocF<DocCofree<B>>) => B): B {
-  const go = (child: Doc): DocCofree<B> => {
-    const tail = mapDocF<Doc, DocCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
+  return histo(DocInstances.Recursive)<B>(alg)(self)
 }
 
 export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): B {
-  return alg(mapDocF<S, B>(coalg(seed), next => hyloDoc<S, B>(next, alg, coalg)))
+  return hylo(DocFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export const DocFInstances = {

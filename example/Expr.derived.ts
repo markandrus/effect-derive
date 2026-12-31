@@ -9,10 +9,10 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeBifoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Bifoldable"
 import { makeAt as makeBitraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Bitraversable"
-import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
+import { ana, apo, type Corecursive, futu } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
+import { cata, histo, hylo, para, type Recursive, zygo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export interface ExprTypeLambda extends TypeLambda {
@@ -212,11 +212,11 @@ export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
+  return cata(ExprInstances.Recursive<Ann>())<B>(alg)(self)
 }
 
 export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
-  return alg(mapExprF<Ann, Expr<Ann>, [Expr<Ann>, B]>(self, child => [child, paraExpr<Ann, B>(child, alg)]))
+  return para(ExprInstances.Recursive<Ann>())<B>(alg)(self)
 }
 
 export function zygoExpr<Ann, H, B>(
@@ -224,43 +224,31 @@ export function zygoExpr<Ann, H, B>(
   helper: (layer: ExprF<Ann, H>) => H,
   main: (layer: ExprF<Ann, readonly [H, B]>) => B
 ): B {
-  return cataExpr<Ann, readonly [H, B]>(
-    self,
-    layer => [helper(mapExprF<Ann, readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
+  return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)(self)
 }
 
 export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
 
 export function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B {
-  const go = (child: Expr<Ann>): ExprCofree<Ann, B> => {
-    const tail = mapExprF<Ann, Expr<Ann>, ExprCofree<Ann, B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
+  return histo(ExprInstances.Recursive<Ann>())<B>(alg)(self)
 }
 
 export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
+  return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
 }
 
 export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
-  return mapExprF<Ann, { seed: S } | { done: Expr<Ann> }, Expr<Ann>>(
-    coalg(seed),
-    next => ("seed" in next ? apoExpr<Ann, S>(next.seed, coalg) : next.done)
-  )
+  return apo(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
 }
 
 export type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
 
 export function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> {
-  const build = (fa: ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> =>
-    mapExprF<Ann, ExprFree<Ann, S>, Expr<Ann>>(fa, free => build(free.type === "Pure" ? coalg(free.value) : free.layer))
-  return build(coalg(seed))
+  return futu(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
 }
 
 export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B {
-  return alg(mapExprF<Ann, S, B>(coalg(seed), next => hyloExpr<Ann, S, B>(next, alg, coalg)))
+  return hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)(seed)
 }
 
 export const ExprFInstances = {

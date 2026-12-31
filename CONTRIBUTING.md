@@ -102,9 +102,12 @@ modules are in a directory with the same name as the file: `Printer.ts` and
    modules in `Emitter/` write base functors. `cut.ts` copies a type and
    replaces each recursive reference with a type parameter. `baseFunctor.ts`
    and `schemes.ts` write the base functor and the recursion schemes of a
-   single type. `family.ts` and `familySchemes.ts` write them for a family.
-   `common.ts` has the helpers for text that these modules write in the
-   same way.
+   single type. Each of those schemes is a call of the scheme of the same
+   name in the runtime. `family.ts` and `familySchemes.ts` write the base
+   functors and the schemes of a family. The body of each scheme of a family
+   is written in full, and the comment at the top of `familySchemes.ts`
+   gives the reason. `common.ts` has the helpers for text that these modules
+   write in the same way.
 6. `derive.ts` runs these steps for one file, or for several files whose
    generated files may import from each other. With `--vendor`, `vendor.ts`
    copies the modules of the runtime that the generated files import.

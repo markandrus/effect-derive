@@ -7,6 +7,7 @@ import { mapRecord, reduceRecord, traverseRecord } from "@markandrus/effect-deri
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
+import { hylo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export type JsonF<X> = null | boolean | number | string | X[] | { [key: string]: X }
@@ -53,7 +54,7 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function hyloJson<S, B>(seed: S, alg: (layer: JsonF<B>) => B, coalg: (seed: S) => JsonF<S>): B {
-  return alg(mapJsonF<S, B>(coalg(seed), next => hyloJson<S, B>(next, alg, coalg)))
+  return hylo(JsonFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export type SplitF<X> = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<X, X> }
@@ -126,7 +127,7 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
 }
 
 export function hyloEven<A, S, B>(seed: S, alg: (layer: EvenF<A, B>) => B, coalg: (seed: S) => EvenF<A, S>): B {
-  return alg(mapEvenF<A, S, B>(coalg(seed), next => hyloEven<A, S, B>(next, alg, coalg)))
+  return hylo(EvenFInstances.Covariant)<S, B, never, never, A>(alg, coalg)(seed)
 }
 
 export interface OddTypeLambda extends TypeLambda {
@@ -294,7 +295,7 @@ export function hyloDiscriminated<A, S, B>(
   alg: (layer: DiscriminatedF<A, B>) => B,
   coalg: (seed: S) => DiscriminatedF<A, S>
 ): B {
-  return alg(mapDiscriminatedF<A, S, B>(coalg(seed), next => hyloDiscriminated<A, S, B>(next, alg, coalg)))
+  return hylo(DiscriminatedFInstances.Covariant)<S, B, never, never, A>(alg, coalg)(seed)
 }
 
 export interface TreeTypeLambda extends TypeLambda {
@@ -325,7 +326,7 @@ export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
 }
 
 export function hyloCall<S, B>(seed: S, alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): B {
-  return alg(mapCallF<S, B>(coalg(seed), next => hyloCall<S, B>(next, alg, coalg)))
+  return hylo(CallFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export type EF<X> = EF_Neg<X> | EF_Add<X> | EF_Mul<X>

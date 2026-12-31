@@ -88,10 +88,7 @@ export const zygo =
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => A): ((t: T) => A) => {
-    function go(t: T): Cofree<F, R, O, E, A> {
-      const tail = T.F.map(T.project(t), go)
-      return { head: alg(tail), tail }
-    }
+    const go = cata(T)<Cofree<F, R, O, E, A>>(tail => ({ head: alg(tail), tail }))
     return t => go(t).head
   }
 

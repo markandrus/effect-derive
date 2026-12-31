@@ -3,10 +3,10 @@
 import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
 import type { Free } from "../runtime/data/Free.ts"
-import type { Corecursive } from "../runtime/typeclass/Corecursive.ts"
+import { ana, apo, type Corecursive, futu } from "../runtime/typeclass/Corecursive.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
-import type { Recursive } from "../runtime/typeclass/Recursive.ts"
+import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
 import type { Type } from "./Type.ts"
 import type { Declared, TParam } from "./lower.ts"
 import type { Identifier, Node } from "ts-morph"
@@ -180,11 +180,11 @@ export function reduceTypeF<X, B>(self: TypeF<X>, b: B, f: (b: B, a: X) => B): B
 }
 
 export function cataType<B>(self: Type, alg: (layer: TypeF<B>) => B): B {
-  return alg(mapTypeF<Type, B>(self, child => cataType<B>(child, alg)))
+  return cata(TypeInstances.Recursive)<B>(alg)(self)
 }
 
 export function paraType<B>(self: Type, alg: (layer: TypeF<[Type, B]>) => B): B {
-  return alg(mapTypeF<Type, [Type, B]>(self, child => [child, paraType<B>(child, alg)]))
+  return para(TypeInstances.Recursive)<B>(alg)(self)
 }
 
 export function zygoType<H, B>(
@@ -192,43 +192,31 @@ export function zygoType<H, B>(
   helper: (layer: TypeF<H>) => H,
   main: (layer: TypeF<readonly [H, B]>) => B
 ): B {
-  return cataType<readonly [H, B]>(
-    self,
-    layer => [helper(mapTypeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
+  return zygo(TypeInstances.Recursive)<H, B>(helper, main)(self)
 }
 
 export type TypeCofree<B> = Cofree<TypeFTypeLambda, never, never, never, B>
 
 export function histoType<B>(self: Type, alg: (layer: TypeF<TypeCofree<B>>) => B): B {
-  const go = (child: Type): TypeCofree<B> => {
-    const tail = mapTypeF<Type, TypeCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
+  return histo(TypeInstances.Recursive)<B>(alg)(self)
 }
 
 export function anaType<S>(seed: S, coalg: (seed: S) => TypeF<S>): Type {
-  return mapTypeF<S, Type>(coalg(seed), next => anaType<S>(next, coalg))
+  return ana(TypeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export function apoType<S>(seed: S, coalg: (seed: S) => TypeF<{ seed: S } | { done: Type }>): Type {
-  return mapTypeF<{ seed: S } | { done: Type }, Type>(
-    coalg(seed),
-    next => ("seed" in next ? apoType<S>(next.seed, coalg) : next.done)
-  )
+  return apo(TypeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export type TypeFree<S> = Free<TypeFTypeLambda, never, never, never, S>
 
 export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<TypeFree<S>>): Type {
-  const build = (fa: TypeF<TypeFree<S>>): Type =>
-    mapTypeF<TypeFree<S>, Type>(fa, free => build(free.type === "Pure" ? coalg(free.value) : free.layer))
-  return build(coalg(seed))
+  return futu(TypeInstances.Corecursive)<S>(coalg)(seed)
 }
 
 export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (seed: S) => TypeF<S>): B {
-  return alg(mapTypeF<S, B>(coalg(seed), next => hyloType<S, B>(next, alg, coalg)))
+  return hylo(TypeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export const TypeFInstances = {

@@ -9,6 +9,7 @@ import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
+import { hylo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type * as O from "effect/Option"
 
@@ -50,7 +51,7 @@ export function hyloNonEmptyList<A, S, B>(
   alg: (layer: NonEmptyListF<A, B>) => B,
   coalg: (seed: S) => NonEmptyListF<A, S>
 ): B {
-  return alg(mapNonEmptyListF<A, S, B>(coalg(seed), next => hyloNonEmptyList<A, S, B>(next, alg, coalg)))
+  return hylo(NonEmptyListFInstances.Covariant)<S, B, never, never, A>(alg, coalg)(seed)
 }
 
 export interface SinksTypeLambda extends TypeLambda {
