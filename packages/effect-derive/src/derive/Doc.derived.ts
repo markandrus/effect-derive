@@ -37,9 +37,7 @@ export function mapDocF<X, B>(self: DocF<X>, f: (a: X) => B): DocF<B> {
     ? self
     : isArray(self)
     ? self.map(a => f(a))
-    : (self.kind === "cell"
-        ? self
-        : self.kind === "group"
+    : (self.kind === "group"
         ? mapDocF_Group<X, B>(self, f)
         : self.kind === "indent"
         ? mapDocF_Indent<X, B>(self, f)
@@ -65,16 +63,12 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
     if (isArray(self)) {
       for (const a of self) b = f(b, a)
     } else {
-      switch (self.kind) {
-        case "group":
-          b = reduceDocF_Group<X, B>(self, b, f)
-          break
-        case "indent":
-          b = reduceDocF_Indent<X, B>(self, b, f)
-          break
-        case "late":
-          b = reduceDocF_Late<X, B>(self, b, f)
-          break
+      if (self.kind === "group") {
+        b = reduceDocF_Group<X, B>(self, b, f)
+      } else if (self.kind === "indent") {
+        b = reduceDocF_Indent<X, B>(self, b, f)
+      } else if (self.kind === "late") {
+        b = reduceDocF_Late<X, B>(self, b, f)
       }
     }
   }

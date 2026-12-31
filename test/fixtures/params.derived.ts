@@ -117,7 +117,7 @@ export function traverseSelf<F extends TypeLambda>(F: Applicative<F>) {
           ? F.of<Self<B> | null>(null)
           : (go<A, B, R, O, E>(self.tail, f) as Kind_<F, R, O, E, Self<B> | null>))
       ),
-      ([v1, v3]): Self<B> => ({ ...self, head: v1, tail: v3 })
+      ([v1, v2]): Self<B> => ({ ...self, head: v1, tail: v2 })
     )
   }
 }
@@ -163,7 +163,7 @@ export function traverseSeveral<F extends TypeLambda>(F: Applicative<F>) {
         ),
         traverseSwappedOverXY(F)<B, A, B2, A1, R, O, E>(self.swapped, { X: f.B, Y: f.A })
       ),
-      ([[[v1, v2], v4], v5]): Several<A1, B2, C> => ({ ...self, a: v1, b: v2, again: v4, swapped: v5 })
+      ([[[v1, v2], v3], v4]): Several<A1, B2, C> => ({ ...self, a: v1, b: v2, again: v3, swapped: v4 })
     )
   }
 }

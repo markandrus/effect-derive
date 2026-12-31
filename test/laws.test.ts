@@ -618,6 +618,7 @@ describe('the fixtures', () => {
     )
     checkSamples(shapes.ByAbsenceInstances, [{ error: null, data: [1] }, [1]], [{ data: null }, []])
     checkSamples(shapes.XorInstances, [{ r: { a: [1] } }, [1]], [{ r: { b: 'b' } }, []], [{ r: { c: [2] } }, [2]])
+    checkSamples(shapes.XorKeptInstances, [{ r: { a: [1] } }, [1]], [{ r: { c: [2] } }, [2]], [{ r: { b: 'b' } }, []])
     checkSamples(shapes.XorOnceInstances, [{ a: [1] }, [1]], [{ b: 'b' }, []], [{ c: 2 }, []])
     checkSamples(shapes.InheritedInstances, [{ id: 'i', value: [1, 2] }, [1, 2]], [{ id: 'i', error: new Error() }, []])
   })

@@ -2,7 +2,7 @@
  * Writes the body of `map`, and of the four functions that work the same way: `contramap`, `imap`, `bimap` and `dimap`.
  * Each body is one expression that rebuilds the value with every type parameter converted. The five functions differ
  * only in the converting functions that they are given (see {@link Context.converters}), so one algebra,
- * {@link convert}, writes all of them.
+ * {@link convert}, writes all of them. It is the algebra of `visit.ts`, which `reduce` and `traverse` use as well.
  *
  *     return { ...self, ann: f(self.ann), args: self.args.map(x1 => mapExpr<Ann, B>(x1, f)) }
  *
@@ -14,170 +14,75 @@
 
 import { SyntaxKind } from 'ts-morph'
 import { overNames } from '../Analyzer.ts'
-import {
-  arrayOf,
-  block,
-  type Code,
-  call,
-  code,
-  conditional,
-  contains,
-  declare,
-  entry,
-  lambda,
-  loose,
-  member,
-  objectOf,
-  op,
-  raw,
-  returns,
-  spread,
-  variable
-} from '../Code.ts'
+import { block, type Code, call, code, declare, lambda, loose, raw, returns, spread, variable } from '../Code.ts'
 import { type Doc, list } from '../Doc.ts'
 import { typeText } from '../lower.ts'
 import type { ShapeF_Arg } from '../Shape.derived.ts'
 import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
 import type { Context } from './Context.ts'
-import {
-  type Dir,
-  foldShape,
-  type Layer,
-  mentionsValueOnce,
-  nothingToVisit,
-  opposite,
-  type Part,
-  shapeOf
-} from './common.ts'
+import { type Dir, type Layer, mentionsValueOnce, opposite, type Part } from './common.ts'
+import { expression, type Visit, type Visitor, visit } from './visit.ts'
 import { consumed, flip, Mismatch, parameterNames, produced } from './vocabulary.ts'
 
 /**
- * The result of folding a shape for `map`: a function that writes the code to convert a value. It takes the expression
- * for the value (`x`) and the direction of the conversion (`dir`). It returns the converted expression, or `null` when
- * the value needs no conversion.
+ * The result of folding a shape for `map`: a function that writes the expression for a value with every type parameter
+ * converted. It takes the expression for the value and the direction of the conversion, and returns `null` when the
+ * value needs no conversion.
+ *
+ * In direction `to`, the value has the type as the user wrote it, and the result has the output type. In direction
+ * `from`, it is the other way around.
  */
-type Convert = (x: Code, dir: Dir) => Code | null
+type Convert = Visit<Code, Dir>
 
 /**
- * Returns the algebra for `map` and the four functions like it. Folding a shape with it gives a {@link Convert}: a
- * function that writes an expression for `x` with every type parameter converted, or returns `null` when `x` would be
- * returned unchanged.
+ * Returns the algebra for `map` and the four functions like it: {@link visit}, with the steps written as expressions
+ * that are put where the old value was.
  *
- * In direction `to`, `x` has the type as the user wrote it, and the result has the output type. In direction `from`, it
- * is the other way around. The parameters of a function field are converted in the opposite direction to the
- * function field itself.
+ * Function types are the part that only `map` has. The parameters of a function field are converted in the opposite
+ * direction to the function field itself, and a referenced type is converted with its `map`, its `contramap` or its
+ * `imap` (see {@link convertArg}).
  */
 export function convert(ctx: Context): (shape: Shape) => Convert {
-  return foldShape<Convert>(layer => (x, dir) => {
-    const from = (type: Type): Doc => ctx.typeBefore(type, dir)
-    switch (layer.kind) {
-      case 'Const':
-        return null
-
-      case 'TypeParam':
-        return code`${converter(ctx, dir, layer)}(${loose(x)})`
-
-      case 'Struct': {
-        const parts: Array<Code> = []
-        for (const {
-          name,
-          optional,
-          shape: [, convert]
-        } of layer.fields) {
-          if (name == null) {
-            parts.push(spread(convert(x, dir) ?? x))
-            continue
-          }
-          const fx = member(x, name)
-          const e = optional ? whileNarrowed(ctx, fx, () => convert(fx, dir)) : convert(fx, dir)
-          if (e == null) continue
-          const rebuilt = entry(name, e)
-          const absent = op`${fx} === undefined`
-          parts.push(optional ? spread(conditional([absent], [raw('{}')], objectOf([rebuilt]))) : rebuilt)
-        }
-        if (parts.length === 0) return null
-        return objectOf([spread(ctx.spread(layer, x, from)), ...parts])
+  const method: Visitor<Code, Dir> = {
+    before: (type, dir) => ctx.typeBefore(type, dir),
+    after: (type, dir) => ctx.typeAfter(type, dir),
+    pure: x => x,
+    apply: (param, x, dir) => code`${converter(ctx, dir, param)}(${loose(x)})`,
+    // An array literal on its own is typed as an array, so a tuple is checked against its type with `satisfies`.
+    product: (parts, rebuild, type, tuple) =>
+      tuple ? code`(${rebuild(parts)} satisfies ${raw(type())})` : rebuild(parts),
+    ...expression,
+    // When the type has no single function over all of its type arguments, they are converted one at a time. Each call
+    // converts the result of the call before it.
+    through: (layer, x, dir) =>
+      convertAllArgs(ctx, layer, x, dir) ??
+      layer.args.reduce((e, arg, i) => {
+        const done = layer.args.slice(0, i).map(earlier => earlier.target.paramIndex)
+        return convertArg(ctx, layer.type, arg, e, dir, done)
+      }, x),
+    call: (layer, x, dir) => {
+      const { params } = layer
+      if (params == null) {
+        const rest = ['...args: Parameters<', ctx.inputType(layer.type), '>']
+        return wrappedFunction(ctx, layer.ret, code`${x}(...args)`, dir, [rest])
       }
-
-      case 'Tuple': {
-        const xs = ctx.elems(layer, x, from)
-        const elems = layer.elems.map(({ shape: [, convert] }, i) => convert(xs[i], dir))
-        if (elems.every(e => e == null)) return null
-        const items = elems.map((e, i) => (layer.elems[i].rest ? spread(e ?? xs[i]) : (e ?? xs[i])))
-        return code`(${arrayOf(items)} satisfies ${raw(ctx.typeAfter(layer.type, dir))})`
-      }
-
-      case 'Choice':
-        return whileNarrowed(ctx, x, () =>
-          ctx.choice(
-            layer,
-            x,
-            ([, convert]) => convert(x, dir),
-            value => value,
-            () => ctx.typeAfter(layer.type, dir)
-          )
-        )
-
-      case 'Union':
-        return whileNarrowed(ctx, x, () =>
-          ctx.union(
-            layer,
-            x,
-            ([, convert], y) => convert(y, dir),
-            () => x,
-            (y, k) => k(y),
-            from
-          )
-        )
-
-      case 'App':
-        if (nothingToVisit(shapeOf(layer))) return null
-        // When the type has no single function over all of its type arguments, they are converted one at a time. Each
-        // call converts the result of the call before it.
-        return (
-          convertAllArgs(ctx, layer, x, dir) ??
-          layer.args.reduce(
-            (e, arg, i) =>
-              convertArg(
-                ctx,
-                layer.type,
-                arg,
-                e,
-                dir,
-                layer.args.slice(0, i).map(earlier => earlier.target.paramIndex)
-              ),
-            x
-          )
-        )
-
-      case 'Fn': {
-        // When an enclosing test has narrowed `x`, the new function would not see the narrowing. So `x` is passed to a
-        // parameter first: `(x1 => (a: B) => x1(f(a)))(self.test)`.
-        const { params } = layer
-        const wrap = (y: Code): Code => {
-          if (params == null) {
-            const rest = ['...args: Parameters<', ctx.inputType(layer.type), '>']
-            return wrappedFunction(ctx, layer.ret, code`${y}(...args)`, dir, [rest])
-          }
-          const names = params.map(({ param }) => paramName(ctx, param.name))
-          ctx.scope.push(...names)
-          const declared = params.map(({ param }, i) => [
-            `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
-            ctx.typeAfter(param.type, dir)
-          ])
-          const args = params.map(({ param, shape: [, convert] }, i) => {
-            const arg = convert(variable(names[i]), opposite(dir)) ?? variable(names[i])
-            return param.rest ? spread(arg) : arg
-          })
-          const arrow = wrappedFunction(ctx, layer.ret, call(y, args), dir, declared)
-          ctx.scope.length -= names.length
-          return arrow
-        }
-        return ctx.tested.some(tested => contains(x, tested)) ? ctx.named(x, wrap) : wrap(x)
-      }
+      const names = params.map(({ param }) => paramName(ctx, param.name))
+      ctx.scope.push(...names)
+      const declared = params.map(({ param }, i) => [
+        `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
+        ctx.typeAfter(param.type, dir)
+      ])
+      const args = params.map(({ param, shape: [, convert] }, i) => {
+        const arg = convert(variable(names[i]), opposite(dir)) ?? variable(names[i])
+        return param.rest ? spread(arg) : arg
+      })
+      const arrow = wrappedFunction(ctx, layer.ret, call(x, args), dir, declared)
+      ctx.scope.length -= names.length
+      return arrow
     }
-  })
+  }
+  return visit(ctx, method)
 }
 
 /**
@@ -229,20 +134,6 @@ function canConvert(ctx: Context, shape: Shape, dir: Dir): boolean {
     const needs = dir === 'to' ? v : flip(v)
     return ((needs & produced) === 0 || fns.to != null) && ((needs & consumed) === 0 || fns.from != null)
   })
-}
-
-/**
- * Runs `guarded`, which writes the code that a test on `x` guards. While `guarded` runs, `x` is recorded as narrowed. A
- * closure that is written inside is then given the value by name, and does not rely on the narrowing.
- */
-function whileNarrowed<T>(ctx: Context, x: Code, guarded: () => T): T {
-  if (x.kind === 'Name') return guarded()
-  ctx.tested.push(x)
-  try {
-    return guarded()
-  } finally {
-    ctx.tested.pop()
-  }
 }
 
 /**

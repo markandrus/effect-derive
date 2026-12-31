@@ -35,7 +35,7 @@ export function imapFunctions<A, B>(self: Functions<A>, to: (a: A) => B, from: (
       return ([to(r1[0]), to(r1[1])] satisfies [B, B])
     },
     inline: (self.inline.kind === "run"
-      ? { ...self.inline, run: (x2 => (a: B) => to(x2(from(a))))(self.inline.run) }
+      ? (x2 => ({ ...x2, run: (a: B) => to(x2.run(from(a))) }))(self.inline)
       : { ...self.inline, value: to(self.inline.value) })
   }
 }
@@ -66,11 +66,9 @@ export interface LazyRoseTypeLambda extends TypeLambda {
 
 export function reduceLazyRose<A, B>(self: LazyRose<A>, b: B, f: (b: B, a: A) => B): B {
   b = f(b, self.head)
-  {
-    const r1 = self.tail()
-    if (r1 !== null) {
-      for (const x2 of r1) b = reduceLazyRose<A, B>(x2, b, f)
-    }
+  const r2 = self.tail()
+  if (r2 !== null) {
+    for (const x1 of r2) b = reduceLazyRose<A, B>(x1, b, f)
   }
   return b
 }

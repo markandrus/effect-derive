@@ -8,8 +8,8 @@ import type { FnParam, Type } from './Type.ts'
  * nothing but the shape: `map`, `reduce` and `traverse` are folds over a `Shape`.
  *
  * The generator derives the base functor of this type with itself (see `Shape.derived.ts`), as it does for `Type`.
- * `Analyzer.ts` builds a shape with the generated `futuShape`, as an unfold from a `Type`, and the printers are
- * algebras that the generated `paraShape` folds a shape with. In the base functor, the children of a shape are the
+ * `Analyzer.ts` builds a shape with the generated `futuShape`, as an unfold from a `Type`, and the printers share one
+ * algebra that the generated `paraShape` folds a shape with (see `Printer/visit.ts`). In the base functor, the children of a shape are the
  * shapes directly inside it. A shape that is behind a {@link Derivation} is not one of them.
  *
  * The cases mirror the case analysis in GHC's DeriveFunctor, adapted to TypeScript's structural types. A `Shape` does

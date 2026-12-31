@@ -1,5 +1,5 @@
 /**
- * Helpers shared by the three printers in this directory, for folding a {@link Shape}: {@link Part}, {@link Layer}
+ * Helpers shared by the printers in this directory, for folding a {@link Shape}: {@link Part}, {@link Layer}
  * and {@link foldShape}, and two questions about a shape. None of them depends on the function that is being written.
  *
  * See `Context.ts` for the helpers that do depend on the function being written: its names, its type parameters and the

@@ -40,8 +40,8 @@ export function reduceJsonF<X, B>(self: JsonF<X>, b: B, f: (b: B, a: X) => B): B
 }
 
 export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
-  const traverseRecordF = traverseRecord(F)
   const traverseArrayF = traverseArray(F)
+  const traverseRecordF = traverseRecord(F)
   return function go<X, B, R, O, E>(self: JsonF<X>, f: (a: X) => Kind<F, R, O, E, B>): Kind<F, R, O, E, JsonF<B>> {
     return (self === null
       ? F.of<JsonF<B>>(null)

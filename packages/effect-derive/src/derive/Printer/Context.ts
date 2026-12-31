@@ -6,29 +6,14 @@
  * also writes the code that all three printers write in the same way. For example:
  *
  *     f.a                                   the function for a type parameter (functionAt, functionFor)
- *     typeof x === "string" ? ... : ...     telling the members of a union apart (kindTest, memberTest, choice, union)
+ *     typeof x === "string"                 telling the members of a union apart (kindTest, memberTest)
  *     (x1 => ...)(self.a as Leaf<A>)        naming a value that is cast or narrowed (named)
  *     mapTree<A, B>(self.left, f)           calling the function of another type (callee, delegate, typeArgs)
  */
 
 import { overNames } from '../Analyzer.ts'
-import {
-  type Code,
-  call,
-  code,
-  conditional,
-  entry,
-  loose,
-  member,
-  named,
-  objectOf,
-  op,
-  raw,
-  sameAs,
-  separated,
-  variable
-} from '../Code.ts'
-import { type Doc, join, late, list } from '../Doc.ts'
+import { type Code, call, code, entry, loose, member, objectOf, op, raw, separated, variable } from '../Code.ts'
+import { type Doc, late, list } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
@@ -39,11 +24,12 @@ import type { Dir, Layer, Part } from './common.ts'
 import { type Class, classOf, fresh, type Method, type OptionFn, overGroups } from './vocabulary.ts'
 
 /**
- * Writes a value that is known to be one of `kinds` at runtime. When the only kind is `null` or `undefined`, the
- * literal is written. Otherwise the expression `x` is written.
+ * Writes the test that one of `tests` holds: `(a || b)`. With `negate`, each of `tests` is already negated, and the
+ * result is the test that all of them hold: `a && b`.
  */
-function unchanged(x: Code, kinds: Array<RuntimeKind>): Code {
-  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? variable(kinds[0]) : x
+function oneOf(tests: ReadonlyArray<Code>, negate: boolean): Code {
+  if (negate) return separated(' && ', tests)
+  return tests.length === 1 ? tests[0] : code`(${loose(separated(' || ', tests))})`
 }
 
 /** The state of one generated function while it is being written. See the top of this file. */
@@ -61,6 +47,8 @@ export class Context {
    * of them have the same name.
    */
   private locals = 0
+  /** The number of placeholders created so far (see {@link Context.named}). */
+  private marks = 0
   /**
    * The name of the output type parameter of a function over one type parameter: the `B` of `mapList<A, B>`. In
    * `reduce` it is the type of the accumulator.
@@ -108,11 +96,6 @@ export class Context {
    * {@link Context.functionAt}).
    */
   converters: Array<{ to?: string; from?: string }> = []
-  /**
-   * The expressions, such as `self.a.b`, that an enclosing test has narrowed. TypeScript does not carry that
-   * narrowing into a closure, so a closure that is written inside the test must be given the narrowed value by name.
-   */
-  readonly tested: Array<Code> = []
   /** The parameter names of the function fields that enclose the code being written, innermost last. */
   readonly scope: Array<string> = []
 
@@ -238,20 +221,21 @@ export class Context {
 
   /**
    * Writes the test for `x` being the member `c` of a union. For a union with a tag, the test compares the tag: `x.type
-   * === "Lit"`. For a union without a tag, it tests the property that tells the member apart from the others. `negate`
-   * is for a union without a tag only: it inverts the test, which then says that `x` is one of the members after `c`.
+   * === "Lit"`. For a union without a tag, it tests the property that tells the member apart from the others. With
+   * `negate`, the test is for `x` being another member.
    */
   memberTest(x: Code, shape: ShapeF_Union<unknown>, c: ShapeF_Case<unknown>, negate = false): Code {
     if (c.when != null) return this.kindTest(member(x, c.when.prop), c.when.kinds, c.when.present !== negate)
-    const tests = c.values.map(value => op`${member(x, shape.tag!)} === ${raw(this.tagValue(value))}`)
-    return tests.length === 1 ? tests[0] : code`(${loose(separated(' || ', tests))})`
+    const tag = member(x, shape.tag!)
+    const tests = c.values.map(value => op`${tag} ${negate ? '!==' : '==='} ${raw(this.tagValue(value))}`)
+    return oneOf(tests, negate)
   }
 
   /**
    * Writes a runtime test for `x` being one of `kinds` (`typeof x === "string"`, `x === null`, `isArray(x)`). With
    * `negate`, the test is for `x` being none of them.
    */
-  kindTest(x: Code, kinds: Array<RuntimeKind>, negate = false): Code {
+  kindTest(x: Code, kinds: ReadonlyArray<RuntimeKind>, negate = false): Code {
     const eq = negate ? '!==' : '==='
     const tests = kinds.map(kind => {
       if (kind === 'null' || kind === 'undefined') return op`${x} ${eq} ${kind}`
@@ -261,123 +245,43 @@ export class Context {
       this.emitter.out.addNamed(this.emitter.runtime('instances/Array'), 'isArray')
       return op`${negate ? '!' : ''}isArray(${loose(x)})`
     })
-    if (negate) return separated(' && ', tests)
-    return tests.length === 1 ? tests[0] : code`(${loose(separated(' || ', tests))})`
+    return oneOf(tests, negate)
   }
 
   /**
    * Writes the code for a value that may need a local name: a value that a test has narrowed, or a value that is cast
    * or computed. `write` is given the expression to mention the value by, and returns the code, or `null` when there
-   * is none. Returns what `write` returns, with the value named where it needs a name (see `named` in `Code.ts`):
+   * is none. `bind` then puts the value where the code mentions it, or gives it a local name (see `Visitor.bind`):
    *
    *     (x1 => F.map(f(x1.a), (v2): Leaf<B> => ({ ...x1, a: v2 })))(self.v as Leaf<A>)
    *
-   * A value that is a variable already is passed to `write` as it is.
+   * `write` is given a placeholder, because the code has to be written before `bind` can tell whether the value needs
+   * a name. The local name is chosen only then, from `base`. A value that is a variable already is passed to `write`
+   * as it is.
    */
-  named(value: Code, write: (x: Code) => Code | null): Code | null {
+  named<R>(
+    value: Code,
+    write: (x: Code) => R | null,
+    bind: (mark: string, value: Code, body: R, fresh: () => string) => R,
+    base = 'x'
+  ): R | null {
     if (value.kind === 'Name') return write(value)
-    const name = this.freshLocal('x')
-    const body = write(variable(name))
-    return body == null ? null : named(name, value, body)
-  }
-
-  /**
-   * Writes the value to spread when a struct is rebuilt: the `x` of `{ ...x, a: f(x.a) }`.
-   *
-   * An optional field that is rebuilt is first removed from the type of `x` with `Omit`. Otherwise TypeScript would
-   * type the result as possibly still holding the old value of that field. The same is done for the fields of an
-   * intersection member that is rebuilt as a whole.
-   *
-   *     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: v6 as B[] }) }
-   */
-  spread(shape: Layer<'Struct'>, x: Code, type = this.inputType): Code {
-    const rebuilt = shape.fields.flatMap((field): Array<Doc> => {
-      if (field.name == null) return [['keyof ', type(field.type)]]
-      return field.optional && field.shape[0].kind !== 'Const' ? [JSON.stringify(field.name)] : []
-    })
-    return rebuilt.length === 0 ? x : code`(${x} as Omit<typeof ${x}, ${raw(join(' | ', rebuilt))}>)`
-  }
-
-  /**
-   * Writes an expression for a `Choice`, a union whose members are told apart by a runtime test such as `typeof`:
-   *
-   *     typeof x === "string" ? x : f(x)
-   *
-   * `write` writes the code for one member, or returns `null` when that member holds nothing to work on. Such a member
-   * keeps its value, and `otherwise` writes the result for it from that value. Returns `null` when `write` returns
-   * `null` for every member.
-   *
-   * When the last member is a type parameter itself, which only `allowUnlawful` permits, TypeScript also narrows the
-   * members that keep their value: a string member becomes `A & string`. A literal type such as `'none'` does not
-   * accept that type, so the value is cast to the type that `type` writes.
-   */
-  choice<R>(
-    shape: Layer<'Choice', R>,
-    x: Code,
-    write: (inner: Part<R>, i: number) => Code | null,
-    otherwise: (value: Code) => Code,
-    type?: () => Doc
-  ): Code | null {
-    const [rest, ...branches] = [shape.rest, ...shape.cases.map(c => c.shape)].map(write)
-    if (rest == null && branches.every(e => e == null)) return null
-    const same = type != null && shape.rest[0].kind === 'TypeParam' ? code`(${x} as ${raw(type())})` : x
-    return conditional(
-      shape.cases.map(c => this.kindTest(x, c.kinds)),
-      shape.cases.map((c, i) => branches[i] ?? otherwise(unchanged(same, c.kinds))),
-      rest ?? otherwise(x)
-    )
-  }
-
-  /**
-   * Writes an expression for a `Union`, a union of object types: a conditional expression with a test for every member
-   * except the last.
-   *
-   *     self.v.type === "a" ? { ...self.v, a: f(self.v.a) } : self.v
-   *
-   * `write` writes the code for one member, given the value, or returns `null` when that member holds nothing to work
-   * on. `otherwise` then writes the result for that member. Returns `null` when `write` returns `null` for every
-   * member.
-   *
-   * In a member that TypeScript narrows `x` to, `narrow` decides how the value is passed on. By default that is
-   * {@link Context.named}. In a member that TypeScript does not narrow `x` to, the value is cast to the type of the
-   * member, which `type` writes: `self.a as Leaf<A>`. The cast value is passed on with {@link Context.named}.
-   */
-  union<R>(
-    shape: Layer<'Union', R>,
-    x: Code,
-    write: (inner: Part<R>, y: Code) => Code | null,
-    otherwise: () => Code,
-    narrow = (y: Code, k: (y: Code) => Code | null): Code | null => this.named(y, k),
-    type = this.inputType
-  ): Code | null {
-    const written = shape.cases.map(c => {
-      const member = (y: Code): Code | null => write(c.shape, y)
-      return c.cast == null ? narrow(x, member) : this.named(op`${x} as ${raw(type(c.cast))}`, member)
-    })
-    if (written.every(e => e == null)) return null
-    const branches = written.map(e => e ?? otherwise())
-    const last = branches.pop()!
-    // In a union without a tag, a test whose branch is the same as the final branch changes nothing, so the test is
-    // dropped.
-    const same = shape.tag == null ? sameAs([last]) : () => false
-    while (branches.length > 0 && same([branches.at(-1)!])) branches.pop()
-    if (branches.length === 0) return last
-    return conditional(
-      branches.map((_, i) => this.memberTest(x, shape, shape.cases[i])),
-      branches,
-      last
-    )
+    // No identifier contains `#`, so a placeholder is never mistaken for a variable.
+    const mark = `#${++this.marks}`
+    const body = write(variable(mark))
+    return body == null ? null : bind(mark, value, body, () => this.freshLocal(base))
   }
 
   /**
    * Writes an expression for each element of a tuple: `x[0]`, `x[1]`, and so on.
    *
    * A rest element is written as a slice, and the elements after it are indexed from the end (`x[x.length - 1]`).
-   * TypeScript does not work out the types of those expressions, so each one is cast to the type of its element:
+   * TypeScript does not work out the types of those expressions, so each one is cast to the type of its element, which
+   * `type` writes:
    *
    *     (self.t.slice(2) as A[])
    */
-  elems(shape: ShapeF_Tuple<unknown>, x: Code, type = this.inputType): Array<Code> {
+  elems(shape: ShapeF_Tuple<unknown>, x: Code, type: (type: Type) => Doc): Array<Code> {
     const n = shape.elems.length
     const rest = shape.elems.findIndex(elem => elem.rest)
     return shape.elems.map((elem, i) => {

@@ -69,8 +69,8 @@ export function traverseExpr<F extends TypeLambda>(F: Applicative<F>) {
         )
       case "Add":
         return F.map(
-          F.product(f(self.ann), traverseReadonlyArrayF(self.args, x6 => go<Ann, B, R, O, E>(x6, f))),
-          ([v5, v7]): Expr<B> => ({ ...self, ann: v5, args: v7 })
+          F.product(f(self.ann), traverseReadonlyArrayF(self.args, x5 => go<Ann, B, R, O, E>(x5, f))),
+          ([v6, v7]): Expr<B> => ({ ...self, ann: v6, args: v7 })
         )
       case "Let":
         return F.map(

@@ -9,15 +9,16 @@
  *         case "Lit":
  *           return ...
  *
- * The three modules in `Printer/` write what each member returns. Each module is named for the method it writes:
- * `map.ts` (which also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts` and `traverse.ts`. Each one is an
- * algebra over `ShapeF`, and `paraShape` folds the shape with it.
+ * The modules in `Printer/` write what each member returns. `visit.ts` has the one algebra over `ShapeF` that every
+ * method uses, and `paraShape` folds the shape with it. The algebra decides which values a method visits, and in which
+ * order. Three modules say how a method writes each step, and each is named for the method it writes: `map.ts` (which
+ * also writes `contramap`, `imap`, `bimap` and `dimap`), `reduce.ts` and `traverse.ts`.
  *
  * The modules do not write text. They build the body as a `Code` (see `Code.ts`), a tree of expressions and
  * statements, and this file converts the finished tree to a `Doc`.
  *
  * See `Printer/Context.ts` for the state of the function being written, and `Printer/common.ts` for the helpers that
- * the three modules share. `Printer/vocabulary.ts` has the types and constants that the rest of the generator also
+ * the modules share. `Printer/vocabulary.ts` has the types and constants that the rest of the generator also
  * uses, such as `Method` and `Mismatch`. This file exports them again.
  */
 
@@ -304,7 +305,7 @@ export class Printer {
       case 'reduce':
       case 'bireduce': {
         const lines = this.functionBody(d.shape, (shape, x) => {
-          const lines = reduce(ctx)(shape)(x, 'b')
+          const lines = reduce(ctx)(shape)(x, 'b') ?? []
           // `self` is read only when there is something to fold.
           if (lines.length > 0) ctx.useParam('self')
           return returning(lines, 'b')
@@ -316,7 +317,7 @@ export class Printer {
       case 'bitraverse': {
         const { output } = header
         const lines = this.functionBody(d.shape, (shape, x) => [
-          returns(traverse(ctx)(shape)(x, output!) ?? applicativeOf(output!, x))
+          returns(traverse(ctx)(shape)(x, undefined, () => output!) ?? applicativeOf(output!, x))
         ])
         ctx.useParam('self')
         const go = this.declaration('return function go', header, lines)

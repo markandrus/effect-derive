@@ -1,7 +1,7 @@
 /**
  * Writes the body of `reduce`: statements that fold every value of a type parameter into the accumulator `b`, left to
  * right. An array is looped over, the value of an Effect `Option` is read after a test, and another type is folded by
- * its own `reduce`.
+ * its own `reduce`. The algebra of `visit.ts` decides which values are folded, and in which order.
  *
  *     b = f(b, self.ann)
  *     for (const x1 of self.args) b = reduceExpr<Ann, B>(x1, b, f)
@@ -17,118 +17,66 @@ import {
   type Code,
   code,
   conditional,
-  declare,
+  declared,
   guarded,
   ifElse,
-  isPath,
   lambda,
   loose,
   member,
   op,
   raw,
   returning,
-  switchOn,
   variable
 } from '../Code.ts'
-import type { ShapeF_Case } from '../Shape.derived.ts'
 import type { Shape } from '../Shape.ts'
 import type { Context } from './Context.ts'
-import { foldShape, nothingToVisit, type Part, shapeOf } from './common.ts'
+import type { Part } from './common.ts'
+import { callNow, type Visit, type Visitor, visit } from './visit.ts'
 
 /**
  * The result of folding a shape for `reduce`: a function that writes the statements which fold a value into the
- * accumulator. It takes the expression for the value (`x`) and the name of the accumulator variable (`b`). It returns
- * no statements when the value holds nothing to fold.
+ * accumulator. It takes the expression for the value and the name of the accumulator variable. It returns `null` when
+ * the value holds nothing to fold.
  */
-type Reduce = (x: Code, b: string) => Array<Code>
+type Reduce = Visit<Array<Code>, string>
 
 /**
- * Returns the algebra for `reduce`. Folding a shape with it gives a {@link Reduce}, which writes the statements that
- * fold every value of a type parameter in `x` into the accumulator variable `b`, left to right.
+ * Returns the algebra for `reduce`: {@link visit}, with the steps written as statements. The statements of the parts
+ * of a struct follow one another, and a choice between the members of a union is a chain of `if` statements.
  */
 export function reduce(ctx: Context): (shape: Shape) => Reduce {
-  return foldShape<Reduce>(layer => (x, b) => {
-    switch (layer.kind) {
-      case 'Const':
-        return []
-
-      case 'TypeParam': {
-        const f = ctx.functionFor(layer)
-        const set = assign(b, code`${f}(${b}, ${loose(x)})`)
-        // In a record of functions, every function is optional. A value whose function is missing is skipped.
-        return [ctx.keyed(layer.index) ? guarded(code`if (${f} !== undefined)`, [set]) : set]
+  const method: Visitor<Array<Code>, string> = {
+    before: ctx.inputType,
+    // A fold results in the accumulator, whatever the type of the value is.
+    after: () => ctx.B,
+    pure: () => [],
+    apply: (param, x, b) => {
+      const f = ctx.functionFor(param)
+      const set = assign(b, code`${f}(${b}, ${loose(x)})`)
+      // In a record of functions, every function is optional. A value whose function is missing is skipped.
+      return [ctx.keyed(param.index) ? guarded(code`if (${f} !== undefined)`, [set]) : set]
+    },
+    product: parts => parts.flat(),
+    // The chain is built from the last test backwards. A member with no statements gets no branch of its own: its test
+    // is negated, and guards the statements of the members after it.
+    //
+    //     if (self.a !== undefined) { ... } else if (self.b === undefined) { ... }
+    choose: (tests, thens, otherwise) =>
+      tests.reduceRight((rest, test, i) => {
+        if (thens[i].length > 0) return [ifElse(test(), thens[i], rest, i < tests.length - 1)]
+        return rest.length === 0 ? rest : [ifElse(test(true), rest)]
+      }, otherwise),
+    bind: declared,
+    through: (layer, x, b) => {
+      const [only] = layer.args
+      if (ctx.requireJointDerivation('Foldable', layer) == null && ctx.isArray('Foldable', only.target, layer.type)) {
+        const [elem, reduce] = only.shape
+        const v = elem.kind === 'TypeParam' ? 'a' : ctx.freshLocal('x')
+        const lines = reduce(variable(v), b)
+        return lines && [guarded(code`for (const ${v} of ${loose(x)})`, lines)]
       }
-
-      case 'Struct':
-        return layer.fields.flatMap(({ name, optional, shape: [, reduce] }) => {
-          const fx = name == null ? x : member(x, name)
-          const lines = reduce(fx, b)
-          return optional && lines.length > 0 ? [ifElse(op`${fx} !== undefined`, lines)] : lines
-        })
-
-      case 'Tuple': {
-        const xs = ctx.elems(layer, x)
-        return layer.elems.flatMap(({ shape: [, reduce] }, i) => reduce(xs[i], b))
-      }
-
-      case 'Choice': {
-        let lines = layer.rest[1](x, b)
-        for (const {
-          kinds,
-          shape: [, reduce]
-        } of layer.cases.toReversed()) {
-          const inner = reduce(x, b)
-          if (inner.length > 0) lines = [ifElse(ctx.kindTest(x, kinds), inner, lines)]
-          else if (lines.length > 0) lines = [ifElse(ctx.kindTest(x, kinds, true), lines)]
-        }
-        return lines
-      }
-
-      case 'Union': {
-        const fold = (c: ShapeF_Case<Part<Reduce>>): Array<Code> =>
-          c.shape[1](c.cast == null ? x : op`${x} as ${raw(ctx.inputType(c.cast))}`, b)
-        if (layer.tag == null) {
-          // The chain of `if` statements is built from the last member backwards. The `else` branch of each test holds
-          // the statements of the members after it, and is written as `else if` when it is the next test of the chain.
-          let lines: Array<Code> = []
-          for (const c of layer.cases.toReversed()) {
-            const inner = fold(c)
-            if (c.when == null) lines = inner
-            else if (inner.length === 0) {
-              if (lines.length > 0) lines = [ifElse(ctx.memberTest(x, layer, c, true), lines)]
-            } else {
-              lines = [ifElse(ctx.memberTest(x, layer, c), inner, lines, lines.length > 0 && c !== layer.cases.at(-2))]
-            }
-          }
-          return lines
-        }
-        const clauses = layer.cases.flatMap(c => {
-          const lines = fold(c)
-          return lines.length === 0 ? [] : [{ labels: ctx.labels(c.values), body: [...lines, raw('break')] }]
-        })
-        return clauses.length === 0 ? [] : [switchOn(member(x, layer.tag), clauses)]
-      }
-
-      case 'App': {
-        if (nothingToVisit(shapeOf(layer))) return []
-        const only = ctx.requireJointDerivation('Foldable', layer) == null ? layer.args[0] : undefined
-        if (only != null && ctx.isArray('Foldable', only.target, layer.type)) {
-          const [elem, reduce] = only.shape
-          const v = elem.kind === 'TypeParam' ? 'a' : ctx.freshLocal('x')
-          const lines = reduce(variable(v), b)
-          return lines.length === 0 ? [] : [guarded(code`for (const ${v} of ${loose(x)})`, lines)]
-        }
-        const option = ctx.option('Foldable', layer)
-        if (option != null) {
-          // TypeScript narrows `x` after the test only when `x` is a variable or a property path. Any other expression
-          // is stored in a constant first.
-          const constant = isPath(x) ? undefined : ctx.freshLocal('x')
-          const y = constant == null ? x : variable(constant)
-          const lines = layer.args[0].shape[1](member(y, 'value'), b)
-          if (lines.length === 0) return []
-          const test = guarded(code`if (${raw(option('isSome'))}(${loose(y)}))`, lines)
-          return constant == null ? [test] : [block([declare(constant, x), test])]
-        }
+      const option = ctx.option('Foldable', layer)
+      if (option == null) {
         return [
           assign(
             b,
@@ -136,15 +84,17 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
           )
         ]
       }
-
-      case 'Fn': {
-        if (layer.params?.length !== 0) throw ctx.needsArguments('Foldable', layer)
-        const r = ctx.freshLocal('r')
-        const lines = layer.ret[1](variable(r), b)
-        return lines.length === 0 ? [] : [block([declare(r, code`${x}()`), ...lines])]
+      // TypeScript narrows `y` after the test only when `y` is a variable or a property path. `bind` stores any other
+      // expression in a constant first, because the statements mention it twice.
+      const some = (y: Code): Array<Code> | null => {
+        const lines = only.shape[1](member(y, 'value'), b)
+        return lines && [guarded(code`if (${raw(option('isSome'))}(${loose(y)}))`, lines)]
       }
-    }
-  })
+      return ctx.named(x, some, method.bind)
+    },
+    call: (...args) => callNow(ctx, 'Foldable', method, ...args)
+  }
+  return visit(ctx, method)
 }
 
 /**
@@ -162,5 +112,5 @@ function reduceCallback(ctx: Context, [arg, reduce]: Part<Reduce>): Code {
     const f = ctx.functionFor(arg)
     return lambda(head, conditional([op`${f} === undefined`], [variable(b1)], code`${f}(${b1}, ${x1})`))
   }
-  return lambda(head, block(returning(reduce(variable(x1), b1), b1)))
+  return lambda(head, block(returning(reduce(variable(x1), b1) ?? [], b1)))
 }

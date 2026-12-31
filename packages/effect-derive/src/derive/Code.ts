@@ -12,7 +12,7 @@ import { fit, type Printed, weave } from './lower.ts'
  * - {@link written} puts an expression in parentheses where its position needs them. An arrow function gets them as
  *   a branch of a conditional expression, and an object literal gets them as the body of an arrow function.
  * - {@link named} decides whether a value gets a local name or is written in place.
- * - {@link isPath}, {@link closes} and {@link uses} are the facts that {@link named} decides from.
+ * - {@link isPath} and {@link mentions} are the facts that {@link named} decides from.
  *
  * The generator derives the base functor of this type with itself (see `Code.derived.ts`). The functions in this file
  * are algebras for the generated `cataCode` and `paraCode`.
@@ -283,53 +283,65 @@ export const spread = (value: Code): Code => code`...${value}`
  * `self["my-field"]`. After a test of such an expression, TypeScript narrows its type. It does not narrow any other
  * expression, such as a call or a cast.
  */
-export function isPath(expr: Code): boolean {
+function isPath(expr: Code): boolean {
   return expr.kind === 'Name' || (expr.kind === 'Member' && isPath(expr.object))
 }
 
 /**
- * Returns whether code contains a function: an arrow function, or the function that a {@link Let} is written as.
- * TypeScript does not carry the narrowing of a property path such as `self.a.b` into a function.
+ * Counts how many times code mentions the variable `name`, and tells whether a function mentions it: an arrow
+ * function, or the function that a {@link Let} is written as.
  */
-function closes(expr: Code): boolean {
-  return cataCode<boolean>(
-    expr,
-    layer =>
-      layer.kind === 'Arrow' || layer.kind === 'Let' || reduceCodeF(layer, false, (found, inside) => found || inside)
-  )
-}
-
-/** Counts how many times code mentions the variable `name`. */
-function uses(expr: Code, name: string): number {
-  return cataCode<number>(expr, layer =>
-    layer.kind === 'Name' ? Number(layer.name === name) : reduceCodeF(layer, 0, (n, inside) => n + inside)
-  )
-}
-
-/** Returns whether `part` is `expr` itself or one of the nodes inside it. The nodes are compared by identity. */
-export function contains(expr: Code, part: Code): boolean {
-  return (
-    expr === part ||
-    paraCode<boolean>(expr, layer =>
-      reduceCodeF(layer, false, (found, [child, inside]) => found || child === part || inside)
-    )
-  )
+function mentions(expr: Code, name: string): { count: number; captured: boolean } {
+  return cataCode<{ count: number; captured: boolean }>(expr, layer => {
+    if (layer.kind === 'Name') return { count: Number(layer.name === name), captured: false }
+    const inside = reduceCodeF(layer, { count: 0, captured: false }, (all, part) => ({
+      count: all.count + part.count,
+      captured: all.captured || part.captured
+    }))
+    return layer.kind === 'Arrow' || layer.kind === 'Let' ? { ...inside, captured: inside.count > 0 } : inside
+  })
 }
 
 /**
- * Gives `value` the local name `name` in the expression `body`, or writes `value` in place of the name when it needs
- * no name. `body` mentions the value as the variable `name`.
+ * Puts `value` where `codes` mention it, or gives it a local name there when it needs one. `codes` mention the value as
+ * the variable `mark`, which is a placeholder and not a name that is written. Returns the codes with the placeholder
+ * replaced, and the local name when the value got one. `fresh` chooses the local name.
  *
- * The value gets the name in two cases. The first is a `body` that contains a function: TypeScript does not carry
- * the narrowing of `value` into the function, and a function may run later than the code around it. The second is a
- * value that `body` mentions more than once and that is not a property path, so that it is not computed twice.
- *
- *     (x1 => f(x1.a, x1.b))(self.get() as Pair<A>)     named
- *     f((self.a as Leaf<A>).value)                     in place
+ * The value gets a name in two cases. The first is a function in `codes` that mentions the value: TypeScript does not
+ * carry the narrowing of `value` into the function, and a function may run later than the code around it. The second
+ * is a value that `codes` mention more than once and that is not a property path, so that it is not computed twice.
  */
-export function named(name: string, value: Code, body: Code): Code {
-  if (closes(body) || (uses(body, name) > 1 && !isPath(value))) return { kind: 'Let', name, value, body }
-  return cataCode<Code>(body, layer => (layer.kind === 'Name' && layer.name === name ? value : layer))
+function placed(mark: string, value: Code, codes: ReadonlyArray<Code>, fresh: () => string) {
+  const { count, captured } = mentions(block(codes), mark)
+  const name = captured || (count > 1 && !isPath(value)) ? fresh() : undefined
+  const mentioned = name == null ? value : variable(name)
+  const replace = (code: Code): Code =>
+    cataCode<Code>(code, layer => (layer.kind === 'Name' && layer.name === mark ? mentioned : layer))
+  return { name, codes: codes.map(replace) }
+}
+
+/**
+ * Puts `value` where the expression `body` mentions the placeholder `mark` (see {@link placed}). A value that needs a
+ * name is passed to a function that is called on the spot:
+ *
+ *     (x1 => F.map(f(x1.a), (v2): T<B> => ({ ...x1, a: v2 })))(self.v)     named
+ *     f((self.a as Leaf<A>).value)                                         in place
+ */
+export function named(mark: string, value: Code, body: Code, fresh: () => string): Code {
+  const { name, codes } = placed(mark, value, [body], fresh)
+  return name == null ? codes[0] : { kind: 'Let', name, value, body: codes[0] }
+}
+
+/**
+ * Does the same as {@link named}, for statements. A value that needs a name is stored in a constant before the
+ * statements:
+ *
+ *     const x1 = self.get()
+ *     if (Option.isSome(x1)) b = f(b, x1.value)
+ */
+export function declared(mark: string, value: Code, body: ReadonlyArray<Code>, fresh: () => string): Array<Code> {
+  const { name, codes } = placed(mark, value, body, fresh)
+  return name == null ? codes : [declare(name, value), ...codes]
 }
 
 /**

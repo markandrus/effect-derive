@@ -30,6 +30,7 @@ import type {
   UnlawfulXor,
   Unnameable,
   Xor,
+  XorKept,
   XorOnce
 } from "./shapes.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
@@ -56,16 +57,13 @@ export function reduceFields<A, B>(self: Fields<A>, b: B, f: (b: B, a: A) => B):
   }
   for (const a of (self.variadic.slice(1, -1) as A[])) b = f(b, a)
   b = f(b, (self.variadic[self.variadic.length - 1] as A))
-  switch (self.inline.kind) {
-    case "one":
-      b = f(b, self.inline.value)
-      if (self.inline.fallback !== undefined) {
-        for (const a of self.inline.fallback) b = f(b, a)
-      }
-      break
-    case "many":
-      for (const a of self.inline.values) b = f(b, a)
-      break
+  if (self.inline.kind === "one") {
+    b = f(b, self.inline.value)
+    if (self.inline.fallback !== undefined) {
+      for (const a of self.inline.fallback) b = f(b, a)
+    }
+  } else if (self.inline.kind === "many") {
+    for (const a of self.inline.values) b = f(b, a)
   }
   b = reduceBox<A, B>(self.intersection, b, f)
   return f(b, self.intersection.extra)
@@ -87,41 +85,40 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
             F.product(
               f(self["quoted-name"]),
               (self["$&"] === undefined
-                ? F.of<{ $1: B } | undefined>(undefined)
-                : (x2 => F.map(f(x2.$1), (v3): { $1: B } | undefined => ({ ...x2, $1: v3 })))(self["$&"]))
+                ? F.of<{ "$&"?: { $1: B } }>({})
+                : F.map(
+                    (x2 => F.map(f(x2.$1), (v1): { $1: B } => ({ ...x2, $1: v1 })))(self["$&"]),
+                    (v3): { "$&"?: { $1: B } } => ({ "$&": v3 })
+                  ))
             ),
             F.map(
               F.product(
                 traverseArrayF((self.variadic.slice(1, -1) as A[]), f),
                 f((self.variadic[self.variadic.length - 1] as A))
               ),
-              ([v5, v6]): [first: string, ...middle: B[], last: B] => [self.variadic[0], ...v5, v6]
+              ([v4, v5]): [first: string, ...middle: B[], last: B] => [self.variadic[0], ...v4, v5]
             )
           ),
           (self.inline.kind === "one"
-            ? (x8 => F.map(
+            ? (x9 => F.map(
                 F.product(
-                  f(x8.value),
-                  (x8.fallback === undefined
-                    ? F.of<B[] | undefined>(undefined)
-                    : (traverseArrayF(x8.fallback, f) as Kind<F, R, O, E, B[] | undefined>))
+                  f(x9.value),
+                  (x9.fallback === undefined
+                    ? F.of<{ fallback?: B[] }>({})
+                    : F.map(traverseArrayF(x9.fallback, f), (v6): { fallback?: B[] } => ({ fallback: v6 })))
                 ),
-                ([v9, v11]):
+                ([v7, v8]):
                   | { kind: 'one'; value: B; fallback?: B[] }
                   | { kind: 'many'; values: B[] }
-                  | { kind: 'none' } => ({
-                  ...(x8 as Omit<typeof x8, "fallback">),
-                  value: v9,
-                  ...(x8.fallback === undefined ? {} : { fallback: v11 as B[] })
-                })
+                  | { kind: 'none' } => ({ ...(x9 as Omit<typeof x9, "fallback">), value: v7, ...v8 })
               ))(self.inline)
             : self.inline.kind === "many"
-            ? (x12 => F.map(
-                traverseArrayF(x12.values, f),
-                (v13):
+            ? (x11 => F.map(
+                traverseArrayF(x11.values, f),
+                (v10):
                   | { kind: 'one'; value: B; fallback?: B[] }
                   | { kind: 'many'; values: B[] }
-                  | { kind: 'none' } => ({ ...x12, values: v13 })
+                  | { kind: 'none' } => ({ ...x11, values: v10 })
               ))(self.inline)
             : F.of<{ kind: 'one'; value: B; fallback?: B[] } | { kind: 'many'; values: B[] } | { kind: 'none' }>(
                 self.inline
@@ -129,19 +126,19 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
         ),
         F.map(
           F.product(traverseBox(F)<A, B, R, O, E>(self.intersection, f), f(self.intersection.extra)),
-          ([v16, v17]): Meta & Box<B> & { extra: B } => ({
+          ([v12, v13]): Meta & Box<B> & { extra: B } => ({
             ...(self.intersection as Omit<typeof self.intersection, keyof Box<A>>),
-            ...v16,
-            extra: v17
+            ...v12,
+            extra: v13
           })
         )
       ),
-      ([[[[v1, v4], v7], v15], v18]): Fields<B> => ({
+      ([[[[v14, v15], v16], v17], v18]): Fields<B> => ({
         ...(self as Omit<typeof self, "$&">),
-        "quoted-name": v1,
-        ...(self["$&"] === undefined ? {} : { "$&": v4 as { $1: B } }),
-        variadic: v7,
-        inline: v15,
+        "quoted-name": v14,
+        ...v15,
+        variadic: v16,
+        inline: v17,
         intersection: v18
       })
     )
@@ -295,6 +292,21 @@ export function reduceXor<A, B>(self: Xor<A>, b: B, f: (b: B, a: A) => B): B {
   return b
 }
 
+export interface XorKeptTypeLambda extends TypeLambda {
+  readonly type: XorKept<this["Target"]>
+}
+
+export function mapXorKept<A, B>(self: XorKept<A>, f: (a: A) => B): XorKept<B> {
+  return {
+    ...self,
+    r: (self.r.a !== undefined
+      ? { ...self.r, a: self.r.a.map(a => f(a)) }
+      : self.r.c !== undefined
+      ? { ...self.r, c: self.r.c.map(a => f(a)) }
+      : self.r)
+  }
+}
+
 export interface XorOnceTypeLambda extends TypeLambda {
   readonly type: XorOnce<this["Target"]>
 }
@@ -374,19 +386,14 @@ export function traverseUnlawful<F extends TypeLambda>(F: Applicative<F>) {
             ? F.of<B | undefined>(undefined)
             : (f(self.value) as Kind<F, R, O, E, B | undefined>)),
           (self.initial === undefined
-            ? F.of<B | undefined>(undefined)
-            : (f(self.initial) as Kind<F, R, O, E, B | undefined>))
+            ? F.of<{ initial?: B }>({})
+            : F.map(f(self.initial), (v1): { initial?: B } => ({ initial: v1 })))
         ),
         (typeof self.draft === "string"
           ? F.of<B | string>((self.draft as B | string))
           : (f(self.draft) as Kind<F, R, O, E, B | string>))
       ),
-      ([[v2, v4], v6]): Unlawful<B> => ({
-        ...(self as Omit<typeof self, "initial">),
-        value: v2,
-        ...(self.initial === undefined ? {} : { initial: v4 as B }),
-        draft: v6
-      })
+      ([[v2, v3], v4]): Unlawful<B> => ({ ...(self as Omit<typeof self, "initial">), value: v2, ...v3, draft: v4 })
     )
   }
 }
@@ -427,13 +434,10 @@ export function mapUnlawfulNames<A, B>(self: UnlawfulNames<A>, f: (a: A) => B): 
 }
 
 export function reduceUnlawfulNames<A, B>(self: UnlawfulNames<A>, b: B, f: (b: B, a: A) => B): B {
-  switch (self.v.x1) {
-    case undefined:
-      b = f(b, (self.v as { b: A; x1?: never }).b)
-      break
-    default:
-      b = f(b, (self.v as { x1: A; b?: never }).x1)
-      break
+  if (self.v.x1 === undefined) {
+    b = f(b, (self.v as { b: A; x1?: never }).b)
+  } else {
+    b = f(b, (self.v as { x1: A; b?: never }).x1)
   }
   return b
 }
@@ -445,13 +449,13 @@ export function traverseUnlawfulNames<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R, O, E, UnlawfulNames<B>> {
     return F.map(
       (self.v.x1 === undefined
-        ? (x1 => F.map(
-            f(x1.b),
-            (v2): { x1: B; b?: never } | { b: B; x1?: never } => ({ ...x1, b: v2 })
+        ? (x2 => F.map(
+            f(x2.b),
+            (v1): { x1: B; b?: never } | { b: B; x1?: never } => ({ ...x2, b: v1 })
           ))(self.v as { b: A; x1?: never })
-        : (x3 => F.map(
-            f(x3.x1),
-            (v4): { x1: B; b?: never } | { b: B; x1?: never } => ({ ...x3, x1: v4 })
+        : (x4 => F.map(
+            f(x4.x1),
+            (v3): { x1: B; b?: never } | { b: B; x1?: never } => ({ ...x4, x1: v3 })
           ))(self.v as { x1: A; b?: never })),
       (v5): UnlawfulNames<B> => ({ ...self, v: v5 })
     )
@@ -472,20 +476,20 @@ export function traverseNonregular<F extends TypeLambda>(F: Applicative<F>) {
         F.product(
           (self.slot === null
             ? F.of<Box<Nonregular<B>> | null>(null)
-            : (x1 => (traverseBox(F)<Nonregular<A>, Nonregular<B>, R, O, E>(
-                x1,
-                x2 => go<A, B, R, O, E>(x2, f)
-              ) as Kind<F, R, O, E, Box<Nonregular<B>> | null>))(self.slot)),
+            : (traverseBox(F)<Nonregular<A>, Nonregular<B>, R, O, E>(
+                self.slot,
+                x1 => go<A, B, R, O, E>(x1, f)
+              ) as Kind<F, R, O, E, Box<Nonregular<B>> | null>)),
           (self.next === null
             ? F.of<Nonregular<[B, B]> | null>(null)
-            : (x4 => (go<[A, A], [B, B], R, O, E>(
-                x4,
-                x5 => F.map(F.product(f(x5[0]), f(x5[1])), ([v6, v7]): [B, B] => [v6, v7])
-              ) as Kind<F, R, O, E, Nonregular<[B, B]> | null>))(self.next))
+            : (go<[A, A], [B, B], R, O, E>(
+                self.next,
+                x2 => F.map(F.product(f(x2[0]), f(x2[1])), ([v3, v4]): [B, B] => [v3, v4])
+              ) as Kind<F, R, O, E, Nonregular<[B, B]> | null>))
         ),
         f(self.value)
       ),
-      ([[v3, v8], v9]): Nonregular<B> => ({ ...self, slot: v3, next: v8, value: v9 })
+      ([[v5, v6], v7]): Nonregular<B> => ({ ...self, slot: v5, next: v6, value: v7 })
     )
   }
 }
@@ -557,10 +561,8 @@ export function mapMaybe<A, B>(self: Maybe<A>, f: (a: A) => B): Maybe<B> {
 export function reduceMaybe<A, B>(self: Maybe<A>, b: B, f: (b: B, a: A) => B): B {
   if (Option.isSome(self.one)) b = f(b, self.one.value)
   if (Option.isSome(self.many)) for (const a of self.many.value) b = f(b, a)
-  {
-    const x1 = (self.last[self.last.length - 1] as Option.Option<A>)
-    if (Option.isSome(x1)) b = f(b, x1.value)
-  }
+  const x1 = (self.last[self.last.length - 1] as Option.Option<A>)
+  if (Option.isSome(x1)) b = f(b, x1.value)
   return b
 }
 
@@ -576,13 +578,13 @@ export function traverseMaybe<F extends TypeLambda>(F: Applicative<F>) {
             : F.of<Option.Option<B[]>>(Option.none()))
         ),
         F.map(
-          (x5 => (Option.isSome(x5)
-            ? F.map(f(x5.value), Option.some)
+          (x1 => (Option.isSome(x1)
+            ? F.map(f(x1.value), Option.some)
             : F.of<Option.Option<B>>(Option.none())))((self.last[self.last.length - 1] as Option.Option<A>)),
-          (v6): [...string[], Option.Option<B>] => [...(self.last.slice(0, -1) as string[]), v6]
+          (v2): [...string[], Option.Option<B>] => [...(self.last.slice(0, -1) as string[]), v2]
         )
       ),
-      ([[v2, v4], v7]): Maybe<B> => ({ ...self, one: v2, many: v4, last: v7 })
+      ([[v3, v4], v5]): Maybe<B> => ({ ...self, one: v3, many: v4, last: v5 })
     )
   }
 }
@@ -607,7 +609,7 @@ export function traverseReexported<F extends TypeLambda>(F: Applicative<F>) {
   ): Kind<F, R, O, E, Reexported<B>> {
     return F.map(
       (Option.isSome(self.one) ? F.map(f(self.one.value), Option.some) : F.of<LocalOption.Option<B>>(Option.none())),
-      (v2): Reexported<B> => ({ ...self, one: v2 })
+      (v1): Reexported<B> => ({ ...self, one: v1 })
     )
   }
 }
@@ -673,6 +675,10 @@ export const ByAbsenceInstances = {
 
 export const XorInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<XorTypeLambda>(reduceXor<"Target", "NewTarget">)
+}
+
+export const XorKeptInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<XorKeptTypeLambda>(mapXorKept<"Target", "NewTarget">)
 }
 
 export const XorOnceInstances = {

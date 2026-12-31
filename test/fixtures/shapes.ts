@@ -90,6 +90,14 @@ export type Xor<A> = {
   r: { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: A[]; a?: never; b?: never }
 }
 
+/**
+ * The last member holds no `A`, and both members before it do. The generated code needs the tests of both.
+ */
+// @derive Covariant
+export type XorKept<A> = {
+  r: { a: A[]; b?: never; c?: never } | { c: A[]; a?: never; b?: never } | { b: string; a?: never; c?: never }
+}
+
 // @derive Foldable
 export type XorOnce<A> =
   { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: number; a?: never; b?: never }

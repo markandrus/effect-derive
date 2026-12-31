@@ -1,0 +1,333 @@
+/**
+ * The algebra that `map`, `reduce` and `traverse` share. All three methods visit the same values in the same order:
+ * the fields of a struct, the elements of a tuple, and one member of a union. {@link visit} decides which values are
+ * visited, and a {@link Visitor} says how one method writes each step.
+ *
+ * `traverse` is the general method. It runs an effect at every value of a type parameter and rebuilds the value from
+ * the results. `map` is the traversal whose effect is the converted value itself (the identity applicative), and
+ * `reduce` is the traversal that keeps the effects and rebuilds nothing (a constant applicative). So the same field is
+ * written in three ways:
+ *
+ *     { ...self, head: f(self.head) }                                  map
+ *     b = f(b, self.head)                                              reduce
+ *     F.map(f(self.head), (v1): List<B> => ({ ...self, head: v1 }))    traverse
+ */
+
+import {
+  arrayOf,
+  type Code,
+  code,
+  conditional,
+  entry,
+  key,
+  lambda,
+  member,
+  named,
+  objectOf,
+  op,
+  raw,
+  spread,
+  variable
+} from '../Code.ts'
+import { type Doc, join } from '../Doc.ts'
+import type { RuntimeKind, Shape, TypeParam } from '../Shape.ts'
+import type { Type } from '../Type.ts'
+import type { Context } from './Context.ts'
+import { foldShape, type Layer, nothingToVisit, type Part, shapeOf } from './common.ts'
+import type { Class } from './vocabulary.ts'
+
+/** A value that is computed only when it is needed. Writing a type imports the names in it, so types are lazy. */
+export type Lazy<T> = () => T
+
+/** Writes a test, or with `negate` the test that holds exactly when the first one fails. */
+export type Test = (negate?: boolean) => Code
+
+/**
+ * The result of folding a shape with {@link visit}: a function that writes the code which visits every value of a type
+ * parameter in `x`. It returns `null` when `x` holds no such value.
+ *
+ * `env` is passed down to every part of the shape. Each method has its own: the direction of the conversion in `map`,
+ * and the name of the accumulator in `reduce`.
+ *
+ * `wide` is passed when `x` is one member of a union. It writes the type of the union after the method has run. Only
+ * `traverse` reads it (see `traverse.ts`).
+ */
+export type Visit<R, E> = (x: Code, env: E, wide?: Lazy<Doc>) => R | null
+
+/**
+ * The steps of a visit, as one method writes them. `R` is the code that the method writes for one value: an expression
+ * in `map` and in `traverse`, and a list of statements in `reduce`. In the terms of an applicative, `R` is an effect.
+ */
+export interface Visitor<R, E> {
+  /** Writes the type that a value has before the method runs: `List<A>`. */
+  before(type: Type, env: E): Doc
+  /** Writes the type that a value has after the method has run: `List<B>`. */
+  after(type: Type, env: E): Doc
+  /**
+   * Writes the effect that does nothing and results in `x`. {@link visit} asks for it where a value with nothing to
+   * visit stands next to a value that is visited, as in one branch of a test. `type` is the type of the result.
+   *
+   *     self.next                          map
+   *     F.of<List<B> | null>(self.next)    traverse
+   *
+   * In `reduce` it is no statement at all.
+   */
+  pure(x: Code, type: Lazy<Doc>): R
+  /**
+   * Writes the call of the user's function on `x`, a value of a type parameter: `f(self.head)`. This is the only step
+   * that runs an effect of the user's.
+   */
+  apply(param: TypeParam, x: Code, env: E, wide?: Lazy<Doc>): R
+  /**
+   * Combines the effects of the parts of a struct or a tuple, in order. `rebuild` writes the new struct or tuple, given
+   * an expression for the result of each part. `type` is the type of what `rebuild` writes, and `tuple` says whether
+   * it is a tuple.
+   *
+   *     { ...self, a: f(self.a), b: f(self.b) }                                                    map
+   *     b = f(b, self.a); b = f(b, self.b)                                                         reduce
+   *     F.map(F.product(f(self.a), f(self.b)), ([v1, v2]): T<B> => ({ ...self, a: v1, b: v2 }))    traverse
+   */
+  product(parts: ReadonlyArray<R>, rebuild: (values: ReadonlyArray<Code>) => Code, type: Lazy<Doc>, tuple: boolean): R
+  /**
+   * Chooses between effects: `thens[i]` when `tests[i]` is the first test that holds, and `otherwise` when none does.
+   *
+   *     self.next === null ? null : mapList<A, B>(self.next, f)              map
+   *     if (self.next !== null) { b = reduceList<A, B>(self.next, b, f) }    reduce
+   */
+  choose(tests: ReadonlyArray<Test>, thens: ReadonlyArray<R>, otherwise: R): R
+  /**
+   * Puts `value` where `body` mentions the placeholder `mark`. The value is written in place of the placeholder where
+   * that is enough. Otherwise it is given a local name, which `fresh` chooses (see `named` in `Code.ts`).
+   */
+  bind(mark: string, value: Code, body: R, fresh: Lazy<string>): R
+  /**
+   * Visits the values inside `x`, whose type is another generic type, with the function of that type. The parts of
+   * the layer visit one value of each type argument.
+   *
+   *     mapTree<A, B>(self.left, f)                     map
+   *     b = reduceTree<A, B>(self.left, b, f)           reduce
+   *     traverseTree(F)<A, B, R, O, E>(self.left, f)    traverse
+   */
+  through(layer: Layer<'App', Visit<R, E>>, x: Code, env: E, wide?: Lazy<Doc>): R | null
+  /**
+   * Visits the values that the function field `x` returns. `map` writes a new function that converts the result when
+   * it is called, and converts the arguments in the opposite direction. `reduce` and `traverse` call the function
+   * (see {@link callNow}).
+   */
+  call(layer: Layer<'Fn', Visit<R, E>>, x: Code, env: E, wide?: Lazy<Doc>): R | null
+}
+
+/** A part of a struct or a tuple whose value is visited. */
+interface Visited<R> {
+  /** The effect of the visit. */
+  part: R
+  /** Writes the entry of the new struct, or the element of the new tuple, from an expression for the result. */
+  place: (value: Code) => Code
+  /** Writes the keys that the entry replaces, when `Omit` has to remove them from the struct that is spread. */
+  omit?: Lazy<Doc>
+}
+
+/** One place in the tuple that is rebuilt: an element that is visited, or an element (`item`) that is written as it was. */
+type Slot<R> = Visited<R> | { item: Code }
+
+/** One member of a union. */
+interface Branch<R> {
+  /** The effect of visiting the member, or `null` when the member holds nothing to visit. */
+  effect: R | null
+  /** Writes the expression for the member when it is not visited. */
+  kept: Lazy<Code>
+}
+
+/** The steps that `map` and `traverse` write in the same way, because both write one expression. */
+export const expression = {
+  choose: (tests: ReadonlyArray<Test>, thens: ReadonlyArray<Code>, otherwise: Code): Code =>
+    conditional(
+      tests.map(test => test()),
+      thens,
+      otherwise
+    ),
+  bind: named
+}
+
+/**
+ * Writes a value that is known to be one of `kinds` at runtime. When the only kind is `null` or `undefined`, the
+ * literal is written. Otherwise the expression `x` is written.
+ */
+function unchanged(x: Code, kinds: ReadonlyArray<RuntimeKind>): Code {
+  return kinds.length === 1 && (kinds[0] === 'null' || kinds[0] === 'undefined') ? variable(kinds[0]) : x
+}
+
+/**
+ * Returns the algebra that writes one method. Folding a shape with it gives a {@link Visit}.
+ *
+ * The algebra itself never calls the user's function on a value and never calls a function of another type. It leaves
+ * both to the {@link Visitor}, so it is the same for a method that converts in one direction only, such as `reduce`,
+ * and for `map`, which converts the parameters of a function field in the opposite direction.
+ */
+export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape) => Visit<R, E> {
+  const rebuilt = (
+    slots: ReadonlyArray<Slot<R>>,
+    literal: (items: Array<Code>) => Code,
+    type: Lazy<Doc>,
+    tuple: boolean
+  ): R | null => {
+    const parts = slots.flatMap(slot => ('part' in slot ? [slot.part] : []))
+    if (parts.length === 0) return null
+    const rebuild = (values: ReadonlyArray<Code>): Code => {
+      let next = 0
+      return literal(slots.map(slot => ('part' in slot ? slot.place(values[next++]) : slot.item)))
+    }
+    return method.product(parts, rebuild, type, tuple)
+  }
+
+  // Writes the choice between the members of a union. `tests[i]` recognises `branches[i]`, and the last branch is the
+  // member that is left when every test fails.
+  //
+  // When the last member is not visited, a test for another member that is not visited is left out: the value is then
+  // one of the members that are kept as they are, whichever it is. With `exclusive`, no value passes two of the tests,
+  // so every such test is left out. Otherwise a test also decides which values reach the tests after it, so only the
+  // tests after the last member that is visited are left out.
+  const chosen = (
+    tests: ReadonlyArray<Test>,
+    branches: ReadonlyArray<Branch<R>>,
+    union: Lazy<Doc>,
+    exclusive: boolean
+  ): R | null => {
+    const visited = branches.findLastIndex(branch => branch.effect != null)
+    if (visited < 0) return null
+    const rest = branches.length - 1
+    const needed = (i: number): boolean => visited === rest || (exclusive ? branches[i].effect != null : i <= visited)
+    const kept = [...branches.keys()].filter(i => i < rest && needed(i))
+    const orKept = ({ effect, kept }: Branch<R>): R => effect ?? method.pure(kept(), union)
+    return method.choose(
+      kept.map(i => tests[i]),
+      kept.map(i => orKept(branches[i])),
+      orKept(branches[rest])
+    )
+  }
+
+  return foldShape<Visit<R, E>>(layer => (x, env, wide) => {
+    const before = (type: Type): Doc => method.before(type, env)
+    const own = (type: Type): Lazy<Doc> => wide ?? (() => method.after(type, env))
+    // A test narrows the type of `value`. TypeScript does not carry the narrowing into a function. So the member is
+    // visited under a placeholder, and `bind` gives the value a local name when a function mentions it.
+    const branch = (value: Code, [, visit]: Part<Visit<R, E>>, kept: Lazy<Code>, union?: Lazy<Doc>): Branch<R> => ({
+      effect: ctx.named(value, y => visit(y, env, union), method.bind),
+      kept
+    })
+
+    switch (layer.kind) {
+      case 'Const':
+        return null
+
+      case 'TypeParam':
+        return method.apply(layer, x, env, wide)
+
+      case 'Struct': {
+        const slots = layer.fields.flatMap(({ name, optional, type, shape }): Array<Visited<R>> => {
+          if (name == null) {
+            const part = shape[1](x, env)
+            return part == null ? [] : [{ part, place: spread, omit: () => ['keyof ', before(type)] }]
+          }
+          const fx = member(x, name)
+          if (!optional) {
+            const part = shape[1](fx, env)
+            return part == null ? [] : [{ part, place: value => entry(name, value) }]
+          }
+          // An optional field is a choice between two structs: one without the field, and one with it. The new struct
+          // has the field exactly when the old one has it.
+          //
+          //     ...(self.o === undefined ? {} : { o: f(self.o) })
+          const value = ctx.named(fx, y => shape[1](y, env), method.bind)
+          if (value == null) return []
+          const fragment = (): Doc => ['{ ', key(name), '?: ', method.after(type, env), ' }']
+          const present = method.product([value], ([result]) => objectOf([entry(name, result)]), fragment, false)
+          const absent: Test = negate => ctx.kindTest(fx, ['undefined'], negate)
+          const part = method.choose([absent], [method.pure(raw('{}'), fragment)], present)
+          return [{ part, place: spread, omit: () => JSON.stringify(name) }]
+        })
+        // A field that is rebuilt as a spread is first removed from the type of `x` with `Omit`. Otherwise TypeScript
+        // would type the result as possibly still holding the old value of that field.
+        //
+        //     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: f(self.o) }) }
+        const struct = (items: Array<Code>): Code => {
+          const keys = slots.flatMap(slot => (slot.omit == null ? [] : [slot.omit()]))
+          const kept = keys.length === 0 ? x : code`(${x} as Omit<typeof ${x}, ${raw(join(' | ', keys))}>)`
+          return objectOf([spread(kept), ...items])
+        }
+        return rebuilt(slots, struct, own(layer.type), false)
+      }
+
+      case 'Tuple': {
+        const xs = ctx.elems(layer, x, before)
+        const slots = layer.elems.map(({ rest, shape }, i): Slot<R> => {
+          const part = shape[1](xs[i], env)
+          const place = (value: Code): Code => (rest ? spread(value) : value)
+          return part == null ? { item: place(xs[i]) } : { part, place }
+        })
+        return rebuilt(slots, arrayOf, own(layer.type), true)
+      }
+
+      case 'Choice': {
+        const union = own(layer.type)
+        // When the last member is a type parameter itself, which only `allowUnlawful` permits, TypeScript also narrows
+        // the members that are kept: a string member becomes `A & string`. A literal type such as `'none'` does not
+        // accept that type, so the value is cast to the type of the union.
+        const same = (): Code => (layer.rest[0].kind === 'TypeParam' ? code`(${x} as ${raw(union())})` : x)
+        const cases = layer.cases.map(c => branch(x, c.shape, () => unchanged(same(), c.kinds), union))
+        return chosen(
+          layer.cases.map(c => negate => ctx.kindTest(x, c.kinds, negate)),
+          [...cases, branch(x, layer.rest, () => x, union)],
+          union,
+          true
+        )
+      }
+
+      case 'Union': {
+        const union = own(layer.type)
+        // In a member that TypeScript does not narrow `x` to, the value is cast to the type of the member:
+        // `self.v as Leaf<A>`.
+        const value = (cast?: Type): Code => (cast == null ? x : op`${x} as ${raw(before(cast))}`)
+        return chosen(
+          layer.cases.map(c => negate => ctx.memberTest(x, layer, c, negate)),
+          layer.cases.map(c => branch(value(c.cast), c.shape, () => x, union)),
+          union,
+          layer.tag != null
+        )
+      }
+
+      case 'App':
+        return nothingToVisit(shapeOf(layer)) ? null : method.through(layer, x, env, wide)
+
+      case 'Fn':
+        return method.call(layer, x, env, wide)
+    }
+  })
+}
+
+/**
+ * Writes the visit of a function field for a method that calls the field while it runs, as `reduce` and `traverse`
+ * do. The field is called once, and its result is visited. The new field is a function that returns the new result.
+ *
+ *     b = f(b, self.get())                                 reduce
+ *     F.map(f(self.get()), (v1): (() => B) => () => v1)    traverse
+ *
+ * Throws when the field takes parameters, because the method has no arguments to call it with.
+ */
+export function callNow<R, E>(
+  ctx: Context,
+  cls: Class,
+  method: Visitor<R, E>,
+  layer: Layer<'Fn', Visit<R, E>>,
+  x: Code,
+  env: E,
+  wide?: Lazy<Doc>
+): R | null {
+  if (layer.params?.length !== 0) throw ctx.needsArguments(cls, layer)
+  const type = wide ?? (() => ['(', method.after(layer.type, env), ')'])
+  const called = (r: Code): R | null => {
+    const result = layer.ret[1](r, env)
+    return result && method.product([result], ([value]) => lambda('()', value), type, false)
+  }
+  return ctx.named(code`${x}()`, called, method.bind, 'r')
+}

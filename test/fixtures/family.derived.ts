@@ -324,11 +324,11 @@ export function traverseQueriesQueryF<F extends TypeLambda>(F: Applicative<F>) {
       F.product(
         F.product(
           traverseArrayF(self.exprs, f.Col),
-          traverseArrayF(self.order, x2 => traverseQueriesF_OrderBy(F)<P, R, R2, R1, O, E>(x2, f))
+          traverseArrayF(self.order, x1 => traverseQueriesF_OrderBy(F)<P, R, R2, R1, O, E>(x1, f))
         ),
         f.Limit(self.limit)
       ),
-      ([[v1, v3], v4]): QueriesQueryF<P, R2> => ({ ...self, exprs: v1, order: v3, limit: v4 })
+      ([[v2, v3], v4]): QueriesQueryF<P, R2> => ({ ...self, exprs: v2, order: v3, limit: v4 })
     )
   }
 }
@@ -524,11 +524,11 @@ export function bitraverseQueriesQueryF<F extends TypeLambda>(F: Applicative<F>)
       F.product(
         F.product(
           F.product(traverseArrayF(self.exprs, g.Col), f.Column(self.from)),
-          traverseArrayF(self.order, x3 => bitraverseQueriesF_OrderBy(F)<P, R, P1, R2, R1, O, E>(x3, f, g))
+          traverseArrayF(self.order, x1 => bitraverseQueriesF_OrderBy(F)<P, R, P1, R2, R1, O, E>(x1, f, g))
         ),
         g.Limit(self.limit)
       ),
-      ([[[v1, v2], v4], v5]): QueriesQueryF<P1, R2> => ({ ...self, exprs: v1, from: v2, order: v4, limit: v5 })
+      ([[[v2, v3], v4], v5]): QueriesQueryF<P1, R2> => ({ ...self, exprs: v2, from: v3, order: v4, limit: v5 })
     )
   }
 }

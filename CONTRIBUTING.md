@@ -94,16 +94,33 @@ as the file: `Printer.ts` and `Printer/`.
    the `Shape` from the `Type`. The comment above the class `Analyzer`
    explains the unfold.
 4. `Printer.ts` writes one function from a `Shape`. It writes the header of
-   the function itself, and one of three modules in `Printer/` writes the
-   body. A module builds the body as a `Code`, which is declared in
-   `Code.ts`: a tree of expressions and statements. `Code.ts` converts the
-   tree to a `Doc`, and decides there where an expression needs parentheses
-   and whether a value needs a local name. Each module is named after the
-   method that it writes: `map.ts` (which also writes `contramap`, `imap`,
-   `bimap` and `dimap`), `reduce.ts` (which also writes `bireduce`) and
-   `traverse.ts` (which also writes `bitraverse`). The three modules share
-   `Printer/Context.ts`, which holds the state of the function being written,
-   and `Printer/common.ts`, which has the helpers that need no state.
+   the function itself, and the modules in `Printer/` write the body. They
+   build the body as a `Code`, which is declared in `Code.ts`: a tree of
+   expressions and statements. `Code.ts` converts the tree to a `Doc`, and
+   decides there where an expression needs parentheses and whether a value
+   needs a local name.
+
+   `Printer/visit.ts` has the one algebra that every method is written with.
+   The algebra decides which values a method visits and in which order: the
+   fields of a struct, the elements of a tuple, one member of a union. It
+   leaves the code of each step to a `Visitor`, an interface with a few
+   operations in the manner of an applicative: lift a value that is kept
+   (`pure`), call the user's function (`apply`), combine the parts of a
+   struct (`product`), choose between the members of a union (`choose`), and
+   go through another type (`through`) or a function field (`call`). Three
+   modules implement the interface, and each is named after the method that
+   it writes: `map.ts` (which also writes `contramap`, `imap`, `bimap` and
+   `dimap`) writes expressions that stand where the old values were,
+   `reduce.ts` (which also writes `bireduce`) writes statements, and
+   `traverse.ts` (which also writes `bitraverse`) writes calls of `F.map`,
+   `F.product` and `F.of`. Function fields with parameters, and the choice
+   between `map`, `contramap` and `imap` for a referenced type, are in
+   `map.ts` only. To change which values are visited, change `visit.ts`, and
+   all three methods change together.
+
+   The modules share `Printer/Context.ts`, which holds the state of the
+   function being written, and `Printer/common.ts`, which has the helpers
+   that need no state.
    `Printer/vocabulary.ts` has the types and constants that the rest of the
    generator also uses: the methods, the class of each method, and variance.
 5. `Emitter.ts` decides what a generated file contains: names, imports,
@@ -139,8 +156,8 @@ The generator derives parts of itself. `Type.ts`, `Shape.ts`, `Code.ts` and
   layers at once.
 - Any other pass over a `Type` (substitution, printing, checking whether a
   type mentions a parameter) is an algebra for `cataType`.
-- The three printers in `Printer/` are algebras over `ShapeF`, and `paraShape`
-  folds a `Shape` with them.
+- `visit` in `Printer/visit.ts` is an algebra over `ShapeF`, and `paraShape`
+  folds a `Shape` with it. The three printers are its `Visitor`s.
 - The functions in `Code.ts` that convert a `Code` to a `Doc`, replace a
   variable by its value, and count the mentions of a variable are algebras
   for `cataCode` and `paraCode`.
