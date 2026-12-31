@@ -18,12 +18,12 @@ import { type Carriers, type CovariantFamily, type Functions, forEachSort, type 
  */
 export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
-  readonly project: { readonly [K in keyof T]: (t: T[K]) => Layer<F, R, O, E, keyof T, T, K> }
+  readonly project: { readonly [K in keyof T]: (t: T[K]) => Layer<F, R, O, E, T, K> }
 }
 
 /** A record with an algebra for each sort of the family `T`. The algebra for the sort `K` returns an `A[K]`. */
 export type Algebras<T, F extends TypeLambda, R, O, E, A extends Carriers<keyof T>> = {
-  readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K]
+  readonly [K in keyof T]: (layer: Layer<F, R, O, E, A, K>) => A[K]
 }
 
 /** A record with the pair `[A[K], B[K]]` for each sort `K`. These are the result types of {@link zip}. */
@@ -50,12 +50,13 @@ const firsts = <S extends PropertyKey, A extends Carriers<S>, B extends Carriers
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> => {
-    const go: Functions<keyof T, T, A> = forEachSort(
-      T.project,
-      <K extends keyof T>(sort: K) =>
-        (t: T[K]): A[K] =>
-          algs[sort](T.F.map[sort](T.project[sort](t), go))
-    )
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      // The functions of the sort are read from their records here, once for each fold, and not at every node.
+      const alg = algs[sort]
+      const map = T.F.map[sort]
+      const project = T.project[sort]
+      return (t: T[K]): A[K] => alg(map(project(t), go))
+    })
     return go
   }
 
@@ -67,7 +68,7 @@ export const para =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     algs: {
-      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, { readonly [J in keyof T]: [T[J], A[J]] }, K>) => A[K]
+      readonly [K in keyof T]: (layer: Layer<F, R, O, E, { readonly [J in keyof T]: [T[J], A[J]] }, K>) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     const both: Functions<keyof T, T, { readonly [J in keyof T]: [T[J], A[J]] }> = forEachSort(
@@ -75,12 +76,12 @@ export const para =
       <K extends keyof T>(sort: K) =>
         (t: T[K]): [T[K], A[K]] => [t, go[sort](t)]
     )
-    const go: Functions<keyof T, T, A> = forEachSort(
-      T.project,
-      <K extends keyof T>(sort: K) =>
-        (t: T[K]): A[K] =>
-          algs[sort](T.F.map[sort](T.project[sort](t), both))
-    )
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = algs[sort]
+      const map = T.F.map[sort]
+      const project = T.project[sort]
+      return (t: T[K]): A[K] => alg(map(project(t), both))
+    })
     return go
   }
 
@@ -105,14 +106,15 @@ export const zip =
         (pair: Both[K]): B[K] =>
           pair[1]
     )
-    return forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(
-      T.project,
-      <K extends keyof T>(sort: K) =>
-        (layer: Layer<F, R, O, E, keyof T, Both, K>): Both[K] => [
-          a[sort](T.F.map[sort]<R, O, E, Both, A>(layer, first)),
-          b[sort](T.F.map[sort]<R, O, E, Both, B>(layer, second))
-        ]
-    )
+    return forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(T.project, <K extends keyof T>(sort: K) => {
+      const algA = a[sort]
+      const algB = b[sort]
+      const map = T.F.map[sort]
+      return (layer: Layer<F, R, O, E, Both, K>): Both[K] => [
+        algA(map<R, O, E, Both, A>(layer, first)),
+        algB(map<R, O, E, Both, B>(layer, second))
+      ]
+    })
   }
 
 /**
@@ -127,20 +129,18 @@ export const zygo =
   <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
     helper: Algebras<T, F, R, O, E, H>,
     main: {
-      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, Zipped<keyof T, H, A>, K>) => A[K]
+      readonly [K in keyof T]: (layer: Layer<F, R, O, E, Zipped<keyof T, H, A>, K>) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     type Both = Zipped<keyof T, H, A>
     const first = firsts<keyof T, H, A>(T.project)
     const go = cata(T)<Both>(
-      forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(
-        T.project,
-        <K extends keyof T>(sort: K) =>
-          (layer: Layer<F, R, O, E, keyof T, Both, K>): Both[K] => [
-            helper[sort](T.F.map[sort]<R, O, E, Both, H>(layer, first)),
-            main[sort](layer)
-          ]
-      )
+      forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(T.project, <K extends keyof T>(sort: K) => {
+        const algH = helper[sort]
+        const algA = main[sort]
+        const map = T.F.map[sort]
+        return (layer: Layer<F, R, O, E, Both, K>): Both[K] => [algH(map<R, O, E, Both, H>(layer, first)), algA(layer)]
+      })
     )
     return forEachSort(
       T.project,
@@ -159,16 +159,15 @@ export const histo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     algs: {
-      readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, CofreeFamily<F, R, O, E, keyof T, A>, K>) => A[K]
+      readonly [K in keyof T]: (layer: Layer<F, R, O, E, CofreeFamily<F, R, O, E, keyof T, A>, K>) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     type Cofrees = CofreeFamily<F, R, O, E, keyof T, A>
     const go = cata(T)<Cofrees>(
-      forEachSort<keyof T, Algebras<T, F, R, O, E, Cofrees>>(
-        T.project,
-        <K extends keyof T>(sort: K) =>
-          (tail: Layer<F, R, O, E, keyof T, Cofrees, K>): Cofrees[K] => ({ head: algs[sort](tail), tail })
-      )
+      forEachSort<keyof T, Algebras<T, F, R, O, E, Cofrees>>(T.project, <K extends keyof T>(sort: K) => {
+        const alg = algs[sort]
+        return (tail: Layer<F, R, O, E, Cofrees, K>): Cofrees[K] => ({ head: alg(tail), tail })
+      })
     )
     return forEachSort(
       T.project,
@@ -193,15 +192,15 @@ export const hoist =
   (
     to: {
       readonly [K in keyof S]: <A extends Carriers<keyof S | keyof T>>(
-        layer: Layer<F, R, O, E, keyof S, A, K>
-      ) => Layer<G, R2, O2, E2, keyof T, A, K>
+        layer: Layer<F, R, O, E, A, K>
+      ) => Layer<G, R2, O2, E2, A, K>
     }
   ): Functions<keyof S, S, T> =>
     cata(S)<T>(
       forEachSort(
         S.project,
         <K extends keyof S>(sort: K) =>
-          (layer: Layer<F, R, O, E, keyof S, T, K>): T[K] =>
+          (layer: Layer<F, R, O, E, T, K>): T[K] =>
             T.embed[sort](to[sort](layer))
       )
     )
@@ -211,20 +210,23 @@ export const hoist =
  * in between is never built.
  *
  * `hylo(F)(algs, coalgs)` returns the same results as `ana(coalgs)` followed by `cata(algs)`, for any family whose
- * functor is `F`. The compiler cannot infer the functor's other type parameters `R`, `O` and `E` from `F`. They are
- * `never` unless you write them out.
+ * functor is `F`. It only needs the functor's Covariant instance.
+ *
+ * The compiler does not infer the carriers `A` and `B`, so write them out. The functor's other type parameters `R`,
+ * `O` and `E` follow them, as in `hylo(F)<A, B, never, never, P>(algs, coalgs)`. They are `never` when you leave
+ * them out.
  */
 export const hylo =
-  <F extends TypeLambda, S extends PropertyKey, R = never, O = never, E = never>(F: CovariantFamily<F, S>) =>
-  <A extends Carriers<S>, B extends Carriers<S>>(
-    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, S, B, K>) => B[K] },
-    coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, S, A, K> }
-  ): { readonly [K in S]: (a: A[K]) => B[K] } => {
-    const go: { readonly [K in S]: (a: A[K]) => B[K] } = forEachSort(
-      F.map,
-      <K extends S>(sort: K) =>
-        (a: A[K]): B[K] =>
-          algs[sort](F.map[sort](coalgs[sort](a), go))
-    )
+  <F extends TypeLambda, S extends PropertyKey>(F: CovariantFamily<F, S>) =>
+  <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
+    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
+    coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, A, K> }
+  ): Functions<S, A, B> => {
+    const go: Functions<S, A, B> = forEachSort(F.map, <K extends S>(sort: K) => {
+      const alg = algs[sort]
+      const map = F.map[sort]
+      const coalg = coalgs[sort]
+      return (a: A[K]): B[K] => alg(map(coalg(a), go))
+    })
     return go
   }

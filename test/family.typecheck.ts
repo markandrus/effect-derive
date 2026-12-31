@@ -13,7 +13,6 @@ import {
   type QueriesColF,
   type QueriesF,
   QueriesFInstances,
-  type QueriesFTypeLambda,
   type QueriesLayer,
   type QueriesSorts
 } from './fixtures/family.derived.ts'
@@ -82,7 +81,7 @@ export const refold = <P extends Phase>(
   coalgs: { [K in Sort]: (seed: string) => QueriesLayer<P, Seeds, K> }
 ): Array<{ [K in Sort]: (seed: string) => number }> => [
   hyloQueries<P, Seeds, Counts>(algs, coalgs),
-  hylo<QueriesFTypeLambda, Sort, never, never, P>(QueriesFInstances.Covariant)<Seeds, Counts>(algs, coalgs)
+  hylo(QueriesFInstances.Covariant)<Seeds, Counts, never, never, P>(algs, coalgs)
 ]
 
 type Seeds = { Col: string; Query: string; Limit: string }

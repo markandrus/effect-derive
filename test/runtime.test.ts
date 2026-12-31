@@ -104,14 +104,9 @@ interface RoseFTypeLambda extends TypeLambda {
   readonly type: RoseF<this['Target'] & RoseSorts>
 }
 
-type Functions<A extends RoseSorts, B extends RoseSorts> = { [K in keyof B & keyof RoseSorts]: (a: A[K]) => B[K] }
-
 const RoseFCovariant = makeCovariantFamily<RoseFTypeLambda, keyof RoseSorts>({
-  Tree: <A extends RoseSorts, B extends RoseSorts>(self: TreeF<A>, f: Functions<A, B>): TreeF<B> => ({
-    label: self.label,
-    children: f.Forest(self.children)
-  }),
-  Forest: <A extends RoseSorts, B extends RoseSorts>(self: ForestF<A>, f: Functions<A, B>): ForestF<B> =>
+  Tree: (self, f) => ({ label: self.label, children: f.Forest(self.children) }),
+  Forest: (self, f) =>
     self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
 })
 

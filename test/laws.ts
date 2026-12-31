@@ -289,14 +289,14 @@ export function checkFamilyLaws<
   Corecursive: CorecursiveFamily<T, F, R, O, E>,
   samples: { readonly [K in keyof T]: ReadonlyArray<T[K]> },
   seeds: { readonly [K in keyof T]: ReadonlyArray<S[K]> },
-  coalgs: { readonly [K in keyof T]: (s: S[K]) => Layer<F, R, O, E, keyof T, S, K> },
-  algs: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, A, K>) => A[K] }
+  coalgs: { readonly [K in keyof T]: (s: S[K]) => Layer<F, R, O, E, S, K> },
+  algs: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, A, K>) => A[K] }
 ): void {
   const rebuild = cataFamily(Recursive)<T>(Corecursive.embed)
   const copy = anaFamily(Corecursive)<T>(Recursive.project)
   const fold = cataFamily(Recursive)<A>(algs)
   const unfold = anaFamily(Corecursive)<S>(coalgs)
-  const refold = hyloFamily<F, keyof T, R, O, E>(Recursive.F)<S, A>(algs, coalgs)
+  const refold = hyloFamily(Recursive.F)<S, A, R, O, E>(algs, coalgs)
   // The cast is safe: the keys of `samples` are the sorts, and `Object.keys` returns them as strings.
   for (const sort of Object.keys(samples) as Array<keyof T & string>) {
     for (const sample of samples[sort]) {

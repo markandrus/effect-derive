@@ -43,5 +43,5 @@ type CofreeOf<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Ca
   /** The value of the sort `K`. */
   readonly head: A[K]
   /** The layer of the sort `K` below the value. */
-  readonly tail: Layer<F, R, O, E, S, CofreeFamily<F, R, O, E, S, A>, K>
+  readonly tail: Layer<F, R, O, E, CofreeFamily<F, R, O, E, S, A>, K>
 }

@@ -4,12 +4,25 @@ import type { Expr, Stmt, Syntax } from "./Syntax.ts"
 import type { TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
 import type { FreeFamily } from "@markandrus/effect-derive-runtime/data/Free"
-import type { CorecursiveFamily } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
+import {
+  ana as anaFamily,
+  apo as apoFamily,
+  type CorecursiveFamily,
+  futu as futuFamily
+} from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
 import {
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
-import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
+import {
+  cata as cataFamily,
+  histo as histoFamily,
+  hylo as hyloFamily,
+  para as paraFamily,
+  type RecursiveFamily,
+  type Zipped,
+  zygo as zygoFamily
+} from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SyntaxSorts = { Expr: unknown; Stmt: unknown }
 
@@ -129,14 +142,7 @@ export function cataSyntax<R extends SyntaxSorts>(algs: {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
-  const fold = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr(mapSyntaxExprF<Syntax, R>(self, children)),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(mapSyntaxStmtF<Syntax, R>(self, children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = fold as { [K in keyof R & keyof SyntaxSorts]: (a: Syntax[K]) => R[K] }
-  return fold
+  return cataFamily(SyntaxInstances.Recursive)<R>(algs)
 }
 
 export function paraSyntax<R extends SyntaxSorts>(algs: {
@@ -146,19 +152,7 @@ export function paraSyntax<R extends SyntaxSorts>(algs: {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
-  const fold = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr(
-      mapSyntaxExprF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
-    ),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(
-      mapSyntaxStmtF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
-    )
-  }
-  const children = {
-    Expr: (child: Expr): [Expr, R["Expr"]] => [child, fold.Expr(child)],
-    Stmt: (child: Stmt): [Stmt, R["Stmt"]] => [child, fold.Stmt(child)]
-  }
-  return fold
+  return paraFamily(SyntaxInstances.Recursive)<R>(algs)
 }
 
 export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper: {
@@ -171,27 +165,7 @@ export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper:
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
-  const first = {
-    Expr: (pair: readonly [H["Expr"], R["Expr"]]): H["Expr"] => pair[0],
-    Stmt: (pair: readonly [H["Stmt"], R["Stmt"]]): H["Stmt"] => pair[0]
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const firsts = first as { [K in keyof H & keyof SyntaxSorts]: (a: Zipped<keyof SyntaxSorts, H, R>[K]) => H[K] }
-  const fold = cataSyntax<Zipped<keyof SyntaxSorts, H, R>>({
-    Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Expr"], R["Expr"]] => [
-      helper.Expr(mapSyntaxExprF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
-      main.Expr(layer)
-    ],
-    Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Stmt"], R["Stmt"]] => [
-      helper.Stmt(mapSyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
-      main.Stmt(layer)
-    ]
-  })
-  return {
-    Expr: (self: Expr): R["Expr"] => fold.Expr(self)[1],
-    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self)[1]
-  }
+  return zygoFamily(SyntaxInstances.Recursive)<H, R>(helper, main)
 }
 
 export type SyntaxCofree<R extends SyntaxSorts> =
@@ -204,20 +178,7 @@ export function histoSyntax<R extends SyntaxSorts>(algs: {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
-  const fold = {
-    Expr: (self: Expr): SyntaxCofree<R>["Expr"] => {
-      const tail = mapSyntaxExprF<Syntax, SyntaxCofree<R>>(self, fold)
-      return { head: algs.Expr(tail), tail }
-    },
-    Stmt: (self: Stmt): SyntaxCofree<R>["Stmt"] => {
-      const tail = mapSyntaxStmtF<Syntax, SyntaxCofree<R>>(self, fold)
-      return { head: algs.Stmt(tail), tail }
-    }
-  }
-  return {
-    Expr: (self: Expr): R["Expr"] => fold.Expr(self).head,
-    Stmt: (self: Stmt): R["Stmt"] => fold.Stmt(self).head
-  }
+  return histoFamily(SyntaxInstances.Recursive)<R>(algs)
 }
 
 export function anaSyntax<R extends SyntaxSorts>(coalgs: {
@@ -227,11 +188,7 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
-  const unfold = {
-    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), unfold),
-    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), unfold)
-  }
-  return unfold
+  return anaFamily(SyntaxInstances.Corecursive)<R>(coalgs)
 }
 
 export function apoSyntax<R extends SyntaxSorts>(coalgs: {
@@ -241,21 +198,7 @@ export function apoSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
-  const unfold = {
-    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
-      coalgs.Expr(seed),
-      next
-    ),
-    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
-      coalgs.Stmt(seed),
-      next
-    )
-  }
-  const next = {
-    Expr: (step: { seed: R["Expr"] } | { done: Expr }): Expr => ("seed" in step ? unfold.Expr(step.seed) : step.done),
-    Stmt: (step: { seed: R["Stmt"] } | { done: Stmt }): Stmt => ("seed" in step ? unfold.Stmt(step.seed) : step.done)
-  }
-  return unfold
+  return apoFamily(SyntaxInstances.Corecursive)<R>(coalgs)
 }
 
 export type SyntaxFree<R extends SyntaxSorts> = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
@@ -267,20 +210,7 @@ export function futuSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
-  const unfold = {
-    Expr: (free: SyntaxFree<R>["Expr"]): Expr => mapSyntaxExprF<SyntaxFree<R>, Syntax>(
-      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer,
-      unfold
-    ),
-    Stmt: (free: SyntaxFree<R>["Stmt"]): Stmt => mapSyntaxStmtF<SyntaxFree<R>, Syntax>(
-      free.type === "Pure" ? coalgs.Stmt(free.value) : free.layer,
-      unfold
-    )
-  }
-  return {
-    Expr: (seed: R["Expr"]): Expr => unfold.Expr({ type: "Pure", value: seed }),
-    Stmt: (seed: R["Stmt"]): Stmt => unfold.Stmt({ type: "Pure", value: seed })
-  }
+  return futuFamily(SyntaxInstances.Corecursive)<R>(coalgs)
 }
 
 export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
@@ -293,14 +223,7 @@ export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: 
   Expr: (seed: R["Expr"]) => R2["Expr"]
   Stmt: (seed: R["Stmt"]) => R2["Stmt"]
 } {
-  const refold = {
-    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSyntaxExprF<R, R2>(coalgs.Expr(seed), children)),
-    Stmt: (seed: R["Stmt"]): R2["Stmt"] => algs.Stmt(mapSyntaxStmtF<R, R2>(coalgs.Stmt(seed), children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = refold as { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }
-  return refold
+  return hyloFamily(SyntaxFInstances.Covariant)<R, R2, never, never, never>(algs, coalgs)
 }
 
 export const SyntaxFInstances = {

@@ -39,7 +39,7 @@ export class Out {
    * module and the exported name. See {@link Out.addValue}.
    */
   private readonly values = new Map<string, Deferred>()
-  /** The types and functions that the file imports from the runtime, by their exported name. */
+  /** The types and functions that the file imports from the runtime, by the local name that they ask for. */
   private readonly runtime = new Map<string, Deferred>()
   /**
    * The modules of other packages that the file imports as a namespace, by module specifier (see {@link Out.addModule}).
@@ -122,16 +122,19 @@ export class Out {
 
   /**
    * Imports a type or a function of the runtime. Returns a cell to write wherever the import is used. The cell holds
-   * the local name of the import. That is `name`, unless the finished file has something else called `name`: an enum
+   * the local name of the import. That is `local`, unless the finished file has something else called `local`: an enum
    * `Kind` of the user's, for example, or a constant `traverseArray` inside a generated function. The import then gets
    * a `_` added to its local name, as in `import { type Kind as Kind_ }`. {@link Out.toString} decides this, when the
    * file is complete.
+   *
+   * `local` is `name` unless two modules of the runtime export the same name. The schemes of a family have the names of
+   * the schemes of a single type, so they are imported as `import { cata as cataFamily }`.
    */
-  addRuntime(module: string, name: string, typeOnly = true): Cell {
+  addRuntime(module: string, name: string, typeOnly = true, local = name): Cell {
     const binding: Binding = { module, kind: 'named', exportName: name, typeOnly }
-    const entry = this.runtime.get(name) ?? { name, binding, local: cell(name) }
+    const entry = this.runtime.get(local) ?? { name: local, binding, local: cell(local) }
     entry.binding.typeOnly &&= typeOnly
-    this.runtime.set(name, entry)
+    this.runtime.set(local, entry)
     return entry.local
   }
 

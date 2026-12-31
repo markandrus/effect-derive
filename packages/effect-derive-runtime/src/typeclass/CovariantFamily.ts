@@ -22,19 +22,13 @@ export type Carriers<S extends PropertyKey> = { readonly [K in S]: unknown }
  * One layer of the sort `K`: the base functor of that sort, with the type `A[J]` in every place where it refers to
  * the sort `J`.
  *
- * `F` is the functor of the family, and `S` are its sorts. `F` is a TypeLambda whose target is a record of carriers.
- * It gives a record with the base functor of every sort, and `Layer` reads the property for `K` from it.
+ * `F` is the functor of the family. It is a TypeLambda whose target is the record of carriers `A`. It gives a record
+ * with the base functor of every sort, and `Layer` reads the property for `K` from it:
  *
- * `F` is applied to `{ [J in S]: A[J] }` and not to `A` itself. This leaves out any other properties that `A` has,
- * so that two records that agree on the sorts give the same layer type.
+ *     Layer<SyntaxFTypeLambda, never, never, never, { Expr: number; Stmt: string }, 'Expr'>
+ *     // SyntaxF<{ Expr: number; Stmt: string }>['Expr']
  */
-export type Layer<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>, K> = Kind<
-  F,
-  R,
-  O,
-  E,
-  { [J in S]: A[J] }
->[K & keyof Kind<F, R, O, E, { [J in S]: A[J] }>]
+export type Layer<F extends TypeLambda, R, O, E, A, K> = Kind<F, R, O, E, A>[K & keyof Kind<F, R, O, E, A>]
 
 /** A record with a function for each of the sorts `S`. The function for the sort `K` goes from `A[K]` to `B[K]`. */
 export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>> = {
@@ -48,15 +42,28 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
 export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
   readonly map: {
     readonly [K in S]: <R, O, E, A extends Carriers<S>, B extends Carriers<S>>(
-      self: Layer<F, R, O, E, S, A, K>,
+      self: Layer<F, R, O, E, A, K>,
       f: Functions<S, A, B>
-    ) => Layer<F, R, O, E, S, B, K>
+    ) => Layer<F, R, O, E, B, K>
   }
 }
 
 /**
  * Builds a {@link CovariantFamily} from the `map` of each sort's base functor. Use this to write an instance by
- * hand.
+ * hand. The compiler infers the types of `self` and `f` from the TypeLambda:
+ *
+ *     const RoseFCovariant = make<RoseFTypeLambda, keyof RoseSorts>({
+ *       Tree: (self, f) => ({ label: self.label, children: f.Forest(self.children) }),
+ *       Forest: (self, f) =>
+ *         self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
+ *     })
+ *
+ * A `map` that is declared apart from the call takes `f` as a {@link Functions}:
+ *
+ *     const mapTreeF = <A extends RoseSorts, B extends RoseSorts>(
+ *       self: TreeF<A>,
+ *       f: Functions<keyof RoseSorts, A, B>
+ *     ): TreeF<B> => ({ label: self.label, children: f.Forest(self.children) })
  */
 export const make = <F extends TypeLambda, S extends PropertyKey>(
   map: CovariantFamily<F, S>['map']

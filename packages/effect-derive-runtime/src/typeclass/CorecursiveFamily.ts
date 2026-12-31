@@ -16,7 +16,7 @@ import { type Carriers, type CovariantFamily, type Functions, forEachSort, type 
  */
 export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
-  readonly embed: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, keyof T, T, K>) => T[K] }
+  readonly embed: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, T, K>) => T[K] }
 }
 
 /** Unfolds every sort from a seed, with a coalgebra for each sort. The seed of the sort `K` is an `A[K]`. */
@@ -24,15 +24,15 @@ export const ana =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
-      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, keyof T, A, K>
+      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, A, K>
     }
   ): Functions<keyof T, A, T> => {
-    const go: Functions<keyof T, A, T> = forEachSort(
-      T.embed,
-      <K extends keyof T>(sort: K) =>
-        (a: A[K]): T[K] =>
-          T.embed[sort](T.F.map[sort](coalgs[sort](a), go))
-    )
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const map = T.F.map[sort]
+      const coalg = coalgs[sort]
+      return (a: A[K]): T[K] => embed(map(coalg(a), go))
+    })
     return go
   }
 
@@ -46,7 +46,7 @@ export const apo =
     coalgs: {
       readonly [K in keyof T]: (
         a: A[K]
-      ) => Layer<F, R, O, E, keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
+      ) => Layer<F, R, O, E, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
     }
   ): Functions<keyof T, A, T> => {
     const next: Functions<keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, T> = forEachSort(
@@ -55,12 +55,12 @@ export const apo =
         (step: { seed: A[K] } | { done: T[K] }): T[K] =>
           'seed' in step ? go[sort](step.seed) : step.done
     )
-    const go: Functions<keyof T, A, T> = forEachSort(
-      T.embed,
-      <K extends keyof T>(sort: K) =>
-        (a: A[K]): T[K] =>
-          T.embed[sort](T.F.map[sort](coalgs[sort](a), next))
-    )
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const map = T.F.map[sort]
+      const coalg = coalgs[sort]
+      return (a: A[K]): T[K] => embed(map(coalg(a), next))
+    })
     return go
   }
 
@@ -73,14 +73,18 @@ export const futu =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
-      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, keyof T, FreeFamily<F, R, O, E, keyof T, A>, K>
+      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
   ): Functions<keyof T, A, T> => {
     const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = forEachSort(
       T.embed,
-      <K extends keyof T>(sort: K) =>
-        (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
-          T.embed[sort](T.F.map[sort](free.type === 'Pure' ? coalgs[sort](free.value) : free.layer, unfold))
+      <K extends keyof T>(sort: K) => {
+        const embed = T.embed[sort]
+        const map = T.F.map[sort]
+        const coalg = coalgs[sort]
+        return (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
+          embed(map(free.type === 'Pure' ? coalg(free.value) : free.layer, unfold))
+      }
     )
     return forEachSort(
       T.embed,

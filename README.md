@@ -718,10 +718,26 @@ sort `Expr` is the pair `[Expr, R["Expr"]]`. In `apoSyntax`, it is
 `SyntaxCofree<R>` and `SyntaxFree<R>`, which are aliases for the runtime's
 `CofreeFamily` and `FreeFamily`.
 
-The runtime modules `typeclass/RecursiveFamily` and
-`typeclass/CorecursiveFamily` have the schemes of the runtime for a family.
-They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
-`hylo` takes `SyntaxFInstances.Covariant`.
+Each generated function calls the scheme of the same name in the runtime
+module `typeclass/RecursiveFamily` or `typeclass/CorecursiveFamily`:
+
+```ts
+export function cataSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<R>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<R>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  return cataFamily(SyntaxInstances.Recursive)<R>(algs)
+}
+```
+
+The schemes of the runtime take `SyntaxInstances.Recursive` or
+`SyntaxInstances.Corecursive`, and `hylo` takes
+`SyntaxFInstances.Covariant`. The generated file imports them with `Family`
+after their names (`import { cata as cataFamily }`), because the schemes of
+one type have the same names.
 
 #### The classes of the base functors, for a family
 
@@ -774,8 +790,9 @@ export type Sql<P extends Phase> = { Expr: Expr<P>; Query: Query<P> }
 
 The generated schemes take the type parameters first: `cataSql<P, Sizes>(algs)`
 and `hyloSql<P, Seeds, Sizes>(algs, coalgs)`. The runtime's `hylo` takes a
-type parameter of the family as a type parameter of the functor:
-`hylo<SqlFTypeLambda, keyof SqlSorts, never, never, P>(SqlFInstances.Covariant)`.
+type parameter of the family as a type parameter of the functor, after the
+two records of carriers:
+`hylo(SqlFInstances.Covariant)<Seeds, Sizes, never, never, P>(algs, coalgs)`.
 
 Bifunctor, Bifoldable and Bitraversable are over a type parameter of the
 family and the children. As for one type, `over` must name the type

@@ -36,5 +36,5 @@ export type Free<F extends TypeLambda, R, O, E, A> =
 export type FreeFamily<F extends TypeLambda, R, O, E, S extends PropertyKey, A extends Carriers<S>> = {
   readonly [K in S]:
     | { readonly type: 'Pure'; readonly value: A[K] }
-    | { readonly type: 'Free'; readonly layer: Layer<F, R, O, E, S, FreeFamily<F, R, O, E, S, A>, K> }
+    | { readonly type: 'Free'; readonly layer: Layer<F, R, O, E, FreeFamily<F, R, O, E, S, A>, K> }
 }

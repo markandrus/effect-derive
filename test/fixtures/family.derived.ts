@@ -5,11 +5,21 @@ import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import type { CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
 import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
+import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import {
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
-import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
+import { hylo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
+import {
+  cata as cataFamily,
+  histo as histoFamily,
+  hylo as hyloFamily,
+  para as paraFamily,
+  type RecursiveFamily,
+  type Zipped,
+  zygo as zygoFamily
+} from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
 
 export type SqlSorts = { DataType: unknown; Expr: unknown }
 
@@ -148,16 +158,7 @@ export function hyloSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts
   DataType: (seed: R["DataType"]) => R2["DataType"]
   Expr: (seed: R["Expr"]) => R2["Expr"]
 } {
-  const refold = {
-    DataType: (seed: R["DataType"]): R2["DataType"] => algs.DataType(
-      mapSqlDataTypeF<P, R, R2>(coalgs.DataType(seed), children)
-    ),
-    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr(mapSqlExprF<P, R, R2>(coalgs.Expr(seed), children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = refold as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
-  return refold
+  return hyloFamily(SqlFInstances.Covariant)<R, R2, never, never, P>(algs, coalgs)
 }
 
 export type QueriesSorts = { Col: unknown; Query: unknown; Limit: unknown }
@@ -569,15 +570,7 @@ export function cataQueries<P extends Phase, R extends QueriesSorts>(algs: {
   Query: (self: Query<P>) => R["Query"]
   Limit: (self: Limit<P>) => R["Limit"]
 } {
-  const fold = {
-    Col: (self: Col<P>): R["Col"] => algs.Col(mapQueriesColF<P, Queries<P>, R>(self, children)),
-    Query: (self: Query<P>): R["Query"] => algs.Query(mapQueriesQueryF<P, Queries<P>, R>(self, children)),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit(mapQueriesLimitF<P, Queries<P>, R>(self, children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = fold as { [K in keyof R & keyof QueriesSorts]: (a: Queries<P>[K]) => R[K] }
-  return fold
+  return cataFamily(QueriesInstances.Recursive<P>())<R>(algs)
 }
 
 export function paraQueries<P extends Phase, R extends QueriesSorts>(algs: {
@@ -589,23 +582,7 @@ export function paraQueries<P extends Phase, R extends QueriesSorts>(algs: {
   Query: (self: Query<P>) => R["Query"]
   Limit: (self: Limit<P>) => R["Limit"]
 } {
-  const fold = {
-    Col: (self: Col<P>): R["Col"] => algs.Col(
-      mapQueriesColF<P, Queries<P>, { [K in keyof QueriesSorts]: [Queries<P>[K], R[K]] }>(self, children)
-    ),
-    Query: (self: Query<P>): R["Query"] => algs.Query(
-      mapQueriesQueryF<P, Queries<P>, { [K in keyof QueriesSorts]: [Queries<P>[K], R[K]] }>(self, children)
-    ),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit(
-      mapQueriesLimitF<P, Queries<P>, { [K in keyof QueriesSorts]: [Queries<P>[K], R[K]] }>(self, children)
-    )
-  }
-  const children = {
-    Col: (child: Col<P>): [Col<P>, R["Col"]] => [child, fold.Col(child)],
-    Query: (child: Query<P>): [Query<P>, R["Query"]] => [child, fold.Query(child)],
-    Limit: (child: Limit<P>): [Limit<P>, R["Limit"]] => [child, fold.Limit(child)]
-  }
-  return fold
+  return paraFamily(QueriesInstances.Recursive<P>())<R>(algs)
 }
 
 export function zygoQueries<P extends Phase, H extends QueriesSorts, R extends QueriesSorts>(helper: {
@@ -621,33 +598,7 @@ export function zygoQueries<P extends Phase, H extends QueriesSorts, R extends Q
   Query: (self: Query<P>) => R["Query"]
   Limit: (self: Limit<P>) => R["Limit"]
 } {
-  const first = {
-    Col: (pair: readonly [H["Col"], R["Col"]]): H["Col"] => pair[0],
-    Query: (pair: readonly [H["Query"], R["Query"]]): H["Query"] => pair[0],
-    Limit: (pair: readonly [H["Limit"], R["Limit"]]): H["Limit"] => pair[0]
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const firsts = first as { [K in keyof H & keyof QueriesSorts]: (a: Zipped<keyof QueriesSorts, H, R>[K]) => H[K] }
-  const fold = cataQueries<P, Zipped<keyof QueriesSorts, H, R>>({
-    Col: (layer: QueriesColF<P, Zipped<keyof QueriesSorts, H, R>>): readonly [H["Col"], R["Col"]] => [
-      helper.Col(mapQueriesColF<P, Zipped<keyof QueriesSorts, H, R>, H>(layer, firsts)),
-      main.Col(layer)
-    ],
-    Query: (layer: QueriesQueryF<P, Zipped<keyof QueriesSorts, H, R>>): readonly [H["Query"], R["Query"]] => [
-      helper.Query(mapQueriesQueryF<P, Zipped<keyof QueriesSorts, H, R>, H>(layer, firsts)),
-      main.Query(layer)
-    ],
-    Limit: (layer: QueriesLimitF<P, Zipped<keyof QueriesSorts, H, R>>): readonly [H["Limit"], R["Limit"]] => [
-      helper.Limit(mapQueriesLimitF<P, Zipped<keyof QueriesSorts, H, R>, H>(layer, firsts)),
-      main.Limit(layer)
-    ]
-  })
-  return {
-    Col: (self: Col<P>): R["Col"] => fold.Col(self)[1],
-    Query: (self: Query<P>): R["Query"] => fold.Query(self)[1],
-    Limit: (self: Limit<P>): R["Limit"] => fold.Limit(self)[1]
-  }
+  return zygoFamily(QueriesInstances.Recursive<P>())<H, R>(helper, main)
 }
 
 export type QueriesCofree<P extends Phase, R extends QueriesSorts> =
@@ -662,25 +613,7 @@ export function histoQueries<P extends Phase, R extends QueriesSorts>(algs: {
   Query: (self: Query<P>) => R["Query"]
   Limit: (self: Limit<P>) => R["Limit"]
 } {
-  const fold = {
-    Col: (self: Col<P>): QueriesCofree<P, R>["Col"] => {
-      const tail = mapQueriesColF<P, Queries<P>, QueriesCofree<P, R>>(self, fold)
-      return { head: algs.Col(tail), tail }
-    },
-    Query: (self: Query<P>): QueriesCofree<P, R>["Query"] => {
-      const tail = mapQueriesQueryF<P, Queries<P>, QueriesCofree<P, R>>(self, fold)
-      return { head: algs.Query(tail), tail }
-    },
-    Limit: (self: Limit<P>): QueriesCofree<P, R>["Limit"] => {
-      const tail = mapQueriesLimitF<P, Queries<P>, QueriesCofree<P, R>>(self, fold)
-      return { head: algs.Limit(tail), tail }
-    }
-  }
-  return {
-    Col: (self: Col<P>): R["Col"] => fold.Col(self).head,
-    Query: (self: Query<P>): R["Query"] => fold.Query(self).head,
-    Limit: (self: Limit<P>): R["Limit"] => fold.Limit(self).head
-  }
+  return histoFamily(QueriesInstances.Recursive<P>())<R>(algs)
 }
 
 export function hyloQueries<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(algs: {
@@ -696,15 +629,7 @@ export function hyloQueries<P extends Phase, R extends QueriesSorts, R2 extends 
   Query: (seed: R["Query"]) => R2["Query"]
   Limit: (seed: R["Limit"]) => R2["Limit"]
 } {
-  const refold = {
-    Col: (seed: R["Col"]): R2["Col"] => algs.Col(mapQueriesColF<P, R, R2>(coalgs.Col(seed), children)),
-    Query: (seed: R["Query"]): R2["Query"] => algs.Query(mapQueriesQueryF<P, R, R2>(coalgs.Query(seed), children)),
-    Limit: (seed: R["Limit"]): R2["Limit"] => algs.Limit(mapQueriesLimitF<P, R, R2>(coalgs.Limit(seed), children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = refold as { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
-  return refold
+  return hyloFamily(QueriesFInstances.Covariant)<R, R2, never, never, P>(algs, coalgs)
 }
 
 export type ListsSorts = { Item: unknown; List: unknown }
@@ -778,14 +703,26 @@ export function hyloLists<A extends string, B, R extends ListsSorts, R2 extends 
   Item: (seed: R["Item"]) => R2["Item"]
   List: (seed: R["List"]) => R2["List"]
 } {
-  const refold = {
-    Item: (seed: R["Item"]): R2["Item"] => algs.Item(mapListsItemF<A, B, R, R2>(coalgs.Item(seed), children)),
-    List: (seed: R["List"]): R2["List"] => algs.List(mapListsListF<A, B, R, R2>(coalgs.List(seed), children))
+  return hyloFamily(ListsFInstances.Covariant)<R, R2, never, A, B>(algs, coalgs)
+}
+
+export type ForestF<X> = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: X }
+
+export interface ForestFTypeLambda extends TypeLambda {
+  readonly type: ForestF<this["Target"]>
+}
+
+export function mapForestF<X, B>(self: ForestF<X>, f: (a: X) => B): ForestF<B> {
+  switch (self.type) {
+    case "Nil":
+      return self
+    case "Cons":
+      return { ...self, tail: f(self.tail) }
   }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = refold as { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
-  return refold
+}
+
+export function hyloForest<S, B>(seed: S, alg: (layer: ForestF<B>) => B, coalg: (seed: S) => ForestF<S>): B {
+  return hylo(ForestFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
 }
 
 export type RoseSorts = { Forest: unknown }
@@ -828,13 +765,7 @@ export function hyloRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
 }): {
   Forest: (seed: R["Forest"]) => R2["Forest"]
 } {
-  const refold = {
-    Forest: (seed: R["Forest"]): R2["Forest"] => algs.Forest(mapRoseForestF<R, R2>(coalgs.Forest(seed), children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = refold as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
-  return refold
+  return hyloFamily(RoseFInstances.Covariant)<R, R2, never, never, never>(algs, coalgs)
 }
 
 export const SqlFInstances = {
@@ -897,6 +828,10 @@ export const ListsFInstances = {
 
 export const ListsFOverBInstances = {
   Covariant: ListsFOverBCovariant
+}
+
+export const ForestFInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<ForestFTypeLambda>(mapForestF<"Target", "NewTarget">)
 }
 
 export const RoseFInstances = {

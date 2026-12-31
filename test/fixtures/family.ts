@@ -70,6 +70,13 @@ export interface Tree {
   label: number
 }
 
+/**
+ * `Forest` is a sort of the family `Rose` below, and it has a base functor of its own. `hyloForest` and `hyloRose` call
+ * two functions of the runtime that are both named `hylo`, so the generated file imports the second one as
+ * `hyloFamily`.
+ */
+// @derive BaseFunctor
+// @derive Covariant for ForestF
 export type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
 
 /** The record of sorts can be an interface instead of a type alias. */

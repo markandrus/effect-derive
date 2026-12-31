@@ -21,7 +21,7 @@
  *     }
  *
  * `cut.ts` makes the copies, as it does for the base functor of one type (`baseFunctor.ts`). `familySchemes.ts`
- * writes `cataSyntax` and the other schemes.
+ * writes `cataSyntax` and the other schemes, each as a call of the scheme of the runtime.
  */
 
 import { Node } from 'ts-morph'
@@ -257,9 +257,9 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
 
   /** The names of the functions that {@link identityRecord} has written. */
   const identities = new Set<string>()
-  let maps: Array<string> | undefined
-  if (wants.classes.includes('Covariant')) {
-    maps = functors.map(d => emitter.ensureFunction('map', d, true))
+  const covariant = wants.classes.includes('Covariant')
+  if (covariant) {
+    const maps = functors.map(d => emitter.ensureFunction('map', d, true))
     emitter.out.addNamed(emitter.runtime('typeclass/CovariantFamily'), 'makeAt', 'makeCovariantFamilyAt')
     const Placeholders = emitter.runtimeType('typeclass/CovariantFamily', 'Placeholders')
     // At placeholder types, the record of carriers is `Placeholders<"Target", keyof SyntaxSorts>` of the runtime: a
@@ -268,7 +268,7 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       at: [Placeholders, `<"Target", keyof ${record}>`],
       out: [Placeholders, `<"NewTarget", keyof ${record}>`]
     }
-    const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps![i], carriers))
+    const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
     const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
     emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
     identityRecord(emitter, emitter.analyzer.derivation(whole, index), identities)
@@ -295,12 +295,12 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     identityRecord(emitter, emitter.analyzer.derivation(whole, over), identities)
   }
 
-  if (maps == null) return
+  if (!covariant) return
   if (wants.recursive || wants.corecursive) {
     emitter.importDecl(declared)
     for (const sort of sorts) emitter.importDecl(sort.declared)
   }
-  familySchemes(emitter, { declared, sorts, name, record, R, lambda, maps, typeParams, functorOf }, wants)
+  familySchemes(emitter, { declared, sorts, name, record, R, lambda, functorOf }, wants)
 }
 
 /**
