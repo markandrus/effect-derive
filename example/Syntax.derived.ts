@@ -465,6 +465,86 @@ export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: 
   return go
 }
 
+export function elgotSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<R2>) => R2["Expr"]
+  Stmt: (layer: SyntaxStmtF<R2>) => R2["Stmt"]
+}, coalgs: {
+  Expr: (seed: R["Expr"]) => { done: R2["Expr"] } | { layer: SyntaxExprF<R> }
+  Stmt: (seed: R["Stmt"]) => { done: R2["Stmt"] } | { layer: SyntaxStmtF<R> }
+}): {
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+  Stmt: (seed: R["Stmt"]) => R2["Stmt"]
+} {
+  const go = {
+    Expr: (seed: R["Expr"]): R2["Expr"] => {
+      const step = coalgs.Expr(seed)
+      return ("done" in step ? step.done : algs.Expr(mapSyntaxExprF<R, R2>(step.layer, children)))
+    },
+    Stmt: (seed: R["Stmt"]): R2["Stmt"] => {
+      const step = coalgs.Stmt(seed)
+      return ("done" in step ? step.done : algs.Stmt(mapSyntaxStmtF<R, R2>(step.layer, children)))
+    }
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function coelgotSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
+  Expr: (pair: [R["Expr"], SyntaxExprF<R2>]) => R2["Expr"]
+  Stmt: (pair: [R["Stmt"], SyntaxStmtF<R2>]) => R2["Stmt"]
+}, coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<R>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
+}): {
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+  Stmt: (seed: R["Stmt"]) => R2["Stmt"]
+} {
+  const go = {
+    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr([seed, mapSyntaxExprF<R, R2>(coalgs.Expr(seed), children)]),
+    Stmt: (seed: R["Stmt"]): R2["Stmt"] => algs.Stmt([seed, mapSyntaxStmtF<R, R2>(coalgs.Stmt(seed), children)])
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof SyntaxSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function chronoSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<SyntaxCofree<R2>>) => R2["Expr"]
+  Stmt: (layer: SyntaxStmtF<SyntaxCofree<R2>>) => R2["Stmt"]
+}, coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<SyntaxFree<R>>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<SyntaxFree<R>>
+}): {
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+  Stmt: (seed: R["Stmt"]) => R2["Stmt"]
+} {
+  const go = {
+    Expr: (layer: SyntaxExprF<SyntaxFree<R>>): SyntaxCofree<R2>["Expr"] => {
+      const tail = mapSyntaxExprF<SyntaxFree<R>, SyntaxCofree<R2>>(layer, children)
+      return { head: algs.Expr(tail), tail }
+    },
+    Stmt: (layer: SyntaxStmtF<SyntaxFree<R>>): SyntaxCofree<R2>["Stmt"] => {
+      const tail = mapSyntaxStmtF<SyntaxFree<R>, SyntaxCofree<R2>>(layer, children)
+      return { head: algs.Stmt(tail), tail }
+    }
+  }
+  const children = {
+    Expr: (free: SyntaxFree<R>["Expr"]): SyntaxCofree<R2>["Expr"] => go.Expr(
+      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer
+    ),
+    Stmt: (free: SyntaxFree<R>["Stmt"]): SyntaxCofree<R2>["Stmt"] => go.Stmt(
+      free.type === "Pure" ? coalgs.Stmt(free.value) : free.layer
+    )
+  }
+  return {
+    Expr: (seed: R["Expr"]): R2["Expr"] => go.Expr(coalgs.Expr(seed)).head,
+    Stmt: (seed: R["Stmt"]): R2["Stmt"] => go.Stmt(coalgs.Stmt(seed)).head
+  }
+}
+
 export const SyntaxFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
     Expr: mapSyntaxExprF<

@@ -1,12 +1,14 @@
 /**
  * The Recursive type class for a family of mutually recursive types, and the recursion schemes that fold a family:
- * `cata`, `para`, `zygo`, `histo`, `zip`, `hoist` and `hylo`.
+ * `cata`, `para`, `zygo`, `histo`, `zip`, `hoist`, the Mendler-style `mcata`, `mpara`, `mhisto` and `mzygo`, and the
+ * schemes that unfold and fold in one pass: `hylo`, `elgot`, `coelgot` and `chrono`.
  *
  * These work like the schemes in `typeclass/Recursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. For example, `cata` takes an algebra for each sort and returns a fold
  * for each sort. See `typeclass/CovariantFamily` for what a family, a sort and a layer are.
  */
 import type { CofreeFamily } from '../data/Cofree.ts'
+import type { FreeFamily } from '../data/Free.ts'
 import { identity, memoize } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
@@ -230,6 +232,78 @@ export const hylo =
       return (seed: A[K]): B[K] => alg(map(coalg(seed), go))
     })
     return go
+  }
+
+/**
+ * Unfolds and folds every sort like {@link hylo}, and can stop early. For a seed, a coalgebra returns `{ layer }`, a
+ * layer of seeds to go on from, or `{ done }`, the result for that seed. See `elgot` in `typeclass/Recursive`.
+ */
+export const elgot =
+  <F extends TypeLambda, S extends PropertyKey>(F: CovariantFamily<F, S>) =>
+  <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
+    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
+    coalgs: {
+      readonly [K in S]: (seed: A[K]) => { readonly done: B[K] } | { readonly layer: Layer<F, R, O, E, A, K> }
+    }
+  ): Functions<S, A, B> => {
+    const go: Functions<S, A, B> = forEachSort(F.map, <K extends S>(sort: K) => {
+      const alg = algs[sort]
+      const map = F.map[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): B[K] => {
+        const step = coalg(seed)
+        return 'done' in step ? step.done : alg(map(step.layer, go))
+      }
+    })
+    return go
+  }
+
+/**
+ * Unfolds and folds every sort like {@link hylo}. An algebra receives the pair of a seed and the folded layer that
+ * was made from that seed. See `coelgot` in `typeclass/Recursive`.
+ */
+export const coelgot =
+  <F extends TypeLambda, S extends PropertyKey>(F: CovariantFamily<F, S>) =>
+  <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
+    algs: { readonly [K in S]: (pair: [A[K], Layer<F, R, O, E, B, K>]) => B[K] },
+    coalgs: { readonly [K in S]: (seed: A[K]) => Layer<F, R, O, E, A, K> }
+  ): Functions<S, A, B> => {
+    const go: Functions<S, A, B> = forEachSort(F.map, <K extends S>(sort: K) => {
+      const alg = algs[sort]
+      const map = F.map[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): B[K] => alg([seed, map(coalg(seed), go)])
+    })
+    return go
+  }
+
+/**
+ * Unfolds every sort like `futu` and folds it like {@link histo}, in the same pass. An algebra is called once for
+ * each node and a coalgebra once for each seed. See `chrono` in `typeclass/Recursive`.
+ */
+export const chrono =
+  <F extends TypeLambda, S extends PropertyKey>(F: CovariantFamily<F, S>) =>
+  <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
+    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, CofreeFamily<F, R, O, E, S, B>, K>) => B[K] },
+    coalgs: { readonly [K in S]: (seed: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, S, A>, K> }
+  ): Functions<S, A, B> => {
+    type Frees = FreeFamily<F, R, O, E, S, A>
+    type Cofrees = CofreeFamily<F, R, O, E, S, B>
+    const go: Functions<S, Frees, Cofrees> = forEachSort(F.map, <K extends S>(sort: K) => {
+      const alg = algs[sort]
+      const map = F.map[sort]
+      const coalg = coalgs[sort]
+      return (free: Frees[K]): Cofrees[K] => {
+        const tail = map(free.type === 'Pure' ? coalg(free.value) : free.layer, go)
+        return { head: alg(tail), tail }
+      }
+    })
+    return forEachSort(
+      F.map,
+      <K extends S>(sort: K) =>
+        (seed: A[K]): B[K] =>
+          go[sort]({ type: 'Pure', value: seed }).head
+    )
   }
 
 /**

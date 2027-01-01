@@ -3,6 +3,7 @@
 import { identity, memoize } from "../runtime/Function.ts"
 import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
+import type { Free } from "../runtime/data/Free.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
 import type { Recursive } from "../runtime/typeclass/Recursive.ts"
@@ -406,6 +407,36 @@ export function mzygoCode<H, B>(
 
 export function hyloCode<S, B>(seed: S, alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): B {
   return alg(mapCodeF<S, B>(coalg(seed), next => hyloCode<S, B>(next, alg, coalg)))
+}
+
+export function elgotCode<S, B>(
+  seed: S,
+  alg: (layer: CodeF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: CodeF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapCodeF<S, B>(step.layer, next => elgotCode<S, B>(next, alg, coalg))))
+}
+
+export function coelgotCode<S, B>(seed: S, alg: (pair: [S, CodeF<B>]) => B, coalg: (seed: S) => CodeF<S>): B {
+  return alg([seed, mapCodeF<S, B>(coalg(seed), next => coelgotCode<S, B>(next, alg, coalg))])
+}
+
+export type CodeFree<S> = Free<CodeFTypeLambda, never, never, never, S>
+
+export function chronoCode<S, B>(
+  seed: S,
+  alg: (layer: CodeF<CodeCofree<B>>) => B,
+  coalg: (seed: S) => CodeF<CodeFree<S>>
+): B {
+  const go = (layer: CodeF<CodeFree<S>>): CodeCofree<B> => {
+    const tail = mapCodeF<CodeFree<S>, CodeCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export const CodeFInstances = {

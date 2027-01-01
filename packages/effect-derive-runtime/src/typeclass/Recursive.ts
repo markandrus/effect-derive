@@ -1,6 +1,7 @@
 /**
- * The Recursive type class and the recursion schemes that fold: `cata`, `para`, `zygo`, `histo`, `zip`, `hoist` and
- * `hylo`.
+ * The Recursive type class and the recursion schemes that fold: `cata`, `para`, `zygo`, `histo`, `zip`, `hoist`, and
+ * the Mendler-style `mcata`, `mpara`, `mhisto` and `mzygo`. It also has the schemes that unfold and fold in one pass:
+ * `hylo`, `elgot`, `coelgot` and `chrono`.
  *
  * A recursive type has a base functor: the same type with a type parameter in every place where it refers to
  * itself. One value of the base functor is called a layer. A fold handles one layer at a time with a function
@@ -12,6 +13,7 @@
  * structure that is nested deeply enough overflows the stack.
  */
 import type { Cofree } from '../data/Cofree.ts'
+import type { Free } from '../data/Free.ts'
 import { identity, memoize } from '../Function.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
@@ -120,6 +122,62 @@ export const hylo =
     function go(seed: A): B {
       return alg(F.map(coalg(seed), go))
     }
+
+/**
+ * Unfolds and folds like {@link hylo}, and can stop early. For a seed, `coalg` returns `{ layer }`, a layer of seeds
+ * to go on from, or `{ done }`, the result for that seed. recursion-schemes names this scheme `elgot`, and its
+ * coalgebra returns an `Either`.
+ *
+ * Law: `elgot(F)(alg, seed => ({ layer: coalg(seed) }))` is `hylo(F)(alg, coalg)`.
+ */
+export const elgot =
+  <F extends TypeLambda>(F: Covariant<F>) =>
+  <A, B, R, O, E>(
+    alg: (layer: Kind<F, R, O, E, B>) => B,
+    coalg: (seed: A) => { readonly done: B } | { readonly layer: Kind<F, R, O, E, A> }
+  ): ((seed: A) => B) =>
+    function go(seed: A): B {
+      const step = coalg(seed)
+      return 'done' in step ? step.done : alg(F.map(step.layer, go))
+    }
+
+/**
+ * Unfolds and folds like {@link hylo}. `alg` receives the pair of a seed and the folded layer that was made from
+ * that seed. recursion-schemes names this scheme `coelgot`.
+ *
+ * Law: `coelgot(F)(([, layer]) => alg(layer), coalg)` is `hylo(F)(alg, coalg)`.
+ */
+export const coelgot =
+  <F extends TypeLambda>(F: Covariant<F>) =>
+  <A, B, R, O, E>(
+    alg: (pair: [A, Kind<F, R, O, E, B>]) => B,
+    coalg: (seed: A) => Kind<F, R, O, E, A>
+  ): ((seed: A) => B) =>
+    function go(seed: A): B {
+      return alg([seed, F.map(coalg(seed), go)])
+    }
+
+/**
+ * Unfolds like `futu` and folds like {@link histo}, in the same pass. `coalg` can make several layers in one step,
+ * and `alg` can look any number of layers down. The structure in between is never built.
+ *
+ * `alg` is called once for each node and `coalg` once for each seed. Each result is kept in the `Cofree` that the
+ * levels above receive.
+ */
+export const chrono =
+  <F extends TypeLambda>(F: Covariant<F>) =>
+  <A, B, R, O, E>(
+    alg: (layer: Kind<F, R, O, E, Cofree<F, R, O, E, B>>) => B,
+    coalg: (seed: A) => Kind<F, R, O, E, Free<F, R, O, E, A>>
+  ): ((seed: A) => B) => {
+    const fold = (layer: Kind<F, R, O, E, Free<F, R, O, E, A>>): Cofree<F, R, O, E, B> => {
+      const tail = F.map(layer, go)
+      return { head: alg(tail), tail }
+    }
+    const go = (free: Free<F, R, O, E, A>): Cofree<F, R, O, E, B> =>
+      fold(free.type === 'Pure' ? coalg(free.value) : free.layer)
+    return seed => fold(coalg(seed)).head
+  }
 
 /**
  * Folds like {@link cata}, in the style of Mendler: `alg` receives the layer as it is, and the function `recur` that

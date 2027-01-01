@@ -9,7 +9,7 @@ these modules, and you can use them directly too:
   families of mutually recursive types. The recursion schemes here are generic in the instance. Generated code has
   its own copy of each scheme for each type, and imports only the classes and the types from these modules.
 - `instances/*`: instances for arrays, records, Map, Set, Promise, Task and Identity.
-- `data/Cofree` and `data/Free`: the types that `histo` and `futu` use.
+- `data/Cofree` and `data/Free`: the types that `histo`, `futu` and `chrono` use.
 - `HKT`: `TypeLambda` and `Kind`, which have the same structure as the ones in `effect/HKT`.
 - `Function`: `identity`, which the generated Recursive and Corecursive instances use for `project` and `embed`, and
   `memoize`, which `mhisto` and `mzygo` use to compute the result of a node once.

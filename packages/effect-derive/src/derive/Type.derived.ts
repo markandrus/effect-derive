@@ -294,6 +294,34 @@ export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (see
   return alg(mapTypeF<S, B>(coalg(seed), next => hyloType<S, B>(next, alg, coalg)))
 }
 
+export function elgotType<S, B>(
+  seed: S,
+  alg: (layer: TypeF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: TypeF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapTypeF<S, B>(step.layer, next => elgotType<S, B>(next, alg, coalg))))
+}
+
+export function coelgotType<S, B>(seed: S, alg: (pair: [S, TypeF<B>]) => B, coalg: (seed: S) => TypeF<S>): B {
+  return alg([seed, mapTypeF<S, B>(coalg(seed), next => coelgotType<S, B>(next, alg, coalg))])
+}
+
+export function chronoType<S, B>(
+  seed: S,
+  alg: (layer: TypeF<TypeCofree<B>>) => B,
+  coalg: (seed: S) => TypeF<TypeFree<S>>
+): B {
+  const go = (layer: TypeF<TypeFree<S>>): TypeCofree<B> => {
+    const tail = mapTypeF<TypeFree<S>, TypeCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
+}
+
 export const TypeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<TypeFTypeLambda>(mapTypeF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<TypeFTypeLambda>(reduceTypeF<"Target", "NewTarget">)

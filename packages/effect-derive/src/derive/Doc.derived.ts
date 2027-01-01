@@ -3,6 +3,7 @@
 import { identity, memoize } from "../runtime/Function.ts"
 import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
+import type { Free } from "../runtime/data/Free.ts"
 import { isArray } from "../runtime/instances/Array.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
@@ -136,6 +137,36 @@ export function mzygoDoc<H, B>(
 
 export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): B {
   return alg(mapDocF<S, B>(coalg(seed), next => hyloDoc<S, B>(next, alg, coalg)))
+}
+
+export function elgotDoc<S, B>(
+  seed: S,
+  alg: (layer: DocF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: DocF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapDocF<S, B>(step.layer, next => elgotDoc<S, B>(next, alg, coalg))))
+}
+
+export function coelgotDoc<S, B>(seed: S, alg: (pair: [S, DocF<B>]) => B, coalg: (seed: S) => DocF<S>): B {
+  return alg([seed, mapDocF<S, B>(coalg(seed), next => coelgotDoc<S, B>(next, alg, coalg))])
+}
+
+export type DocFree<S> = Free<DocFTypeLambda, never, never, never, S>
+
+export function chronoDoc<S, B>(
+  seed: S,
+  alg: (layer: DocF<DocCofree<B>>) => B,
+  coalg: (seed: S) => DocF<DocFree<S>>
+): B {
+  const go = (layer: DocF<DocFree<S>>): DocCofree<B> => {
+    const tail = mapDocF<DocFree<S>, DocCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export const DocFInstances = {

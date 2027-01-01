@@ -311,6 +311,34 @@ export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (s
   return alg(mapShapeF<S, B>(coalg(seed), next => hyloShape<S, B>(next, alg, coalg)))
 }
 
+export function elgotShape<S, B>(
+  seed: S,
+  alg: (layer: ShapeF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: ShapeF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapShapeF<S, B>(step.layer, next => elgotShape<S, B>(next, alg, coalg))))
+}
+
+export function coelgotShape<S, B>(seed: S, alg: (pair: [S, ShapeF<B>]) => B, coalg: (seed: S) => ShapeF<S>): B {
+  return alg([seed, mapShapeF<S, B>(coalg(seed), next => coelgotShape<S, B>(next, alg, coalg))])
+}
+
+export function chronoShape<S, B>(
+  seed: S,
+  alg: (layer: ShapeF<ShapeCofree<B>>) => B,
+  coalg: (seed: S) => ShapeF<ShapeFree<S>>
+): B {
+  const go = (layer: ShapeF<ShapeFree<S>>): ShapeCofree<B> => {
+    const tail = mapShapeF<ShapeFree<S>, ShapeCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
+}
+
 export const ShapeFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(mapShapeF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ShapeFTypeLambda>(reduceShapeF<"Target", "NewTarget">)

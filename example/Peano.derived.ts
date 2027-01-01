@@ -153,6 +153,34 @@ export function hyloPeano<S, B>(seed: S, alg: (layer: PeanoF<B>) => B, coalg: (s
   return alg(mapPeanoF<S, B>(coalg(seed), next => hyloPeano<S, B>(next, alg, coalg)))
 }
 
+export function elgotPeano<S, B>(
+  seed: S,
+  alg: (layer: PeanoF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: PeanoF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapPeanoF<S, B>(step.layer, next => elgotPeano<S, B>(next, alg, coalg))))
+}
+
+export function coelgotPeano<S, B>(seed: S, alg: (pair: [S, PeanoF<B>]) => B, coalg: (seed: S) => PeanoF<S>): B {
+  return alg([seed, mapPeanoF<S, B>(coalg(seed), next => coelgotPeano<S, B>(next, alg, coalg))])
+}
+
+export function chronoPeano<S, B>(
+  seed: S,
+  alg: (layer: PeanoF<PeanoCofree<B>>) => B,
+  coalg: (seed: S) => PeanoF<PeanoFree<S>>
+): B {
+  const go = (layer: PeanoF<PeanoFree<S>>): PeanoCofree<B> => {
+    const tail = mapPeanoF<PeanoFree<S>, PeanoCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
+}
+
 export const PeanoFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<PeanoFTypeLambda>(mapPeanoF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<PeanoFTypeLambda>(reducePeanoF<"Target", "NewTarget">),

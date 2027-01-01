@@ -19,7 +19,7 @@ The type classes are the ones you may know from Haskell, Scala or
 | [Bifoldable](#bifoldable) | `bireduceFoo` | [Bifoldable][h_bifoldable] | `bifoldl` |
 | [Bitraversable](#bitraversable) | `bitraverseFoo` | [Bitraversable][h_bitraversable] | `bitraverse` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
-| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`</li></ul> |
+| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`, `elgotFoo`, `coelgotFoo`, `chronoFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`, `elgot`, `coelgot`, `chrono`</li></ul> |
 | <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`, and `mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`, and `manaFoo`, `mapoFoo`, `mfutuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`, `mcata`, `mpara`, `mzygo`, `mhisto`</li><li>`ana`, `apo`, `futu`, `mana`, `mapo`, `mfutu`</li></ul> |
 
 Each class also gives you an instance in Effect's
@@ -490,7 +490,24 @@ you get depend on the other classes:
   `mcataFoo`, `mparaFoo`, `mzygoFoo` and `mhistoFoo`.
 - `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`. So do `manaFoo`,
   `mapoFoo` and `mfutuFoo`.
-- `hyloFoo` needs neither. It comes with `Functor for FooF`.
+- `hyloFoo`, `elgotFoo`, `coelgotFoo` and `chronoFoo` need neither. They come
+  with `Functor for FooF`.
+
+| Function | In recursion-schemes | What it does |
+| --- | --- | --- |
+| [`cataFoo`](#catafoo) | `cata` | folds bottom-up |
+| [`paraFoo`](#parafoo) | `para` | folds, and gives the algebra each child beside its result |
+| [`zygoFoo`](#zygofoo) | `zygo` | folds with a helper fold, whose results the algebra sees |
+| [`histoFoo`](#histofoo) | `histo` | folds, and gives the algebra the results of every level below |
+| [`anaFoo`](#anafoo) | `ana` | unfolds from a seed |
+| [`apoFoo`](#apofoo) | `apo` | unfolds, and can return a finished child |
+| [`futuFoo`](#futufoo) | `futu` | unfolds, and can make several layers in one step |
+| [`hyloFoo`](#hylofoo) | `hylo` | unfolds and folds in one pass |
+| [`elgotFoo`](#elgotfoo) | `elgot` | `hylo` whose coalgebra can return the result |
+| [`coelgotFoo`](#coelgotfoo) | `coelgot` | `hylo` whose algebra also sees the seed |
+| [`chronoFoo`](#chronofoo) | `chrono` | `futu` and then `histo`, in one pass |
+| [`mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`](#mcatafoo-and-the-other-mendler-style-schemes) | `mcata`, `mpara`, `mzygo`, `mhisto` | the folds in the style of Mendler: the algebra is given the function that folds a child |
+| [`manaFoo`, `mapoFoo`, `mfutuFoo`](#mcatafoo-and-the-other-mendler-style-schemes) | `mana`, `mapo`, `mfutu` | the unfolds in the style of Mendler |
 
 #### `cataFoo`
 
@@ -581,6 +598,52 @@ function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (
 
 Unfolds from a seed and folds the result in the same pass, one layer at a
 time. No `Expr` is built in between.
+
+#### `elgotFoo`
+
+```ts
+// elgot :: Functor f => (f a -> a) -> (b -> Either a (f b)) -> b -> a
+function elgotExpr<Ann, S, B>(
+  seed: S,
+  alg: (layer: ExprF<Ann, B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: ExprF<Ann, S> }
+): B
+```
+
+Unfolds and folds like `hyloExpr`, and can stop early. For a seed, the
+coalgebra returns `{ layer }`, a layer of seeds to go on from, or `{ done }`,
+the result for that seed. These stand for the `Right` and the `Left` of
+Haskell's `Either`, as `{ seed }` and `{ done }` do in `apoExpr`.
+
+#### `coelgotFoo`
+
+```ts
+// coelgot :: Functor f => ((a, f b) -> b) -> (a -> f a) -> a -> b
+function coelgotExpr<Ann, S, B>(
+  seed: S,
+  alg: (pair: [S, ExprF<Ann, B>]) => B,
+  coalg: (seed: S) => ExprF<Ann, S>
+): B
+```
+
+Unfolds and folds like `hyloExpr`. The algebra receives the pair
+`[seed, layer]`: the folded layer, and the seed that it was made from.
+
+#### `chronoFoo`
+
+```ts
+// chrono :: Functor f => (f (Cofree f b) -> b) -> (a -> f (Free f a)) -> a -> b
+function chronoExpr<Ann, S, B>(
+  seed: S,
+  alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B,
+  coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>
+): B
+```
+
+Unfolds like `futuExpr` and folds like `histoExpr`, in the same pass. The
+coalgebra can make several layers in one step, and the algebra can look any
+number of layers down. The algebra is called once for each node, and the
+coalgebra once for each seed.
 
 #### `mcataFoo` and the other Mendler-style schemes
 
@@ -689,8 +752,9 @@ those for an instance that you write by hand, or in code that is generic in
 the type. They return the same results as the generated functions:
 
 - `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo`, `mcata`,
-  `mpara`, `mzygo`, `mhisto` and `hylo`. `hylo` takes only the Covariant
-  instance of the base functor: `hylo(ExprFInstances.Covariant)(alg, coalg)`.
+  `mpara`, `mzygo`, `mhisto`, `hylo`, `elgot`, `coelgot` and `chrono`. The
+  last four take only the Covariant instance of the base functor:
+  `hylo(ExprFInstances.Covariant)(alg, coalg)`.
 - `typeclass/Corecursive` has `ana`, `apo`, `futu`, `mana`, `mapo` and
   `mfutu`.
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
@@ -816,9 +880,10 @@ print.Stmt(stmt)  // lines
 `anaSyntax` does the same for unfolds, with a coalgebra for each sort. The
 other schemes are generated for a family in the same way, from the same
 directives as for one type: `paraSyntax`, `zygoSyntax`, `histoSyntax`,
-`apoSyntax`, `futuSyntax` and `hyloSyntax`. In `paraSyntax`, a child of the
-sort `Expr` is the pair `[Expr, R["Expr"]]`. In `apoSyntax`, it is
-`{ seed }` or `{ done }` for that sort. `histoSyntax` and `futuSyntax` use
+`apoSyntax`, `futuSyntax`, `hyloSyntax`, `elgotSyntax`, `coelgotSyntax` and
+`chronoSyntax`. In `paraSyntax`, a child of the sort `Expr` is the pair
+`[Expr, R["Expr"]]`. In `apoSyntax`, it is `{ seed }` or `{ done }` for
+that sort. `histoSyntax` and `futuSyntax` use
 `SyntaxCofree<R>` and `SyntaxFree<R>`, which are aliases for the runtime's
 `CofreeFamily` and `FreeFamily`.
 
@@ -877,8 +942,9 @@ export function mcataSyntax<R extends SyntaxSorts>(algs: {
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.
 They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
-`hylo` takes `SyntaxFInstances.Covariant`. A family instance that you write
-by hand is the `map` of each sort: see `make` of `typeclass/CovariantFamily`.
+`hylo`, `elgot`, `coelgot` and `chrono` take `SyntaxFInstances.Covariant`.
+A family instance that you write by hand is the `map` of each sort: see
+`make` of `typeclass/CovariantFamily`.
 
 #### The classes of the base functors, for a family
 

@@ -32,7 +32,8 @@
  *
  * `// @derive Recursive` asks for the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the
  * unfolds (`ana`, `apo`, `futu`). Every scheme calls the `map` of the base functor, so both need
- * `// @derive Covariant for ExprF`. `hylo` needs nothing else, so it is written whenever Covariant is derived.
+ * `// @derive Covariant for ExprF`. `hylo`, `elgot`, `coelgot` and `chrono` need nothing else, so they are written
+ * whenever Covariant is derived.
  *
  * {@link declareSchemes} has one row for each scheme, which gives its name, its type parameters and the types of its
  * parameters. The schemes of a single type and of a family are written from the same rows. The two differ in their
@@ -95,6 +96,9 @@ export type Scheme =
   | 'apo'
   | 'futu'
   | 'hylo'
+  | 'elgot'
+  | 'coelgot'
+  | 'chrono'
   | `m${'cata' | 'para' | 'histo' | 'zygo' | 'ana' | 'apo' | 'futu'}`
 
 /**
@@ -157,6 +161,16 @@ export interface Target {
    */
   coalg: (child: Doc, seed: string) => Parameter
   /**
+   * Writes the parameter for the coalgebra of `elgot`, which returns a result or a layer of seeds:
+   * `coalg: (seed: S) => { done: B } | { layer: ExprF<Ann, S> }`.
+   */
+  elgotCoalg: (seed: string, result: string) => Parameter
+  /**
+   * Writes the parameter for the algebra of `coelgot`, which takes a seed with the layer that was made from it:
+   * `alg: (pair: [S, ExprF<Ann, B>]) => B`.
+   */
+  coelgotAlg: (seed: string, result: string) => Parameter
+  /**
    * Writes the type of a function that a Mendler-style scheme passes to an algebra or a coalgebra, with the parameter
    * `x`: `(child: Y) => B`. For a family it is the record of those functions,
    * `{ [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] }`.
@@ -188,9 +202,10 @@ export interface Target {
   ) => Doc
   /**
    * Writes the statements of the body of a scheme. `children` is the type that the children of a layer have in the
-   * scheme: the results for `cata`, `[Expr<Ann>, B]` for `para`, or the record of such types for a family.
+   * scheme: the results for `cata`, `[Expr<Ann>, B]` for `para`, or the record of such types for a family. `chrono`
+   * has two such types: `children` for its algebra, and `unfolded` for its coalgebra.
    */
-  body: (scheme: Scheme, children: Doc) => ReadonlyArray<Code>
+  body: (scheme: Scheme, children: Doc, unfolded: Doc) => ReadonlyArray<Code>
 }
 
 /** Writes the schemes of a single type, and the instances that `wants` asks for. */
@@ -247,7 +262,7 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
   const again = (scheme: Scheme, carriers: ReadonlyArray<Doc>, ...args: ReadonlyArray<Code>): Code =>
     call(at(`${scheme}${declared.name}`, ...carriers), args)
   const side = (of: Side): Doc => (of === hiddenLayer ? layer(Y) : of)
-  const body = (scheme: Scheme, children: Doc): Array<Code> => {
+  const body = (scheme: Scheme, children: Doc, unfolded: Doc): Array<Code> => {
     switch (scheme) {
       case 'cata':
         return [returns(call(alg, [call(at(mapF, self, B), [value, lambda('child', again(scheme, [B], child, alg))])]))]
@@ -303,6 +318,35 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
             ])
           )
         ]
+      // `elgot` is `hylo` with a coalgebra that can return the result for a seed, which ends the unfold there.
+      case 'elgot': {
+        const made = variable('step')
+        const more = lambda('next', again(scheme, [S, B], next, alg, coalg))
+        const folded = call(alg, [call(at(mapF, S, B), [member(made, 'layer'), more])])
+        return [
+          declare('step', call(coalg, [seed])),
+          returns(conditional([code`"done" in ${made}`], [member(made, 'done')], folded))
+        ]
+      }
+      // `coelgot` is `hylo` with an algebra that is also given the seed that the layer was made from.
+      case 'coelgot': {
+        const more = lambda('next', again(scheme, [S, B], next, alg, coalg))
+        return [returns(call(alg, [arrayOf([seed, call(at(mapF, S, B), [call(coalg, [seed]), more])])]))]
+      }
+      // `chrono` is `futu` and then `histo`, in one pass. It folds each layer that the coalgebra makes as soon as the
+      // layer is complete, so the algebra runs once for each node and the coalgebra once for each seed.
+      case 'chrono': {
+        const layerOf = op`${free}.type === "Pure" ? ${call(coalg, [member(free, 'value')])} : ${member(free, 'layer')}`
+        const folded = call(at(mapF, unfolded, children), [variable('layer'), lambda('free', call(go, [layerOf]))])
+        const cofree = objectOf([entry('head', call(alg, [tail])), tail])
+        return [
+          declare(
+            'go',
+            lambda(['(layer: ', layer(unfolded), '): ', children], block([declare('tail', folded), returns(cofree)]))
+          ),
+          returns(member(call(go, [call(coalg, [seed])]), 'head'))
+        ]
+      }
       case 'mcata':
         return fold(step('child', self, B, 'alg', go))
       // The second function of `mpara` gives the child itself, and that of `mhisto` gives the layer of the child.
@@ -349,6 +393,11 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       step: seed => `{ seed: ${seed} } | { done: ${self} }`,
       alg: (child, result, as = 'alg') => [as, ['(layer: ', layer(child), `) => ${result}`]],
       coalg: (child, seed) => ['coalg', [`(seed: ${seed}) => `, layer(child)]],
+      elgotCoalg: (seed, result) => [
+        'coalg',
+        [`(seed: ${seed}) => { done: ${result} } | { layer: `, layer(seed), ' }']
+      ],
+      coelgotAlg: (seed, result) => ['alg', [`(pair: [${seed}, `, layer(result), `]) => ${result}`]],
       passed: (x, from, to) => [`(${x}: `, side(from), ') => ', side(to)],
       mendlerAlg: (passed, result, as = 'alg') => [
         as,
@@ -388,13 +437,14 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
     carriers: ReadonlyArray<string>,
     functions: ReadonlyArray<Parameter>,
     [x, from, to]: [string, string, string],
-    children: Doc
+    children: Doc,
+    unfolded: Doc = children
   ): void => {
     const declared = [...typeParams, ...carriers.map(carrier => `${carrier}${constraint}`)]
     emitter.declareFunction(
       `${scheme}${typeName}`,
       target.head(declared, functions, x, from, to),
-      statements(target.body(scheme, children))
+      statements(target.body(scheme, children, unfolded))
     )
   }
   const fold = (scheme: Scheme, children: Doc, functions = [alg(children, B)], carriers = [B]): void =>
@@ -410,10 +460,14 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
    *     export type SyntaxCofree<R extends SyntaxSorts> =
    *       CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
    *
-   * Returns the alias at those type parameters: `ExprCofree<Ann, B>`.
+   * Returns the alias at those type parameters: `ExprCofree<Ann, B>`. The alias is declared by the first scheme that
+   * needs it.
    */
+  const aliases = new Set<string>()
   const alias = (of: 'Cofree' | 'Free', carrier: string): string => {
     const name = `${typeName}${of}`
+    if (aliases.has(name)) return generic(name, [...params, carrier])
+    aliases.add(name)
     emitter.out.declare(name, 'type')
     emitter.out.chunks.push([
       `export type ${name}`,
@@ -517,5 +571,11 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
     munfold('mfutu', ['embed', passed('layer', hiddenLayer, Y)])
   }
   // `hylo` never builds a value of the type, so it needs neither instance of the type.
-  declare('hylo', [S, B2], [alg(B2, B2), coalg(S, S)], ['seed', S, B2], S)
+  const refold = (scheme: Scheme, functions: ReadonlyArray<Parameter>, children: Doc = S, unfolded?: Doc): void =>
+    declare(scheme, [S, B2], functions, ['seed', S, B2], children, unfolded)
+  refold('hylo', [alg(B2, B2), coalg(S, S)])
+  refold('elgot', [alg(B2, B2), target.elgotCoalg(S, B2)])
+  refold('coelgot', [target.coelgotAlg(S, B2), coalg(S, S)])
+  const [cofree, free] = [alias('Cofree', B2), alias('Free', S)]
+  refold('chrono', [alg(cofree, B2), coalg(free, S)], cofree, free)
 }

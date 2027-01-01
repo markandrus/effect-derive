@@ -161,7 +161,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       (sort, _, x) => call(code`${of(variable(fns), sort)}<${raw(self)}>`, [...args, x]),
       memoized ? fn => call(runtime('memoize'), [fn]) : undefined
     )
-  const body = (scheme: Scheme, child: Doc): Array<Code> => {
+  const body = (scheme: Scheme, child: Doc, unfolded: Doc): Array<Code> => {
     /** Writes the fold of a sort: the algebra of the sort, applied to the layer with its children mapped. */
     const folded = (sort: Sort, i: number, x: Code): Code =>
       call(of(algs, sort), [call(map(i, self, child), [x, children])])
@@ -299,6 +299,81 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           ...widened('children', go, R, R2),
           returns(go)
         ]
+      // `elgot` is `hylo` with coalgebras that can return the result for a seed, which ends the unfold there.
+      case 'elgot': {
+        const made = variable('step')
+        const folded = (sort: Sort, i: number): Code =>
+          call(of(algs, sort), [call(map(i, R, R2), [member(made, 'layer'), children])])
+        return [
+          declare(
+            'go',
+            functions(
+              'seed',
+              carrier,
+              sort => at(R2, sort),
+              (sort, i, x) =>
+                blockOf([
+                  declare('step', call(of(coalgs, sort), [x])),
+                  returns(conditional([code`"done" in ${made}`], [member(made, 'done')], folded(sort, i)))
+                ])
+            )
+          ),
+          ...widened('children', go, R, R2),
+          returns(go)
+        ]
+      }
+      // `coelgot` is `hylo` with algebras that are also given the seed that the layer was made from.
+      case 'coelgot':
+        return [
+          declare(
+            'go',
+            functions(
+              'seed',
+              carrier,
+              sort => at(R2, sort),
+              (sort, i, x) =>
+                call(of(algs, sort), [arrayOf([x, call(map(i, R, R2), [call(of(coalgs, sort), [x]), children])])])
+            )
+          ),
+          ...widened('children', go, R, R2),
+          returns(go)
+        ]
+      // `chrono` is `futu` and then `histo`, in one pass. It folds each layer that a coalgebra makes as soon as the
+      // layer is complete, so an algebra runs once for each node and a coalgebra once for each seed.
+      case 'chrono': {
+        const layerOf = (sort: Sort, x: Code): Code =>
+          op`${x}.type === "Pure" ? ${call(of(coalgs, sort), [member(x, 'value')])} : ${member(x, 'layer')}`
+        const cofree = (sort: Sort): Code => objectOf([entry('head', call(of(algs, sort), [tail])), tail])
+        return [
+          declare(
+            'go',
+            functions(
+              'layer',
+              sort => layer(sort, unfolded),
+              sort => at(child, sort),
+              (sort, i, x) =>
+                blockOf([declare('tail', call(map(i, unfolded, child), [x, children])), returns(cofree(sort))])
+            )
+          ),
+          declare(
+            'children',
+            functions(
+              'free',
+              sort => at(unfolded, sort),
+              sort => at(child, sort),
+              (sort, _, x) => call(of(go, sort), [layerOf(sort, x)])
+            )
+          ),
+          returns(
+            functions(
+              'seed',
+              carrier,
+              sort => at(R2, sort),
+              (sort, _, x) => member(call(of(go, sort), [call(of(coalgs, sort), [x])]), 'head')
+            )
+          )
+        ]
+      }
       case 'mcata':
         return [declare('go', steps(['self', type, carrier], 'algs', [go])), returns(go)]
       // The second record of `mpara` gives a child itself, and that of `mhisto` gives the layer of a child. Both are
@@ -362,6 +437,28 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
         block(
           '{',
           each(sort => ['(seed: ', at(seed, sort), ') => ', layer(sort, child)])
+        )
+      ],
+      elgotCoalg: (seed, result) => [
+        'coalgs',
+        block(
+          '{',
+          each(sort => [
+            '(seed: ',
+            at(seed, sort),
+            ') => { done: ',
+            at(result, sort),
+            ' } | { layer: ',
+            layer(sort, seed),
+            ' }'
+          ])
+        )
+      ],
+      coelgotAlg: (seed, result) => [
+        'algs',
+        block(
+          '{',
+          each(sort => ['(pair: [', at(seed, sort), ', ', layer(sort, result), ']) => ', at(result, sort)])
         )
       ],
       passed: (x, from, to) => [`{ [${K} in keyof ${record}]: (${x}: `, side(from), ') => ', side(to), ' }'],

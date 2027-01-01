@@ -3,6 +3,8 @@
 import { CellInvariant, First, OptionInstance, Second, Sinks as Sinks_ } from "./boxes.ts"
 import type { Cells, NonEmptyList, Pairs, Sinks } from "./instance.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime/typeclass/Contravariant"
@@ -51,6 +53,44 @@ export function hyloNonEmptyList<A, S, B>(
   coalg: (seed: S) => NonEmptyListF<A, S>
 ): B {
   return alg(mapNonEmptyListF<A, S, B>(coalg(seed), next => hyloNonEmptyList<A, S, B>(next, alg, coalg)))
+}
+
+export function elgotNonEmptyList<A, S, B>(
+  seed: S,
+  alg: (layer: NonEmptyListF<A, B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: NonEmptyListF<A, S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step
+    ? step.done
+    : alg(mapNonEmptyListF<A, S, B>(step.layer, next => elgotNonEmptyList<A, S, B>(next, alg, coalg))))
+}
+
+export function coelgotNonEmptyList<A, S, B>(
+  seed: S,
+  alg: (pair: [S, NonEmptyListF<A, B>]) => B,
+  coalg: (seed: S) => NonEmptyListF<A, S>
+): B {
+  return alg([seed, mapNonEmptyListF<A, S, B>(coalg(seed), next => coelgotNonEmptyList<A, S, B>(next, alg, coalg))])
+}
+
+export type NonEmptyListCofree<A, B> = Cofree<NonEmptyListFTypeLambda, never, never, A, B>
+
+export type NonEmptyListFree<A, S> = Free<NonEmptyListFTypeLambda, never, never, A, S>
+
+export function chronoNonEmptyList<A, S, B>(
+  seed: S,
+  alg: (layer: NonEmptyListF<A, NonEmptyListCofree<A, B>>) => B,
+  coalg: (seed: S) => NonEmptyListF<A, NonEmptyListFree<A, S>>
+): B {
+  const go = (layer: NonEmptyListF<A, NonEmptyListFree<A, S>>): NonEmptyListCofree<A, B> => {
+    const tail = mapNonEmptyListF<A, NonEmptyListFree<A, S>, NonEmptyListCofree<A, B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export interface SinksTypeLambda extends TypeLambda {

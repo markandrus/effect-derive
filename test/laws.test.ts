@@ -16,6 +16,9 @@ import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFam
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import {
   cata,
+  chrono,
+  coelgot,
+  elgot,
   histo,
   hylo,
   mcata,
@@ -27,6 +30,9 @@ import {
 } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata as cataFamily,
+  chrono as chronoFamily,
+  coelgot as coelgotFamily,
+  elgot as elgotFamily,
   histo as histoFamily,
   hylo as hyloFamily,
   mcata as mcataFamily,
@@ -61,6 +67,9 @@ import {
   anaPeano,
   apoPeano,
   cataPeano,
+  chronoPeano,
+  coelgotPeano,
+  elgotPeano,
   futuPeano,
   histoPeano,
   hyloPeano,
@@ -87,6 +96,9 @@ import {
   anaSyntax,
   apoSyntax,
   cataSyntax,
+  chronoSyntax,
+  coelgotSyntax,
+  elgotSyntax,
   futuSyntax,
   histoSyntax,
   hyloSyntax,
@@ -362,9 +374,28 @@ describe('Recursive and Corecursive', () => {
         assert.strictEqual(histoPeano(peano(n), fib), histo(Recursive)(fib)(peano(n)))
         assert.deepStrictEqual(futuPeano(n, two), futu(Corecursive)(two)(n))
         assert.deepStrictEqual(futuPeano(n, two), peano(n))
-        const refold = hylo(PeanoFInstances.Covariant)<number, number, never, never, never>(succ, pred)
+        const F = PeanoFInstances.Covariant
+        const refold = hylo(F)<number, number, never, never, never>(succ, pred)
         assert.strictEqual(hyloPeano(n, succ, pred), refold(n))
         assert.strictEqual(hyloPeano(n, succ, pred), n)
+        // elgot: with a coalgebra that always returns a layer, it is hylo. `early` returns the result 100 for the seed
+        // 4, so the unfold stops there.
+        const always = (seed: number) => ({ layer: pred(seed) })
+        assert.strictEqual(elgotPeano(n, succ, always), n)
+        assert.strictEqual(elgot(F)<number, number, never, never, never>(succ, always)(n), n)
+        const early = (seed: number) => (seed === 4 ? { done: 100 } : always(seed))
+        assert.strictEqual(elgotPeano(n, succ, early), n < 4 ? n : n + 96)
+        assert.strictEqual(elgot(F)<number, number, never, never, never>(succ, early)(n), n < 4 ? n : n + 96)
+        // coelgot: with an algebra that ignores the seed, it is hylo. `sum` adds the seed of each layer.
+        const ignore = ([, layer]: [number, PeanoF<number>]): number => succ(layer)
+        assert.strictEqual(coelgotPeano(n, ignore, pred), n)
+        assert.strictEqual(coelgot(F)<number, number, never, never, never>(ignore, pred)(n), n)
+        const sum = ([seed, layer]: [number, PeanoF<number>]): number => seed + (layer.type === 'Z' ? 0 : layer.succ)
+        assert.strictEqual(coelgotPeano(n, sum, pred), (n * (n + 1)) / 2)
+        assert.strictEqual(coelgot(F)<number, number, never, never, never>(sum, pred)(n), (n * (n + 1)) / 2)
+        // chrono: it is futu and then histo.
+        assert.strictEqual(chronoPeano(n, fib, two), histoPeano(futuPeano(n, two), fib))
+        assert.strictEqual(chrono(F)<number, number, never, never, never>(fib, two)(n), histoPeano(peano(n), fib))
       })
     )
   })
@@ -418,7 +449,17 @@ describe('Recursive and Corecursive', () => {
   })
 
   test('a fold calls an algebra once for each node, and an unfold calls its coalgebra once for each seed', () => {
-    const calls = { histo: 0, mhisto: 0, generic: 0, zygo: 0, mzygo: 0, futu: 0, mfutu: 0 }
+    const calls = {
+      histo: 0,
+      mhisto: 0,
+      generic: 0,
+      zygo: 0,
+      mzygo: 0,
+      futu: 0,
+      mfutu: 0,
+      chronoAlg: 0,
+      chronoCoalg: 0
+    }
     const n = 20
     const p = peano(n)
 
@@ -460,6 +501,9 @@ describe('Recursive and Corecursive', () => {
     }
     assert.deepStrictEqual(mfutuPeano(n, skip), p)
 
+    // chrono: the algebra of histo and the coalgebra of futu, in one pass.
+    assert.strictEqual(chronoPeano(n, counting('chronoAlg', fib), counting('chronoCoalg', two)), 6765)
+
     const nodes = n + 1
     const seeds = n / 2 + 1
     assert.deepStrictEqual(calls, {
@@ -469,7 +513,9 @@ describe('Recursive and Corecursive', () => {
       zygo: nodes,
       mzygo: n,
       futu: seeds,
-      mfutu: seeds
+      mfutu: seeds,
+      chronoAlg: nodes,
+      chronoCoalg: seeds
     })
   })
 
@@ -704,9 +750,43 @@ describe('the Recursive and Corecursive of a family', () => {
         assert.strictEqual(histoSyntax<Sizes>(measured).Stmt(stmt), histoFamily(Recursive)<Sizes>(measured).Stmt(stmt))
         assert.deepStrictEqual(futuSyntax<Sizes>(two).Stmt(height), stmt)
         assert.deepStrictEqual(futuFamily(Corecursive)<Sizes>(two).Stmt(height), stmt)
-        const refold = hyloFamily(SyntaxFInstances.Covariant)<Sizes, Sizes>(size, grow)
-        assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), refold.Expr(height))
-        assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), cataSyntax<Sizes>(size).Expr(expr))
+        const F = SyntaxFInstances.Covariant
+        const nodes = cataSyntax<Sizes>(size).Expr(expr)
+        assert.strictEqual(
+          hyloSyntax<Sizes, Sizes>(size, grow).Expr(height),
+          hyloFamily(F)<Sizes, Sizes>(size, grow).Expr(height)
+        )
+        assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), nodes)
+        // elgot: with coalgebras that always return a layer, it is hylo. `early` returns the result 100 for the seed 0
+        // of an expression, which is a leaf that `size` counts as 1.
+        const always = {
+          Expr: (h: number) => ({ layer: grow.Expr(h) }),
+          Stmt: (h: number) => ({ layer: grow.Stmt(h) })
+        }
+        assert.strictEqual(elgotSyntax<Sizes, Sizes>(size, always).Expr(height), nodes)
+        assert.strictEqual(elgotFamily(F)<Sizes, Sizes>(size, always).Expr(height), nodes)
+        const early = { ...always, Expr: (h: number) => (h === 0 ? { done: 100 } : always.Expr(h)) }
+        const leaves = hyloSyntax<Sizes, Sizes>(
+          { ...size, Expr: layer => (layer.type === 'Var' ? 100 : size.Expr(layer)) },
+          grow
+        ).Expr(height)
+        assert.strictEqual(elgotSyntax<Sizes, Sizes>(size, early).Expr(height), leaves)
+        assert.strictEqual(elgotFamily(F)<Sizes, Sizes>(size, early).Expr(height), leaves)
+        // coelgot: with algebras that ignore the seed, it is hylo. `seeds` returns the seed of the root, which an
+        // algebra of hylo never sees.
+        const ignore = {
+          Expr: ([, layer]: [number, SyntaxExprF<Sizes>]) => size.Expr(layer),
+          Stmt: ([, layer]: [number, SyntaxStmtF<Sizes>]) => size.Stmt(layer)
+        }
+        assert.strictEqual(coelgotSyntax<Sizes, Sizes>(ignore, grow).Expr(height), nodes)
+        assert.strictEqual(coelgotFamily(F)<Sizes, Sizes>(ignore, grow).Expr(height), nodes)
+        const seeds = { Expr: ([seed]: [number, unknown]) => seed, Stmt: ([seed]: [number, unknown]) => seed }
+        assert.strictEqual(coelgotSyntax<Sizes, Sizes>(seeds, grow).Stmt(height), height)
+        assert.strictEqual(coelgotFamily(F)<Sizes, Sizes>(seeds, grow).Stmt(height), height)
+        // chrono: it is futu and then histo.
+        const measuredStmt = histoSyntax<Sizes>(measured).Stmt(stmt)
+        assert.strictEqual(chronoSyntax<Sizes, Sizes>(measured, two).Stmt(height), measuredStmt)
+        assert.strictEqual(chronoFamily(F)<Sizes, Sizes>(measured, two).Stmt(height), measuredStmt)
       })
     ))
 
@@ -822,13 +902,31 @@ describe('the Recursive and Corecursive of a family', () => {
     }
   })
 
-  test('histo and mhisto of a family call an algebra once for each node', () => {
+  test('histo, mhisto and chrono of a family call an algebra once for each node', () => {
     const expr = unfold.Expr(5)
     const nodes = cataSyntax<Sizes>(size).Expr(expr)
     let calls = 0
     const count = (): number => calls++
     histoSyntax<Sizes>({ Expr: count, Stmt: count }).Expr(expr)
     assert.strictEqual(calls, nodes)
+    // chrono: the coalgebras of `two` are called once for each seed, as in futu.
+    const seeds = { futu: 0, chrono: 0 }
+    const counting = (name: keyof typeof seeds) => ({
+      Expr: (h: number) => {
+        seeds[name]++
+        return two.Expr(h)
+      },
+      Stmt: (h: number) => {
+        seeds[name]++
+        return two.Stmt(h)
+      }
+    })
+    assert.deepStrictEqual(futuSyntax<Sizes>(counting('futu')).Expr(5), expr)
+    calls = 0
+    chronoSyntax<Sizes, Sizes>({ Expr: count, Stmt: count }, counting('chrono')).Expr(5)
+    assert.strictEqual(calls, nodes)
+    assert.strictEqual(seeds.chrono, seeds.futu)
+    assert.ok(seeds.futu < nodes)
     calls = 0
     // Each algebra asks for the result of every child, and of every child of a child.
     type Fns<Y extends SyntaxSorts> = { [K in keyof SyntaxSorts]: (child: Y[K]) => number }

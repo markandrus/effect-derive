@@ -1,5 +1,6 @@
 /**
- * The Corecursive type class and the recursion schemes that unfold: `ana`, `apo` and `futu`.
+ * The Corecursive type class and the recursion schemes that unfold: `ana`, `apo`, `futu`, and the Mendler-style `mana`,
+ * `mapo` and `mfutu`.
  *
  * An unfold builds a recursive structure from a seed. It makes one layer at a time with a function called a
  * coalgebra, which receives a seed and returns a layer with a new seed in the place of each child. See

@@ -1,6 +1,6 @@
 /**
  * The Corecursive type class for a family of mutually recursive types, and the recursion schemes that unfold a
- * family: `ana`, `apo` and `futu`.
+ * family: `ana`, `apo`, `futu`, and the Mendler-style `mana`, `mapo` and `mfutu`.
  *
  * These work like the schemes in `typeclass/Corecursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. See `typeclass/CovariantFamily` for what a family, a sort and a

@@ -2,6 +2,8 @@
 
 import type { Arm, Both, Branch, Either, Entries, Even, Odd, Pair, Tree } from "./recursion.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import { mapRecord, reduceRecord, traverseRecord } from "@markandrus/effect-derive-runtime/instances/Record"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
@@ -54,6 +56,38 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
 
 export function hyloJson<S, B>(seed: S, alg: (layer: JsonF<B>) => B, coalg: (seed: S) => JsonF<S>): B {
   return alg(mapJsonF<S, B>(coalg(seed), next => hyloJson<S, B>(next, alg, coalg)))
+}
+
+export function elgotJson<S, B>(
+  seed: S,
+  alg: (layer: JsonF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: JsonF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapJsonF<S, B>(step.layer, next => elgotJson<S, B>(next, alg, coalg))))
+}
+
+export function coelgotJson<S, B>(seed: S, alg: (pair: [S, JsonF<B>]) => B, coalg: (seed: S) => JsonF<S>): B {
+  return alg([seed, mapJsonF<S, B>(coalg(seed), next => coelgotJson<S, B>(next, alg, coalg))])
+}
+
+export type JsonCofree<B> = Cofree<JsonFTypeLambda, never, never, never, B>
+
+export type JsonFree<S> = Free<JsonFTypeLambda, never, never, never, S>
+
+export function chronoJson<S, B>(
+  seed: S,
+  alg: (layer: JsonF<JsonCofree<B>>) => B,
+  coalg: (seed: S) => JsonF<JsonFree<S>>
+): B {
+  const go = (layer: JsonF<JsonFree<S>>): JsonCofree<B> => {
+    const tail = mapJsonF<JsonFree<S>, JsonCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export type SplitF<X> = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<X, X> }
@@ -127,6 +161,38 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
 
 export function hyloEven<A, S, B>(seed: S, alg: (layer: EvenF<A, B>) => B, coalg: (seed: S) => EvenF<A, S>): B {
   return alg(mapEvenF<A, S, B>(coalg(seed), next => hyloEven<A, S, B>(next, alg, coalg)))
+}
+
+export function elgotEven<A, S, B>(
+  seed: S,
+  alg: (layer: EvenF<A, B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: EvenF<A, S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapEvenF<A, S, B>(step.layer, next => elgotEven<A, S, B>(next, alg, coalg))))
+}
+
+export function coelgotEven<A, S, B>(seed: S, alg: (pair: [S, EvenF<A, B>]) => B, coalg: (seed: S) => EvenF<A, S>): B {
+  return alg([seed, mapEvenF<A, S, B>(coalg(seed), next => coelgotEven<A, S, B>(next, alg, coalg))])
+}
+
+export type EvenCofree<A, B> = Cofree<EvenFTypeLambda, never, never, A, B>
+
+export type EvenFree<A, S> = Free<EvenFTypeLambda, never, never, A, S>
+
+export function chronoEven<A, S, B>(
+  seed: S,
+  alg: (layer: EvenF<A, EvenCofree<A, B>>) => B,
+  coalg: (seed: S) => EvenF<A, EvenFree<A, S>>
+): B {
+  const go = (layer: EvenF<A, EvenFree<A, S>>): EvenCofree<A, B> => {
+    const tail = mapEvenF<A, EvenFree<A, S>, EvenCofree<A, B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export interface OddTypeLambda extends TypeLambda {
@@ -297,6 +363,44 @@ export function hyloDiscriminated<A, S, B>(
   return alg(mapDiscriminatedF<A, S, B>(coalg(seed), next => hyloDiscriminated<A, S, B>(next, alg, coalg)))
 }
 
+export function elgotDiscriminated<A, S, B>(
+  seed: S,
+  alg: (layer: DiscriminatedF<A, B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: DiscriminatedF<A, S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step
+    ? step.done
+    : alg(mapDiscriminatedF<A, S, B>(step.layer, next => elgotDiscriminated<A, S, B>(next, alg, coalg))))
+}
+
+export function coelgotDiscriminated<A, S, B>(
+  seed: S,
+  alg: (pair: [S, DiscriminatedF<A, B>]) => B,
+  coalg: (seed: S) => DiscriminatedF<A, S>
+): B {
+  return alg([seed, mapDiscriminatedF<A, S, B>(coalg(seed), next => coelgotDiscriminated<A, S, B>(next, alg, coalg))])
+}
+
+export type DiscriminatedCofree<A, B> = Cofree<DiscriminatedFTypeLambda, never, never, A, B>
+
+export type DiscriminatedFree<A, S> = Free<DiscriminatedFTypeLambda, never, never, A, S>
+
+export function chronoDiscriminated<A, S, B>(
+  seed: S,
+  alg: (layer: DiscriminatedF<A, DiscriminatedCofree<A, B>>) => B,
+  coalg: (seed: S) => DiscriminatedF<A, DiscriminatedFree<A, S>>
+): B {
+  const go = (layer: DiscriminatedF<A, DiscriminatedFree<A, S>>): DiscriminatedCofree<A, B> => {
+    const tail = mapDiscriminatedF<A, DiscriminatedFree<A, S>, DiscriminatedCofree<A, B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
+}
+
 export interface TreeTypeLambda extends TypeLambda {
   readonly type: Tree<this["Target"]>
 }
@@ -326,6 +430,38 @@ export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
 
 export function hyloCall<S, B>(seed: S, alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): B {
   return alg(mapCallF<S, B>(coalg(seed), next => hyloCall<S, B>(next, alg, coalg)))
+}
+
+export function elgotCall<S, B>(
+  seed: S,
+  alg: (layer: CallF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: CallF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapCallF<S, B>(step.layer, next => elgotCall<S, B>(next, alg, coalg))))
+}
+
+export function coelgotCall<S, B>(seed: S, alg: (pair: [S, CallF<B>]) => B, coalg: (seed: S) => CallF<S>): B {
+  return alg([seed, mapCallF<S, B>(coalg(seed), next => coelgotCall<S, B>(next, alg, coalg))])
+}
+
+export type CallCofree<B> = Cofree<CallFTypeLambda, never, never, never, B>
+
+export type CallFree<S> = Free<CallFTypeLambda, never, never, never, S>
+
+export function chronoCall<S, B>(
+  seed: S,
+  alg: (layer: CallF<CallCofree<B>>) => B,
+  coalg: (seed: S) => CallF<CallFree<S>>
+): B {
+  const go = (layer: CallF<CallFree<S>>): CallCofree<B> => {
+    const tail = mapCallF<CallFree<S>, CallCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export type EF<X> = EF_Neg<X> | EF_Add<X> | EF_Mul<X>

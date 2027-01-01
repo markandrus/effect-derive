@@ -3,7 +3,8 @@
 import type { Col, Limit, Phase, Queries, Query, Tree } from "./family.ts"
 import { identity, memoize } from "@markandrus/effect-derive-runtime/Function"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
-import type { CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Cofree, CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
+import type { Free, FreeFamily } from "@markandrus/effect-derive-runtime/data/Free"
 import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -160,6 +161,94 @@ export function hyloSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts
   // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = go as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
   return go
+}
+
+export function elgotSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(algs: {
+  DataType: (layer: SqlDataTypeF<P, R2>) => R2["DataType"]
+  Expr: (layer: SqlExprF<P, R2>) => R2["Expr"]
+}, coalgs: {
+  DataType: (seed: R["DataType"]) => { done: R2["DataType"] } | { layer: SqlDataTypeF<P, R> }
+  Expr: (seed: R["Expr"]) => { done: R2["Expr"] } | { layer: SqlExprF<P, R> }
+}): {
+  DataType: (seed: R["DataType"]) => R2["DataType"]
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+} {
+  const go = {
+    DataType: (seed: R["DataType"]): R2["DataType"] => {
+      const step = coalgs.DataType(seed)
+      return ("done" in step ? step.done : algs.DataType(mapSqlDataTypeF<P, R, R2>(step.layer, children)))
+    },
+    Expr: (seed: R["Expr"]): R2["Expr"] => {
+      const step = coalgs.Expr(seed)
+      return ("done" in step ? step.done : algs.Expr(mapSqlExprF<P, R, R2>(step.layer, children)))
+    }
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function coelgotSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(algs: {
+  DataType: (pair: [R["DataType"], SqlDataTypeF<P, R2>]) => R2["DataType"]
+  Expr: (pair: [R["Expr"], SqlExprF<P, R2>]) => R2["Expr"]
+}, coalgs: {
+  DataType: (seed: R["DataType"]) => SqlDataTypeF<P, R>
+  Expr: (seed: R["Expr"]) => SqlExprF<P, R>
+}): {
+  DataType: (seed: R["DataType"]) => R2["DataType"]
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+} {
+  const go = {
+    DataType: (seed: R["DataType"]): R2["DataType"] => algs.DataType(
+      [seed, mapSqlDataTypeF<P, R, R2>(coalgs.DataType(seed), children)]
+    ),
+    Expr: (seed: R["Expr"]): R2["Expr"] => algs.Expr([seed, mapSqlExprF<P, R, R2>(coalgs.Expr(seed), children)])
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export type SqlCofree<P extends Phase, R2 extends SqlSorts> =
+  CofreeFamily<SqlFTypeLambda, never, never, P, keyof SqlSorts, R2>
+
+export type SqlFree<P extends Phase, R extends SqlSorts> =
+  FreeFamily<SqlFTypeLambda, never, never, P, keyof SqlSorts, R>
+
+export function chronoSql<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(algs: {
+  DataType: (layer: SqlDataTypeF<P, SqlCofree<P, R2>>) => R2["DataType"]
+  Expr: (layer: SqlExprF<P, SqlCofree<P, R2>>) => R2["Expr"]
+}, coalgs: {
+  DataType: (seed: R["DataType"]) => SqlDataTypeF<P, SqlFree<P, R>>
+  Expr: (seed: R["Expr"]) => SqlExprF<P, SqlFree<P, R>>
+}): {
+  DataType: (seed: R["DataType"]) => R2["DataType"]
+  Expr: (seed: R["Expr"]) => R2["Expr"]
+} {
+  const go = {
+    DataType: (layer: SqlDataTypeF<P, SqlFree<P, R>>): SqlCofree<P, R2>["DataType"] => {
+      const tail = mapSqlDataTypeF<P, SqlFree<P, R>, SqlCofree<P, R2>>(layer, children)
+      return { head: algs.DataType(tail), tail }
+    },
+    Expr: (layer: SqlExprF<P, SqlFree<P, R>>): SqlCofree<P, R2>["Expr"] => {
+      const tail = mapSqlExprF<P, SqlFree<P, R>, SqlCofree<P, R2>>(layer, children)
+      return { head: algs.Expr(tail), tail }
+    }
+  }
+  const children = {
+    DataType: (free: SqlFree<P, R>["DataType"]): SqlCofree<P, R2>["DataType"] => go.DataType(
+      free.type === "Pure" ? coalgs.DataType(free.value) : free.layer
+    ),
+    Expr: (free: SqlFree<P, R>["Expr"]): SqlCofree<P, R2>["Expr"] => go.Expr(
+      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer
+    )
+  }
+  return {
+    DataType: (seed: R["DataType"]): R2["DataType"] => go.DataType(coalgs.DataType(seed)).head,
+    Expr: (seed: R["Expr"]): R2["Expr"] => go.Expr(coalgs.Expr(seed)).head
+  }
 }
 
 export type QueriesSorts = { Col: unknown; Query: unknown; Limit: unknown }
@@ -842,6 +931,115 @@ export function hyloQueries<P extends Phase, R extends QueriesSorts, R2 extends 
   return go
 }
 
+export function elgotQueries<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(algs: {
+  Col: (layer: QueriesColF<P, R2>) => R2["Col"]
+  Query: (layer: QueriesQueryF<P, R2>) => R2["Query"]
+  Limit: (layer: QueriesLimitF<P, R2>) => R2["Limit"]
+}, coalgs: {
+  Col: (seed: R["Col"]) => { done: R2["Col"] } | { layer: QueriesColF<P, R> }
+  Query: (seed: R["Query"]) => { done: R2["Query"] } | { layer: QueriesQueryF<P, R> }
+  Limit: (seed: R["Limit"]) => { done: R2["Limit"] } | { layer: QueriesLimitF<P, R> }
+}): {
+  Col: (seed: R["Col"]) => R2["Col"]
+  Query: (seed: R["Query"]) => R2["Query"]
+  Limit: (seed: R["Limit"]) => R2["Limit"]
+} {
+  const go = {
+    Col: (seed: R["Col"]): R2["Col"] => {
+      const step = coalgs.Col(seed)
+      return ("done" in step ? step.done : algs.Col(mapQueriesColF<P, R, R2>(step.layer, children)))
+    },
+    Query: (seed: R["Query"]): R2["Query"] => {
+      const step = coalgs.Query(seed)
+      return ("done" in step ? step.done : algs.Query(mapQueriesQueryF<P, R, R2>(step.layer, children)))
+    },
+    Limit: (seed: R["Limit"]): R2["Limit"] => {
+      const step = coalgs.Limit(seed)
+      return ("done" in step ? step.done : algs.Limit(mapQueriesLimitF<P, R, R2>(step.layer, children)))
+    }
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function coelgotQueries<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(algs: {
+  Col: (pair: [R["Col"], QueriesColF<P, R2>]) => R2["Col"]
+  Query: (pair: [R["Query"], QueriesQueryF<P, R2>]) => R2["Query"]
+  Limit: (pair: [R["Limit"], QueriesLimitF<P, R2>]) => R2["Limit"]
+}, coalgs: {
+  Col: (seed: R["Col"]) => QueriesColF<P, R>
+  Query: (seed: R["Query"]) => QueriesQueryF<P, R>
+  Limit: (seed: R["Limit"]) => QueriesLimitF<P, R>
+}): {
+  Col: (seed: R["Col"]) => R2["Col"]
+  Query: (seed: R["Query"]) => R2["Query"]
+  Limit: (seed: R["Limit"]) => R2["Limit"]
+} {
+  const go = {
+    Col: (seed: R["Col"]): R2["Col"] => algs.Col([seed, mapQueriesColF<P, R, R2>(coalgs.Col(seed), children)]),
+    Query: (seed: R["Query"]): R2["Query"] => algs.Query(
+      [seed, mapQueriesQueryF<P, R, R2>(coalgs.Query(seed), children)]
+    ),
+    Limit: (seed: R["Limit"]): R2["Limit"] => algs.Limit(
+      [seed, mapQueriesLimitF<P, R, R2>(coalgs.Limit(seed), children)]
+    )
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof QueriesSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export type QueriesFree<P extends Phase, R extends QueriesSorts> =
+  FreeFamily<QueriesFTypeLambda, never, never, P, keyof QueriesSorts, R>
+
+export function chronoQueries<P extends Phase, R extends QueriesSorts, R2 extends QueriesSorts>(algs: {
+  Col: (layer: QueriesColF<P, QueriesCofree<P, R2>>) => R2["Col"]
+  Query: (layer: QueriesQueryF<P, QueriesCofree<P, R2>>) => R2["Query"]
+  Limit: (layer: QueriesLimitF<P, QueriesCofree<P, R2>>) => R2["Limit"]
+}, coalgs: {
+  Col: (seed: R["Col"]) => QueriesColF<P, QueriesFree<P, R>>
+  Query: (seed: R["Query"]) => QueriesQueryF<P, QueriesFree<P, R>>
+  Limit: (seed: R["Limit"]) => QueriesLimitF<P, QueriesFree<P, R>>
+}): {
+  Col: (seed: R["Col"]) => R2["Col"]
+  Query: (seed: R["Query"]) => R2["Query"]
+  Limit: (seed: R["Limit"]) => R2["Limit"]
+} {
+  const go = {
+    Col: (layer: QueriesColF<P, QueriesFree<P, R>>): QueriesCofree<P, R2>["Col"] => {
+      const tail = mapQueriesColF<P, QueriesFree<P, R>, QueriesCofree<P, R2>>(layer, children)
+      return { head: algs.Col(tail), tail }
+    },
+    Query: (layer: QueriesQueryF<P, QueriesFree<P, R>>): QueriesCofree<P, R2>["Query"] => {
+      const tail = mapQueriesQueryF<P, QueriesFree<P, R>, QueriesCofree<P, R2>>(layer, children)
+      return { head: algs.Query(tail), tail }
+    },
+    Limit: (layer: QueriesLimitF<P, QueriesFree<P, R>>): QueriesCofree<P, R2>["Limit"] => {
+      const tail = mapQueriesLimitF<P, QueriesFree<P, R>, QueriesCofree<P, R2>>(layer, children)
+      return { head: algs.Limit(tail), tail }
+    }
+  }
+  const children = {
+    Col: (free: QueriesFree<P, R>["Col"]): QueriesCofree<P, R2>["Col"] => go.Col(
+      free.type === "Pure" ? coalgs.Col(free.value) : free.layer
+    ),
+    Query: (free: QueriesFree<P, R>["Query"]): QueriesCofree<P, R2>["Query"] => go.Query(
+      free.type === "Pure" ? coalgs.Query(free.value) : free.layer
+    ),
+    Limit: (free: QueriesFree<P, R>["Limit"]): QueriesCofree<P, R2>["Limit"] => go.Limit(
+      free.type === "Pure" ? coalgs.Limit(free.value) : free.layer
+    )
+  }
+  return {
+    Col: (seed: R["Col"]): R2["Col"] => go.Col(coalgs.Col(seed)).head,
+    Query: (seed: R["Query"]): R2["Query"] => go.Query(coalgs.Query(seed)).head,
+    Limit: (seed: R["Limit"]): R2["Limit"] => go.Limit(coalgs.Limit(seed)).head
+  }
+}
+
 export type ListsSorts = { Item: unknown; List: unknown }
 
 export type ListsItemF<A extends string, B, R extends ListsSorts> = { a: A; b: B; lists: R["List"][] }
@@ -923,6 +1121,92 @@ export function hyloLists<A extends string, B, R extends ListsSorts, R2 extends 
   return go
 }
 
+export function elgotLists<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(algs: {
+  Item: (layer: ListsItemF<A, B, R2>) => R2["Item"]
+  List: (layer: ListsListF<A, B, R2>) => R2["List"]
+}, coalgs: {
+  Item: (seed: R["Item"]) => { done: R2["Item"] } | { layer: ListsItemF<A, B, R> }
+  List: (seed: R["List"]) => { done: R2["List"] } | { layer: ListsListF<A, B, R> }
+}): {
+  Item: (seed: R["Item"]) => R2["Item"]
+  List: (seed: R["List"]) => R2["List"]
+} {
+  const go = {
+    Item: (seed: R["Item"]): R2["Item"] => {
+      const step = coalgs.Item(seed)
+      return ("done" in step ? step.done : algs.Item(mapListsItemF<A, B, R, R2>(step.layer, children)))
+    },
+    List: (seed: R["List"]): R2["List"] => {
+      const step = coalgs.List(seed)
+      return ("done" in step ? step.done : algs.List(mapListsListF<A, B, R, R2>(step.layer, children)))
+    }
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function coelgotLists<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(algs: {
+  Item: (pair: [R["Item"], ListsItemF<A, B, R2>]) => R2["Item"]
+  List: (pair: [R["List"], ListsListF<A, B, R2>]) => R2["List"]
+}, coalgs: {
+  Item: (seed: R["Item"]) => ListsItemF<A, B, R>
+  List: (seed: R["List"]) => ListsListF<A, B, R>
+}): {
+  Item: (seed: R["Item"]) => R2["Item"]
+  List: (seed: R["List"]) => R2["List"]
+} {
+  const go = {
+    Item: (seed: R["Item"]): R2["Item"] => algs.Item([seed, mapListsItemF<A, B, R, R2>(coalgs.Item(seed), children)]),
+    List: (seed: R["List"]): R2["List"] => algs.List([seed, mapListsListF<A, B, R, R2>(coalgs.List(seed), children)])
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof ListsSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export type ListsCofree<A extends string, B, R2 extends ListsSorts> =
+  CofreeFamily<ListsFTypeLambda, never, A, B, keyof ListsSorts, R2>
+
+export type ListsFree<A extends string, B, R extends ListsSorts> =
+  FreeFamily<ListsFTypeLambda, never, A, B, keyof ListsSorts, R>
+
+export function chronoLists<A extends string, B, R extends ListsSorts, R2 extends ListsSorts>(algs: {
+  Item: (layer: ListsItemF<A, B, ListsCofree<A, B, R2>>) => R2["Item"]
+  List: (layer: ListsListF<A, B, ListsCofree<A, B, R2>>) => R2["List"]
+}, coalgs: {
+  Item: (seed: R["Item"]) => ListsItemF<A, B, ListsFree<A, B, R>>
+  List: (seed: R["List"]) => ListsListF<A, B, ListsFree<A, B, R>>
+}): {
+  Item: (seed: R["Item"]) => R2["Item"]
+  List: (seed: R["List"]) => R2["List"]
+} {
+  const go = {
+    Item: (layer: ListsItemF<A, B, ListsFree<A, B, R>>): ListsCofree<A, B, R2>["Item"] => {
+      const tail = mapListsItemF<A, B, ListsFree<A, B, R>, ListsCofree<A, B, R2>>(layer, children)
+      return { head: algs.Item(tail), tail }
+    },
+    List: (layer: ListsListF<A, B, ListsFree<A, B, R>>): ListsCofree<A, B, R2>["List"] => {
+      const tail = mapListsListF<A, B, ListsFree<A, B, R>, ListsCofree<A, B, R2>>(layer, children)
+      return { head: algs.List(tail), tail }
+    }
+  }
+  const children = {
+    Item: (free: ListsFree<A, B, R>["Item"]): ListsCofree<A, B, R2>["Item"] => go.Item(
+      free.type === "Pure" ? coalgs.Item(free.value) : free.layer
+    ),
+    List: (free: ListsFree<A, B, R>["List"]): ListsCofree<A, B, R2>["List"] => go.List(
+      free.type === "Pure" ? coalgs.List(free.value) : free.layer
+    )
+  }
+  return {
+    Item: (seed: R["Item"]): R2["Item"] => go.Item(coalgs.Item(seed)).head,
+    List: (seed: R["List"]): R2["List"] => go.List(coalgs.List(seed)).head
+  }
+}
+
 export type ForestF<X> = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: X }
 
 export interface ForestFTypeLambda extends TypeLambda {
@@ -940,6 +1224,38 @@ export function mapForestF<X, B>(self: ForestF<X>, f: (a: X) => B): ForestF<B> {
 
 export function hyloForest<S, B>(seed: S, alg: (layer: ForestF<B>) => B, coalg: (seed: S) => ForestF<S>): B {
   return alg(mapForestF<S, B>(coalg(seed), next => hyloForest<S, B>(next, alg, coalg)))
+}
+
+export function elgotForest<S, B>(
+  seed: S,
+  alg: (layer: ForestF<B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: ForestF<S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step ? step.done : alg(mapForestF<S, B>(step.layer, next => elgotForest<S, B>(next, alg, coalg))))
+}
+
+export function coelgotForest<S, B>(seed: S, alg: (pair: [S, ForestF<B>]) => B, coalg: (seed: S) => ForestF<S>): B {
+  return alg([seed, mapForestF<S, B>(coalg(seed), next => coelgotForest<S, B>(next, alg, coalg))])
+}
+
+export type ForestCofree<B> = Cofree<ForestFTypeLambda, never, never, never, B>
+
+export type ForestFree<S> = Free<ForestFTypeLambda, never, never, never, S>
+
+export function chronoForest<S, B>(
+  seed: S,
+  alg: (layer: ForestF<ForestCofree<B>>) => B,
+  coalg: (seed: S) => ForestF<ForestFree<S>>
+): B {
+  const go = (layer: ForestF<ForestFree<S>>): ForestCofree<B> => {
+    const tail = mapForestF<ForestFree<S>, ForestCofree<B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
 }
 
 export type RoseSorts = { Forest: unknown }
@@ -989,6 +1305,68 @@ export function hyloRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
   // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
   const children = go as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
   return go
+}
+
+export function elgotRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
+  Forest: (layer: RoseForestF<R2>) => R2["Forest"]
+}, coalgs: {
+  Forest: (seed: R["Forest"]) => { done: R2["Forest"] } | { layer: RoseForestF<R> }
+}): {
+  Forest: (seed: R["Forest"]) => R2["Forest"]
+} {
+  const go = {
+    Forest: (seed: R["Forest"]): R2["Forest"] => {
+      const step = coalgs.Forest(seed)
+      return ("done" in step ? step.done : algs.Forest(mapRoseForestF<R, R2>(step.layer, children)))
+    }
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export function coelgotRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
+  Forest: (pair: [R["Forest"], RoseForestF<R2>]) => R2["Forest"]
+}, coalgs: {
+  Forest: (seed: R["Forest"]) => RoseForestF<R>
+}): {
+  Forest: (seed: R["Forest"]) => R2["Forest"]
+} {
+  const go = {
+    Forest: (seed: R["Forest"]): R2["Forest"] => algs.Forest(
+      [seed, mapRoseForestF<R, R2>(coalgs.Forest(seed), children)]
+    )
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R2 & keyof RoseSorts]: (a: R[K]) => R2[K] }
+  return go
+}
+
+export type RoseCofree<R2 extends RoseSorts> = CofreeFamily<RoseFTypeLambda, never, never, never, keyof RoseSorts, R2>
+
+export type RoseFree<R extends RoseSorts> = FreeFamily<RoseFTypeLambda, never, never, never, keyof RoseSorts, R>
+
+export function chronoRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
+  Forest: (layer: RoseForestF<RoseCofree<R2>>) => R2["Forest"]
+}, coalgs: {
+  Forest: (seed: R["Forest"]) => RoseForestF<RoseFree<R>>
+}): {
+  Forest: (seed: R["Forest"]) => R2["Forest"]
+} {
+  const go = {
+    Forest: (layer: RoseForestF<RoseFree<R>>): RoseCofree<R2>["Forest"] => {
+      const tail = mapRoseForestF<RoseFree<R>, RoseCofree<R2>>(layer, children)
+      return { head: algs.Forest(tail), tail }
+    }
+  }
+  const children = {
+    Forest: (free: RoseFree<R>["Forest"]): RoseCofree<R2>["Forest"] => go.Forest(
+      free.type === "Pure" ? coalgs.Forest(free.value) : free.layer
+    )
+  }
+  return { Forest: (seed: R["Forest"]): R2["Forest"] => go.Forest(coalgs.Forest(seed)).head }
 }
 
 export const SqlFInstances = {

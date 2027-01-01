@@ -318,6 +318,40 @@ export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, c
   return alg(mapExprF<Ann, S, B>(coalg(seed), next => hyloExpr<Ann, S, B>(next, alg, coalg)))
 }
 
+export function elgotExpr<Ann, S, B>(
+  seed: S,
+  alg: (layer: ExprF<Ann, B>) => B,
+  coalg: (seed: S) => { done: B } | { layer: ExprF<Ann, S> }
+): B {
+  const step = coalg(seed)
+  return ("done" in step
+    ? step.done
+    : alg(mapExprF<Ann, S, B>(step.layer, next => elgotExpr<Ann, S, B>(next, alg, coalg))))
+}
+
+export function coelgotExpr<Ann, S, B>(
+  seed: S,
+  alg: (pair: [S, ExprF<Ann, B>]) => B,
+  coalg: (seed: S) => ExprF<Ann, S>
+): B {
+  return alg([seed, mapExprF<Ann, S, B>(coalg(seed), next => coelgotExpr<Ann, S, B>(next, alg, coalg))])
+}
+
+export function chronoExpr<Ann, S, B>(
+  seed: S,
+  alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B,
+  coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>
+): B {
+  const go = (layer: ExprF<Ann, ExprFree<Ann, S>>): ExprCofree<Ann, B> => {
+    const tail = mapExprF<Ann, ExprFree<Ann, S>, ExprCofree<Ann, B>>(
+      layer,
+      free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+    )
+    return { head: alg(tail), tail }
+  }
+  return go(coalg(seed)).head
+}
+
 export const ExprFInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(reduceExprF<"Out1", "Target", "NewTarget">),
