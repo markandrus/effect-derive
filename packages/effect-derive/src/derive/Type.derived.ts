@@ -188,35 +188,6 @@ export function reduceTypeF<X, B>(self: TypeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function cataType<B>(self: Type, alg: (layer: TypeF<B>) => B): B {
-  return alg(mapTypeF<Type, B>(self, child => cataType<B>(child, alg)))
-}
-
-export function paraType<B>(self: Type, alg: (layer: TypeF<[Type, B]>) => B): B {
-  return alg(mapTypeF<Type, [Type, B]>(self, child => [child, paraType<B>(child, alg)]))
-}
-
-export function zygoType<H, B>(
-  self: Type,
-  helper: (layer: TypeF<H>) => H,
-  main: (layer: TypeF<readonly [H, B]>) => B
-): B {
-  return cataType<readonly [H, B]>(
-    self,
-    layer => [helper(mapTypeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type TypeCofree<B> = Cofree<TypeFTypeLambda, never, never, never, B>
-
-export function histoType<B>(self: Type, alg: (layer: TypeF<TypeCofree<B>>) => B): B {
-  const go = (child: Type): TypeCofree<B> => {
-    const tail = mapTypeF<Type, TypeCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataType<B>(self: Type, alg: <Y>(recur: (child: Y) => B, layer: TypeF<Y>) => B): B {
   const go = (child: Type): B => alg<Type>(go, child)
   return go(self)
@@ -248,27 +219,6 @@ export function mzygoType<H, B>(
   return go(self)
 }
 
-export function anaType<S>(seed: S, coalg: (seed: S) => TypeF<S>): Type {
-  return mapTypeF<S, Type>(coalg(seed), next => anaType<S>(next, coalg))
-}
-
-export function apoType<S>(seed: S, coalg: (seed: S) => TypeF<{ seed: S } | { done: Type }>): Type {
-  return mapTypeF<{ seed: S } | { done: Type }, Type>(
-    coalg(seed),
-    next => ("seed" in next ? apoType<S>(next.seed, coalg) : next.done)
-  )
-}
-
-export type TypeFree<S> = Free<TypeFTypeLambda, never, never, never, S>
-
-export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<TypeFree<S>>): Type {
-  const go = (layer: TypeF<TypeFree<S>>): Type => mapTypeF<TypeFree<S>, Type>(
-    layer,
-    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
-  )
-  return go(coalg(seed))
-}
-
 export function manaType<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => TypeF<Y>): Type {
   const go = (next: S): Type => coalg<Type>(go, next)
   return go(seed)
@@ -288,6 +238,56 @@ export function mfutuType<S>(
 ): Type {
   const go = (next: S): Type => coalg<Type>(identity, go, next)
   return go(seed)
+}
+
+export function cataType<B>(self: Type, alg: (layer: TypeF<B>) => B): B {
+  return alg(mapTypeF<Type, B>(self, child => cataType<B>(child, alg)))
+}
+
+export function paraType<B>(self: Type, alg: (layer: TypeF<[Type, B]>) => B): B {
+  return alg(mapTypeF<Type, [Type, B]>(self, child => [child, paraType<B>(child, alg)]))
+}
+
+export function zygoType<H, B>(
+  self: Type,
+  helper: (layer: TypeF<H>) => H,
+  main: (layer: TypeF<readonly [H, B]>) => B
+): B {
+  return cataType<readonly [H, B]>(
+    self,
+    layer => [helper(mapTypeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type TypeCofree<B> = Cofree<TypeFTypeLambda, never, never, never, B>
+
+export function histoType<B>(self: Type, alg: (layer: TypeF<TypeCofree<B>>) => B): B {
+  const go = (child: Type): TypeCofree<B> => {
+    const tail = mapTypeF<Type, TypeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
+}
+
+export function anaType<S>(seed: S, coalg: (seed: S) => TypeF<S>): Type {
+  return mapTypeF<S, Type>(coalg(seed), next => anaType<S>(next, coalg))
+}
+
+export function apoType<S>(seed: S, coalg: (seed: S) => TypeF<{ seed: S } | { done: Type }>): Type {
+  return mapTypeF<{ seed: S } | { done: Type }, Type>(
+    coalg(seed),
+    next => ("seed" in next ? apoType<S>(next.seed, coalg) : next.done)
+  )
+}
+
+export type TypeFree<S> = Free<TypeFTypeLambda, never, never, never, S>
+
+export function futuType<S>(seed: S, coalg: (seed: S) => TypeF<TypeFree<S>>): Type {
+  const go = (layer: TypeF<TypeFree<S>>): Type => mapTypeF<TypeFree<S>, Type>(
+    layer,
+    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+  )
+  return go(coalg(seed))
 }
 
 export function hyloType<S, B>(seed: S, alg: (layer: TypeF<B>) => B, coalg: (seed: S) => TypeF<S>): B {

@@ -6,6 +6,8 @@
  * These work like the schemes in `typeclass/Recursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. For example, `cata` takes an algebra for each sort and returns a fold
  * for each sort. See `typeclass/CovariantFamily` for what a family, a sort and a layer are.
+ *
+ * The Mendler-style folds take only `project`, and no Covariant instance.
  */
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { FreeFamily } from '../data/Free.ts'
@@ -16,13 +18,23 @@ import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
- * A family `T` whose sorts can each be taken apart one layer at a time. `T` is a record from the name of each sort
- * to its type. `project` has a function for each sort that turns a value into a layer of the family's functor `F`.
- * `R`, `O` and `E` are the functor's other type parameters.
+ * The part of a {@link RecursiveFamily} instance that takes a value of each sort apart. `T` is a record from the name
+ * of each sort to its type. `project` has a function for each sort that turns a value into a layer of the family's
+ * functor `F`. `R`, `O` and `E` are the functor's other type parameters.
+ *
+ * The Mendler-style folds take a `ProjectFamily`, as the ones in `typeclass/Recursive` take a `Project`.
  */
-export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
-  readonly F: CovariantFamily<F, keyof T>
+export interface ProjectFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly project: { readonly [K in keyof T]: (self: T[K]) => Layer<F, R, O, E, T, K> }
+}
+
+/**
+ * A family `T` whose sorts can each be taken apart one layer at a time. It has `project` (see {@link ProjectFamily})
+ * and the Covariant instance of the family's functor `F`.
+ */
+export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never>
+  extends ProjectFamily<T, F, R, O, E> {
+  readonly F: CovariantFamily<F, keyof T>
 }
 
 /** A record with an algebra for each sort of the family `T`. The algebra for the sort `K` returns an `A[K]`. */
@@ -319,7 +331,7 @@ export const chrono =
  * `typeclass/CorecursiveFamily`.
  */
 export const mcata =
-  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: ProjectFamily<T, F, R, O, E> | RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -341,7 +353,7 @@ export const mcata =
  * value that it is. See `mpara` in `typeclass/Recursive`.
  */
 export const mpara =
-  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: ProjectFamily<T, F, R, O, E> | RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -365,7 +377,7 @@ export const mpara =
  * layer. The fold does not keep results. See `mhisto` in `typeclass/Recursive`.
  */
 export const mhisto =
-  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: ProjectFamily<T, F, R, O, E> | RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -389,7 +401,7 @@ export const mhisto =
  * `typeclass/Recursive`.
  */
 export const mzygo =
-  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: ProjectFamily<T, F, R, O, E> | RecursiveFamily<T, F, R, O, E>) =>
   <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
     helper: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(

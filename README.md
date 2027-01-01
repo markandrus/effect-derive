@@ -19,8 +19,8 @@ The type classes are the ones you may know from Haskell, Scala or
 | [Bifoldable](#bifoldable) | `bireduceFoo` | [Bifoldable][h_bifoldable] | `bifoldl` |
 | [Bitraversable](#bitraversable) | `bitraverseFoo` | [Bitraversable][h_bitraversable] | `bitraverse` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
-| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`, `elgotFoo`, `coelgotFoo`, `chronoFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`, `elgot`, `coelgot`, `chrono`</li></ul> |
-| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`, and `mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`, and `manaFoo`, `mapoFoo`, `mfutuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`, `mcata`, `mpara`, `mzygo`, `mhisto`</li><li>`ana`, `apo`, `futu`, `mana`, `mapo`, `mfutu`</li></ul> |
+| [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>`mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`, `manaFoo`, `mapoFoo`, `mfutuFoo`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`, `elgotFoo`, `coelgotFoo`, `chronoFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`mcata`, `mpara`, `mzygo`, `mhisto`, `mana`, `mapo`, `mfutu`</li><li>`fmap`</li><li>`hylo`, `elgot`, `coelgot`, `chrono`</li></ul> |
+| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`</li><li>`ana`, `apo`, `futu`</li></ul> |
 
 Each class also gives you an instance in Effect's
 [encoding of higher-kinded types][hkt], for code written against the type
@@ -435,8 +435,12 @@ export type ExprF<Ann, X> =
 ```
 
 `// @derive BaseFunctor` declares the type `ExprF` and its
-[TypeLambda](#typelambda), `ExprFTypeLambda`, and nothing else. Ask for each
-class of the base functor by name, in a directive with `for ExprF`:
+[TypeLambda](#typelambda), `ExprFTypeLambda`. It also generates the seven
+[Mendler-style schemes](#mcatafoo-and-the-other-mendler-style-schemes),
+`mcataExpr` to `mfutuExpr`, which need only the type `ExprF`. Their types
+mention `Expr`, so the generated file imports it, and `Expr` must be
+exported. Ask for each class of the base functor by name, in a directive
+with `for ExprF`:
 
 | Directive | The class is over | Functions | Instances |
 |:--------- |:----------------- |:--------- |:--------- |
@@ -480,18 +484,20 @@ a [family](#families) instead.
 
 ### Recursive and Corecursive
 
-Every scheme except the Mendler-style ones maps one layer with `mapFooF`.
-The Recursive and Corecursive instances hold the Covariant instance of the
-base functor, so every scheme needs `// @derive BaseFunctor` and
-`// @derive Functor for FooF`. The schemes that
-you get depend on the other classes:
+Every scheme needs `// @derive BaseFunctor`. The schemes that you get
+depend on the other directives:
 
-- `cataFoo`, `paraFoo`, `zygoFoo` and `histoFoo` need `Recursive`. So do
-  `mcataFoo`, `mparaFoo`, `mzygoFoo` and `mhistoFoo`.
-- `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`. So do `manaFoo`,
-  `mapoFoo` and `mfutuFoo`.
-- `hyloFoo`, `elgotFoo`, `coelgotFoo` and `chronoFoo` need neither. They come
-  with `Functor for FooF`.
+| Schemes | Directives |
+|:------- |:---------- |
+| `mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`, `manaFoo`, `mapoFoo`, `mfutuFoo` | `BaseFunctor` |
+| `hyloFoo`, `elgotFoo`, `coelgotFoo`, `chronoFoo` | `BaseFunctor` and `Functor for FooF` |
+| `cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo` | `BaseFunctor`, `Functor for FooF` and `Recursive` |
+| `anaFoo`, `apoFoo`, `futuFoo` | `BaseFunctor`, `Functor for FooF` and `Corecursive` |
+
+The Mendler-style schemes call no `map` and use no instance, as in
+recursion-schemes, where they have no class constraint. Every other scheme
+maps one layer with `mapFooF`, and the Recursive and Corecursive instances
+hold the Covariant instance of the base functor.
 
 | Function | In recursion-schemes | What it does |
 | --- | --- | --- |
@@ -752,12 +758,23 @@ The runtime has every scheme as a generic function that takes an instance,
 those for an instance that you write by hand, or in code that is generic in
 the type. They return the same results as the generated functions:
 
-- `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo`, `mcata`,
-  `mpara`, `mzygo`, `mhisto`, `hylo`, `elgot`, `coelgot` and `chrono`. The
-  last four take only the Covariant instance of the base functor:
+- `typeclass/Recursive` has `cata`, `para`, `zygo` and `histo`.
+- `typeclass/Corecursive` has `ana`, `apo` and `futu`.
+- `typeclass/Recursive` also has `hylo`, `elgot`, `coelgot` and `chrono`,
+  which take only the Covariant instance of the base functor:
   `hylo(ExprFInstances.Covariant)(alg, coalg)`.
-- `typeclass/Corecursive` has `ana`, `apo`, `futu`, `mana`, `mapo` and
-  `mfutu`.
+- `typeclass/Recursive` has `mcata`, `mpara`, `mzygo` and `mhisto`, which
+  take only the `project` of a Recursive instance, as a `Project`.
+  `typeclass/Corecursive` has `mana`, `mapo` and `mfutu`, which take only
+  the `embed` of a Corecursive instance, as an `Embed`. A Recursive instance
+  is a `Project` and a Corecursive instance is an `Embed`, so both are
+  accepted. For a type with `// @derive BaseFunctor` alone, write the
+  `Project` out, with a type so that the compiler knows the base functor:
+
+  ```ts
+  const ExprProject: Project<Expr<unknown>, ExprFTypeLambda, never, never, unknown> = { project: identity }
+  mcata(ExprProject)(alg)
+  ```
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
   generated file exports the aliases `ExprCofree` and `ExprFree` for them.
 
@@ -907,9 +924,10 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 }
 ```
 
-The Mendler-style schemes are generated for a family too. `recur` is a
-record with the fold of each sort, and each algebra is generic in the type
-of the children of each sort:
+The Mendler-style schemes are generated for a family too. They come with
+`// @family` and `// @derive BaseFunctor`, and need no other directive.
+`recur` is a record with the fold of each sort, and each algebra is generic
+in the type of the children of each sort:
 
 ```ts
 const size = mcataSyntax<{ Expr: number; Stmt: number }>({
@@ -949,6 +967,8 @@ The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.
 They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
 `hylo`, `elgot`, `coelgot` and `chrono` take `SyntaxFInstances.Covariant`.
+The Mendler-style schemes take only the record `project` or `embed`, as a
+`ProjectFamily` or an `EmbedFamily`, which those instances are.
 A family instance that you write by hand is the `map` of each sort: see
 `make` of `typeclass/CovariantFamily`.
 
@@ -1250,7 +1270,8 @@ to every type in a run.
 ### `@family`
 
 Marks the record type below it as a [family](#families). It needs
-`// @derive BaseFunctor` above the same type.
+`// @derive BaseFunctor` above the same type. The two together generate the
+base functors and the Mendler-style schemes of the family.
 
 Command line
 ------------

@@ -24,7 +24,7 @@ const mapTask =
     self().then(f)
 
 /** The Covariant instance for {@link Task}. */
-export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLambda>(mapTask)
+export const TaskCovariant: Covariant<TaskTypeLambda> = /*#__PURE__*/ makeCovariant<TaskTypeLambda>(mapTask)
 
 /**
  * Runs tasks one after the other, from left to right. When a task rejects, the tasks after it are not started.
@@ -33,7 +33,7 @@ export const TaskCovariant: Covariant<TaskTypeLambda> = makeCovariant<TaskTypeLa
  *
  *     const users = await traverseFoo(TaskApplicative)(ids, id => () => fetchUser(id))()
  */
-export const TaskApplicative: Applicative<TaskTypeLambda> = makeApplicative<TaskTypeLambda>({
+export const TaskApplicative: Applicative<TaskTypeLambda> = /*#__PURE__*/ makeApplicative<TaskTypeLambda>({
   map: mapTask,
   of: a => () => Promise.resolve(a),
   product:

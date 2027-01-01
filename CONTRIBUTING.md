@@ -140,7 +140,10 @@ as the file: `Printer.ts` and `Printer/`.
    each type, so that a JavaScript engine compiles it for that type alone.
    `schemes.ts` has one row for each scheme, with its name and the types of
    its parameters, and the schemes of a single type and of a family are
-   written from the same rows. Each of the two modules writes the bodies of
+   written from the same rows. The rows of the Mendler-style schemes are
+   written for every base functor. Those schemes call their algebra with the
+   node itself, so they need neither `map` nor an instance. The other rows
+   are written when Covariant is derived for the base functor. Each of the two modules writes the bodies of
    its schemes. The scheme of the same name in the runtime is generic in the
    instance, and `test/laws.test.ts` checks that the two agree.
    `common.ts` has the helpers for text that these modules write in the

@@ -113,7 +113,8 @@ export function sortsOf(declared: Declared): Array<Sort> | undefined {
 
 /**
  * Writes the base functors of the family that `declared` lists and the TypeLambda of the family. It then writes the
- * functions and the instances of each class that `wants` lists, and the schemes when Covariant is among them.
+ * functions and the instances of each class that `wants` lists. The Mendler-style schemes are always written, and the
+ * other schemes when Covariant is among the classes.
  *
  * The analyzer treats the new type parameter `R` as a record parameter. The functions of a base functor are
  * therefore those of a derivation over a record parameter, which take a record with a function for each sort. The
@@ -295,11 +296,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     identityRecord(emitter, emitter.analyzer.derivation(whole, over), identities)
   }
 
-  if (!covariant) return
-  if (wants.recursive || wants.corecursive) {
-    emitter.importDecl(declared)
-    for (const sort of sorts) emitter.importDecl(sort.declared)
-  }
+  emitter.importDecl(declared)
+  for (const sort of sorts) emitter.importDecl(sort.declared)
   familySchemes(
     emitter,
     {
@@ -309,7 +307,8 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       record,
       R,
       lambda,
-      maps: functors.map(d => emitter.ensureFunction('map', d, true)),
+      covariant,
+      maps: covariant ? functors.map(d => emitter.ensureFunction('map', d, true)) : [],
       functorOf
     },
     wants

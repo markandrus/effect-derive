@@ -1,7 +1,7 @@
 /**
  * Writes the recursion schemes of a family of types, and its Recursive and Corecursive instances. A scheme of a family
  * takes a record with one function for each sort, and returns a record with one function for each sort. Each of those
- * functions calls the generated `map` of its sort by name:
+ * functions calls the generated `map` of its sort by name, unless the scheme is Mendler-style:
  *
  *     export function cataSyntax<R extends SyntaxSorts>(algs: {
  *       Expr: (layer: SyntaxExprF<R>) => R["Expr"]
@@ -66,7 +66,12 @@ export interface Family {
   R: string
   /** The TypeLambda of the record of base functors. */
   lambda: Lambda
-  /** The `map` of the base functor of each sort, in the order of `sorts`: `mapSyntaxExprF`. */
+  /** True when Covariant is derived for the base functors. Only the Mendler-style schemes are written otherwise. */
+  covariant: boolean
+  /**
+   * The `map` of the base functor of each sort, in the order of `sorts`: `mapSyntaxExprF`. It is empty when
+   * `covariant` is false.
+   */
   maps: ReadonlyArray<string>
   /** The name of the base functor of the sort under `key`: `SyntaxExprF`. */
   functorOf: (key: string) => string
@@ -74,7 +79,7 @@ export interface Family {
 
 /** Writes the schemes of a family, and the instances that `wants` asks for. */
 export function familySchemes(emitter: Emitter, family: Family, wants: Wants): void {
-  const { declared, sorts, name, record, R, lambda, maps, functorOf } = family
+  const { declared, sorts, name, record, R, lambda, covariant, maps, functorOf } = family
   const params = declared.params.map(p => p.name)
   /** The record that declares the family, at its type parameters: `Syntax`. */
   const self = generic(declared.name, params)
@@ -410,7 +415,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       declared,
       family: 'Family',
       lambda,
-      covariant: `${name}Instances.Covariant${lambda.apply}`,
+      covariant: covariant ? `${name}Instances.Covariant${lambda.apply}` : undefined,
       identities: identity =>
         list(
           '{',

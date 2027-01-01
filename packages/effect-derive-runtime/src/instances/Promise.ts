@@ -26,7 +26,7 @@ export interface PromiseTypeLambda extends TypeLambda {
 export const mapPromise = <A, B>(self: Promise<A>, f: (a: A) => B): Promise<B> => self.then(f)
 
 /** The Covariant instance for `Promise`. See {@link mapPromise} for when the laws hold. */
-export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<PromiseTypeLambda>(mapPromise)
+export const PromiseCovariant: Covariant<PromiseTypeLambda> = /*#__PURE__*/ makeCovariant<PromiseTypeLambda>(mapPromise)
 
 /**
  * Combines promises that are already running, with `Promise.all`.
@@ -34,7 +34,7 @@ export const PromiseCovariant: Covariant<PromiseTypeLambda> = makeCovariant<Prom
  * A traversal with this applicative calls its function on every element before it awaits any result. Everything
  * runs at once, with no limit on concurrency, and the first rejection rejects the result.
  */
-export const PromiseApplicative: Applicative<PromiseTypeLambda> = makeApplicative<PromiseTypeLambda>({
+export const PromiseApplicative: Applicative<PromiseTypeLambda> = /*#__PURE__*/ makeApplicative<PromiseTypeLambda>({
   map: mapPromise,
   of: a => Promise.resolve(a),
   // `Promise.all` returns `Promise<[Awaited<A>, Awaited<B>]>`. A Promise never resolves to a thenable, so

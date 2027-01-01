@@ -1,7 +1,8 @@
 /**
- * The Recursive type class and the recursion schemes that fold: `cata`, `para`, `zygo`, `histo`, `zip`, `hoist`, and
- * the Mendler-style `mcata`, `mpara`, `mhisto` and `mzygo`. It also has the schemes that unfold and fold in one pass:
- * `hylo`, `elgot`, `coelgot` and `chrono`.
+ * The Recursive type class and the recursion schemes that fold: `cata`, `para`, `zygo`, `histo`, `zip` and `hoist`.
+ * It also has the schemes that unfold and fold in one pass: `hylo`, `elgot`, `coelgot` and `chrono`, which take only a
+ * Covariant instance. The Mendler-style folds `mcata`, `mpara`, `mhisto` and `mzygo` are here too. They take only
+ * `project`, and no Covariant instance.
  *
  * A recursive type has a base functor: the same type with a type parameter in every place where it refers to
  * itself. One value of the base functor is called a layer. A fold handles one layer at a time with a function
@@ -20,12 +21,25 @@ import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 
 /**
- * A type `T` that can be taken apart one layer at a time. `project` turns a `T` into a layer of its base functor
- * `F` whose children are `T`s. `R`, `O` and `E` are the base functor's other type parameters.
+ * The part of a {@link Recursive} instance that takes a `T` apart: `project` turns a `T` into a layer of its base
+ * functor `F` whose children are `T`s. `R`, `O` and `E` are the base functor's other type parameters.
+ *
+ * The Mendler-style folds ({@link mcata}, {@link mpara}, {@link mhisto} and {@link mzygo}) take a `Project`. They
+ * never map a layer, so they need no Covariant instance. Every Recursive instance is a `Project`. For a type that is
+ * its own layer, `project` is the identity:
+ *
+ *     const PeanoProject: Project<Peano, PeanoFTypeLambda> = { project: identity }
  */
-export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = never> {
-  readonly F: Covariant<F>
+export interface Project<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly project: (self: T) => Kind<F, R, O, E, T>
+}
+
+/**
+ * A type `T` that can be taken apart one layer at a time. It has `project` (see {@link Project}) and the Covariant
+ * instance of the base functor `F`, which the folds map a layer with.
+ */
+export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = never> extends Project<T, F, R, O, E> {
+  readonly F: Covariant<F>
 }
 
 /**
@@ -189,9 +203,13 @@ export const chrono =
  *     const length = mcata(ListRecursive)<number>((recur, layer) => (layer.type === 'Nil' ? 0 : 1 + recur(layer.tail)))
  *
  * Law: `mcata(T)((recur, layer) => alg(T.F.map(layer, recur)))` is `cata(T)(alg)`.
+ *
+ * `T` is a {@link Project} or a Recursive instance. The parameter names both, although a Recursive instance is a
+ * `Project`: the compiler infers the base functor `F` only from a value whose type is the interface that the
+ * parameter names. The other Mendler-style folds declare `T` in the same way.
  */
 export const mcata =
-  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Project<T, F, R, O, E> | Recursive<T, F, R, O, E>) =>
   <A>(alg: <Y>(recur: (child: Y) => A, layer: Kind<F, R, O, E, Y>) => A): ((self: T) => A) => {
     const go = (self: T): A => alg(go, T.project(self))
     return go
@@ -205,7 +223,7 @@ export const mcata =
  * `para(T)(alg)`.
  */
 export const mpara =
-  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Project<T, F, R, O, E> | Recursive<T, F, R, O, E>) =>
   <A>(
     alg: <Y>(recur: (child: Y) => A, original: (child: Y) => T, layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
@@ -222,7 +240,7 @@ export const mpara =
  * {@link histo} computes the result of each node once. recursion-schemes defines `mhisto psi = psi c unFix . unFix`.
  */
 export const mhisto =
-  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Project<T, F, R, O, E> | Recursive<T, F, R, O, E>) =>
   <A>(
     alg: <Y>(recur: (child: Y) => A, project: (child: Y) => Kind<F, R, O, E, Y>, layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
@@ -238,7 +256,7 @@ export const mhisto =
  * is kept. recursion-schemes defines `mzygo phi psi = psi c (mcata phi) . unFix`.
  */
 export const mzygo =
-  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Project<T, F, R, O, E> | Recursive<T, F, R, O, E>) =>
   <H, A>(
     helper: <Y>(recur: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => H,
     main: <Y>(recur: (child: Y) => A, helper: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => A

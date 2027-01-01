@@ -1,6 +1,6 @@
 /**
- * The Corecursive type class and the recursion schemes that unfold: `ana`, `apo`, `futu`, and the Mendler-style `mana`,
- * `mapo` and `mfutu`.
+ * The Corecursive type class and the recursion schemes that unfold: `ana`, `apo` and `futu`. The Mendler-style unfolds
+ * `mana`, `mapo` and `mfutu` are here too. They take only `embed`, and no Covariant instance.
  *
  * An unfold builds a recursive structure from a seed. It makes one layer at a time with a function called a
  * coalgebra, which receives a seed and returns a layer with a new seed in the place of each child. See
@@ -14,12 +14,22 @@ import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Covariant } from './Covariant.ts'
 
 /**
- * A type `T` that can be built one layer at a time. `embed` turns a layer of the base functor `F` whose children
- * are `T`s into a `T`. `R`, `O` and `E` are the base functor's other type parameters.
+ * The part of a {@link Corecursive} instance that builds a `T`: `embed` turns a layer of the base functor `F` whose
+ * children are `T`s into a `T`. `R`, `O` and `E` are the base functor's other type parameters.
+ *
+ * The Mendler-style unfolds ({@link mana}, {@link mapo} and {@link mfutu}) take an `Embed`. They never map a layer, so
+ * they need no Covariant instance. Every Corecursive instance is an `Embed`.
  */
-export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = never> {
-  readonly F: Covariant<F>
+export interface Embed<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly embed: (layer: Kind<F, R, O, E, T>) => T
+}
+
+/**
+ * A type `T` that can be built one layer at a time. It has `embed` (see {@link Embed}) and the Covariant instance of
+ * the base functor `F`, which the unfolds map a layer with.
+ */
+export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = never> extends Embed<T, F, R, O, E> {
+  readonly F: Covariant<F>
 }
 
 /**
@@ -67,9 +77,12 @@ export const futu =
  * `coalg` must work for children of any type `Y`, so the only children that it can make are results of `recur`.
  *
  * Law: `mana(T)((recur, seed) => T.F.map(coalg(seed), recur))` is `ana(T)(coalg)`.
+ *
+ * `T` is an {@link Embed} or a Corecursive instance. The parameter names both so that the compiler infers the base
+ * functor `F` from either. See `mcata` in `typeclass/Recursive`.
  */
 export const mana =
-  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Embed<T, F, R, O, E> | Corecursive<T, F, R, O, E>) =>
   <A>(coalg: <Y>(recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
     const go = (seed: A): T => T.embed(coalg(go, seed))
     return go
@@ -80,7 +93,7 @@ export const mana =
  * {@link apo} in the style of Mendler.
  */
 export const mapo =
-  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Embed<T, F, R, O, E> | Corecursive<T, F, R, O, E>) =>
   <A>(coalg: <Y>(done: (value: T) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
     const go = (seed: A): T => T.embed(coalg(identity, go, seed))
     return go
@@ -91,7 +104,7 @@ export const mapo =
  * several layers. This is {@link futu} in the style of Mendler.
  */
 export const mfutu =
-  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: Embed<T, F, R, O, E> | Corecursive<T, F, R, O, E>) =>
   <A>(
     coalg: <Y>(embed: (layer: Kind<F, R, O, E, Y>) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>
   ): ((seed: A) => T) => {

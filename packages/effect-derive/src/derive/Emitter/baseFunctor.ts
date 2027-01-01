@@ -13,8 +13,9 @@
  *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">, ...)
  *     }
  *
- * `// @derive BaseFunctor` asks for the copy and its TypeLambda only. Every function and instance of the copy is asked
- * for by a directive that names the copy with `for`, such as `// @derive Covariant for ExprF` (see {@link Wants}).
+ * `// @derive BaseFunctor` asks for the copy, its TypeLambda and the Mendler-style schemes (`mcataExpr`, ...), which
+ * need nothing but the type of the copy. Every function and instance of the copy is asked for by a directive that
+ * names the copy with `for`, such as `// @derive Covariant for ExprF` (see {@link Wants}).
  *
  * `cut.ts` makes the copy, the emitter writes its functions and instances as it does for any type, and `schemes.ts`
  * writes `cataExpr` and the other schemes. `family.ts` does the same for a family of types.
@@ -70,8 +71,9 @@ export const childClasses = ['Covariant', 'Foldable', 'Traversable']
 
 /**
  * Writes the base functor of `declared`, which is named `name`: the type and its TypeLambda. It then writes each class
- * that `wants` lists, and the run fails with the reason when one of them cannot be derived. The recursion schemes
- * are written when Covariant is among them, because every scheme maps one layer with the Covariant instance of `ExprF`.
+ * that `wants` lists, and the run fails with the reason when one of them cannot be derived. The Mendler-style schemes
+ * are always written. The other recursion schemes are written when Covariant is among the classes, because each of
+ * them maps one layer with the `map` of `ExprF`.
  */
 export function baseFunctor(emitter: Emitter, declared: Declared, name: string, wants: Wants): void {
   const typeName = declared.name
@@ -109,9 +111,8 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   }
   for (const { cls, over } of wants.pairs) pairOf(emitter, cls, functor.declared, over, params.length, name)
 
-  if (covariant?.cls === 'Covariant') {
-    schemes(emitter, { declared, name, functor, covariant: covariant.instance, used }, wants)
-  }
+  const instance = covariant?.cls === 'Covariant' ? covariant.instance : undefined
+  schemes(emitter, { declared, name, functor, covariant: instance, used }, wants)
 }
 
 /**

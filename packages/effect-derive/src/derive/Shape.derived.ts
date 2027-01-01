@@ -205,35 +205,6 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
-export function cataShape<B>(self: Shape, alg: (layer: ShapeF<B>) => B): B {
-  return alg(mapShapeF<Shape, B>(self, child => cataShape<B>(child, alg)))
-}
-
-export function paraShape<B>(self: Shape, alg: (layer: ShapeF<[Shape, B]>) => B): B {
-  return alg(mapShapeF<Shape, [Shape, B]>(self, child => [child, paraShape<B>(child, alg)]))
-}
-
-export function zygoShape<H, B>(
-  self: Shape,
-  helper: (layer: ShapeF<H>) => H,
-  main: (layer: ShapeF<readonly [H, B]>) => B
-): B {
-  return cataShape<readonly [H, B]>(
-    self,
-    layer => [helper(mapShapeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type ShapeCofree<B> = Cofree<ShapeFTypeLambda, never, never, never, B>
-
-export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) => B): B {
-  const go = (child: Shape): ShapeCofree<B> => {
-    const tail = mapShapeF<Shape, ShapeCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataShape<B>(self: Shape, alg: <Y>(recur: (child: Y) => B, layer: ShapeF<Y>) => B): B {
   const go = (child: Shape): B => alg<Shape>(go, child)
   return go(self)
@@ -265,27 +236,6 @@ export function mzygoShape<H, B>(
   return go(self)
 }
 
-export function anaShape<S>(seed: S, coalg: (seed: S) => ShapeF<S>): Shape {
-  return mapShapeF<S, Shape>(coalg(seed), next => anaShape<S>(next, coalg))
-}
-
-export function apoShape<S>(seed: S, coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): Shape {
-  return mapShapeF<{ seed: S } | { done: Shape }, Shape>(
-    coalg(seed),
-    next => ("seed" in next ? apoShape<S>(next.seed, coalg) : next.done)
-  )
-}
-
-export type ShapeFree<S> = Free<ShapeFTypeLambda, never, never, never, S>
-
-export function futuShape<S>(seed: S, coalg: (seed: S) => ShapeF<ShapeFree<S>>): Shape {
-  const go = (layer: ShapeF<ShapeFree<S>>): Shape => mapShapeF<ShapeFree<S>, Shape>(
-    layer,
-    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
-  )
-  return go(coalg(seed))
-}
-
 export function manaShape<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ShapeF<Y>): Shape {
   const go = (next: S): Shape => coalg<Shape>(go, next)
   return go(seed)
@@ -305,6 +255,56 @@ export function mfutuShape<S>(
 ): Shape {
   const go = (next: S): Shape => coalg<Shape>(identity, go, next)
   return go(seed)
+}
+
+export function cataShape<B>(self: Shape, alg: (layer: ShapeF<B>) => B): B {
+  return alg(mapShapeF<Shape, B>(self, child => cataShape<B>(child, alg)))
+}
+
+export function paraShape<B>(self: Shape, alg: (layer: ShapeF<[Shape, B]>) => B): B {
+  return alg(mapShapeF<Shape, [Shape, B]>(self, child => [child, paraShape<B>(child, alg)]))
+}
+
+export function zygoShape<H, B>(
+  self: Shape,
+  helper: (layer: ShapeF<H>) => H,
+  main: (layer: ShapeF<readonly [H, B]>) => B
+): B {
+  return cataShape<readonly [H, B]>(
+    self,
+    layer => [helper(mapShapeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type ShapeCofree<B> = Cofree<ShapeFTypeLambda, never, never, never, B>
+
+export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) => B): B {
+  const go = (child: Shape): ShapeCofree<B> => {
+    const tail = mapShapeF<Shape, ShapeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
+}
+
+export function anaShape<S>(seed: S, coalg: (seed: S) => ShapeF<S>): Shape {
+  return mapShapeF<S, Shape>(coalg(seed), next => anaShape<S>(next, coalg))
+}
+
+export function apoShape<S>(seed: S, coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): Shape {
+  return mapShapeF<{ seed: S } | { done: Shape }, Shape>(
+    coalg(seed),
+    next => ("seed" in next ? apoShape<S>(next.seed, coalg) : next.done)
+  )
+}
+
+export type ShapeFree<S> = Free<ShapeFTypeLambda, never, never, never, S>
+
+export function futuShape<S>(seed: S, coalg: (seed: S) => ShapeF<ShapeFree<S>>): Shape {
+  const go = (layer: ShapeF<ShapeFree<S>>): Shape => mapShapeF<ShapeFree<S>, Shape>(
+    layer,
+    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+  )
+  return go(coalg(seed))
 }
 
 export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {

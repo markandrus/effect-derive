@@ -17,7 +17,7 @@ export interface IdentityTypeLambda extends TypeLambda {
  *
  *     traverseFoo(IdentityApplicative)(foo, f)  // the same result as mapFoo(foo, f)
  */
-export const IdentityApplicative: Applicative<IdentityTypeLambda> = make<IdentityTypeLambda>({
+export const IdentityApplicative: Applicative<IdentityTypeLambda> = /*#__PURE__*/ make<IdentityTypeLambda>({
   map: (self, f) => f(self),
   of: a => a,
   product: (self, that) => [self, that]

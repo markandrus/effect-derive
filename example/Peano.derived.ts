@@ -47,35 +47,6 @@ export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
-  return alg(mapPeanoF<Peano, B>(self, child => cataPeano<B>(child, alg)))
-}
-
-export function paraPeano<B>(self: Peano, alg: (layer: PeanoF<[Peano, B]>) => B): B {
-  return alg(mapPeanoF<Peano, [Peano, B]>(self, child => [child, paraPeano<B>(child, alg)]))
-}
-
-export function zygoPeano<H, B>(
-  self: Peano,
-  helper: (layer: PeanoF<H>) => H,
-  main: (layer: PeanoF<readonly [H, B]>) => B
-): B {
-  return cataPeano<readonly [H, B]>(
-    self,
-    layer => [helper(mapPeanoF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type PeanoCofree<B> = Cofree<PeanoFTypeLambda, never, never, never, B>
-
-export function histoPeano<B>(self: Peano, alg: (layer: PeanoF<PeanoCofree<B>>) => B): B {
-  const go = (child: Peano): PeanoCofree<B> => {
-    const tail = mapPeanoF<Peano, PeanoCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataPeano<B>(self: Peano, alg: <Y>(recur: (child: Y) => B, layer: PeanoF<Y>) => B): B {
   const go = (child: Peano): B => alg<Peano>(go, child)
   return go(self)
@@ -107,27 +78,6 @@ export function mzygoPeano<H, B>(
   return go(self)
 }
 
-export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
-  return mapPeanoF<S, Peano>(coalg(seed), next => anaPeano<S>(next, coalg))
-}
-
-export function apoPeano<S>(seed: S, coalg: (seed: S) => PeanoF<{ seed: S } | { done: Peano }>): Peano {
-  return mapPeanoF<{ seed: S } | { done: Peano }, Peano>(
-    coalg(seed),
-    next => ("seed" in next ? apoPeano<S>(next.seed, coalg) : next.done)
-  )
-}
-
-export type PeanoFree<S> = Free<PeanoFTypeLambda, never, never, never, S>
-
-export function futuPeano<S>(seed: S, coalg: (seed: S) => PeanoF<PeanoFree<S>>): Peano {
-  const go = (layer: PeanoF<PeanoFree<S>>): Peano => mapPeanoF<PeanoFree<S>, Peano>(
-    layer,
-    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
-  )
-  return go(coalg(seed))
-}
-
 export function manaPeano<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => PeanoF<Y>): Peano {
   const go = (next: S): Peano => coalg<Peano>(go, next)
   return go(seed)
@@ -147,6 +97,56 @@ export function mfutuPeano<S>(
 ): Peano {
   const go = (next: S): Peano => coalg<Peano>(identity, go, next)
   return go(seed)
+}
+
+export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
+  return alg(mapPeanoF<Peano, B>(self, child => cataPeano<B>(child, alg)))
+}
+
+export function paraPeano<B>(self: Peano, alg: (layer: PeanoF<[Peano, B]>) => B): B {
+  return alg(mapPeanoF<Peano, [Peano, B]>(self, child => [child, paraPeano<B>(child, alg)]))
+}
+
+export function zygoPeano<H, B>(
+  self: Peano,
+  helper: (layer: PeanoF<H>) => H,
+  main: (layer: PeanoF<readonly [H, B]>) => B
+): B {
+  return cataPeano<readonly [H, B]>(
+    self,
+    layer => [helper(mapPeanoF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type PeanoCofree<B> = Cofree<PeanoFTypeLambda, never, never, never, B>
+
+export function histoPeano<B>(self: Peano, alg: (layer: PeanoF<PeanoCofree<B>>) => B): B {
+  const go = (child: Peano): PeanoCofree<B> => {
+    const tail = mapPeanoF<Peano, PeanoCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
+}
+
+export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
+  return mapPeanoF<S, Peano>(coalg(seed), next => anaPeano<S>(next, coalg))
+}
+
+export function apoPeano<S>(seed: S, coalg: (seed: S) => PeanoF<{ seed: S } | { done: Peano }>): Peano {
+  return mapPeanoF<{ seed: S } | { done: Peano }, Peano>(
+    coalg(seed),
+    next => ("seed" in next ? apoPeano<S>(next.seed, coalg) : next.done)
+  )
+}
+
+export type PeanoFree<S> = Free<PeanoFTypeLambda, never, never, never, S>
+
+export function futuPeano<S>(seed: S, coalg: (seed: S) => PeanoF<PeanoFree<S>>): Peano {
+  const go = (layer: PeanoF<PeanoFree<S>>): Peano => mapPeanoF<PeanoFree<S>, Peano>(
+    layer,
+    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+  )
+  return go(coalg(seed))
 }
 
 export function hyloPeano<S, B>(seed: S, alg: (layer: PeanoF<B>) => B, coalg: (seed: S) => PeanoF<S>): B {

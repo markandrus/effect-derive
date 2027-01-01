@@ -212,35 +212,6 @@ export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
-}
-
-export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
-  return alg(mapExprF<Ann, Expr<Ann>, [Expr<Ann>, B]>(self, child => [child, paraExpr<Ann, B>(child, alg)]))
-}
-
-export function zygoExpr<Ann, H, B>(
-  self: Expr<Ann>,
-  helper: (layer: ExprF<Ann, H>) => H,
-  main: (layer: ExprF<Ann, readonly [H, B]>) => B
-): B {
-  return cataExpr<Ann, readonly [H, B]>(
-    self,
-    layer => [helper(mapExprF<Ann, readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
-
-export function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B {
-  const go = (child: Expr<Ann>): ExprCofree<Ann, B> => {
-    const tail = mapExprF<Ann, Expr<Ann>, ExprCofree<Ann, B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B, layer: ExprF<Ann, Y>) => B): B {
   const go = (child: Expr<Ann>): B => alg<Expr<Ann>>(go, child)
   return go(self)
@@ -272,27 +243,6 @@ export function mzygoExpr<Ann, H, B>(
   return go(self)
 }
 
-export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
-}
-
-export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
-  return mapExprF<Ann, { seed: S } | { done: Expr<Ann> }, Expr<Ann>>(
-    coalg(seed),
-    next => ("seed" in next ? apoExpr<Ann, S>(next.seed, coalg) : next.done)
-  )
-}
-
-export type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
-
-export function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> {
-  const go = (layer: ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> => mapExprF<Ann, ExprFree<Ann, S>, Expr<Ann>>(
-    layer,
-    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
-  )
-  return go(coalg(seed))
-}
-
 export function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>): Expr<Ann> {
   const go = (next: S): Expr<Ann> => coalg<Expr<Ann>>(go, next)
   return go(seed)
@@ -312,6 +262,56 @@ export function mfutuExpr<Ann, S>(
 ): Expr<Ann> {
   const go = (next: S): Expr<Ann> => coalg<Expr<Ann>>(identity, go, next)
   return go(seed)
+}
+
+export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
+}
+
+export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, [Expr<Ann>, B]>(self, child => [child, paraExpr<Ann, B>(child, alg)]))
+}
+
+export function zygoExpr<Ann, H, B>(
+  self: Expr<Ann>,
+  helper: (layer: ExprF<Ann, H>) => H,
+  main: (layer: ExprF<Ann, readonly [H, B]>) => B
+): B {
+  return cataExpr<Ann, readonly [H, B]>(
+    self,
+    layer => [helper(mapExprF<Ann, readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
+
+export function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B {
+  const go = (child: Expr<Ann>): ExprCofree<Ann, B> => {
+    const tail = mapExprF<Ann, Expr<Ann>, ExprCofree<Ann, B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
+}
+
+export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
+  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
+}
+
+export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
+  return mapExprF<Ann, { seed: S } | { done: Expr<Ann> }, Expr<Ann>>(
+    coalg(seed),
+    next => ("seed" in next ? apoExpr<Ann, S>(next.seed, coalg) : next.done)
+  )
+}
+
+export type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
+
+export function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> {
+  const go = (layer: ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> => mapExprF<Ann, ExprFree<Ann, S>, Expr<Ann>>(
+    layer,
+    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+  )
+  return go(coalg(seed))
 }
 
 export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B {

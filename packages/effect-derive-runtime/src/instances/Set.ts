@@ -30,7 +30,8 @@ export const reduceSet = <A, B>(self: ReadonlySet<A>, b: B, f: (b: B, a: A) => B
 }
 
 /** The Foldable instance for `Set`. There is no Covariant or Traversable instance: see the top of this module. */
-export const SetFoldable: Foldable<SetTypeLambda> = makeFoldable<SetTypeLambda>(reduceSet)
+export const SetFoldable: Foldable<SetTypeLambda> = /*#__PURE__*/ makeFoldable<SetTypeLambda>(reduceSet)
 
 /** The same as {@link SetFoldable}, for `ReadonlySet`. */
-export const ReadonlySetFoldable: Foldable<ReadonlySetTypeLambda> = makeFoldable<ReadonlySetTypeLambda>(reduceSet)
+export const ReadonlySetFoldable: Foldable<ReadonlySetTypeLambda> =
+  /*#__PURE__*/ makeFoldable<ReadonlySetTypeLambda>(reduceSet)

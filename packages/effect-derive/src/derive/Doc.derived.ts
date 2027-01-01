@@ -79,31 +79,6 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
   return b
 }
 
-export function cataDoc<B>(self: Doc, alg: (layer: DocF<B>) => B): B {
-  return alg(mapDocF<Doc, B>(self, child => cataDoc<B>(child, alg)))
-}
-
-export function paraDoc<B>(self: Doc, alg: (layer: DocF<[Doc, B]>) => B): B {
-  return alg(mapDocF<Doc, [Doc, B]>(self, child => [child, paraDoc<B>(child, alg)]))
-}
-
-export function zygoDoc<H, B>(self: Doc, helper: (layer: DocF<H>) => H, main: (layer: DocF<readonly [H, B]>) => B): B {
-  return cataDoc<readonly [H, B]>(
-    self,
-    layer => [helper(mapDocF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type DocCofree<B> = Cofree<DocFTypeLambda, never, never, never, B>
-
-export function histoDoc<B>(self: Doc, alg: (layer: DocF<DocCofree<B>>) => B): B {
-  const go = (child: Doc): DocCofree<B> => {
-    const tail = mapDocF<Doc, DocCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataDoc<B>(self: Doc, alg: <Y>(recur: (child: Y) => B, layer: DocF<Y>) => B): B {
   const go = (child: Doc): B => alg<Doc>(go, child)
   return go(self)
@@ -133,6 +108,52 @@ export function mzygoDoc<H, B>(
   const help = (child: Doc): H => helper<Doc>(help, child)
   const go = (child: Doc): B => main<Doc>(go, help, child)
   return go(self)
+}
+
+export function manaDoc<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => DocF<Y>): Doc {
+  const go = (next: S): Doc => coalg<Doc>(go, next)
+  return go(seed)
+}
+
+export function mapoDoc<S>(
+  seed: S,
+  coalg: <Y>(done: (value: Doc) => Y, recur: (seed: S) => Y, seed: S) => DocF<Y>
+): Doc {
+  const go = (next: S): Doc => coalg<Doc>(identity, go, next)
+  return go(seed)
+}
+
+export function mfutuDoc<S>(
+  seed: S,
+  coalg: <Y>(embed: (layer: DocF<Y>) => Y, recur: (seed: S) => Y, seed: S) => DocF<Y>
+): Doc {
+  const go = (next: S): Doc => coalg<Doc>(identity, go, next)
+  return go(seed)
+}
+
+export function cataDoc<B>(self: Doc, alg: (layer: DocF<B>) => B): B {
+  return alg(mapDocF<Doc, B>(self, child => cataDoc<B>(child, alg)))
+}
+
+export function paraDoc<B>(self: Doc, alg: (layer: DocF<[Doc, B]>) => B): B {
+  return alg(mapDocF<Doc, [Doc, B]>(self, child => [child, paraDoc<B>(child, alg)]))
+}
+
+export function zygoDoc<H, B>(self: Doc, helper: (layer: DocF<H>) => H, main: (layer: DocF<readonly [H, B]>) => B): B {
+  return cataDoc<readonly [H, B]>(
+    self,
+    layer => [helper(mapDocF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type DocCofree<B> = Cofree<DocFTypeLambda, never, never, never, B>
+
+export function histoDoc<B>(self: Doc, alg: (layer: DocF<DocCofree<B>>) => B): B {
+  const go = (child: Doc): DocCofree<B> => {
+    const tail = mapDocF<Doc, DocCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
 }
 
 export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): B {

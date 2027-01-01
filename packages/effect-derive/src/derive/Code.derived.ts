@@ -345,35 +345,6 @@ export function reduceCodeF<X, B>(self: CodeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function cataCode<B>(self: Code, alg: (layer: CodeF<B>) => B): B {
-  return alg(mapCodeF<Code, B>(self, child => cataCode<B>(child, alg)))
-}
-
-export function paraCode<B>(self: Code, alg: (layer: CodeF<[Code, B]>) => B): B {
-  return alg(mapCodeF<Code, [Code, B]>(self, child => [child, paraCode<B>(child, alg)]))
-}
-
-export function zygoCode<H, B>(
-  self: Code,
-  helper: (layer: CodeF<H>) => H,
-  main: (layer: CodeF<readonly [H, B]>) => B
-): B {
-  return cataCode<readonly [H, B]>(
-    self,
-    layer => [helper(mapCodeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
-  )[1]
-}
-
-export type CodeCofree<B> = Cofree<CodeFTypeLambda, never, never, never, B>
-
-export function histoCode<B>(self: Code, alg: (layer: CodeF<CodeCofree<B>>) => B): B {
-  const go = (child: Code): CodeCofree<B> => {
-    const tail = mapCodeF<Code, CodeCofree<B>>(child, go)
-    return { head: alg(tail), tail }
-  }
-  return go(self).head
-}
-
 export function mcataCode<B>(self: Code, alg: <Y>(recur: (child: Y) => B, layer: CodeF<Y>) => B): B {
   const go = (child: Code): B => alg<Code>(go, child)
   return go(self)
@@ -403,6 +374,56 @@ export function mzygoCode<H, B>(
   const help = (child: Code): H => helper<Code>(help, child)
   const go = (child: Code): B => main<Code>(go, help, child)
   return go(self)
+}
+
+export function manaCode<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => CodeF<Y>): Code {
+  const go = (next: S): Code => coalg<Code>(go, next)
+  return go(seed)
+}
+
+export function mapoCode<S>(
+  seed: S,
+  coalg: <Y>(done: (value: Code) => Y, recur: (seed: S) => Y, seed: S) => CodeF<Y>
+): Code {
+  const go = (next: S): Code => coalg<Code>(identity, go, next)
+  return go(seed)
+}
+
+export function mfutuCode<S>(
+  seed: S,
+  coalg: <Y>(embed: (layer: CodeF<Y>) => Y, recur: (seed: S) => Y, seed: S) => CodeF<Y>
+): Code {
+  const go = (next: S): Code => coalg<Code>(identity, go, next)
+  return go(seed)
+}
+
+export function cataCode<B>(self: Code, alg: (layer: CodeF<B>) => B): B {
+  return alg(mapCodeF<Code, B>(self, child => cataCode<B>(child, alg)))
+}
+
+export function paraCode<B>(self: Code, alg: (layer: CodeF<[Code, B]>) => B): B {
+  return alg(mapCodeF<Code, [Code, B]>(self, child => [child, paraCode<B>(child, alg)]))
+}
+
+export function zygoCode<H, B>(
+  self: Code,
+  helper: (layer: CodeF<H>) => H,
+  main: (layer: CodeF<readonly [H, B]>) => B
+): B {
+  return cataCode<readonly [H, B]>(
+    self,
+    layer => [helper(mapCodeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
+}
+
+export type CodeCofree<B> = Cofree<CodeFTypeLambda, never, never, never, B>
+
+export function histoCode<B>(self: Code, alg: (layer: CodeF<CodeCofree<B>>) => B): B {
+  const go = (child: Code): CodeCofree<B> => {
+    const tail = mapCodeF<Code, CodeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
 }
 
 export function hyloCode<S, B>(seed: S, alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): B {

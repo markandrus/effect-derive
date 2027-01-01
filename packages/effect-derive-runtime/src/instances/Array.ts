@@ -63,18 +63,19 @@ export const traverseReadonlyArray = traverseArray as <F extends TypeLambda>(
 ) => <A, R, O, E, B>(self: ReadonlyArray<A>, f: (a: A) => Kind<F, R, O, E, B>) => Kind<F, R, O, E, ReadonlyArray<B>>
 
 /** The Covariant instance for `Array`: `ArrayCovariant.map([1, 2], n => n + 1)` returns `[2, 3]`. */
-export const ArrayCovariant: Covariant<ArrayTypeLambda> = makeCovariant<ArrayTypeLambda>(mapArray)
+export const ArrayCovariant: Covariant<ArrayTypeLambda> = /*#__PURE__*/ makeCovariant<ArrayTypeLambda>(mapArray)
 /** The Foldable instance for `Array`: `ArrayFoldable.reduce([1, 2, 3], 0, (sum, n) => sum + n)` returns `6`. */
-export const ArrayFoldable: Foldable<ArrayTypeLambda> = makeFoldable<ArrayTypeLambda>(reduceArray)
+export const ArrayFoldable: Foldable<ArrayTypeLambda> = /*#__PURE__*/ makeFoldable<ArrayTypeLambda>(reduceArray)
 /** The Traversable instance for `Array`. See {@link traverseArray}. */
-export const ArrayTraversable: Traversable<ArrayTypeLambda> = makeTraversable<ArrayTypeLambda>(traverseArray)
+export const ArrayTraversable: Traversable<ArrayTypeLambda> =
+  /*#__PURE__*/ makeTraversable<ArrayTypeLambda>(traverseArray)
 
 /** The same as {@link ArrayCovariant}, for `ReadonlyArray`. The result of `map` is typed as a `ReadonlyArray`. */
 export const ReadonlyArrayCovariant: Covariant<ReadonlyArrayTypeLambda> =
-  makeCovariant<ReadonlyArrayTypeLambda>(mapArray)
+  /*#__PURE__*/ makeCovariant<ReadonlyArrayTypeLambda>(mapArray)
 /** The same as {@link ArrayFoldable}, for `ReadonlyArray`. */
 export const ReadonlyArrayFoldable: Foldable<ReadonlyArrayTypeLambda> =
-  makeFoldable<ReadonlyArrayTypeLambda>(reduceArray)
+  /*#__PURE__*/ makeFoldable<ReadonlyArrayTypeLambda>(reduceArray)
 /** The same as {@link ArrayTraversable}, for `ReadonlyArray`. The result is typed as a `ReadonlyArray`. */
 export const ReadonlyArrayTraversable: Traversable<ReadonlyArrayTypeLambda> =
-  makeTraversable<ReadonlyArrayTypeLambda>(traverseReadonlyArray)
+  /*#__PURE__*/ makeTraversable<ReadonlyArrayTypeLambda>(traverseReadonlyArray)

@@ -1,7 +1,7 @@
 /**
  * Writes the recursion schemes of one recursive type or of one family of types, and the Recursive and Corecursive
- * instances. Each generated scheme has its own recursion, and calls the generated `map` of the base functor by name.
- * It computes what the scheme of the same name in the runtime computes for the instances of the type.
+ * instances. Each generated scheme has its own recursion. It computes what the scheme of the same name in the runtime
+ * computes for the type.
  *
  * A scheme of a single type takes the value to fold, or the seed to unfold, and then its algebra or coalgebra:
  *
@@ -30,10 +30,14 @@
  *       return go
  *     }
  *
- * `// @derive Recursive` asks for the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the
- * unfolds (`ana`, `apo`, `futu`). Every scheme calls the `map` of the base functor, so both need
- * `// @derive Covariant for ExprF`. `hylo`, `elgot`, `coelgot` and `chrono` need nothing else, so they are written
- * whenever Covariant is derived.
+ * The directives decide which schemes are written:
+ *
+ * - `// @derive BaseFunctor` alone gives the seven Mendler-style schemes (`mcata`, `mpara`, `mhisto`, `mzygo`, `mana`,
+ *   `mapo`, `mfutu`). They call no `map` and use no instance. In recursion-schemes they have no class constraint.
+ * - `// @derive Covariant for ExprF` adds `hylo`, `elgot`, `coelgot` and `chrono`, which call the `map` of the base
+ *   functor and never build a value of the type.
+ * - `// @derive Recursive` adds the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` the unfolds
+ *   (`ana`, `apo`, `futu`). They call the `map` of the base functor, so both need `// @derive Covariant for ExprF`.
  *
  * {@link declareSchemes} has one row for each scheme, which gives its name, its type parameters and the types of its
  * parameters. The schemes of a single type and of a family are written from the same rows. The two differ in their
@@ -74,8 +78,11 @@ interface BaseFunctor {
   name: string
   /** The derivation of the base functor over its children. */
   functor: Derivation
-  /** An expression for the Covariant instance of the base functor: `ExprFInstances.Covariant`. */
-  covariant: string
+  /**
+   * An expression for the Covariant instance of the base functor: `ExprFInstances.Covariant`. It is undefined when the
+   * directives do not derive Covariant for the base functor. Only the Mendler-style schemes are written then.
+   */
+  covariant: string | undefined
   /** Names that the type already uses, which a new type parameter must avoid. */
   used: ReadonlyArray<string>
 }
@@ -125,8 +132,12 @@ export interface Target {
   family: '' | 'Family'
   /** The TypeLambda of the base functor: `ExprFTypeLambda`, or `SyntaxFTypeLambda`. */
   lambda: Lambda
-  /** An expression for the Covariant instance: `ExprFInstances.Covariant`, or `SyntaxFInstances.Covariant`. */
-  covariant: string
+  /**
+   * An expression for the Covariant instance: `ExprFInstances.Covariant`, or `SyntaxFInstances.Covariant`. It is
+   * undefined when Covariant is not derived for the base functor. Only the Mendler-style schemes are written then,
+   * and `body` is asked for no other scheme.
+   */
+  covariant: string | undefined
   /**
    * Writes the expression for `project` and `embed` from the name of the runtime's `identity`: `identity`, or
    * `{ Expr: identity, Stmt: identity }`.
@@ -220,8 +231,9 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
   const Y = fresh('Y', [...params, ...used, B, S, H])
   /** Writes the base functor with `child` in place of its children: `ExprF<Ann, child>`. */
   const layer = (child: Doc): Doc => [`${name}<`, join(', ', [...params, child]), '>']
-  if (wants.recursive || wants.corecursive) emitter.importDecl(declared)
-  const mapF = emitter.ensureFunction('map', functor, true)
+  emitter.importDecl(declared)
+  // Only the schemes that need Covariant call `map`, so the name is not used when `covariant` is undefined.
+  const mapF = covariant == null ? '' : emitter.ensureFunction('map', functor, true)
   /** Writes a generated function at the type parameters of the type and then `args`: `mapExprF<Ann, S, B>`. */
   const at = (fn: string, ...args: ReadonlyArray<Doc>): Code => raw([fn, '<', join(', ', [...params, ...args]), '>'])
   const [value, alg, coalg, seed, child, next, go, tail, free, help] = [
@@ -516,7 +528,7 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
    * the read is inside a function that is called at once, and the `/*#__PURE__*\/` annotation lets a bundler drop the
    * call.
    */
-  const fixpoint = (cls: 'Recursive' | 'Corecursive'): void => {
+  const fixpoint = (cls: 'Recursive' | 'Corecursive', covariant: string): void => {
     const fill = params.length === 0 ? '' : `, ${filled(params).join(', ')}`
     const type = [
       emitter.runtimeType(`typeclass/${cls}${family}`, `${cls}${family}`),
@@ -542,34 +554,38 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
     })
   }
 
+  // The Mendler-style schemes, which recursion-schemes names with an `m`. They are written for every base functor: a
+  // scheme calls its algebra with the node itself, so it needs neither `map` nor an instance. An algebra of a fold
+  // takes the function that folds a child (`recur`) before the layer, and cannot look at a child, whose type `Y` it
+  // does not know. A coalgebra of an unfold takes the function that unfolds a seed (`recur`) before its own seed.
+  const folded = (result: string): Parameter => ['recur', passed('child', Y, result)]
+  fold('mcata', Y, [mendlerAlg([folded(B)], B)])
+  fold('mpara', Y, [mendlerAlg([folded(B), ['original', passed('child', Y, self)]], B)])
+  fold('mhisto', Y, [mendlerAlg([folded(B), ['project', passed('child', Y, hiddenLayer)]], B)])
+  const main = mendlerAlg([folded(B), ['helper', passed('child', Y, H)]], B, 'main')
+  fold('mzygo', Y, [mendlerAlg([folded(H)], H, 'helper'), main], [H, B])
+  const unfolded: Parameter = ['recur', passed('seed', S, Y)]
+  const munfold = (scheme: Scheme, ...first: ReadonlyArray<Parameter>): void =>
+    declare(scheme, [S], [mendlerCoalg([...first, unfolded], S)], ['seed', S, self], Y)
+  munfold('mana')
+  munfold('mapo', ['done', passed('value', self, Y)])
+  munfold('mfutu', ['embed', passed('layer', hiddenLayer, Y)])
+
+  // Every other scheme maps a layer with the `map` of the base functor.
+  if (covariant == null) return
   if (wants.recursive) {
-    fixpoint('Recursive')
+    fixpoint('Recursive', covariant)
     fold('cata', B)
     fold('para', target.pair(B))
     const both = target.both(H, B)
     fold('zygo', both, [alg(H, H, 'helper'), alg(both, B, 'main')], [H, B])
     fold('histo', alias('Cofree', B))
-    // The Mendler-style folds, which recursion-schemes names with an `m`. An algebra takes the function that folds a
-    // child (`recur`) before the layer, and cannot look at a child, whose type `Y` it does not know.
-    const recur = (result: string): Parameter => ['recur', passed('child', Y, result)]
-    fold('mcata', Y, [mendlerAlg([recur(B)], B)])
-    fold('mpara', Y, [mendlerAlg([recur(B), ['original', passed('child', Y, self)]], B)])
-    fold('mhisto', Y, [mendlerAlg([recur(B), ['project', passed('child', Y, hiddenLayer)]], B)])
-    const main = mendlerAlg([recur(B), ['helper', passed('child', Y, H)]], B, 'main')
-    fold('mzygo', Y, [mendlerAlg([recur(H)], H, 'helper'), main], [H, B])
   }
   if (wants.corecursive) {
-    fixpoint('Corecursive')
+    fixpoint('Corecursive', covariant)
     unfold('ana', S)
     unfold('apo', target.step(S))
     unfold('futu', alias('Free', S))
-    // The Mendler-style unfolds. A coalgebra takes the function that unfolds a seed (`recur`) before its own seed.
-    const recur: Parameter = ['recur', passed('seed', S, Y)]
-    const munfold = (scheme: Scheme, ...first: ReadonlyArray<Parameter>): void =>
-      declare(scheme, [S], [mendlerCoalg([...first, recur], S)], ['seed', S, self], Y)
-    munfold('mana')
-    munfold('mapo', ['done', passed('value', self, Y)])
-    munfold('mfutu', ['embed', passed('layer', hiddenLayer, Y)])
   }
   // `hylo` never builds a value of the type, so it needs neither instance of the type.
   const refold = (scheme: Scheme, functions: ReadonlyArray<Parameter>, children: Doc = S, unfolded?: Doc): void =>

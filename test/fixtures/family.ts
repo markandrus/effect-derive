@@ -70,11 +70,7 @@ export interface Tree {
   label: number
 }
 
-/**
- * `Forest` is a sort of the family `Rose` below, and it has a base functor of its own. `hyloForest` and `hyloRose` call
- * two functions of the runtime that are both named `hylo`, so the generated file imports the second one as
- * `hyloFamily`.
- */
+/** `Forest` is a sort of the families `Rose` and `Grove` below, and it has a base functor of its own. */
 // @derive BaseFunctor
 // @derive Covariant for ForestF
 export type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
@@ -86,3 +82,11 @@ export type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest 
 export interface Rose {
   Forest: Forest
 }
+
+/**
+ * A family with `// @derive BaseFunctor` alone. It has its base functors and the Mendler-style schemes, which need no
+ * class of the base functors.
+ */
+// @family
+// @derive BaseFunctor
+export type Grove = { Forest: Forest }

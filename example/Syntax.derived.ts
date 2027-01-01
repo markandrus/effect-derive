@@ -123,98 +123,6 @@ const SyntaxFFoldable: {
   }
 } = { reduce: { Expr: reduceSyntaxExprF, Stmt: reduceSyntaxStmtF } }
 
-export function cataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: (layer: SyntaxExprF<R>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<R>) => R["Stmt"]
-}): {
-  Expr: (self: Expr) => R["Expr"]
-  Stmt: (self: Stmt) => R["Stmt"]
-} {
-  const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr(mapSyntaxExprF<Syntax, R>(self, children)),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(mapSyntaxStmtF<Syntax, R>(self, children))
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const children = go as { [K in keyof R & keyof SyntaxSorts]: (a: Syntax[K]) => R[K] }
-  return go
-}
-
-export function paraSyntax<R extends SyntaxSorts>(algs: {
-  Expr: (layer: SyntaxExprF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Stmt"]
-}): {
-  Expr: (self: Expr) => R["Expr"]
-  Stmt: (self: Stmt) => R["Stmt"]
-} {
-  const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr(
-      mapSyntaxExprF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
-    ),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(
-      mapSyntaxStmtF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
-    )
-  }
-  const children = {
-    Expr: (child: Expr): [Expr, R["Expr"]] => [child, go.Expr(child)],
-    Stmt: (child: Stmt): [Stmt, R["Stmt"]] => [child, go.Stmt(child)]
-  }
-  return go
-}
-
-export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper: {
-  Expr: (layer: SyntaxExprF<H>) => H["Expr"]
-  Stmt: (layer: SyntaxStmtF<H>) => H["Stmt"]
-}, main: {
-  Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>) => R["Stmt"]
-}): {
-  Expr: (self: Expr) => R["Expr"]
-  Stmt: (self: Stmt) => R["Stmt"]
-} {
-  const first = {
-    Expr: (pair: readonly [H["Expr"], R["Expr"]]): H["Expr"] => pair[0],
-    Stmt: (pair: readonly [H["Stmt"], R["Stmt"]]): H["Stmt"] => pair[0]
-  }
-  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
-  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
-  const firsts = first as { [K in keyof H & keyof SyntaxSorts]: (a: Zipped<keyof SyntaxSorts, H, R>[K]) => H[K] }
-  const go = cataSyntax<Zipped<keyof SyntaxSorts, H, R>>({
-    Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Expr"], R["Expr"]] => [
-      helper.Expr(mapSyntaxExprF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
-      main.Expr(layer)
-    ],
-    Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Stmt"], R["Stmt"]] => [
-      helper.Stmt(mapSyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
-      main.Stmt(layer)
-    ]
-  })
-  return { Expr: (self: Expr): R["Expr"] => go.Expr(self)[1], Stmt: (self: Stmt): R["Stmt"] => go.Stmt(self)[1] }
-}
-
-export type SyntaxCofree<R extends SyntaxSorts> =
-  CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
-
-export function histoSyntax<R extends SyntaxSorts>(algs: {
-  Expr: (layer: SyntaxExprF<SyntaxCofree<R>>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<SyntaxCofree<R>>) => R["Stmt"]
-}): {
-  Expr: (self: Expr) => R["Expr"]
-  Stmt: (self: Stmt) => R["Stmt"]
-} {
-  const go = {
-    Expr: (self: Expr): SyntaxCofree<R>["Expr"] => {
-      const tail = mapSyntaxExprF<Syntax, SyntaxCofree<R>>(self, go)
-      return { head: algs.Expr(tail), tail }
-    },
-    Stmt: (self: Stmt): SyntaxCofree<R>["Stmt"] => {
-      const tail = mapSyntaxStmtF<Syntax, SyntaxCofree<R>>(self, go)
-      return { head: algs.Stmt(tail), tail }
-    }
-  }
-  return { Expr: (self: Expr): R["Expr"] => go.Expr(self).head, Stmt: (self: Stmt): R["Stmt"] => go.Stmt(self).head }
-}
-
 export function mcataSyntax<R extends SyntaxSorts>(algs: {
   Expr: <YExpr, YStmt>(
     recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
@@ -316,69 +224,6 @@ export function mzygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper
   return go
 }
 
-export function anaSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: (seed: R["Expr"]) => SyntaxExprF<R>
-  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
-}): {
-  Expr: (seed: R["Expr"]) => Expr
-  Stmt: (seed: R["Stmt"]) => Stmt
-} {
-  const go = {
-    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), go),
-    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), go)
-  }
-  return go
-}
-
-export function apoSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: (seed: R["Expr"]) => SyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
-  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
-}): {
-  Expr: (seed: R["Expr"]) => Expr
-  Stmt: (seed: R["Stmt"]) => Stmt
-} {
-  const go = {
-    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
-      coalgs.Expr(seed),
-      children
-    ),
-    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
-      coalgs.Stmt(seed),
-      children
-    )
-  }
-  const children = {
-    Expr: (step: { seed: R["Expr"] } | { done: Expr }): Expr => ("seed" in step ? go.Expr(step.seed) : step.done),
-    Stmt: (step: { seed: R["Stmt"] } | { done: Stmt }): Stmt => ("seed" in step ? go.Stmt(step.seed) : step.done)
-  }
-  return go
-}
-
-export type SyntaxFree<R extends SyntaxSorts> = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
-
-export function futuSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: (seed: R["Expr"]) => SyntaxExprF<SyntaxFree<R>>
-  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<SyntaxFree<R>>
-}): {
-  Expr: (seed: R["Expr"]) => Expr
-  Stmt: (seed: R["Stmt"]) => Stmt
-} {
-  const go = {
-    Expr: (free: SyntaxFree<R>["Expr"]): Expr => mapSyntaxExprF<SyntaxFree<R>, Syntax>(
-      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer,
-      go
-    ),
-    Stmt: (free: SyntaxFree<R>["Stmt"]): Stmt => mapSyntaxStmtF<SyntaxFree<R>, Syntax>(
-      free.type === "Pure" ? coalgs.Stmt(free.value) : free.layer,
-      go
-    )
-  }
-  return {
-    Expr: (seed: R["Expr"]): Expr => go.Expr({ type: "Pure", value: seed }),
-    Stmt: (seed: R["Stmt"]): Stmt => go.Stmt({ type: "Pure", value: seed })
-  }
-}
-
 export function manaSyntax<R extends SyntaxSorts>(coalgs: {
   Expr: <YExpr, YStmt>(
     recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
@@ -443,6 +288,161 @@ export function mfutuSyntax<R extends SyntaxSorts>(coalgs: {
     Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Expr, Stmt>(same, go, seed)
   }
   return go
+}
+
+export function cataSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<R>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<R>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const go = {
+    Expr: (self: Expr): R["Expr"] => algs.Expr(mapSyntaxExprF<Syntax, R>(self, children)),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(mapSyntaxStmtF<Syntax, R>(self, children))
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const children = go as { [K in keyof R & keyof SyntaxSorts]: (a: Syntax[K]) => R[K] }
+  return go
+}
+
+export function paraSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<{ [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const go = {
+    Expr: (self: Expr): R["Expr"] => algs.Expr(
+      mapSyntaxExprF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
+    ),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt(
+      mapSyntaxStmtF<Syntax, { [K in keyof SyntaxSorts]: [Syntax[K], R[K]] }>(self, children)
+    )
+  }
+  const children = {
+    Expr: (child: Expr): [Expr, R["Expr"]] => [child, go.Expr(child)],
+    Stmt: (child: Stmt): [Stmt, R["Stmt"]] => [child, go.Stmt(child)]
+  }
+  return go
+}
+
+export function zygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper: {
+  Expr: (layer: SyntaxExprF<H>) => H["Expr"]
+  Stmt: (layer: SyntaxStmtF<H>) => H["Stmt"]
+}, main: {
+  Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const first = {
+    Expr: (pair: readonly [H["Expr"], R["Expr"]]): H["Expr"] => pair[0],
+    Stmt: (pair: readonly [H["Stmt"], R["Stmt"]]): H["Stmt"] => pair[0]
+  }
+  // This is the record above, cast to the type that the `map` of a base functor takes. The cast is needed because that
+  // type is mapped over the keys of a type parameter, and TypeScript cannot check a record against such a type.
+  const firsts = first as { [K in keyof H & keyof SyntaxSorts]: (a: Zipped<keyof SyntaxSorts, H, R>[K]) => H[K] }
+  const go = cataSyntax<Zipped<keyof SyntaxSorts, H, R>>({
+    Expr: (layer: SyntaxExprF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Expr"], R["Expr"]] => [
+      helper.Expr(mapSyntaxExprF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
+      main.Expr(layer)
+    ],
+    Stmt: (layer: SyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>>): readonly [H["Stmt"], R["Stmt"]] => [
+      helper.Stmt(mapSyntaxStmtF<Zipped<keyof SyntaxSorts, H, R>, H>(layer, firsts)),
+      main.Stmt(layer)
+    ]
+  })
+  return { Expr: (self: Expr): R["Expr"] => go.Expr(self)[1], Stmt: (self: Stmt): R["Stmt"] => go.Stmt(self)[1] }
+}
+
+export type SyntaxCofree<R extends SyntaxSorts> =
+  CofreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
+
+export function histoSyntax<R extends SyntaxSorts>(algs: {
+  Expr: (layer: SyntaxExprF<SyntaxCofree<R>>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<SyntaxCofree<R>>) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const go = {
+    Expr: (self: Expr): SyntaxCofree<R>["Expr"] => {
+      const tail = mapSyntaxExprF<Syntax, SyntaxCofree<R>>(self, go)
+      return { head: algs.Expr(tail), tail }
+    },
+    Stmt: (self: Stmt): SyntaxCofree<R>["Stmt"] => {
+      const tail = mapSyntaxStmtF<Syntax, SyntaxCofree<R>>(self, go)
+      return { head: algs.Stmt(tail), tail }
+    }
+  }
+  return { Expr: (self: Expr): R["Expr"] => go.Expr(self).head, Stmt: (self: Stmt): R["Stmt"] => go.Stmt(self).head }
+}
+
+export function anaSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<R>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
+}): {
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
+} {
+  const go = {
+    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), go),
+    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), go)
+  }
+  return go
+}
+
+export function apoSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }>
+}): {
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
+} {
+  const go = {
+    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
+      coalgs.Expr(seed),
+      children
+    ),
+    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<{ [K in keyof SyntaxSorts]: { seed: R[K] } | { done: Syntax[K] } }, Syntax>(
+      coalgs.Stmt(seed),
+      children
+    )
+  }
+  const children = {
+    Expr: (step: { seed: R["Expr"] } | { done: Expr }): Expr => ("seed" in step ? go.Expr(step.seed) : step.done),
+    Stmt: (step: { seed: R["Stmt"] } | { done: Stmt }): Stmt => ("seed" in step ? go.Stmt(step.seed) : step.done)
+  }
+  return go
+}
+
+export type SyntaxFree<R extends SyntaxSorts> = FreeFamily<SyntaxFTypeLambda, never, never, never, keyof SyntaxSorts, R>
+
+export function futuSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<SyntaxFree<R>>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<SyntaxFree<R>>
+}): {
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
+} {
+  const go = {
+    Expr: (free: SyntaxFree<R>["Expr"]): Expr => mapSyntaxExprF<SyntaxFree<R>, Syntax>(
+      free.type === "Pure" ? coalgs.Expr(free.value) : free.layer,
+      go
+    ),
+    Stmt: (free: SyntaxFree<R>["Stmt"]): Stmt => mapSyntaxStmtF<SyntaxFree<R>, Syntax>(
+      free.type === "Pure" ? coalgs.Stmt(free.value) : free.layer,
+      go
+    )
+  }
+  return {
+    Expr: (seed: R["Expr"]): Expr => go.Expr({ type: "Pure", value: seed }),
+    Stmt: (seed: R["Stmt"]): Stmt => go.Stmt({ type: "Pure", value: seed })
+  }
 }
 
 export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: {
