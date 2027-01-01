@@ -32,7 +32,6 @@ import {
   raw,
   returning,
   returns,
-  sameAs,
   statements,
   switchOn,
   variable
@@ -40,6 +39,7 @@ import {
 import { block, braces, type Doc, list, signature } from './Doc.ts'
 import type { Emitter } from './Emitter.ts'
 import { Context } from './Printer/Context.ts'
+import { nothingToVisit } from './Printer/common.ts'
 import { convert } from './Printer/map.ts'
 import { reduce } from './Printer/reduce.ts'
 import { applicativeOf, traverse } from './Printer/traverse.ts'
@@ -344,8 +344,8 @@ export class Printer {
    * Writes the body of the function. `write` writes the statements for one shape, given the expression for the value.
    *
    * For a type that is not a union, the body is the statements for the type. For a union with a tag, the body is a
-   * `switch` on the tag with a clause for each member. For a union without a tag, every member except the last gets an
-   * `if` test whose statements return, and the statements of the last member follow without a test.
+   * `switch` on the tag with a clause for each member. For a union without a tag, a member gets an `if` test whose
+   * statements return, and the statements of the last member follow without a test.
    *
    * The value is named `self`, except in a member that TypeScript does not narrow `self` to. There, `self` is cast to
    * the type of the member: `self as Leaf<A>`. When the statements of the member mention the value more than once, the
@@ -361,15 +361,17 @@ export class Printer {
       return ctx.named(cast, x => write(c.shape, x), declared, 'self') ?? []
     }
     if (shape.tag == null) {
-      const members = shape.cases.map(statementsOf)
-      const last = members.at(-1)!
-      // When the last tested member has the same statements as the final member, its test changes nothing, so the test
-      // is dropped. The same check is then repeated for the test before it.
-      const tested = members.slice(0, -1)
-      const same = sameAs(last)
-      while (tested.length > 0 && same(tested.at(-1)!)) tested.pop()
+      // When the last member holds nothing to visit, the members just before it that hold nothing either need no test:
+      // the value is then one of the members that are kept as they are, whichever it is. This is the rule of `chosen`
+      // in `Printer/visit.ts` for a union inside a type.
+      const rest = shape.cases.length - 1
+      const visited = shape.cases.findLastIndex(c => !nothingToVisit(c.shape))
+      const tested = shape.cases.slice(0, visited === rest ? rest : visited + 1)
       if (tested.length > 0) ctx.useParam('self')
-      return [...tested.map((lines, i) => ifElse(ctx.memberTest(self, shape, shape.cases[i]), lines)), ...last]
+      return [
+        ...tested.map(c => ifElse(ctx.memberTest(self, shape, c), statementsOf(c))),
+        ...statementsOf(shape.cases[rest])
+      ]
     }
     ctx.useParam('self')
     const clauses = shape.cases.map(c => ({ body: statementsOf(c), labels: ctx.labels(c.values) }))

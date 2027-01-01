@@ -188,6 +188,11 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
   // one of the members that are kept as they are, whichever it is. With `exclusive`, no value passes two of the tests,
   // so every such test is left out. Otherwise a test also decides which values reach the tests after it, so only the
   // tests after the last member that is visited are left out.
+  //
+  // Two members that are visited keep their tests even when their code is the same text. TypeScript checks the code of
+  // a branch against the one member that the test narrows the value to, and the same code may not compile for the
+  // union of the two. An example is `Omit<typeof self.v, "o">`, which keeps only the properties that every member of
+  // a union has.
   const chosen = (
     tests: ReadonlyArray<Test>,
     branches: ReadonlyArray<Branch<R>>,

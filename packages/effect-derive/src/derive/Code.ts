@@ -1,5 +1,5 @@
 import { cataCode, paraCode, reduceCodeF } from './Code.derived.ts'
-import { braces, type Doc, block as docBlock, group, hard, indent, join, line, list, text } from './Doc.ts'
+import { braces, type Doc, block as docBlock, group, hard, indent, join, line, list } from './Doc.ts'
 import { fit, type Printed, weave } from './lower.ts'
 
 /**
@@ -472,14 +472,4 @@ export function written(expr: Code): Written {
 /** Converts statements to `Doc`s, one for each statement. */
 export function statements(codes: ReadonlyArray<Code>): Array<Doc> {
   return codes.map(statement => written(statement).doc)
-}
-
-/**
- * Returns a function that tells whether statements are written exactly as `codes` are. The text of `codes` is
- * computed once, whatever the number of comparisons.
- */
-export function sameAs(codes: ReadonlyArray<Code>): (others: ReadonlyArray<Code>) => boolean {
-  const textOf = (statements: ReadonlyArray<Code>): string => text(written(block(statements)).doc)
-  const expected = textOf(codes)
-  return others => textOf(others) === expected
 }

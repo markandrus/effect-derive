@@ -37,7 +37,8 @@ import type {
   Unnameable,
   Xor,
   XorKept,
-  XorOnce
+  XorOnce,
+  XorSame
 } from "./shapes.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
 import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
@@ -364,6 +365,26 @@ export function reduceXorOnce<A, B>(self: XorOnce<A>, b: B, f: (b: B, a: A) => B
     return b
   }
   return b
+}
+
+export interface XorSameTypeLambda extends TypeLambda {
+  readonly type: XorSame<this["Target"]>
+}
+
+export function mapXorSame<A, B>(self: XorSame<A>, f: (a: A) => B): XorSame<B> {
+  if (self.b !== undefined) {
+    return {
+      ...(self as Omit<typeof self, "o">),
+      ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } })
+    }
+  }
+  if (self.c === undefined) {
+    return {
+      ...(self as Omit<typeof self, "o">),
+      ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } })
+    }
+  }
+  return { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } }) }
 }
 
 export interface InheritedTypeLambda extends TypeLambda {
@@ -772,6 +793,10 @@ export const XorKeptInstances = {
 
 export const XorOnceInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<XorOnceTypeLambda>(reduceXorOnce<"Target", "NewTarget">)
+}
+
+export const XorSameInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<XorSameTypeLambda>(mapXorSame<"Target", "NewTarget">)
 }
 
 export const InheritedInstances = {

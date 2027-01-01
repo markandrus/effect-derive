@@ -125,6 +125,17 @@ export type XorKept<A> = {
 export type XorOnce<A> =
   { a: A[]; b?: never; c?: never } | { b: string; a?: never; c?: never } | { c: number; a?: never; b?: never }
 
+/**
+ * The generated code is the same text for all three members, and each member still has its own test. TypeScript checks
+ * the code of a member against that member alone. For the union of the three, `Omit<typeof self, "o">` would have
+ * neither `b` nor `c`, and the result would not be an `XorSame<B>`.
+ */
+// @derive Covariant
+export type XorSame<A> =
+  | { o?: { a: A }; b?: never; c?: never }
+  | { o?: { a: A }; b: string; c?: never }
+  | { o?: { a: A }; c: number; b?: never }
+
 interface Base {
   id: string
   error?: never
