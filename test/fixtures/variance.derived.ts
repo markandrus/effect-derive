@@ -6,7 +6,10 @@ import type {
   Four,
   Functions,
   LazyRose,
+  limits,
   Phantom,
+  Shadowed,
+  Shadowing,
   Sink,
   ThroughSink,
   ThroughTriple,
@@ -46,6 +49,22 @@ export interface DestructuredTypeLambda extends TypeLambda {
 
 export function mapDestructured<A, B>(self: Destructured<A>, f: (a: A) => B): Destructured<B> {
   return { ...self, get: (...args: Parameters<({ k }: { k: string }) => A>) => f(self.get(...args)) }
+}
+
+export interface ShadowingTypeLambda extends TypeLambda {
+  readonly type: Shadowing<this["Target"]>
+}
+
+function mapShadowed<A, B>(self: Shadowed<A>, f: (a: A) => B): Shadowed<B> {
+  return { ...self, value: f(self.value) }
+}
+
+export function mapShadowing<A, B>(self: Shadowing<A>, f: (a: A) => B): Shadowing<B> {
+  return {
+    ...self,
+    on: (mapShadowed_: number, limits_: string) => mapShadowed<A, B>(self.on(mapShadowed_, limits_), f),
+    pair: ([self.pair[0], f(self.pair[1])] satisfies [typeof limits, B])
+  }
 }
 
 export interface WithPhantomTypeLambda extends TypeLambda {
@@ -143,6 +162,10 @@ export const FunctionsInstances = {
 
 export const DestructuredInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<DestructuredTypeLambda>(mapDestructured<"Target", "NewTarget">)
+}
+
+export const ShadowingInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<ShadowingTypeLambda>(mapShadowing<"Target", "NewTarget">)
 }
 
 export const WithPhantomInstances = {

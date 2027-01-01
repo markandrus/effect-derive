@@ -1,5 +1,5 @@
 import { cataCode, paraCode, reduceCodeF } from './Code.derived.ts'
-import { braces, type Doc, block as docBlock, group, hard, indent, join, line, list } from './Doc.ts'
+import { braces, type Cell, type Doc, block as docBlock, group, hard, indent, join, line, list } from './Doc.ts'
 import { fit, type Printed, weave } from './lower.ts'
 
 /**
@@ -28,6 +28,11 @@ type Statement = Assign | Declare | Return | Guarded | If | Switch | Block
 export interface Name {
   kind: 'Name'
   name: string
+  /**
+   * The cell that is written in place of `name`, for a variable whose name is decided when the file is complete (see
+   * `Out.parameter`). `name` is then the name that the variable asks for.
+   */
+  late?: Cell
 }
 
 /**
@@ -184,7 +189,8 @@ const levels = { arrow: 0, operator: 1, primary: 2 } as const
 // Each function below makes one case of `Code`, which is described on its type above. A function has a comment of its
 // own only where it does more than fill in the case.
 
-export const variable = (name: string): Name => ({ kind: 'Name', name })
+export const variable = (name: string, late?: Cell): Name =>
+  late == null ? { kind: 'Name', name } : { kind: 'Name', name, late }
 /** Makes a {@link Member}: `object.name`, or `object[name]` for a number or for a name that is not an identifier. */
 export const member = (object: Code, name: string | number): Code => ({ kind: 'Member', object, name })
 /** Makes code from a `Doc` that is written as it is, such as the name of an imported function or a type. */
@@ -386,7 +392,7 @@ export function written(expr: Code): Written {
     const docs = (parts: ReadonlyArray<[Code, Written]>): Array<Doc> => parts.map(([, part]) => part.doc)
     switch (layer.kind) {
       case 'Name':
-        return flat(layer.name)
+        return flat(layer.late ?? layer.name)
       case 'Member': {
         const object = fit(layer.object[1], levels.primary)
         if (typeof layer.name === 'number') return flat([object, `[${layer.name}]`])

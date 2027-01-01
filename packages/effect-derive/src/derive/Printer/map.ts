@@ -29,7 +29,7 @@ import {
   spread,
   variable
 } from '../Code.ts'
-import { type Doc, list } from '../Doc.ts'
+import { type Cell, type Doc, list } from '../Doc.ts'
 import { typeText } from '../lower.ts'
 import type { ShapeF_Arg } from '../Shape.derived.ts'
 import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../Shape.ts'
@@ -87,14 +87,17 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
         const rest = ['...args: Parameters<', ctx.inputType(layer.type), '>']
         return wrappedFunction(ctx, layer.ret, code`${x}(...args)`, dir, [rest])
       }
-      const names = params.map(({ param }) => paramName(ctx, param.name))
-      ctx.scope.push(...names)
+      const names = params.map(({ param }) => parameter(ctx, param.name))
+      ctx.scope.push(...names.map(({ name }) => name))
       const declared = params.map(({ param }, i) => [
-        `${param.rest ? '...' : ''}${names[i]}${param.optional ? '?' : ''}: `,
+        param.rest ? '...' : '',
+        names[i].late,
+        `${param.optional ? '?' : ''}: `,
         ctx.typeAfter(param.type, dir)
       ])
       const args = params.map(({ param, shape: [, convert] }, i) => {
-        const arg = convert(variable(names[i]), opposite(dir)) ?? variable(names[i])
+        const own = variable(names[i].name, names[i].late)
+        const arg = convert(own, opposite(dir)) ?? own
         return param.rest ? spread(arg) : arg
       })
       const arrow = wrappedFunction(ctx, layer.ret, call(x, args), dir, declared)
@@ -157,20 +160,24 @@ function canConvert(ctx: Context, shape: Shape, dir: Dir): boolean {
 }
 
 /**
- * Chooses the name of a parameter of the new function that replaces a function field. The parameter keeps the name that
- * the user gave it when that name is free, as `x` usually is.
+ * Returns the variable for a parameter of the new function that replaces a function field. The parameter asks for the
+ * name that the user gave it, as `x` usually is.
  *
- * A name is not free when the generated function uses it itself (see `parameterNames`), when an enclosing function
- * field has a parameter of that name, when the generated file declares or imports that name, or when the name ends in a
- * digit, as the generated local variables do. The parameter then gets a new local name: its name without the digits at
- * the end, followed by the next unused number.
+ * The parameter asks for another name when the generated function uses the user's name itself (see `parameterNames`),
+ * when an enclosing function field has a parameter of that name, or when the name ends in a digit, as the generated
+ * local variables do. The other name is the user's name without the digits at the end, followed by the next unused
+ * number.
  *
  *     on: (f: number, self: string, b1: A, b: boolean) => void                                the field
  *     on: (f1: number, self2: string, b3: B, b4: boolean) => self.on(f1, self2, f(b3), b4)    in `contramap`
+ *
+ * The finished file can declare or import a value with the name that the parameter asks for. The parameter then gets
+ * a `_` added to its name (see `Out.parameter`).
  */
-function paramName(ctx: Context, name: string): string {
+function parameter(ctx: Context, name: string): { name: string; late: Cell } {
   const free = !parameterNames.includes(name) && !ctx.scope.includes(name) && !/\d$/.test(name)
-  return free && ctx.emitter.out.reserve(name) === name ? name : ctx.freshLocal(name.replace(/\d+$/, '') || 'x')
+  const asked = free ? name : ctx.freshName(name.replace(/\d+$/, '') || 'x')
+  return { name: asked, late: ctx.emitter.out.parameter(asked) }
 }
 
 /**

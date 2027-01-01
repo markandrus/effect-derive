@@ -80,7 +80,7 @@ export const consumed: Variance = 2
 /**
  * The names that a generated function uses for its own parameters and for the local variables that have no number. No
  * other name that the body of the function mentions may be one of them. A parameter of a function field with one of
- * these names is renamed (see `paramName` in `map.ts`), and a value that the file imports under one of them gets
+ * these names is renamed (see `parameter` in `map.ts`), and a value that the file imports under one of them gets
  * another local name (see `Out.addValue`).
  */
 export const parameterNames: ReadonlyArray<string> = ['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args']

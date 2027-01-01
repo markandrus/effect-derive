@@ -51,13 +51,6 @@ export type Foo<A> = { items: { a: A; meta: typeof config }[] }`,
     /^config must be exported so that the generated file can import it\n {4}at \/Foo\.ts:1:7$/
   ],
   [
-    'a type query on a value that has the name of a parameter in a function type',
-    `export const config = { n: 1 }
-// @derive Covariant
-export type Foo<A> = { on: (config: number) => A; pair: [typeof config, A] }`,
-    /^The generated file writes the type query "typeof config", and a generated function has a parameter named "config", which it takes from a function type\. Inside that function, "typeof config" would be the type of the parameter\. Rename the value config, or the parameter\n {4}at \/Foo\.ts:3:65$/
-  ],
-  [
     'a class that does not exist',
     `// @derive Monad
 export type Foo<A> = { a: A }`,

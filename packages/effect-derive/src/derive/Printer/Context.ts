@@ -127,7 +127,15 @@ export class Context {
    * (`x1`, `v2`).
    */
   freshLocal(base: string): string {
-    return this.emitter.out.local(`${base}${++this.locals}`)
+    return this.emitter.out.local(this.freshName(base))
+  }
+
+  /**
+   * Returns a name as {@link Context.freshLocal} does, for a variable whose final name `Out.parameter` decides. The
+   * name is recorded as a local variable of the file only then.
+   */
+  freshName(base: string): string {
+    return `${base}${++this.locals}`
   }
 
   /**

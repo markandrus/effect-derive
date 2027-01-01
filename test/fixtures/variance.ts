@@ -17,6 +17,20 @@ export type Functions<A> = {
 // @derive Covariant
 export type Destructured<A> = { get: ({ k }: { k: string }) => A }
 
+export type Shadowed<A> = { value: A }
+
+export const limits = { max: 1 }
+
+/**
+ * The parameters of `on` have the names of two values of the generated file. `mapShadowed` is a function that the
+ * file declares after it has written `on`, and `limits` is imported for the type query in `pair`. Inside the new
+ * function that replaces `on`, each name would be the parameter, so the parameters are written as `mapShadowed_` and
+ * `limits_`. The generator decides the names when the file is complete. They are therefore the same whether the file
+ * gets the function and the import before or after it writes the parameters.
+ */
+// @derive Covariant
+export type Shadowing<A> = { on: (mapShadowed: number, limits: string) => Shadowed<A>; pair: [typeof limits, A] }
+
 /** `Phantom` has a type parameter `A`, but it holds no value of the type `A`. */
 export type Phantom<A> = { n: number; again: Phantom<A> | null }
 

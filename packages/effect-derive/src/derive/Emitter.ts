@@ -459,7 +459,7 @@ export class Emitter {
     const imported = Node.isImportSpecifier(decl) || Node.isNamespaceImport(decl) || Node.isImportClause(decl)
     const declared = Node.isExportable(statement) && Node.isSourceFile(statement.getParent())
     if (!imported && (!declared || isExternal(decl.getSourceFile()))) return
-    if (query) out.query(local, id)
+    if (query) out.query(local)
 
     if (Node.isImportSpecifier(decl)) {
       const module = this.rebase(decl.getImportDeclaration().getModuleSpecifierValue(), from)

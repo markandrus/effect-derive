@@ -1,4 +1,3 @@
-import type { Node } from 'ts-morph'
 import { type Cell, cell, type Doc, hard, join, line, list, render } from './Doc.ts'
 import { DeriveError } from './errors.ts'
 import { parameterNames } from './Printer/vocabulary.ts'
@@ -41,17 +40,19 @@ export class Out {
    */
   private readonly values = new Map<string, Deferred>()
   /**
-   * The values that a type of the file mentions in a type query, by the local name of their import. Each entry holds
-   * the identifier of the value in the user's type. The import of such a value is type-only, but its local name is
-   * written where a value is expected, as in `typeof config`. So the file cannot declare another value of that name,
-   * and no generated function can have a parameter of that name. See {@link Out.query}.
+   * The local names under which the file imports the values that its types mention in a type query. The import of
+   * such a value is type-only, but its local name is written where a value is expected, as in `typeof config`. So the
+   * file cannot declare another value of that name, and a parameter that asks for that name gets another (see
+   * {@link Out.parameter}). See {@link Out.query}.
    */
-  private readonly queried = new Map<string, Node>()
+  private readonly queried = new Set<string>()
   /**
    * The constants that generated functions declare for the traversals that they use, by the name that each asks for
    * (see {@link Out.constant}).
    */
   private readonly constants = new Map<string, Cell>()
+  /** The parameters that generated functions take over from function fields, by name (see {@link Out.parameter}). */
+  private readonly parameters = new Map<string, Cell>()
   /** The types and functions that the file imports from the runtime, by the local name that they ask for. */
   private readonly runtime = new Map<string, Deferred>()
   /**
@@ -89,17 +90,21 @@ export class Out {
   }
 
   /**
-   * Returns a name for a parameter of a function that a generated function writes. The name is `base` when that is
-   * free. It is not free when a value that the file declares or imports has that name. A number is then added to make
-   * it free: `go2`, `go3`. A later declaration of the file cannot take the returned name.
+   * Returns a cell for the name of a parameter of a function that a generated function writes in place of a function
+   * field. The cell holds `name`, unless the finished file declares a value called `name`, or imports one. An import
+   * for a type query counts as well. Inside the new function, `name` would then be the parameter, so the parameter
+   * gets a `_` added to its name. {@link Out.finish} decides this, so the name does not depend on the order in which
+   * the functions of the file are written. For a field `on: (mapLate: number) => Late<A>`, in a file that also
+   * generates `mapLate`:
+   *
+   *     on: (mapLate_: number) => mapLate<A, B>(self.on(mapLate_), f)
+   *
+   * Two functions that ask for the same name get the same cell.
    */
-  reserve(base: string): string {
-    const taken = (name: string): boolean =>
-      this.declared.value.has(name) || this.bindings.get(name)?.typeOnly === false
-    let name = base
-    for (let i = 2; taken(name); i++) name = `${base}${i}`
-    this.locals.add(name)
-    return name
+  parameter(name: string): Cell {
+    const local = this.parameters.get(name) ?? cell(name)
+    this.parameters.set(name, local)
+    return local
   }
 
   /**
@@ -113,10 +118,10 @@ export class Out {
 
   /**
    * Records that a type of the file mentions a value in a type query, and that the file imports the value as `local`.
-   * `id` is the identifier of the value in the type. Call it before the import is added.
+   * Call it before the import is added.
    */
-  query(local: string, id: Node): void {
-    this.queried.set(local, id)
+  query(local: string): void {
+    this.queried.add(local)
   }
 
   /**
@@ -140,21 +145,21 @@ export class Out {
    * Decides the names that depend on the whole file, and checks them. Call it when every function and every other
    * declaration of the file has been written.
    *
-   * Each constant from {@link Out.constant} gets its name. Then the values of type queries are checked: the function
-   * throws when a generated function has a parameter with the name of such a value.
+   * Each parameter from {@link Out.parameter} and each constant from {@link Out.constant} gets its name.
    */
   finish(): void {
+    for (const [name, local] of this.parameters) {
+      // A parameter is not given the name that another parameter asks for: the two can be in one function.
+      const taken = (free: string): boolean =>
+        this.declared.value.has(free) || this.importsValue(free) || (free !== name && this.parameters.has(free))
+      let free = name
+      while (taken(free)) free += '_'
+      local.text = this.local(free)
+    }
     for (const [name, local] of this.constants) {
       let free = name
       while (this.declared.value.has(free) || this.importsValue(free) || this.locals.has(free)) free += '_'
       local.text = this.local(free)
-    }
-    for (const [local, id] of this.queried) {
-      if (!this.locals.has(local)) continue
-      throw new DeriveError(
-        `The generated file writes the type query "typeof ${id.getText()}", and a generated function has a parameter named "${local}", which it takes from a function type. Inside that function, "typeof ${local}" would be the type of the parameter. Rename the value ${id.getText()}, or the parameter`,
-        id
-      )
     }
   }
 
@@ -292,8 +297,7 @@ export class Out {
   }
 
   private add(local: string, binding: Binding): void {
-    // The value of a type query may not have the name of a value that the file declares. Whether a generated function
-    // has a parameter of that name is only known when the file is complete (see `finish`).
+    // The value of a type query may not have the name of a value that the file declares.
     const queried = this.queried.has(local) && this.declared.value.has(local)
     if (queried || this.clashes(local, binding.typeOnly)) {
       throw new DeriveError(
