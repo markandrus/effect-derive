@@ -345,7 +345,7 @@ export class Context {
           this.hoisted.get(resolved.id)?.name ?? this.emitter.out.reserve(`traverse${target.typeName}F`, names)
         this.hoisted.set(resolved.id, {
           name,
-          traversal: resolved.supplied ? [fn, `<${this.F}>(F)`] : [fn, '(F)']
+          traversal: [fn, resolved.supplied ? `<${this.F}>` : '', `(${this.useParam('F')})`]
         })
         return name
       }
@@ -377,7 +377,7 @@ export class Context {
     const name = this.emitter.ensureFunction(over, d)
     // `traverse` returns an inner function named `go`, and the function calls itself by that name. The `traverse` of
     // another type is applied to `F` first.
-    const fn = method !== 'traverse' ? name : d === this.d ? 'go' : `${name}(F)`
+    const fn = method !== 'traverse' ? name : d === this.d ? 'go' : `${name}(${this.useParam('F')})`
     return [fn, this.typeArgs(method, type, d, dir, done)]
   }
 

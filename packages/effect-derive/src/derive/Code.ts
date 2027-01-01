@@ -283,7 +283,7 @@ export const spread = (value: Code): Code => code`...${value}`
  * `self["my-field"]`. After a test of such an expression, TypeScript narrows its type. It does not narrow any other
  * expression, such as a call or a cast.
  */
-function isPath(expr: Code): boolean {
+export function isPath(expr: Code): boolean {
   return expr.kind === 'Name' || (expr.kind === 'Member' && isPath(expr.object))
 }
 

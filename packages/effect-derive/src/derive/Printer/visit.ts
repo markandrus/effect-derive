@@ -19,6 +19,7 @@ import {
   code,
   conditional,
   entry,
+  isPath,
   key,
   lambda,
   member,
@@ -261,7 +262,11 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
       case 'Tuple': {
         const xs = ctx.elems(layer, x, before)
         const slots = layer.elems.map(({ rest, shape }, i): Slot<R> => {
-          const part = shape[1](xs[i], env)
+          // An element that is written as a cast is not narrowed by a test, so `bind` gives it a local name when its
+          // code mentions it more than once:
+          //
+          //     (x1 => (x1 === null ? null : f(x1)))(self.t[self.t.length - 1] as A | null)
+          const part = isPath(xs[i]) ? shape[1](xs[i], env) : ctx.named(xs[i], y => shape[1](y, env), method.bind)
           const place = (value: Code): Code => (rest ? spread(value) : value)
           return part == null ? { item: place(xs[i]) } : { part, place }
         })
@@ -290,7 +295,7 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
         const value = (cast?: Type): Code => (cast == null ? x : op`${x} as ${raw(before(cast))}`)
         return chosen(
           layer.cases.map(c => negate => ctx.memberTest(x, layer, c, negate)),
-          layer.cases.map(c => branch(value(c.cast), c.shape, () => x, union)),
+          layer.cases.map(c => branch(value(c.cast), c.shape, () => value(c.cast), union)),
           union,
           layer.tag != null
         )

@@ -24,7 +24,7 @@
 
 import {
   type Code,
-  declare,
+  declared,
   ifElse,
   key,
   member,
@@ -233,12 +233,18 @@ export class Printer {
 
   /**
    * Returns the text that opens the outer function of `traverse`, which takes the applicative: `<F extends
-   * TypeLambda>(F: Applicative<F>)`.
+   * TypeLambda>(F: Applicative<F>)`. `name` is the name that the parameter is declared with.
    */
-  private applicativeParam(): Doc {
+  private applicativeParam(name = 'F'): Doc {
     const { ctx } = this
     const applicative = ctx.emitter.runtimeType('typeclass/Applicative', 'Applicative')
-    return [`<${ctx.F} extends `, ctx.emitter.runtimeType('HKT', 'TypeLambda'), '>(F: ', applicative, `<${ctx.F}>)`]
+    return [
+      `<${ctx.F} extends `,
+      ctx.emitter.runtimeType('HKT', 'TypeLambda'),
+      `>(${name}: `,
+      applicative,
+      `<${ctx.F}>)`
+    ]
   }
 
   /**
@@ -268,13 +274,18 @@ export class Printer {
     return method === 'traverse' || method === 'bitraverse' ? [this.applicativeParam(), ' => ', inner] : inner
   }
 
+  /** Returns the name that a parameter is declared with: `_f` when the body never uses the parameter `f`. */
+  private declaredName(param: string): string {
+    return this.ctx.used.has(param) ? param : `_${param}`
+  }
+
   /**
    * Writes a function declaration. A parameter that the body never uses is declared with a leading underscore, so that
    * a project that compiles with `noUnusedParameters` accepts the file. For example, `map` over a type parameter that
    * no field of the type mentions declares `_f`.
    */
   private declaration(head: Doc, { typeParams, params, result }: Signature, body: Array<Code>): Doc {
-    const declared = params.map(([name, type]) => [`${this.ctx.used.has(name) ? '' : '_'}${name}: `, type])
+    const declared = params.map(([name, type]) => [`${this.declaredName(name)}: `, type])
     return block([head, signature(typeParams, declared, result)], statements(body))
   }
 
@@ -317,12 +328,12 @@ export class Printer {
       case 'bitraverse': {
         const { output } = header
         const lines = this.functionBody(d.shape, (shape, x) => [
-          returns(traverse(ctx)(shape)(x, undefined, () => output!) ?? applicativeOf(output!, x))
+          returns(traverse(ctx)(shape)(x, undefined, () => output!) ?? applicativeOf(ctx, output!, x))
         ])
         ctx.useParam('self')
         const go = this.declaration('return function go', header, lines)
         return block(
-          [head, this.applicativeParam(), ' {'],
+          [head, this.applicativeParam(this.declaredName('F')), ' {'],
           [...[...ctx.hoisted.values()].map(({ name, traversal }) => ['const ', name, ' = ', traversal]), go]
         )
       }
@@ -337,7 +348,8 @@ export class Printer {
    * `if` test whose statements return, and the statements of the last member follow without a test.
    *
    * The value is named `self`, except in a member that TypeScript does not narrow `self` to. There, `self` is cast to
-   * the type of the member and given a new name first: `const self1 = self as Leaf<A>`.
+   * the type of the member: `self as Leaf<A>`. When the statements of the member mention the value more than once, the
+   * cast value is given a name first: `const self1 = self as Leaf<A>`.
    */
   private functionBody(shape: Shape, write: (shape: Shape, x: Code) => Array<Code>): Array<Code> {
     const { ctx } = this
@@ -345,10 +357,8 @@ export class Printer {
     if (shape.kind !== 'Union') return write(shape, self)
     const statementsOf = (c: Case): Array<Code> => {
       if (c.cast == null) return write(c.shape, self)
-      // The cast value gets a name, because the statements mention it more than once.
-      ctx.useParam('self')
-      const x = ctx.freshLocal('self')
-      return [declare(x, op`${self} as ${raw(ctx.inputType(c.cast))}`), ...write(c.shape, variable(x))]
+      const cast = op`${self} as ${raw(ctx.inputType(c.cast))}`
+      return ctx.named(cast, x => write(c.shape, x), declared, 'self') ?? []
     }
     if (shape.tag == null) {
       const members = shape.cases.map(statementsOf)

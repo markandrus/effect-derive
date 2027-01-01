@@ -38,8 +38,23 @@ type Traverse = Visit<Code, void>
  * type argument is written out, because the type of `x` alone is often narrower than the type that the traversal
  * returns.
  */
-export function applicativeOf(type: Doc, x: Code): Code {
-  return call(raw(['F.of', list('<', [type], '>')]), [x])
+export function applicativeOf(ctx: Context, type: Doc, x: Code): Code {
+  return call(raw([applicative(ctx, 'of'), list('<', [type], '>')]), [x])
+}
+
+/**
+ * Writes a function of the applicative, such as `F.map`, and records that the body uses the parameter `F`. The
+ * traversal of a type that is one of its own type parameters calls none of them, and `Printer` then declares the
+ * parameter as `_F`:
+ *
+ *     export type Id<T> = T
+ *
+ *     function traverseId<F extends TypeLambda>(_F: Applicative<F>) {
+ *       return function go<T, B, R, O, E>(self: Id<T>, f: ...): Kind<F, R, O, E, Id<B>> {
+ *         return f(self)
+ */
+function applicative(ctx: Context, fn: 'map' | 'product' | 'of'): string {
+  return `${ctx.useParam('F')}.${fn}`
 }
 
 /**
@@ -57,14 +72,14 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
   const method: Visitor<Code, void> = {
     before: ctx.inputType,
     after: type => ctx.outputType(type),
-    pure: (x, type) => applicativeOf(type(), x),
+    pure: (x, type) => applicativeOf(ctx, type(), x),
     apply: (param, x, _, wide) => exact(code`${ctx.functionFor(param)}(${loose(x)})`, wide),
     // The effects are combined left to right with `F.product`, which nests the results in pairs: `[[v1, v2], v3]`.
     product: (effects, rebuild, type) => {
       const vars = effects.map(() => variable(ctx.freshLocal('v')))
-      const all = effects.reduce((acc, e) => call(raw('F.product'), [acc, e]))
+      const all = effects.reduce((acc, e) => call(raw(applicative(ctx, 'product')), [acc, e]))
       const pattern = vars.map(v => v.name).reduce((acc, v) => `[${acc}, ${v}]`)
-      return call(raw('F.map'), [all, lambda([`(${pattern}): `, type()], rebuild(vars))])
+      return call(raw(applicative(ctx, 'map')), [all, lambda([`(${pattern}): `, type()], rebuild(vars))])
     },
     ...expression,
     through: (layer, x, _, wide) => {
@@ -82,10 +97,13 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
       // The test narrows `y`, which is `x` when `x` is a variable or a property path, and a name for `x` otherwise.
       const tested = (y: Code): Code => {
         const value = member(y, 'value')
-        const some = traverse(value) ?? applicativeOf(ctx.outputType(inner), value)
-        const none = applicativeOf(ctx.outputType(layer.type), code`${raw(option('none'))}()`)
+        const some = traverse(value) ?? applicativeOf(ctx, ctx.outputType(inner), value)
+        const none = applicativeOf(ctx, ctx.outputType(layer.type), code`${raw(option('none'))}()`)
         const isSome = code`${raw(option('isSome'))}(${loose(y)})`
-        return exact(conditional([isSome], [call(raw('F.map'), [some, raw(option('some'))])], none), wide)
+        return exact(
+          conditional([isSome], [call(raw(applicative(ctx, 'map')), [some, raw(option('some'))])], none),
+          wide
+        )
       }
       return ctx.named(x, tested, named)
     },
@@ -104,5 +122,5 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
 function traverseCallback(ctx: Context, { type, shape: [arg, traverse] }: ShapeF_Arg<Part<Traverse>>): Code {
   if (arg.kind === 'TypeParam') return ctx.functionFor(arg)
   const v = variable(ctx.freshLocal('x'))
-  return lambda(v.name, traverse(v) ?? applicativeOf(ctx.outputType(type), v))
+  return lambda(v.name, traverse(v) ?? applicativeOf(ctx, ctx.outputType(type), v))
 }

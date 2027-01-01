@@ -589,6 +589,7 @@ describe('the fixtures', () => {
     )
     checkSamples(shapes.ProtoInstances, [JSON.parse('{ "__proto__": 1, "b": 2 }'), [1, 2]])
     checkSamples(shapes.MiddleInstances, [[1, 2, 3, 'last'], [1, 2, 3]], [[1, 'last'], [1]]) // biome-ignore format: short
+    checkSamples(shapes.TrailingInstances, [['label', { a: 1 }], [1]], [[null], []])
     checkSamples(params.DefaultsInstances, [{ three: { x: 1, y: [2], z: { y: [3] } } }, [1, 2, 3]])
     checkSamples(params.InheritingInstances, [{ first: [[1], [2]], label: 'l', name: 'n', own: 3 }, [1, 2, 3]])
     checkSamples(params.SelfInstances, [{ head: 1, tail: { head: 2, tail: null } }, [1, 2]])
@@ -620,6 +621,8 @@ describe('the fixtures', () => {
     checkSamples(shapes.XorInstances, [{ r: { a: [1] } }, [1]], [{ r: { b: 'b' } }, []], [{ r: { c: [2] } }, [2]])
     checkSamples(shapes.XorKeptInstances, [{ r: { a: [1] } }, [1]], [{ r: { c: [2] } }, [2]], [{ r: { b: 'b' } }, []])
     checkSamples(shapes.XorOnceInstances, [{ a: [1] }, [1]], [{ b: 'b' }, []], [{ c: 2 }, []])
+    checkSamples(shapes.UnlawfulKeptInstances, [{ v: { x1: 1 } }, [1]], [{ v: {} }, []])
+    checkSamples(shapes.UnlawfulEmptyInstances, [{ x1: 1 }, [1]], [{}, []])
     checkSamples(shapes.InheritedInstances, [{ id: 'i', value: [1, 2] }, [1, 2]], [{ id: 'i', error: new Error() }, []])
   })
 

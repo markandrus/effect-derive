@@ -3,6 +3,7 @@
 import type { Option as LocalOption } from "./reexport.ts"
 import type {
   Aliased,
+  Bare,
   Box,
   ByAbsence,
   ByNull,
@@ -25,7 +26,10 @@ import type {
   Proto,
   Reexported,
   Tied,
+  Trailing,
   Unlawful,
+  UnlawfulEmpty,
+  UnlawfulKept,
   UnlawfulNames,
   UnlawfulXor,
   Unnameable,
@@ -174,6 +178,34 @@ export function reduceMiddle<A, B>(self: Middle<A>, b: B, f: (b: B, a: A) => B):
   b = f(b, self[0])
   for (const a of (self.slice(1, -1) as A[])) b = f(b, a)
   return b
+}
+
+export interface TrailingTypeLambda extends TypeLambda {
+  readonly type: Trailing<this["Target"]>
+}
+
+export function traverseTrailing<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, B, R, O, E>(
+    self: Trailing<A>,
+    f: (a: A) => Kind<F, R, O, E, B>
+  ): Kind<F, R, O, E, Trailing<B>> {
+    return F.map(
+      (x2 => (x2 === null
+        ? F.of<{ a: B } | null>(null)
+        : F.map(f(x2.a), (v1): { a: B } | null => ({ ...x2, a: v1 }))))((self[self.length - 1] as { a: A } | null)),
+      (v3): Trailing<B> => [...(self.slice(0, -1) as string[]), v3]
+    )
+  }
+}
+
+export interface BareTypeLambda extends TypeLambda {
+  readonly type: Bare<this["Target"]>
+}
+
+export function traverseBare<F extends TypeLambda>(_F: Applicative<F>) {
+  return function go<T, B, R, O, E>(self: Bare<T>, f: (a: T) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Bare<B>> {
+    return (f(self) as Kind<F, R, O, E, Bare<B>>)
+  }
 }
 
 export interface ManyValuedTypeLambda extends TypeLambda {
@@ -412,11 +444,11 @@ export function traverseUnlawfulXor<F extends TypeLambda>(F: Applicative<F>) {
       return F.map(traverseArrayF(self.c, f), (v1): UnlawfulXor<B> => ({ ...self, c: v1 }))
     }
     if (self.a !== undefined) {
-      const self2 = self as { a: A; b?: never; c?: never }
-      return F.map(f(self2.a), (v3): UnlawfulXor<B> => ({ ...self2, a: v3 }))
+      const self3 = self as { a: A; b?: never; c?: never }
+      return F.map(f(self3.a), (v2): UnlawfulXor<B> => ({ ...self3, a: v2 }))
     }
-    const self4 = self as { b: A; a?: never; c?: never }
-    return F.map(f(self4.b), (v5): UnlawfulXor<B> => ({ ...self4, b: v5 }))
+    const self5 = self as { b: A; a?: never; c?: never }
+    return F.map(f(self5.b), (v4): UnlawfulXor<B> => ({ ...self5, b: v4 }))
   }
 }
 
@@ -459,6 +491,30 @@ export function traverseUnlawfulNames<F extends TypeLambda>(F: Applicative<F>) {
           ))(self.v as { x1: A; b?: never })),
       (v5): UnlawfulNames<B> => ({ ...self, v: v5 })
     )
+  }
+}
+
+export interface UnlawfulKeptTypeLambda extends TypeLambda {
+  readonly type: UnlawfulKept<this["Target"]>
+}
+
+export function mapUnlawfulKept<A, B>(self: UnlawfulKept<A>, f: (a: A) => B): UnlawfulKept<B> {
+  return {
+    ...self,
+    v: (self.v.x1 === undefined ? self.v as { x1?: never } : (x1 => ({ ...x1, x1: f(x1.x1) }))(self.v as { x1: A }))
+  }
+}
+
+export interface UnlawfulEmptyTypeLambda extends TypeLambda {
+  readonly type: UnlawfulEmpty<this["Target"]>
+}
+
+export function reduceUnlawfulEmpty<A, B>(self: UnlawfulEmpty<A>, b: B, f: (b: B, a: A) => B): B {
+  switch (self.x1) {
+    case undefined:
+      return b
+    default:
+      return f(b, (self as { x1: A }).x1)
   }
 }
 
@@ -643,6 +699,18 @@ export const MiddleInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<MiddleTypeLambda>(reduceMiddle<"Target", "NewTarget">)
 }
 
+export const TrailingInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<TrailingTypeLambda>(
+    F => traverseTrailing(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const BareInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<BareTypeLambda>(
+    F => traverseBare(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
 export const ManyValuedInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<ManyValuedTypeLambda>(mapManyValued<"Target", "NewTarget">)
 }
@@ -719,6 +787,14 @@ export const UnlawfulNamesInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<UnlawfulNamesTypeLambda>(
     F => traverseUnlawfulNames(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
+}
+
+export const UnlawfulKeptInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<UnlawfulKeptTypeLambda>(mapUnlawfulKept<"Target", "NewTarget">)
+}
+
+export const UnlawfulEmptyInstances = {
+  Foldable: /*#__PURE__*/ makeFoldableAt<UnlawfulEmptyTypeLambda>(reduceUnlawfulEmpty<"Target", "NewTarget">)
 }
 
 export const NonregularInstances = {

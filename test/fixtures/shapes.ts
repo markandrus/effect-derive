@@ -40,6 +40,20 @@ export type Proto<A> = { __proto__: A; b: A }
 // @derive Foldable
 export type Middle<A> = [first: A, ...middle: A[], last: string]
 
+/**
+ * The last element is read with an expression that TypeScript does not narrow: `self[self.length - 1] as ...`. The
+ * generated code gives the element a name before it tests it for `null`.
+ */
+// @derive Traversable
+export type Trailing<A> = [...labels: string[], last: { a: A } | null]
+
+/**
+ * The type is its own type parameter. Its `traverse` calls no function of the applicative, so the generated function
+ * declares the parameter as `_F`.
+ */
+// @derive Traversable
+export type Bare<T> = T
+
 // Unions with a tag ---------------------------------------------------------------------------------------------------
 
 type Empty = 'nil' | 'none'
@@ -156,6 +170,22 @@ export type UnlawfulXor<A> =
 // @allow-unlawful
 // @derive Covariant, Foldable, Traversable
 export type UnlawfulNames<A> = { v: { x1: A; b?: never } | { b: A; x1?: never } }
+
+/**
+ * The second member holds no `A`. TypeScript narrows the value to neither member, so the generated code casts the
+ * value that it keeps as well: `self.v as { x1?: never }`.
+ */
+// @allow-unlawful
+// @derive Covariant
+export type UnlawfulKept<A> = { v: { x1: A } | { x1?: never } }
+
+/**
+ * The union is the whole type, and its second member holds no `A`. `reduce` reads nothing from that member, so it
+ * does not cast the value there.
+ */
+// @allow-unlawful
+// @derive Foldable
+export type UnlawfulEmpty<A> = { x1: A } | { x1?: never }
 
 // References ----------------------------------------------------------------------------------------------------------
 
