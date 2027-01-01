@@ -253,7 +253,19 @@ export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, c
 }
 
 export const ExprFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(
+    mapExprF<"Out1", "Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapExprF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapExprF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(reduceExprF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(
     F => traverseExprF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">

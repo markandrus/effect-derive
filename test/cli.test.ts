@@ -228,7 +228,7 @@ console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' 
       assert.deepStrictEqual([run.errors, run.status], ['', 0])
       // `dual` and `Invariant` are there because the modules that the generated file names import them.
       // The instances of Map, Set and the other built-in types are not: this type holds none of them.
-      const copied = ['Function', 'HKT', 'data/Cofree', 'data/Free', 'dual', 'internal/family', 'typeclass/Corecursive', 'typeclass/Covariant', 'typeclass/CovariantFamily', 'typeclass/Foldable', 'typeclass/Invariant', 'typeclass/Recursive'] // biome-ignore format: one list
+      const copied = ['Function', 'HKT', 'data/Cofree', 'data/Free', 'dual', 'internal/family', 'internal/hylo', 'typeclass/Corecursive', 'typeclass/Covariant', 'typeclass/CovariantFamily', 'typeclass/Foldable', 'typeclass/Invariant', 'typeclass/Recursive'] // biome-ignore format: one list
       assert.deepStrictEqual(
         run.stdout.split('\n').slice(1, -1),
         [...copied.map(module => `${module}.ts`), 'LICENSE.md'].map(file => `wrote src/runtime/${file}`)
@@ -261,7 +261,7 @@ console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' 
         'stale src/List.derived.ts',
         'stale src/runtime/HKT.ts',
         'stale src/runtime/dual.ts',
-        ...['Function', 'data/Cofree', 'data/Free', 'internal/family', 'typeclass/Corecursive', 'typeclass/CovariantFamily', 'typeclass/Recursive'].map(module => `left over src/runtime/${module}.ts`) // biome-ignore format: one list
+        ...['Function', 'data/Cofree', 'data/Free', 'internal/family', 'internal/hylo', 'typeclass/Corecursive', 'typeclass/CovariantFamily', 'typeclass/Recursive'].map(module => `left over src/runtime/${module}.ts`) // biome-ignore format: one list
       ])
       // The run removes the modules that nothing needs any more, and leaves the file that it did not write.
       assert.match(cli(dir, ...args).stdout, /^removed src\/runtime\/data\/Cofree\.ts$/m)

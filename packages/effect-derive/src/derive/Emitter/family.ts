@@ -269,33 +269,48 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       out: [Placeholders, `<"NewTarget", keyof ${record}>`]
     }
     const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
-    // The second and the third argument are the `zipWith` and the `refold` of the instance. The schemes of the
-    // runtime build their records of functions with them, for each fold. `zipWith` names every sort in a literal,
-    // which is the fastest way to build such a record:
+    // The second argument is the `hylo` of the instance, which the runtime writes every recursion scheme with. It has
+    // a function for each sort that calls the generated `map` function of that sort, so that a JavaScript engine
+    // compiles the recursion of each sort for that sort alone:
+    //
+    //     (algs, coalgs, children) => {
+    //       const go: Functions<
+    //         keyof SyntaxSorts,
+    //         Placeholders<"Target", keyof SyntaxSorts>,
+    //         Placeholders<"NewTarget", keyof SyntaxSorts>
+    //       > = {
+    //         Expr: seed => algs.Expr(mapSyntaxExprF(coalgs.Expr(seed), child)),
+    //         Stmt: seed => algs.Stmt(mapSyntaxStmtF(coalgs.Stmt(seed), child))
+    //       }
+    //       const child = children === undefined ? go : children(go)
+    //       return go
+    //     }
+    //
+    // The third argument is the `zipWith` of the instance. The schemes build their other records of functions with it,
+    // for each fold. It names every sort in a literal, which is the fastest way to build such a record:
     //
     //     (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })
-    //
-    // `refold` has a function for each sort, so that a JavaScript engine optimizes each one for the `map` of its
-    // sort:
-    //
-    //     (map, pre, post, children) => ({
-    //       Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions)),
-    //       Stmt: a => post.Stmt(map.Stmt(pre.Stmt(a), children.functions))
-    //     })
+    const Functions = emitter.runtimeType('typeclass/CovariantFamily', 'Functions')
+    const hylo = block('(algs, coalgs, children) => {', [
+      [
+        'const go: ',
+        Functions,
+        list('<', [`keyof ${record}`, carriers.at, carriers.out], '>'),
+        ' = ',
+        block('{', commas(each(({ key }, i) => `seed => algs.${key}(${maps[i]}(coalgs.${key}(seed), child))`)))
+      ],
+      'const child = children === undefined ? go : children(go)',
+      'return go'
+    ])
     const zipWith = list(
       '{',
       each(({ key }) => `f(a.${key}, b.${key}, c.${key}, "${key}")`),
       '}',
       line
     )
-    const refold = block(
-      '(map, pre, post, children) => ({',
-      commas(each(({ key }) => `a => post.${key}(map.${key}(pre.${key}(a), children.functions))`)),
-      '})'
-    )
     const make = [
       `makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>(`,
-      indent([hard, block('{', commas(members), '},'), hard, ['(a, b, c, f) => (', zipWith, '),'], hard, refold]),
+      indent([hard, block('{', commas(members), '},'), hard, hylo, ',', hard, ['(a, b, c, f) => (', zipWith, ')']]),
       hard,
       ')'
     ]

@@ -9,7 +9,7 @@ import {
   futu as futuFamily
 } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
-import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
+import { bySort, make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import { cata, histo, hylo, para, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
@@ -42,10 +42,12 @@ import {
   futuPeano,
   histoPeano,
   hyloPeano,
+  mapPeanoF,
   type PeanoCofree,
   type PeanoF,
   PeanoFInstances,
   type PeanoFree,
+  type PeanoFTypeLambda,
   PeanoInstances,
   paraPeano,
   zygoPeano
@@ -278,8 +280,13 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
 })
 
 describe('Recursive and Corecursive', () => {
-  test("Peano, and its generated schemes agree with the runtime's", () =>
-    fc.assert(
+  test("Peano, and its generated schemes agree with the runtime's generic hylo", () => {
+    // The generated schemes use the `hylo` of the generated Covariant instance. The instance `F` has no `hylo`, so
+    // the runtime's schemes use the generic definition with it. The two must agree.
+    const F = makeCovariant<PeanoFTypeLambda>(mapPeanoF)
+    const Recursive: typeof PeanoInstances.Recursive = { ...PeanoInstances.Recursive, F }
+    const Corecursive: typeof PeanoInstances.Corecursive = { ...PeanoInstances.Corecursive, F }
+    return fc.assert(
       fc.property(fc.nat({ max: 50 }), n => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
         assert.deepStrictEqual(anaPeano(n, pred), peano(n))
@@ -288,23 +295,23 @@ describe('Recursive and Corecursive', () => {
         // which it converts to a number, and the child's result.
         const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
           layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
-        assert.deepStrictEqual(paraPeano(peano(n), below), para(PeanoInstances.Recursive)(below)(peano(n)))
+        assert.deepStrictEqual(paraPeano(peano(n), below), para(Recursive)(below)(peano(n)))
         // apo: `stop` counts down from `n`. At 4 it stops unfolding and returns a finished `peano(3)` as the child.
         const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
           m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
-        assert.deepStrictEqual(apoPeano(n, stop), apo(PeanoInstances.Corecursive)(stop)(n))
+        assert.deepStrictEqual(apoPeano(n, stop), apo(Corecursive)(stop)(n))
         assert.deepStrictEqual(apoPeano(n, stop), peano(n))
         // zygo: `odds` counts the odd numbers below `n`. It needs to know whether each child is even, and the helper
         // `even` computes that.
         const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
         const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
           layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
-        assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(PeanoInstances.Recursive)(even, odds)(peano(n)))
+        assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(Recursive)(even, odds)(peano(n)))
         assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
         // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
         const fib = (layer: PeanoF<PeanoCofree<number>>): number =>
           layer.type === 'Z' ? 0 : layer.succ.tail.type === 'Z' ? 1 : layer.succ.head + layer.succ.tail.succ.head
-        assert.strictEqual(histoPeano(peano(n), fib), histo(PeanoInstances.Recursive)(fib)(peano(n)))
+        assert.strictEqual(histoPeano(peano(n), fib), histo(Recursive)(fib)(peano(n)))
         // futu: `two` counts down two at a time, and returns both layers in one step.
         const two = (m: number): PeanoF<PeanoFree<number>> =>
           m <= 0
@@ -316,13 +323,14 @@ describe('Recursive and Corecursive', () => {
                     ? { type: 'Pure', value: 0 }
                     : { type: 'Free', layer: { type: 'S', succ: { type: 'Pure', value: m - 2 } } }
               }
-        assert.deepStrictEqual(futuPeano(n, two), futu(PeanoInstances.Corecursive)(two)(n))
+        assert.deepStrictEqual(futuPeano(n, two), futu(Corecursive)(two)(n))
         assert.deepStrictEqual(futuPeano(n, two), peano(n))
-        const refold = hylo(PeanoFInstances.Covariant)<number, number, never, never, never>(succ, pred)
+        const refold = hylo(F)<number, number, never, never, never>(succ, pred)
         assert.strictEqual(hyloPeano(n, succ, pred), refold(n))
         assert.strictEqual(hyloPeano(n, succ, pred), n)
       })
-    ))
+    )
+  })
 
   test('Expr, and the laws that relate the bimap of its base functor to its map', () =>
     fc.assert(
@@ -466,10 +474,14 @@ describe('the Recursive and Corecursive of a family', () => {
           : { type: 'While', cond: h - 1, body: [h - 1] }
   }
 
-  test("Syntax, and its generated schemes agree with the runtime's", () =>
-    fc.assert(
+  test("Syntax, and its generated schemes agree with the runtime's generic hylo", () => {
+    // The generated schemes use the `hylo` and the `zipWith` of the generated Covariant instance. The instance `F`
+    // has neither, so the runtime's schemes use the generic definitions with it. The two must agree.
+    const F = makeCovariantFamily<SyntaxFTypeLambda, keyof Syntax.Syntax>(SyntaxFInstances.Covariant.map)
+    const Recursive: typeof SyntaxInstances.Recursive = { ...SyntaxInstances.Recursive, F }
+    const Corecursive: typeof SyntaxInstances.Corecursive = { ...SyntaxInstances.Corecursive, F }
+    return fc.assert(
       fc.property(fc.nat({ max: 5 }), height => {
-        const { Recursive, Corecursive } = SyntaxInstances
         const unfold = anaFamily(Corecursive)<Sizes>(grow)
         const [expr, stmt] = [unfold.Expr(height), unfold.Stmt(height)]
         checkFamilyLaws<Syntax.Syntax, SyntaxFTypeLambda, never, never, never, Sizes, Sizes>(
@@ -529,11 +541,12 @@ describe('the Recursive and Corecursive of a family', () => {
         }
         assert.deepStrictEqual(futuSyntax<Sizes>(two).Stmt(height), stmt)
         assert.deepStrictEqual(futuFamily(Corecursive)<Sizes>(two).Stmt(height), stmt)
-        const refold = hyloFamily<SyntaxFTypeLambda, keyof Sizes>(SyntaxFInstances.Covariant)<Sizes, Sizes>(size, grow)
+        const refold = hyloFamily<SyntaxFTypeLambda, keyof Sizes>(F)<Sizes, Sizes>(size, grow)
         assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), refold.Expr(height))
         assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), cataSyntax<Sizes>(size).Expr(expr))
       })
-    ))
+    )
+  })
 })
 
 /**

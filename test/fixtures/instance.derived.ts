@@ -87,7 +87,19 @@ export const NonEmptyListInstances = {
 }
 
 export const NonEmptyListFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListFTypeLambda>(mapNonEmptyListF<"Out1", "Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListFTypeLambda>(
+    mapNonEmptyListF<"Out1", "Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapNonEmptyListF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapNonEmptyListF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<NonEmptyListFTypeLambda>(reduceNonEmptyListF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<NonEmptyListFTypeLambda>(
     F => traverseNonEmptyListF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">

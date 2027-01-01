@@ -12,6 +12,7 @@ import {
   futu as futuFamily
 } from "@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily"
 import {
+  type Functions,
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
@@ -239,11 +240,19 @@ export const SyntaxFInstances = {
         Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
       >
     },
-    (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") }),
-    (map, pre, post, children) => ({
-      Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions)),
-      Stmt: a => post.Stmt(map.Stmt(pre.Stmt(a), children.functions))
-    })
+    (algs, coalgs, children) => {
+      const go: Functions<
+        keyof SyntaxSorts,
+        Placeholders<"Target", keyof SyntaxSorts>,
+        Placeholders<"NewTarget", keyof SyntaxSorts>
+      > = {
+        Expr: seed => algs.Expr(mapSyntaxExprF(coalgs.Expr(seed), child)),
+        Stmt: seed => algs.Stmt(mapSyntaxStmtF(coalgs.Stmt(seed), child))
+      }
+      const child = children === undefined ? go : children(go)
+      return go
+    },
+    (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })
   ),
   Foldable: SyntaxFFoldable
 }

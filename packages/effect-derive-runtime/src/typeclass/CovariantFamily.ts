@@ -9,6 +9,9 @@
  * class `CovariantFamily`, `make` to write an instance by hand, and `forEachSort` and `bySort` to build a record with
  * a property for each sort. Generated code uses `makeAt` and `Placeholders`.
  *
+ * The class has the same members as `Covariant` has for a single type, each as a record with a property for each
+ * sort: `map`, and the optional `hylo`. It has one more optional member, `zipWith`.
+ *
  * The name of a sort is a string. `make` does not accept a family that names a sort with a symbol.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
@@ -60,29 +63,37 @@ export type ZipWith<S extends PropertyKey> = <
 ) => Out
 
 /**
- * Builds the functions of a recursion scheme: a function for each of the sorts `S` that takes a value apart, handles
- * the children, and puts the results together. The function for the sort `K` is
+ * Unfolds a structure from a seed and folds it in the same pass, for every sort. The structure in between is never
+ * built. `hylo(algs, coalgs)` returns the record `go`, which has a function for each sort. For the sort `K` it is
  *
- *     a => post[K](map[K](pre[K](a), children(go)))
+ *     seed => algs[K](F.map[K](coalgs[K](seed), go))
  *
- * where `map` is the `map` of the family's functor, and `go` is the record that `refold` returns. `pre` turns a
- * value into a layer, and `post` turns a layer of results into a result. `children` is called once, with `go`. It
- * returns the functions that handle the children of a layer. A scheme whose children are handled by the scheme
- * itself, such as `cata`, passes `go => go`.
+ * `coalgs[K]` makes one layer from a seed, the functions of `go` handle the children of that layer, each with the
+ * function of its own sort, and `algs[K]` turns the layer of results into a result. `cata(algs)` is
+ * `hylo(algs, project)`, and `ana(coalgs)` is `hylo(embed, coalgs)`.
+ *
+ * With a third argument, the children are handled by the functions of `children(go)` and not by `go` itself:
+ *
+ *     seed => algs[K](F.map[K](coalgs[K](seed), child))
+ *     // where child = children(go)
+ *
+ * `children` is called once, before `hylo` returns. `para` and `apo` are written with it: the `children` of `para`
+ * returns functions that pair each child with its result, and the `children` of `apo` returns functions that stop
+ * at a child that is already finished.
+ *
+ * This is the `Hylo` of `typeclass/Covariant`, with a record in the place of each function.
  */
-export type Refold<F extends TypeLambda, S extends PropertyKey> = <
-  R,
-  O,
-  E,
-  A extends Carriers<S>,
-  B extends Carriers<S>,
-  X extends Carriers<S>,
-  Y extends Carriers<S>
->(
-  pre: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, X, K> },
-  post: { readonly [K in S]: (layer: Layer<F, R, O, E, Y, K>) => B[K] },
-  children: (go: Functions<S, A, B>) => Functions<S, X, Y>
-) => Functions<S, A, B>
+export interface Hylo<F extends TypeLambda, S extends PropertyKey> {
+  <A extends Carriers<S>, B extends Carriers<S>, R, O, E>(
+    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
+    coalgs: { readonly [K in S]: (seed: A[K]) => Layer<F, R, O, E, A, K> }
+  ): Functions<S, A, B>
+  <A extends Carriers<S>, B extends Carriers<S>, R, O, E, X extends Carriers<S>, Y extends Carriers<S>>(
+    algs: { readonly [K in S]: (layer: Layer<F, R, O, E, Y, K>) => B[K] },
+    coalgs: { readonly [K in S]: (seed: A[K]) => Layer<F, R, O, E, X, K> },
+    children: (go: Functions<S, A, B>) => Functions<S, X, Y>
+  ): Functions<S, A, B>
+}
 
 /**
  * The Covariant class for the functor of a family with the sorts `S`. It has a `map` for the base functor of each
@@ -96,23 +107,48 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
     ) => Layer<F, R, O, E, B, K>
   }
   /**
-   * Builds a record with a property for each sort of the family. See {@link ZipWith}.
+   * An optional, faster `hylo` for this functor. See {@link Hylo} for what it computes.
    *
-   * The recursion schemes build records of functions with it, once for each fold or unfold: the children of `para`,
-   * and the combined algebras of `zygo`, for example. {@link make} supplies a `zipWith` that enumerates the sorts. A
-   * generated instance has one that names every sort in an object literal. For a family of eight sorts on Node.js 23,
-   * the literal takes about a third of the time.
+   * Every recursion scheme of a family is written with `hylo`. When an instance has no `hylo`, the schemes use the
+   * generic definition, which calls `map`. An instance never needs the member: it only makes the schemes faster. It
+   * is the counterpart of a class method with a default in Haskell, such as `cata` in the class `Recursive` of
+   * recursion-schemes.
+   *
+   * The generic definition makes the function of every sort from one piece of code, and a JavaScript engine does
+   * not compile a copy of it for each sort. Its call of `map` can therefore reach the `map` of every sort, and the
+   * engine does not inline it. A generated instance has a `hylo` of its own, which writes a function for each sort
+   * that calls the generated `map` function of that sort by name:
+   *
+   *     (algs, coalgs, children) => {
+   *       const go = {
+   *         Expr: seed => algs.Expr(mapSyntaxExprF(coalgs.Expr(seed), child)),
+   *         Stmt: seed => algs.Stmt(mapSyntaxStmtF(coalgs.Stmt(seed), child))
+   *       }
+   *       const child = children === undefined ? go : children(go)
+   *       return go
+   *     }
+   *
+   * Law:
+   *
+   * - `hylo(algs, coalgs, children)` returns the same functions as the generic definition in {@link Hylo}.
    */
-  readonly zipWith: ZipWith<S>
+  readonly hylo?: Hylo<F, S>
   /**
-   * Builds the functions that a recursion scheme returns. See {@link Refold}. Every scheme of a family is written
-   * with it.
+   * An optional, faster way to build a record with a property for each sort of the family. See {@link ZipWith}.
    *
-   * {@link make} supplies a `refold` whose functions are all made by one piece of code. A generated instance has one
-   * that writes a function for each sort. A JavaScript engine then optimizes the function of each sort for the
-   * `map` of that sort, which it cannot do for a function that calls the `map` of every sort.
+   * The recursion schemes build records of functions with `zipWith`, once for each fold or unfold: the children of
+   * `para`, and the combined algebras of `zygo`, for example. When an instance has no `zipWith`, the schemes
+   * enumerate the sorts of `map`. A generated instance has one that names every sort in an object literal. For a
+   * family of eight sorts on Node.js 23, the literal takes about a third of the time.
+   *
+   * `Covariant` has no such member, because a single type has one function where a family has a record of them, and
+   * there is no record to build.
+   *
+   * Law:
+   *
+   * - `zipWith(a, b, c, f)` has the property `f(a[K], b[K], c[K], K)` for each sort `K`, and no other property.
    */
-  readonly refold: Refold<F, S>
+  readonly zipWith?: ZipWith<S>
 }
 
 /**
@@ -132,40 +168,13 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
  *       f: Functions<keyof RoseSorts, A, B>
  *     ): TreeF<B> => ({ label: self.label, children: f.Forest(self.children) })
  *
- * The sorts of the instance are the enumerable string keys of `map`. The name of a sort must therefore be a string,
- * and `S` does not accept a symbol.
+ * The instance is the record `{ map }`, and `make` is there for the types of `self` and `f`. The schemes enumerate
+ * the sorts of such an instance as the enumerable string keys of `map`. The name of a sort must therefore be a
+ * string, and `S` does not accept a symbol.
  */
 export const make = <F extends TypeLambda, S extends string>(
   map: CovariantFamily<F, S>['map']
-): CovariantFamily<F, S> => {
-  const zipWith: ZipWith<S> = (a, b, c, f) => forEachSort(map, sort => f(a[sort], b[sort], c[sort], sort))
-  const refold: Refold<F, S> = <
-    R,
-    O,
-    E,
-    A extends Carriers<S>,
-    B extends Carriers<S>,
-    X extends Carriers<S>,
-    Y extends Carriers<S>
-  >(
-    pre: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, X, K> },
-    post: { readonly [K in S]: (layer: Layer<F, R, O, E, Y, K>) => B[K] },
-    children: (go: Functions<S, A, B>) => Functions<S, X, Y>
-  ): Functions<S, A, B> => {
-    const go: Functions<S, A, B> = zipWith(
-      pre,
-      map,
-      post,
-      <K extends S>(preK: (typeof pre)[K], mapK: (typeof map)[K], postK: (typeof post)[K]) =>
-        (a: A[K]): B[K] =>
-          postK(mapK<R, O, E, X, Y>(preK(a), over))
-    )
-    // No function of `go` runs before `refold` returns, so each of them reads `over` after it is set.
-    const over = children(go)
-    return go
-  }
-  return { map, zipWith, refold }
-}
+): CovariantFamily<F, S> => ({ map })
 
 /**
  * Builds a record with one property for each sort, by calling `at` with the name of each sort.
@@ -242,14 +251,20 @@ export type Placeholders<M, S extends PropertyKey> = { readonly [K in S]: readon
  *
  *     (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, 'Expr'), Stmt: f(a.Stmt, b.Stmt, c.Stmt, 'Stmt') })
  *
- * `refold` writes the functions of a {@link Refold}, one for each sort. It takes the record `map` as its first
- * parameter. Its last parameter is an object whose property `functions` has the functions that handle the children.
- * `makeAt` sets that property after `refold` returns, and before any of the functions runs:
+ * `hylo` is the {@link Hylo} of the instance, written with the generated `map` function of each sort. The type
+ * arguments of those functions are left out here:
  *
- *     (map, pre, post, children) => ({
- *       Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions)),
- *       Stmt: a => post.Stmt(map.Stmt(pre.Stmt(a), children.functions))
- *     })
+ *     (algs, coalgs, children) => {
+ *       const go: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>> = {
+ *         Expr: seed => algs.Expr(mapSyntaxExprF(coalgs.Expr(seed), child)),
+ *         Stmt: seed => algs.Stmt(mapSyntaxStmtF(coalgs.Stmt(seed), child))
+ *       }
+ *       const child = children === undefined ? go : children(go)
+ *       return go
+ *     }
+ *
+ * In its type, `Placeholders<'Target', S>` also stands for the types of the seeds, and `Placeholders<'NewTarget', S>`
+ * for the types of the results.
  *
  * @internal
  */
@@ -260,41 +275,27 @@ export const makeAt = <F extends TypeLambda, S extends string>(
       f: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
     ) => LayerAt<F, S, 'NewTarget', K>
   },
+  hylo: (
+    algs: { readonly [K in S]: (layer: LayerAt<F, S, 'NewTarget', K>) => Placeholders<'NewTarget', S>[K] },
+    coalgs: { readonly [K in S]: (seed: Placeholders<'Target', S>[K]) => LayerAt<F, S, 'Target', K> },
+    children?: (
+      go: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
+    ) => Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
+  ) => Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>,
   zipWith: (
     a: Carriers<S>,
     b: Carriers<S>,
     c: Carriers<S>,
     f: (a: unknown, b: unknown, c: unknown, sort: S) => unknown
-  ) => Carriers<S>,
-  refold: (
-    map: UntypedFunctions<S, [self: unknown, f: unknown]>,
-    pre: UntypedFunctions<S, [a: unknown]>,
-    post: UntypedFunctions<S, [layer: unknown]>,
-    children: { readonly functions: unknown }
-  ) => UntypedFunctions<S, [a: unknown]>
+  ) => Carriers<S>
 ): CovariantFamily<F, S> => ({
   // See the comment on the cast in `makeAt` of `Covariant.ts`.
   map: map as CovariantFamily<F, S>['map'],
+  // See the comment on the cast of `hylo` in `makeAt` of `Covariant.ts`. The two casts are needed because a record
+  // of functions over placeholder types and a record of functions over type parameters do not overlap.
+  hylo: hylo as unknown as Hylo<F, S>,
   // The generated `zipWith` gives `f` the three values of one sort and the name of that sort, and puts the result
   // in the property of that sort. Its parameter type above cannot say so: an object literal is never assignable to
   // the type parameter `Out`, so a function with the type `ZipWith<S>` cannot be written with a literal.
-  zipWith: zipWith as ZipWith<S>,
-  // The generated `refold` composes the functions of each sort as `Refold` says. The carriers of `Refold` are type
-  // parameters, and an object literal is not assignable to a record over a type parameter either. The generated
-  // function is therefore written without the carriers, and the two casts give it the types of this instance.
-  refold: ((
-    pre: UntypedFunctions<S, [a: unknown]>,
-    post: UntypedFunctions<S, [layer: unknown]>,
-    children: (go: UntypedFunctions<S, [a: unknown]>) => unknown
-  ) => {
-    const box: { functions: unknown } = { functions: undefined }
-    const go = refold(map as UntypedFunctions<S, [self: unknown, f: unknown]>, pre, post, box)
-    box.functions = children(go)
-    return go
-  }) as Refold<F, S>
+  zipWith: zipWith as ZipWith<S>
 })
-
-/** A record with a function for each of the sorts `S`, whose parameter types and result type are not known. */
-type UntypedFunctions<S extends PropertyKey, Params extends ReadonlyArray<unknown>> = {
-  readonly [K in S]: (...args: Params) => unknown
-}

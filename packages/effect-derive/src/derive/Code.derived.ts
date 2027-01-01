@@ -371,7 +371,19 @@ export function hyloCode<S, B>(seed: S, alg: (layer: CodeF<B>) => B, coalg: (see
 }
 
 export const CodeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CodeFTypeLambda>(mapCodeF<"Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<CodeFTypeLambda>(
+    mapCodeF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapCodeF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapCodeF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<CodeFTypeLambda>(reduceCodeF<"Target", "NewTarget">)
 }
 

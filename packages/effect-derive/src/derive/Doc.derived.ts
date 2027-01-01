@@ -101,7 +101,19 @@ export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed:
 }
 
 export const DocFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DocFTypeLambda>(mapDocF<"Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<DocFTypeLambda>(
+    mapDocF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapDocF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapDocF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<DocFTypeLambda>(reduceDocF<"Target", "NewTarget">)
 }
 

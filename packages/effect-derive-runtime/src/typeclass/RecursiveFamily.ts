@@ -5,9 +5,16 @@
  * These work like the schemes in `typeclass/Recursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. For example, `cata` takes an algebra for each sort and returns a fold
  * for each sort. See `typeclass/CovariantFamily` for what a family, a sort and a layer are.
+ *
+ * Every scheme is written with `hylo`. A scheme uses the `hylo` of the functor's Covariant instance when the instance
+ * has one, as a generated instance does, and a generic `hylo` otherwise. See `hylo` in `typeclass/CovariantFamily`.
+ *
+ * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe: a
+ * structure that is nested deeply enough overflows the stack.
  */
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { TypeLambda } from '../HKT.ts'
+import { hyloOf, zipWithOf } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
@@ -38,7 +45,7 @@ export type Zipped<S extends PropertyKey, A extends Carriers<S>, B extends Carri
 const firsts = <F extends TypeLambda, S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>>(
   F: CovariantFamily<F, S>
 ): Functions<S, Zipped<S, A, B>, A> =>
-  F.zipWith(
+  zipWithOf(F)(
     F.map,
     F.map,
     F.map,
@@ -51,7 +58,7 @@ const firsts = <F extends TypeLambda, S extends PropertyKey, A extends Carriers<
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> =>
-    T.F.refold<R, O, E, T, A, T, A>(T.project, algs, go => go)
+    hyloOf(T.F)<T, A, R, O, E>(algs, T.project)
 
 /**
  * Folds like {@link cata}. Each child in a layer is a pair of the original child and its result: a child of the
@@ -65,8 +72,8 @@ export const para =
     }
   ): Functions<keyof T, T, A> => {
     type Both = { readonly [J in keyof T]: [T[J], A[J]] }
-    return T.F.refold<R, O, E, T, A, T, Both>(T.project, algs, go =>
-      T.F.zipWith(go, go, go, <K extends keyof T>(fold: (typeof go)[K]) => (t: T[K]): Both[K] => [t, fold(t)])
+    return hyloOf(T.F)<T, A, R, O, E, T, Both>(algs, T.project, go =>
+      zipWithOf(T.F)(go, go, go, <K extends keyof T>(fold: (typeof go)[K]) => (t: T[K]): Both[K] => [t, fold(t)])
     )
   }
 
@@ -85,7 +92,7 @@ export const zip =
   ): Algebras<T, F, R, O, E, Zipped<keyof T, A, B>> => {
     type Both = Zipped<keyof T, A, B>
     const first = firsts<F, keyof T, A, B>(T.F)
-    const second: Functions<keyof T, Both, B> = T.F.zipWith(
+    const second: Functions<keyof T, Both, B> = zipWithOf(T.F)(
       a,
       a,
       a,
@@ -93,7 +100,7 @@ export const zip =
         (pair: Both[K]): B[K] =>
           pair[1]
     )
-    return T.F.zipWith(
+    return zipWithOf(T.F)(
       a,
       b,
       T.F.map,
@@ -123,7 +130,7 @@ export const zygo =
     type Both = Zipped<keyof T, H, A>
     const first = firsts<F, keyof T, H, A>(T.F)
     const go = cata(T)<Both>(
-      T.F.zipWith(
+      zipWithOf(T.F)(
         helper,
         main,
         T.F.map,
@@ -131,7 +138,7 @@ export const zygo =
           (layer: Layer<F, R, O, E, Both, K>): Both[K] => [algH(map<R, O, E, Both, H>(layer, first)), algA(layer)]
       )
     )
-    return T.F.zipWith(
+    return zipWithOf(T.F)(
       go,
       go,
       go,
@@ -155,7 +162,7 @@ export const histo =
   ): Functions<keyof T, T, A> => {
     type Cofrees = CofreeFamily<F, R, O, E, keyof T, A>
     const go = cata(T)<Cofrees>(
-      T.F.zipWith(
+      zipWithOf(T.F)(
         algs,
         algs,
         algs,
@@ -163,7 +170,7 @@ export const histo =
           (tail: Layer<F, R, O, E, Cofrees, K>): Cofrees[K] => ({ head: alg(tail), tail })
       )
     )
-    return T.F.zipWith(
+    return zipWithOf(T.F)(
       go,
       go,
       go,
@@ -193,7 +200,7 @@ export const hoist =
     }
   ): Functions<keyof S, S, T> =>
     cata(S)<T>(
-      S.F.zipWith(
+      zipWithOf(S.F)(
         to,
         T.embed,
         to,
@@ -220,4 +227,4 @@ export const hylo =
     algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
     coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, A, K> }
   ): Functions<S, A, B> =>
-    F.refold<R, O, E, A, B, A, B>(coalgs, algs, go => go)
+    hyloOf(F)<A, B, R, O, E>(algs, coalgs)

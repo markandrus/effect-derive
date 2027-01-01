@@ -10,7 +10,7 @@
  *     export function mapExprF<Ann, X, B>(self: ExprF<Ann, X>, f: (a: X) => B): ExprF<Ann, B> { ... }
  *
  *     export const ExprFInstances = {
- *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">)
+ *       Covariant: makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">, ...)
  *     }
  *
  * `// @derive BaseFunctor` asks for the copy and its TypeLambda only. Every function and instance of the copy is asked
@@ -95,9 +95,10 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
 
   declareCopies(emitter, copies)
   emitter.typeLambda(functor, name)
-  // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first.
+  // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first. It gets
+  // the member `hylo`, which the recursion schemes are written with.
   const [covariant] = childClasses.flatMap(cls =>
-    wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name) }] : []
+    wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name, cls === 'Covariant') }] : []
   )
   for (const { cls, over } of wants.own) {
     const d = emitter.analyzer.derivation(functor.declared, over)

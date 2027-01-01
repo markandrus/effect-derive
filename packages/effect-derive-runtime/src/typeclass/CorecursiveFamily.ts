@@ -5,9 +5,14 @@
  * These work like the schemes in `typeclass/Corecursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. See `typeclass/CovariantFamily` for what a family, a sort and a
  * layer are.
+ *
+ * Every scheme is written with `hylo`, as the folds are.
+ *
+ * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe.
  */
 import type { FreeFamily } from '../data/Free.ts'
 import type { TypeLambda } from '../HKT.ts'
+import { hyloOf, zipWithOf } from '../internal/family.ts'
 import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
@@ -27,7 +32,7 @@ export const ana =
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, A, K>
     }
   ): Functions<keyof T, A, T> =>
-    T.F.refold<R, O, E, A, T, A, T>(coalgs, T.embed, go => go)
+    hyloOf(T.F)<A, T, R, O, E>(T.embed, coalgs)
 
 /**
  * Unfolds like {@link ana}, and can stop early. In the place of each child, a layer has either `{ seed }` to
@@ -43,8 +48,8 @@ export const apo =
     }
   ): Functions<keyof T, A, T> => {
     type Steps = { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }
-    return T.F.refold<R, O, E, A, T, Steps, T>(coalgs, T.embed, go =>
-      T.F.zipWith(
+    return hyloOf(T.F)<A, T, R, O, E, Steps, T>(T.embed, coalgs, go =>
+      zipWithOf(T.F)(
         go,
         go,
         go,
@@ -68,19 +73,18 @@ export const futu =
     }
   ): Functions<keyof T, A, T> => {
     type Frees = FreeFamily<F, R, O, E, keyof T, A>
-    const unfold = T.F.refold<R, O, E, Frees, T, Frees, T>(
-      T.F.zipWith(
+    const unfold = hyloOf(T.F)<Frees, T, R, O, E>(
+      T.embed,
+      zipWithOf(T.F)(
         coalgs,
         coalgs,
         coalgs,
         <K extends keyof T>(coalg: (typeof coalgs)[K]) =>
           (free: Frees[K]): Layer<F, R, O, E, Frees, K> =>
             free.type === 'Pure' ? coalg(free.value) : free.layer
-      ),
-      T.embed,
-      go => go
+      )
     )
-    return T.F.zipWith(
+    return zipWithOf(T.F)(
       unfold,
       unfold,
       unfold,

@@ -348,7 +348,19 @@ export interface KeyedFTypeLambda extends TypeLambda {
 }
 
 export const JsonFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(
+    mapJsonF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapJsonF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapJsonF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(
     F => traverseJsonF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
@@ -366,7 +378,19 @@ export const EvenInstances = {
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(
+    mapEvenF<"Out1", "Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapEvenF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapEvenF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  )
 }
 
 export const OddInstances = {
@@ -376,7 +400,19 @@ export const OddInstances = {
 }
 
 export const DiscriminatedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(
+    mapDiscriminatedF<"Out1", "Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapDiscriminatedF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapDiscriminatedF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  )
 }
 
 export const DiscriminatedFOverAInstances = {
@@ -396,5 +432,17 @@ export const TreeInstances = {
 }
 
 export const CallFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(
+    mapCallF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapCallF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapCallF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  )
 }

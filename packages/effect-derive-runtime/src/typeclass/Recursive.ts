@@ -8,11 +8,16 @@
  *
  * The names follow Edward Kmett's recursion-schemes library for Haskell.
  *
+ * Every scheme is written with `hylo`. A scheme uses the `hylo` of the base functor's Covariant instance when the
+ * instance has one, as a generated instance does, and a generic `hylo` otherwise. See `hylo` in
+ * `typeclass/Covariant`.
+ *
  * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe: a
  * structure that is nested deeply enough overflows the stack.
  */
 import type { Cofree } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
+import { hyloOf } from '../internal/hylo.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 
@@ -35,9 +40,7 @@ export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = ne
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, A>) => A): ((t: T) => A) =>
-    function go(t: T): A {
-      return alg(T.F.map(T.project(t), go))
-    }
+    hyloOf(T.F)(alg, T.project)
 
 /**
  * Folds like {@link cata}. Each child in the layer is a pair `[T, A]`: the original child, and the result of folding
@@ -46,9 +49,7 @@ export const cata =
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (fa: Kind<F, R, O, E, [T, A]>) => A): ((t: T) => A) =>
-    function go(t: T): A {
-      return alg(T.F.map(T.project(t), (_): [T, A] => [_, go(_)]))
-    }
+    hyloOf(T.F)(alg, T.project, go => (child: T): [T, A] => [child, go(child)])
 
 /**
  * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(a, b))` returns the results
@@ -116,6 +117,4 @@ export const hoist =
 export const hylo =
   <F extends TypeLambda>(F: Covariant<F>) =>
   <A, B, R, O, E>(alg: (fb: Kind<F, R, O, E, B>) => B, coalg: (a: A) => Kind<F, R, O, E, A>): ((a: A) => B) =>
-    function go(a: A): B {
-      return alg(F.map(coalg(a), go))
-    }
+    hyloOf(F)(alg, coalg)

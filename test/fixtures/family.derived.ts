@@ -8,6 +8,7 @@ import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import {
+  type Functions,
   makeAt as makeCovariantFamilyAt,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
@@ -783,13 +784,21 @@ export const SqlFInstances = {
         Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
       >
     },
+    (algs, coalgs, children) => {
+      const go: Functions<
+        keyof SqlSorts,
+        Placeholders<"Target", keyof SqlSorts>,
+        Placeholders<"NewTarget", keyof SqlSorts>
+      > = {
+        DataType: seed => algs.DataType(mapSqlDataTypeF(coalgs.DataType(seed), child)),
+        Expr: seed => algs.Expr(mapSqlExprF(coalgs.Expr(seed), child))
+      }
+      const child = children === undefined ? go : children(go)
+      return go
+    },
     (a, b, c, f) => ({
       DataType: f(a.DataType, b.DataType, c.DataType, "DataType"),
       Expr: f(a.Expr, b.Expr, c.Expr, "Expr")
-    }),
-    (map, pre, post, children) => ({
-      DataType: a => post.DataType(map.DataType(pre.DataType(a), children.functions)),
-      Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions))
     })
   ),
   Bicovariant: SqlFBicovariant
@@ -814,15 +823,23 @@ export const QueriesFInstances = {
         Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
       >
     },
+    (algs, coalgs, children) => {
+      const go: Functions<
+        keyof QueriesSorts,
+        Placeholders<"Target", keyof QueriesSorts>,
+        Placeholders<"NewTarget", keyof QueriesSorts>
+      > = {
+        Col: seed => algs.Col(mapQueriesColF(coalgs.Col(seed), child)),
+        Query: seed => algs.Query(mapQueriesQueryF(coalgs.Query(seed), child)),
+        Limit: seed => algs.Limit(mapQueriesLimitF(coalgs.Limit(seed), child))
+      }
+      const child = children === undefined ? go : children(go)
+      return go
+    },
     (a, b, c, f) => ({
       Col: f(a.Col, b.Col, c.Col, "Col"),
       Query: f(a.Query, b.Query, c.Query, "Query"),
       Limit: f(a.Limit, b.Limit, c.Limit, "Limit")
-    }),
-    (map, pre, post, children) => ({
-      Col: a => post.Col(map.Col(pre.Col(a), children.functions)),
-      Query: a => post.Query(map.Query(pre.Query(a), children.functions)),
-      Limit: a => post.Limit(map.Limit(pre.Limit(a), children.functions))
     })
   ),
   Foldable: QueriesFFoldable,
@@ -848,11 +865,19 @@ export const ListsFInstances = {
         Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
       >
     },
-    (a, b, c, f) => ({ Item: f(a.Item, b.Item, c.Item, "Item"), List: f(a.List, b.List, c.List, "List") }),
-    (map, pre, post, children) => ({
-      Item: a => post.Item(map.Item(pre.Item(a), children.functions)),
-      List: a => post.List(map.List(pre.List(a), children.functions))
-    })
+    (algs, coalgs, children) => {
+      const go: Functions<
+        keyof ListsSorts,
+        Placeholders<"Target", keyof ListsSorts>,
+        Placeholders<"NewTarget", keyof ListsSorts>
+      > = {
+        Item: seed => algs.Item(mapListsItemF(coalgs.Item(seed), child)),
+        List: seed => algs.List(mapListsListF(coalgs.List(seed), child))
+      }
+      const child = children === undefined ? go : children(go)
+      return go
+    },
+    (a, b, c, f) => ({ Item: f(a.Item, b.Item, c.Item, "Item"), List: f(a.List, b.List, c.List, "List") })
   )
 }
 
@@ -861,7 +886,19 @@ export const ListsFOverBInstances = {
 }
 
 export const ForestFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ForestFTypeLambda>(mapForestF<"Target", "NewTarget">)
+  Covariant: /*#__PURE__*/ makeCovariantAt<ForestFTypeLambda>(
+    mapForestF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapForestF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapForestF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  )
 }
 
 export const RoseFInstances = {
@@ -872,10 +909,18 @@ export const RoseFInstances = {
         Placeholders<"NewTarget", keyof RoseSorts> & RoseSorts
       >
     },
-    (a, b, c, f) => ({ Forest: f(a.Forest, b.Forest, c.Forest, "Forest") }),
-    (map, pre, post, children) => ({
-      Forest: a => post.Forest(map.Forest(pre.Forest(a), children.functions))
-    })
+    (algs, coalgs, children) => {
+      const go: Functions<
+        keyof RoseSorts,
+        Placeholders<"Target", keyof RoseSorts>,
+        Placeholders<"NewTarget", keyof RoseSorts>
+      > = {
+        Forest: seed => algs.Forest(mapRoseForestF(coalgs.Forest(seed), child))
+      }
+      const child = children === undefined ? go : children(go)
+      return go
+    },
+    (a, b, c, f) => ({ Forest: f(a.Forest, b.Forest, c.Forest, "Forest") })
   )
 }
 

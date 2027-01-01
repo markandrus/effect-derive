@@ -246,7 +246,19 @@ export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (s
 }
 
 export const ShapeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(mapShapeF<"Target", "NewTarget">),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ShapeFTypeLambda>(
+    mapShapeF<"Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapShapeF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapShapeF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  ),
   Foldable: /*#__PURE__*/ makeFoldableAt<ShapeFTypeLambda>(reduceShapeF<"Target", "NewTarget">)
 }
 

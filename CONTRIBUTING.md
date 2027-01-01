@@ -136,7 +136,10 @@ as the file: `Printer.ts` and `Printer/`.
    and `schemes.ts` write the base functor and the recursion schemes of a
    single type. `family.ts` and `familySchemes.ts` write the base functors
    and the schemes of a family. Each scheme is a call of the scheme of the
-   same name in the runtime. `schemes.ts` has one row for each scheme, and
+   same name in the runtime. The runtime writes every scheme with the `hylo`
+   of the Covariant instance of the base functor. `Emitter.instance` writes
+   that member for a single type, and `family.ts` writes it for a family.
+   It is the only place where generated code recurses. `schemes.ts` has one row for each scheme, and
    the schemes of a single type and of a family are written from the same
    rows. `common.ts` has the helpers for text that these modules write in the
    same way.

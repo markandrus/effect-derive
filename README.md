@@ -599,6 +599,37 @@ The schemes of the runtime are generic functions that take an instance,
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
   generated file exports the aliases `ExprCofree` and `ExprFree` for them.
 
+The runtime writes every scheme with `hylo`: `cata(alg)` is
+`hylo(alg, project)`, and `ana(coalg)` is `hylo(embed, coalg)`. A Covariant
+instance can have a `hylo` of its own, as an optional member. The generated
+instance of a base functor has one, which calls `mapExprF` by name:
+
+```ts
+export const ExprFInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(
+    mapExprF<"Out1", "Target", "NewTarget">,
+    (alg, coalg, children) => {
+      if (children === undefined) {
+        return function go(seed: "Target"): "NewTarget" {
+          return alg(mapExprF(coalg(seed), go))
+        }
+      }
+      const go = (seed: "Target"): "NewTarget" => alg(mapExprF(coalg(seed), child))
+      const child = children(go)
+      return go
+    }
+  )
+}
+```
+
+For an instance without the member, such as one that you write with `make`
+or one from `@effect/typeclass`, the schemes use a generic `hylo` that calls
+the `map` of the instance. Both give the same results. The member is there
+for speed: a JavaScript engine compiles the generic `hylo` once for all
+functors, and stops inlining its call of `map` when a program folds several
+types. `para` and `apo` pass the third argument, `children`, which says what
+to do with each child of a layer.
+
 `typeclass/Recursive` also has two functions that are not generated for a
 type. `zip` combines two algebras into one that returns both results as a
 pair. recursion-schemes has no function for it. `hoist` converts a value
@@ -745,6 +776,13 @@ The schemes of the runtime take `SyntaxInstances.Recursive` or
 `SyntaxFInstances.Covariant`. The generated file imports them with `Family`
 after their names (`import { cata as cataFamily }`), because the schemes of
 one type have the same names.
+
+`SyntaxFInstances.Covariant` has the optional `hylo` too, as the instance of
+one type does. It has a function for each sort, which calls the generated
+`map` function of that sort by name. The instance has one more optional
+member, `zipWith`, which builds a record with a property for each sort from
+an object literal. A family instance that you write by hand needs neither:
+`make` of `typeclass/CovariantFamily` takes the `map` of each sort.
 
 #### The classes of the base functors, for a family
 
