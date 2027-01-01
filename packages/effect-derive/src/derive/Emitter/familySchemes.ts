@@ -94,7 +94,14 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
   const layer = (sort: Sort, carriers: Doc): Doc => [`${functorOf(sort.key)}<`, join(', ', [...params, carriers]), '>']
   const H = fresh('H', [...params, R])
   const R2 = fresh(`${R}2`, [...params, R])
-  const Y = fresh('Y', [...params, R, H, R2])
+  /**
+   * The type parameters that an algebra of a Mendler-style scheme declares, one for the children of each sort:
+   * `YExpr`, `YStmt`. One parameter `Y` for a record of them would not hide the children: TypeScript accepts any
+   * value where a `Y["Expr"]` is expected, when the constraint of `Y` gives `Expr` the type `unknown`.
+   */
+  const hiddens = sorts.map(sort => fresh(`Y${sort.key}`, [...params, R, H, R2]))
+  /** The record of those type parameters, which stands where a record of carriers does: `{ Expr: YExpr; Stmt: YStmt }`. */
+  const Y = `{ ${sorts.map((sort, i) => `${sort.key}: ${hiddens[i]}`).join('; ')} }`
   const [algs, coalgs, go, children, tail] = ['algs', 'coalgs', 'go', 'children', 'tail'].map(local => variable(local))
   const type = (sort: Sort): Doc => at(self, sort)
   const carrier = (sort: Sort): Doc => at(R, sort)
@@ -135,7 +142,10 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       op`${functions} as ${raw([`{ [${K} in keyof ${to} & keyof ${record}]: (a: `, from, `[${K}]) => ${to}[${K}] }`])}`
     )
   ]
-  /** Writes one side of a function of a Mendler-style scheme, for the sort `K`: `Y[K]`, or `SyntaxLayer<Y, K>`. */
+  /**
+   * Writes one side of a function of a Mendler-style scheme, for the sort `K`. For the hidden types it is
+   * `{ Expr: YExpr; Stmt: YStmt }[K]`, and for a layer of them `SyntaxLayer<{ Expr: YExpr; Stmt: YStmt }, K>`.
+   */
   const side = (of: Side): Doc =>
     of === hiddenLayer ? generic(`${declared.name}Layer`, [...params, Y, K]) : `${of}[${K}]`
   const runtime = (fn: string): Code => raw(emitter.out.addRuntime(emitter.runtime('Function'), fn, false))
@@ -144,8 +154,8 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
   const identities = declare('same', objectOf(sorts.map(sort => entry(sort.key, runtime('identity')))))
   /**
    * Writes the recursive functions of a Mendler-style scheme. The function of a sort calls the function of that sort in
-   * the record `fns`, at the family itself in the place of the hidden types, with `args` and then its own parameter:
-   * `(self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self)`. A value of a sort is a layer of its own base functor, so
+   * the record `fns`, at the types of the sorts in the place of the hidden types, with `args` and then its own
+   * parameter: `(self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, self)`. A value of a sort is a layer of its own base functor, so
    * nothing is mapped or copied. With `memoized`, each function keeps its result for each node.
    */
   const steps = (
@@ -158,7 +168,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       x,
       from,
       to,
-      (sort, _, x) => call(code`${of(variable(fns), sort)}<${raw(self)}>`, [...args, x]),
+      (sort, _, x) => call(code`${of(variable(fns), sort)}<${raw(join(', ', sorts.map(type)))}>`, [...args, x]),
       memoized ? fn => call(runtime('memoize'), [fn]) : undefined
     )
   const body = (scheme: Scheme, child: Doc, unfolded: Doc): Array<Code> => {
@@ -467,7 +477,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
         block(
           '{',
           each(sort => [
-            `<${Y} extends ${record}>`,
+            `<${hiddens.join(', ')}>`,
             list('(', [...passed, ['layer', layer(sort, Y)] as const].map(named), ')'),
             ' => ',
             at(result, sort)
@@ -479,7 +489,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
         block(
           '{',
           each(sort => [
-            `<${Y} extends ${record}>`,
+            `<${hiddens.join(', ')}>`,
             list('(', [...passed, ['seed', at(seed, sort)] as const].map(named), ')'),
             ' => ',
             layer(sort, Y)

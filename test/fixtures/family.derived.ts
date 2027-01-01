@@ -775,17 +775,17 @@ export function histoQueries<P extends Phase, R extends QueriesSorts>(algs: {
 }
 
 export function mcataQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    layer: QueriesColF<P, Y>
+  Col: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Col"]
-  Query: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    layer: QueriesQueryF<P, Y>
+  Query: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Query"]
-  Limit: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    layer: QueriesLimitF<P, Y>
+  Limit: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -793,28 +793,28 @@ export function mcataQueries<P extends Phase, R extends QueriesSorts>(algs: {
   Limit: (self: Limit<P>) => R["Limit"]
 } {
   const go = {
-    Col: (self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, self),
-    Query: (self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, self),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, self)
+    Col: (self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, self),
+    Query: (self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, self),
+    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, self)
   }
   return go
 }
 
 export function mparaQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
-    layer: QueriesColF<P, Y>
+  Col: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
+    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Col"]
-  Query: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
-    layer: QueriesQueryF<P, Y>
+  Query: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
+    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Query"]
-  Limit: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
-    layer: QueriesLimitF<P, Y>
+  Limit: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
+    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -823,28 +823,28 @@ export function mparaQueries<P extends Phase, R extends QueriesSorts>(algs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: (self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, same, self),
-    Query: (self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, same, self),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, same, self)
+    Col: (self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, same, self),
+    Query: (self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, same, self),
+    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, same, self)
   }
   return go
 }
 
 export function mhistoQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
-    layer: QueriesColF<P, Y>
+  Col: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
+    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Col"]
-  Query: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
-    layer: QueriesQueryF<P, Y>
+  Query: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
+    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Query"]
-  Limit: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
-    layer: QueriesLimitF<P, Y>
+  Limit: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
+    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -853,41 +853,41 @@ export function mhistoQueries<P extends Phase, R extends QueriesSorts>(algs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: memoize((self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, same, self)),
-    Query: memoize((self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, same, self)),
-    Limit: memoize((self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, same, self))
+    Col: memoize((self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, same, self)),
+    Query: memoize((self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, same, self)),
+    Limit: memoize((self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, same, self))
   }
   return go
 }
 
 export function mzygoQueries<P extends Phase, H extends QueriesSorts, R extends QueriesSorts>(helper: {
-  Col: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesColF<P, Y>
+  Col: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => H["Col"]
-  Query: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesQueryF<P, Y>
+  Query: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => H["Query"]
-  Limit: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesLimitF<P, Y>
+  Limit: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => H["Limit"]
 }, main: {
-  Col: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesColF<P, Y>
+  Col: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Col"]
-  Query: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesQueryF<P, Y>
+  Query: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Query"]
-  Limit: <Y extends QueriesSorts>(
-    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
-    layer: QueriesLimitF<P, Y>
+  Limit: <YCol, YQuery, YLimit>(
+    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
+    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -895,14 +895,14 @@ export function mzygoQueries<P extends Phase, H extends QueriesSorts, R extends 
   Limit: (self: Limit<P>) => R["Limit"]
 } {
   const help = {
-    Col: memoize((self: Col<P>): H["Col"] => helper.Col<Queries<P>>(help, self)),
-    Query: memoize((self: Query<P>): H["Query"] => helper.Query<Queries<P>>(help, self)),
-    Limit: memoize((self: Limit<P>): H["Limit"] => helper.Limit<Queries<P>>(help, self))
+    Col: memoize((self: Col<P>): H["Col"] => helper.Col<Col<P>, Query<P>, Limit<P>>(help, self)),
+    Query: memoize((self: Query<P>): H["Query"] => helper.Query<Col<P>, Query<P>, Limit<P>>(help, self)),
+    Limit: memoize((self: Limit<P>): H["Limit"] => helper.Limit<Col<P>, Query<P>, Limit<P>>(help, self))
   }
   const go = {
-    Col: (self: Col<P>): R["Col"] => main.Col<Queries<P>>(go, help, self),
-    Query: (self: Query<P>): R["Query"] => main.Query<Queries<P>>(go, help, self),
-    Limit: (self: Limit<P>): R["Limit"] => main.Limit<Queries<P>>(go, help, self)
+    Col: (self: Col<P>): R["Col"] => main.Col<Col<P>, Query<P>, Limit<P>>(go, help, self),
+    Query: (self: Query<P>): R["Query"] => main.Query<Col<P>, Query<P>, Limit<P>>(go, help, self),
+    Limit: (self: Limit<P>): R["Limit"] => main.Limit<Col<P>, Query<P>, Limit<P>>(go, help, self)
   }
   return go
 }

@@ -100,6 +100,8 @@ export const futu =
  * Unfolds every sort like {@link ana}, in the style of Mendler: a coalgebra receives the record `recur` with the
  * function that unfolds a seed of each sort, and calls it for each child of the layer that it returns. See `mana` in
  * `typeclass/Corecursive`.
+ *
+ * TypeScript does not check that every child is a result of `recur`. See `mcata` in `typeclass/RecursiveFamily`.
  */
 export const mana =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>

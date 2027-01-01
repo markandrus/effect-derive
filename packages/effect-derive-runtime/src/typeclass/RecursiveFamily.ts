@@ -312,7 +312,11 @@ export const chrono =
  * `recur` with the function that folds a child of each sort. No layer is mapped or copied. See `mcata` in
  * `typeclass/Recursive`.
  *
- * An algebra must work for any record `Y` of child types, so it can only pass a child to `recur`.
+ * An algebra must work for any record `Y` of child types, so it cannot look into a child. TypeScript does not check
+ * what an algebra passes to `recur`: it accepts any value where a `Y[K]` is expected, because the constraint of `Y`
+ * gives every sort the type `unknown`. The generated `mcataFoo` of a family declares one type parameter for each sort
+ * and does check it. The same holds for the other Mendler-style schemes of this module and of
+ * `typeclass/CorecursiveFamily`.
  */
 export const mcata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>

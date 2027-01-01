@@ -906,9 +906,9 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 }
 ```
 
-The Mendler-style schemes are generated for a family too. Each algebra is
-generic in a record `Y` of child types, and `recur` is a record with the
-fold of each sort:
+The Mendler-style schemes are generated for a family too. `recur` is a
+record with the fold of each sort, and each algebra is generic in the type
+of the children of each sort:
 
 ```ts
 const size = mcataSyntax<{ Expr: number; Stmt: number }>({
@@ -919,25 +919,30 @@ const size = mcataSyntax<{ Expr: number; Stmt: number }>({
 
 ```ts
 export function mcataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
   const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, self)
+    Expr: (self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, self),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Expr, Stmt>(go, self)
   }
   return go
 }
 ```
+
+The runtime's Mendler-style schemes for a family declare one type parameter
+`Y` for the record of child types. An algebra cannot look into a child
+there either, but TypeScript accepts any value where `recur` takes a
+`Y["Expr"]`, so it does not check what the algebra passes to `recur`.
 
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.

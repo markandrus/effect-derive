@@ -216,35 +216,35 @@ export function histoSyntax<R extends SyntaxSorts>(algs: {
 }
 
 export function mcataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
   const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, self)
+    Expr: (self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, self),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Expr, Stmt>(go, self)
   }
   return go
 }
 
 export function mparaSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    original: { [K in keyof SyntaxSorts]: (child: Y[K]) => Syntax[K] },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    original: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => Syntax[K] },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    original: { [K in keyof SyntaxSorts]: (child: Y[K]) => Syntax[K] },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    original: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => Syntax[K] },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
@@ -252,22 +252,22 @@ export function mparaSyntax<R extends SyntaxSorts>(algs: {
 } {
   const same = { Expr: identity, Stmt: identity }
   const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, same, self),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, same, self)
+    Expr: (self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, same, self),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Expr, Stmt>(go, same, self)
   }
   return go
 }
 
 export function mhistoSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    project: { [K in keyof SyntaxSorts]: (child: Y[K]) => SyntaxLayer<Y, K> },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    project: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => SyntaxLayer<{ Expr: YExpr; Stmt: YStmt }, K> },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    project: { [K in keyof SyntaxSorts]: (child: Y[K]) => SyntaxLayer<Y, K> },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    project: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => SyntaxLayer<{ Expr: YExpr; Stmt: YStmt }, K> },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
@@ -275,43 +275,43 @@ export function mhistoSyntax<R extends SyntaxSorts>(algs: {
 } {
   const same = { Expr: identity, Stmt: identity }
   const go = {
-    Expr: memoize((self: Expr): R["Expr"] => algs.Expr<Syntax>(go, same, self)),
-    Stmt: memoize((self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, same, self))
+    Expr: memoize((self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, same, self)),
+    Stmt: memoize((self: Stmt): R["Stmt"] => algs.Stmt<Expr, Stmt>(go, same, self))
   }
   return go
 }
 
 export function mzygoSyntax<H extends SyntaxSorts, R extends SyntaxSorts>(helper: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => H[K] },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => H[K] },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => H["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => H[K] },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => H[K] },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => H["Stmt"]
 }, main: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    helper: { [K in keyof SyntaxSorts]: (child: Y[K]) => H[K] },
-    layer: SyntaxExprF<Y>
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    helper: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => H[K] },
+    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Expr"]
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    helper: { [K in keyof SyntaxSorts]: (child: Y[K]) => H[K] },
-    layer: SyntaxStmtF<Y>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
+    helper: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => H[K] },
+    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
   const help = {
-    Expr: memoize((self: Expr): H["Expr"] => helper.Expr<Syntax>(help, self)),
-    Stmt: memoize((self: Stmt): H["Stmt"] => helper.Stmt<Syntax>(help, self))
+    Expr: memoize((self: Expr): H["Expr"] => helper.Expr<Expr, Stmt>(help, self)),
+    Stmt: memoize((self: Stmt): H["Stmt"] => helper.Stmt<Expr, Stmt>(help, self))
   }
   const go = {
-    Expr: (self: Expr): R["Expr"] => main.Expr<Syntax>(go, help, self),
-    Stmt: (self: Stmt): R["Stmt"] => main.Stmt<Syntax>(go, help, self)
+    Expr: (self: Expr): R["Expr"] => main.Expr<Expr, Stmt>(go, help, self),
+    Stmt: (self: Stmt): R["Stmt"] => main.Stmt<Expr, Stmt>(go, help, self)
   }
   return go
 }
@@ -380,67 +380,67 @@ export function futuSyntax<R extends SyntaxSorts>(coalgs: {
 }
 
 export function manaSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  Expr: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Expr"]
-  ) => SyntaxExprF<Y>
-  Stmt: <Y extends SyntaxSorts>(
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  ) => SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
+  Stmt: <YExpr, YStmt>(
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Stmt"]
-  ) => SyntaxStmtF<Y>
+  ) => SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
 }): {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
   const go = {
-    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Syntax>(go, seed),
-    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Syntax>(go, seed)
+    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Expr, Stmt>(go, seed),
+    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Expr, Stmt>(go, seed)
   }
   return go
 }
 
 export function mapoSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: <Y extends SyntaxSorts>(
-    done: { [K in keyof SyntaxSorts]: (value: Syntax[K]) => Y[K] },
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  Expr: <YExpr, YStmt>(
+    done: { [K in keyof SyntaxSorts]: (value: Syntax[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Expr"]
-  ) => SyntaxExprF<Y>
-  Stmt: <Y extends SyntaxSorts>(
-    done: { [K in keyof SyntaxSorts]: (value: Syntax[K]) => Y[K] },
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  ) => SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
+  Stmt: <YExpr, YStmt>(
+    done: { [K in keyof SyntaxSorts]: (value: Syntax[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Stmt"]
-  ) => SyntaxStmtF<Y>
+  ) => SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
 }): {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
   const same = { Expr: identity, Stmt: identity }
   const go = {
-    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Syntax>(same, go, seed),
-    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Syntax>(same, go, seed)
+    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Expr, Stmt>(same, go, seed),
+    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Expr, Stmt>(same, go, seed)
   }
   return go
 }
 
 export function mfutuSyntax<R extends SyntaxSorts>(coalgs: {
-  Expr: <Y extends SyntaxSorts>(
-    embed: { [K in keyof SyntaxSorts]: (layer: SyntaxLayer<Y, K>) => Y[K] },
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  Expr: <YExpr, YStmt>(
+    embed: { [K in keyof SyntaxSorts]: (layer: SyntaxLayer<{ Expr: YExpr; Stmt: YStmt }, K>) => { Expr: YExpr; Stmt: YStmt }[K] },
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Expr"]
-  ) => SyntaxExprF<Y>
-  Stmt: <Y extends SyntaxSorts>(
-    embed: { [K in keyof SyntaxSorts]: (layer: SyntaxLayer<Y, K>) => Y[K] },
-    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => Y[K] },
+  ) => SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
+  Stmt: <YExpr, YStmt>(
+    embed: { [K in keyof SyntaxSorts]: (layer: SyntaxLayer<{ Expr: YExpr; Stmt: YStmt }, K>) => { Expr: YExpr; Stmt: YStmt }[K] },
+    recur: { [K in keyof SyntaxSorts]: (seed: R[K]) => { Expr: YExpr; Stmt: YStmt }[K] },
     seed: R["Stmt"]
-  ) => SyntaxStmtF<Y>
+  ) => SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
 }): {
   Expr: (seed: R["Expr"]) => Expr
   Stmt: (seed: R["Stmt"]) => Stmt
 } {
   const same = { Expr: identity, Stmt: identity }
   const go = {
-    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Syntax>(same, go, seed),
-    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Syntax>(same, go, seed)
+    Expr: (seed: R["Expr"]): Expr => coalgs.Expr<Expr, Stmt>(same, go, seed),
+    Stmt: (seed: R["Stmt"]): Stmt => coalgs.Stmt<Expr, Stmt>(same, go, seed)
   }
   return go
 }

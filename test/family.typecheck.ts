@@ -4,11 +4,13 @@
 // The file is never run. It passes when it compiles, with `pnpm typecheck`. No declaration in it has a cast.
 
 import { hylo } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { mcataExpr } from '../example/Expr.derived.ts'
 import {
   cataQueries,
   hyloQueries,
   identityQueriesF,
   identityQueriesFOverP,
+  mparaQueries,
   type QueriesColF,
   QueriesFInstances,
   type QueriesLayer,
@@ -87,3 +89,35 @@ export const refold = <P extends Phase>(
 ]
 
 type Seeds = { Col: string; Query: string; Limit: string }
+
+/**
+ * An algebra of a Mendler-style fold does not know the type of a child. It can pass a child to `recur`. It cannot look
+ * into a child, and it cannot pass a node that it builds to `recur`. It folds such a node with the finished fold.
+ */
+export const columns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } => {
+  const fold: { [K in Sort]: (tree: Queries<P>[K]) => number } = mparaQueries<P, Counts>({
+    Col: (recur, original, layer) => {
+      if (layer.type !== 'Sub') return 1
+      // @ts-expect-error The type of a child is a type parameter of the algebra, which has no properties.
+      layer.query.from
+      const built = { ...original.Query(layer.query), exprs: [] }
+      // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
+      recur.Query(built)
+      return recur.Query(layer.query) + fold.Query(built)
+    },
+    Query: (recur, _original, layer) => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
+    Limit: () => 0
+  })
+  return fold
+}
+
+/** The same holds for a single type. */
+export const literals = (expr: Parameters<typeof mcataExpr<unknown, number>>[0]): number =>
+  mcataExpr<unknown, number>(expr, (recur, layer) => {
+    if (layer.type !== 'Neg') return 1
+    // @ts-expect-error The type of a child is a type parameter of the algebra, which has no properties.
+    layer.arg.type
+    // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
+    recur({ type: 'Lit', ann: undefined, value: 1 })
+    return recur(layer.arg)
+  })
