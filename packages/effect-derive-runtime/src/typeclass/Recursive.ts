@@ -12,6 +12,7 @@
  * structure that is nested deeply enough overflows the stack.
  */
 import type { Cofree } from '../data/Cofree.ts'
+import { identity, memoize } from '../Function.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
@@ -119,3 +120,72 @@ export const hylo =
     function go(seed: A): B {
       return alg(F.map(coalg(seed), go))
     }
+
+/**
+ * Folds like {@link cata}, in the style of Mendler: `alg` receives the layer as it is, and the function `recur` that
+ * folds a child. No layer is mapped or copied, and `alg` decides which children are folded.
+ *
+ * `alg` must work for children of any type `Y`. It can therefore do one thing with a child, which is to pass it to
+ * `recur`. recursion-schemes names this scheme `mcata`.
+ *
+ *     const length = mcata(ListRecursive)<number>((recur, layer) => (layer.type === 'Nil' ? 0 : 1 + recur(layer.tail)))
+ *
+ * Law: `mcata(T)((recur, layer) => alg(T.F.map(layer, recur)))` is `cata(T)(alg)`.
+ */
+export const mcata =
+  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <A>(alg: <Y>(recur: (child: Y) => A, layer: Kind<F, R, O, E, Y>) => A): ((self: T) => A) => {
+    const go = (self: T): A => alg(go, T.project(self))
+    return go
+  }
+
+/**
+ * Folds like {@link mcata}. `alg` also receives `original`, which turns a child into the value that it is, so that
+ * `alg` can look at it. This is {@link para} in the style of Mendler.
+ *
+ * Law: `mpara(T)((recur, original, layer) => alg(T.F.map(layer, child => [original(child), recur(child)])))` is
+ * `para(T)(alg)`.
+ */
+export const mpara =
+  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <A>(
+    alg: <Y>(recur: (child: Y) => A, original: (child: Y) => T, layer: Kind<F, R, O, E, Y>) => A
+  ): ((self: T) => A) => {
+    const go = (self: T): A => alg(go, identity, T.project(self))
+    return go
+  }
+
+/**
+ * Folds like {@link mcata}. `alg` also receives `project`, which turns a child into its layer. The children of that
+ * layer can be passed to `recur` and to `project` in turn, so `alg` can look any number of layers down. This is
+ * {@link histo} in the style of Mendler.
+ *
+ * The fold keeps the result of each node in a WeakMap, so `alg` runs once for a node however often its result is
+ * asked for. A node that is not an object has no entry there.
+ */
+export const mhisto =
+  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <A>(
+    alg: <Y>(recur: (child: Y) => A, project: (child: Y) => Kind<F, R, O, E, Y>, layer: Kind<F, R, O, E, Y>) => A
+  ): ((self: T) => A) => {
+    const go: (self: T) => A = memoize(self => alg(go, T.project, T.project(self)))
+    return go
+  }
+
+/**
+ * Runs two folds like {@link mcata} and returns the result of `main`. `main` also receives the function `helper`,
+ * which gives the result of the helper fold for a child. This is {@link zygo} in the style of Mendler.
+ *
+ * The helper fold keeps the result of each node in a WeakMap, as {@link mhisto} does, so the algebra `helper` runs
+ * once for a node.
+ */
+export const mzygo =
+  <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
+  <H, A>(
+    helper: <Y>(recur: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => H,
+    main: <Y>(recur: (child: Y) => A, helper: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => A
+  ): ((self: T) => A) => {
+    const help: (self: T) => H = memoize(self => helper(help, T.project(self)))
+    const go = (self: T): A => main(go, help, T.project(self))
+    return go
+  }

@@ -2,21 +2,39 @@ import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { ana, apo, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana, apo, futu, mana, mapo, mfutu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import {
   ana as anaFamily,
   apo as apoFamily,
-  futu as futuFamily
+  futu as futuFamily,
+  mana as manaFamily,
+  mapo as mapoFamily,
+  mfutu as mfutuFamily
 } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
 import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
-import { cata, histo, hylo, para, zygo } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import {
+  cata,
+  histo,
+  hylo,
+  mcata,
+  mhisto,
+  mpara,
+  mzygo,
+  para,
+  zygo
+} from '@markandrus/effect-derive-runtime/typeclass/Recursive'
 import {
   cata as cataFamily,
   histo as histoFamily,
   hylo as hyloFamily,
+  mcata as mcataFamily,
+  mhisto as mhistoFamily,
+  mpara as mparaFamily,
+  mzygo as mzygoFamily,
   para as paraFamily,
+  type Zipped,
   zygo as zygoFamily
 } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import * as Effect from 'effect/Effect'
@@ -28,11 +46,15 @@ import type { Codec, Handler, Predicate } from '../example/Codec.ts'
 import {
   anaExpr,
   cataExpr,
+  type ExprCofree,
   type ExprF,
   ExprFInstances,
   type ExprFTypeLambda,
   ExprInstances,
-  type ExprTypeLambda
+  type ExprTypeLambda,
+  histoExpr,
+  mhistoExpr,
+  reduceExprF
 } from '../example/Expr.derived.ts'
 import type { Expr } from '../example/Expr.ts'
 import {
@@ -42,6 +64,14 @@ import {
   futuPeano,
   histoPeano,
   hyloPeano,
+  manaPeano,
+  mapoPeano,
+  mapPeanoF,
+  mcataPeano,
+  mfutuPeano,
+  mhistoPeano,
+  mparaPeano,
+  mzygoPeano,
   type PeanoCofree,
   type PeanoF,
   PeanoFInstances,
@@ -60,15 +90,25 @@ import {
   futuSyntax,
   histoSyntax,
   hyloSyntax,
+  manaSyntax,
+  mapoSyntax,
   mapSyntaxExprF,
   mapSyntaxStmtF,
+  mcataSyntax,
+  mfutuSyntax,
+  mhistoSyntax,
+  mparaSyntax,
+  mzygoSyntax,
   paraSyntax,
   reduceSyntaxExprF,
+  type SyntaxCofree,
   type SyntaxExprF,
   SyntaxFInstances,
   type SyntaxFree,
   type SyntaxFTypeLambda,
   SyntaxInstances,
+  type SyntaxLayer,
+  type SyntaxSorts,
   type SyntaxStmtF,
   zygoSyntax
 } from '../example/Syntax.derived.ts'
@@ -278,6 +318,33 @@ describe('Bicovariant, Contravariant, Invariant and Profunctor', () => {
 })
 
 describe('Recursive and Corecursive', () => {
+  // para: `below` lists every number smaller than `n`. It uses both parts of each pair: the original child, which it
+  // converts to a number, and the child's result.
+  const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
+    layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
+  // apo: `stop` counts down from `n`. At 4 it stops unfolding and returns a finished `peano(3)` as the child.
+  const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
+    m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
+  // zygo: `odds` counts the odd numbers below `n`. It needs to know whether each child is even, and the helper `even`
+  // computes that.
+  const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
+  const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
+    layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
+  // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
+  const fib = (layer: PeanoF<PeanoCofree<number>>): number =>
+    layer.type === 'Z' ? 0 : layer.succ.tail.type === 'Z' ? 1 : layer.succ.head + layer.succ.tail.succ.head
+  // futu: `two` counts down two at a time, and returns both layers in one step.
+  const two = (m: number): PeanoF<PeanoFree<number>> =>
+    m <= 0
+      ? { type: 'Z' }
+      : {
+          type: 'S',
+          succ:
+            m === 1
+              ? { type: 'Pure', value: 0 }
+              : { type: 'Free', layer: { type: 'S', succ: { type: 'Pure', value: m - 2 } } }
+        }
+
   test("Peano, and its generated schemes agree with the runtime's schemes", () => {
     // A generated scheme has its own recursion, and the scheme of the runtime is generic in the instance. The two are
     // written apart, and they must agree.
@@ -287,38 +354,12 @@ describe('Recursive and Corecursive', () => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
         assert.deepStrictEqual(anaPeano(n, pred), peano(n))
         assert.strictEqual(cataPeano(peano(n), succ), n)
-        // para: `below` lists every number smaller than `n`. It uses both parts of each pair: the original child,
-        // which it converts to a number, and the child's result.
-        const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
-          layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
         assert.deepStrictEqual(paraPeano(peano(n), below), para(Recursive)(below)(peano(n)))
-        // apo: `stop` counts down from `n`. At 4 it stops unfolding and returns a finished `peano(3)` as the child.
-        const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
-          m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
         assert.deepStrictEqual(apoPeano(n, stop), apo(Corecursive)(stop)(n))
         assert.deepStrictEqual(apoPeano(n, stop), peano(n))
-        // zygo: `odds` counts the odd numbers below `n`. It needs to know whether each child is even, and the helper
-        // `even` computes that.
-        const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
-        const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
-          layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
         assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(Recursive)(even, odds)(peano(n)))
         assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
-        // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
-        const fib = (layer: PeanoF<PeanoCofree<number>>): number =>
-          layer.type === 'Z' ? 0 : layer.succ.tail.type === 'Z' ? 1 : layer.succ.head + layer.succ.tail.succ.head
         assert.strictEqual(histoPeano(peano(n), fib), histo(Recursive)(fib)(peano(n)))
-        // futu: `two` counts down two at a time, and returns both layers in one step.
-        const two = (m: number): PeanoF<PeanoFree<number>> =>
-          m <= 0
-            ? { type: 'Z' }
-            : {
-                type: 'S',
-                succ:
-                  m === 1
-                    ? { type: 'Pure', value: 0 }
-                    : { type: 'Free', layer: { type: 'S', succ: { type: 'Pure', value: m - 2 } } }
-              }
         assert.deepStrictEqual(futuPeano(n, two), futu(Corecursive)(two)(n))
         assert.deepStrictEqual(futuPeano(n, two), peano(n))
         const refold = hylo(PeanoFInstances.Covariant)<number, number, never, never, never>(succ, pred)
@@ -327,6 +368,135 @@ describe('Recursive and Corecursive', () => {
       })
     )
   })
+
+  test('a Mendler-style scheme of Peano is the ordinary scheme when its algebra maps the layer first', () => {
+    const { Recursive, Corecursive } = PeanoInstances
+    return fc.assert(
+      fc.property(fc.nat({ max: 30 }), n => {
+        const p = peano(n)
+        /** Checks a generated fold and the fold of the runtime against the result of the ordinary scheme. */
+        const same = <A>(expected: A, ...actual: ReadonlyArray<A>): void => {
+          for (const result of actual) assert.deepStrictEqual(result, expected)
+        }
+
+        const viaMap = <Y>(recur: (child: Y) => number, layer: PeanoF<Y>): number => succ(mapPeanoF(layer, recur))
+        same(cataPeano(p, succ), mcataPeano(p, viaMap), mcata(Recursive)(viaMap)(p))
+
+        const paired = <Y>(recur: (child: Y) => Array<number>, original: (child: Y) => Peano, layer: PeanoF<Y>) =>
+          below(mapPeanoF(layer, (child): [Peano, Array<number>] => [original(child), recur(child)]))
+        same(paraPeano(p, below), mparaPeano(p, paired), mpara(Recursive)(paired)(p))
+
+        const cofrees = <Y>(recur: (child: Y) => number, project: (child: Y) => PeanoF<Y>, layer: PeanoF<Y>) => {
+          const cofree = (child: Y): PeanoCofree<number> => ({
+            head: recur(child),
+            tail: mapPeanoF(project(child), cofree)
+          })
+          return fib(mapPeanoF(layer, cofree))
+        }
+        same(histoPeano(p, fib), mhistoPeano(p, cofrees), mhisto(Recursive)(cofrees)(p))
+
+        const evens = <Y>(recur: (child: Y) => boolean, layer: PeanoF<Y>): boolean => even(mapPeanoF(layer, recur))
+        const both = <Y>(recur: (child: Y) => number, helper: (child: Y) => boolean, layer: PeanoF<Y>): number =>
+          odds(mapPeanoF(layer, child => [helper(child), recur(child)] as const))
+        same(zygoPeano(p, even, odds), mzygoPeano(p, evens, both), mzygo(Recursive)(evens, both)(p))
+
+        const grown = <Y>(recur: (seed: number) => Y, seed: number): PeanoF<Y> => mapPeanoF(pred(seed), recur)
+        same(anaPeano(n, pred), manaPeano(n, grown), mana(Corecursive)(grown)(n))
+
+        const stopped = <Y>(done: (value: Peano) => Y, recur: (seed: number) => Y, seed: number): PeanoF<Y> =>
+          mapPeanoF(stop(seed), step => ('seed' in step ? recur(step.seed) : done(step.done)))
+        same(apoPeano(n, stop), mapoPeano(n, stopped), mapo(Corecursive)(stopped)(n))
+
+        const ahead = <Y>(embed: (layer: PeanoF<Y>) => Y, recur: (seed: number) => Y, seed: number): PeanoF<Y> => {
+          const build = (free: PeanoFree<number>): Y =>
+            free.type === 'Pure' ? recur(free.value) : embed(mapPeanoF(free.layer, build))
+          return mapPeanoF(two(seed), build)
+        }
+        same(futuPeano(n, two), mfutuPeano(n, ahead), mfutu(Corecursive)(ahead)(n))
+      })
+    )
+  })
+
+  test('a fold calls an algebra once for each node, and an unfold calls its coalgebra once for each seed', () => {
+    const calls = { histo: 0, mhisto: 0, generic: 0, zygo: 0, mzygo: 0, futu: 0, mfutu: 0 }
+    const n = 20
+    const p = peano(n)
+
+    // histo and mhisto: Fibonacci reads the results of the two layers below. Each result is computed once.
+    const counting = <Args extends ReadonlyArray<unknown>, A>(name: keyof typeof calls, f: (...args: Args) => A) => {
+      return (...args: Args): A => {
+        calls[name]++
+        return f(...args)
+      }
+    }
+    assert.strictEqual(histoPeano(p, counting('histo', fib)), 6765)
+    const fibonacci =
+      (name: 'mhisto' | 'generic') =>
+      <Y>(recur: (child: Y) => number, project: (child: Y) => PeanoF<Y>, layer: PeanoF<Y>): number => {
+        calls[name]++
+        if (layer.type === 'Z') return 0
+        const below = project(layer.succ)
+        return below.type === 'Z' ? 1 : recur(layer.succ) + recur(below.succ)
+      }
+    assert.strictEqual(mhistoPeano(p, fibonacci('mhisto')), 6765)
+    assert.strictEqual(mhisto(PeanoInstances.Recursive)(fibonacci('generic'))(p), 6765)
+
+    // zygo and mzygo: the helper runs once for each node that `main` asks about. `zygo` asks about the root too.
+    assert.strictEqual(zygoPeano(p, counting('zygo', even), odds), n / 2)
+    const help = <Y>(recur: (child: Y) => boolean, layer: PeanoF<Y>): boolean => {
+      calls.mzygo++
+      return layer.type === 'Z' || !recur(layer.succ)
+    }
+    const main = <Y>(recur: (child: Y) => number, helper: (child: Y) => boolean, layer: PeanoF<Y>): number =>
+      layer.type === 'Z' ? 0 : recur(layer.succ) + (helper(layer.succ) ? 0 : 1)
+    assert.strictEqual(mzygoPeano(p, help, main), n / 2)
+
+    // futu and mfutu: the coalgebra makes two layers from one seed, so it never sees half of the numbers.
+    assert.deepStrictEqual(futuPeano(n, counting('futu', two)), p)
+    const skip = <Y>(embed: (layer: PeanoF<Y>) => Y, recur: (seed: number) => Y, seed: number): PeanoF<Y> => {
+      calls.mfutu++
+      if (seed <= 0) return { type: 'Z' }
+      return { type: 'S', succ: seed === 1 ? recur(0) : embed({ type: 'S', succ: recur(seed - 2) }) }
+    }
+    assert.deepStrictEqual(mfutuPeano(n, skip), p)
+
+    const nodes = n + 1
+    const seeds = n / 2 + 1
+    assert.deepStrictEqual(calls, {
+      histo: nodes,
+      mhisto: nodes,
+      generic: nodes,
+      zygo: nodes,
+      mzygo: n,
+      futu: seeds,
+      mfutu: seeds
+    })
+  })
+
+  test('histo and mhisto of a type with several children call the algebra once for each node', () =>
+    fc.assert(
+      fc.property(exprs, expr => {
+        let calls = 0
+        // The algebra reads the result of every child, and of every child of a child.
+        histoExpr(expr, (layer: ExprF<number, ExprCofree<number, number>>): number => {
+          calls++
+          return reduceExprF(layer, 0, (sum, child) => reduceExprF(child.tail, sum + child.head, (s, c) => s + c.head))
+        })
+        const nodes = cataExpr(expr, sizeOfExpr)
+        assert.strictEqual(calls, nodes)
+        calls = 0
+        mhistoExpr(
+          expr,
+          <Y>(recur: (child: Y) => number, project: (child: Y) => ExprF<number, Y>, layer: ExprF<number, Y>) => {
+            calls++
+            return reduceExprF(layer, 0, (sum, child) =>
+              reduceExprF(project(child), sum + recur(child), (s, c) => s + recur(c))
+            )
+          }
+        )
+        assert.strictEqual(calls, nodes)
+      })
+    ))
 
   test('Expr, and the laws that relate the bimap of its base functor to its map', () =>
     fc.assert(
@@ -470,11 +640,48 @@ describe('the Recursive and Corecursive of a family', () => {
           : { type: 'While', cond: h - 1, body: [h - 1] }
   }
 
-  test("Syntax, and its generated schemes agree with the runtime's schemes", () => {
-    const { Recursive, Corecursive } = SyntaxInstances
-    return fc.assert(
+  const { Recursive, Corecursive } = SyntaxInstances
+  const unfold = anaFamily(Corecursive)<Sizes>(grow)
+  // para: each child in a layer is a pair of the original child and its result. `show` prints the layer.
+  const show = (layer: unknown): string => JSON.stringify(layer)
+  const shown = { Expr: show, Stmt: show }
+  type Shown = { Expr: string; Stmt: string }
+  // apo: for an even seed, the coalgebra returns `{ done }` with the structure that the seed would unfold to. For an
+  // odd seed, it returns `{ seed }` and the unfold continues.
+  type Steps = { Expr: { seed: number } | { done: Syntax.Expr }; Stmt: { seed: number } | { done: Syntax.Stmt } }
+  const step = {
+    Expr: (h: number): Steps['Expr'] => (h % 2 === 0 ? { done: unfold.Expr(h) } : { seed: h }),
+    Stmt: (h: number): Steps['Stmt'] => (h % 2 === 0 ? { done: unfold.Stmt(h) } : { seed: h })
+  }
+  const stop = {
+    Expr: (h: number) => mapSyntaxExprF<Sizes, Steps>(grow.Expr(h), step),
+    Stmt: (h: number) => mapSyntaxStmtF<Sizes, Steps>(grow.Stmt(h), step)
+  }
+  // histo: `measure` returns the length of a layer as JSON. The layer has each child's result and the layer that the
+  // result was computed from.
+  const measure = (layer: unknown): number => JSON.stringify(layer).length
+  const measured = { Expr: measure, Stmt: measure }
+  // futu: for an even seed, the coalgebra also returns the layer of the child (`Free`), so that step makes two layers.
+  // For an odd seed, it returns the seed (`Pure`).
+  type Frees = SyntaxFree<Sizes>
+  const pure = {
+    Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', value: h }),
+    Stmt: (h: number): Frees['Stmt'] => ({ type: 'Pure', value: h })
+  }
+  const ahead = {
+    Expr: (h: number): Frees['Expr'] =>
+      h % 2 === 0 ? { type: 'Free', layer: mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), pure) } : pure.Expr(h),
+    Stmt: (h: number): Frees['Stmt'] =>
+      h % 2 === 0 ? { type: 'Free', layer: mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), pure) } : pure.Stmt(h)
+  }
+  const two = {
+    Expr: (h: number) => mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), ahead),
+    Stmt: (h: number) => mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), ahead)
+  }
+
+  test("Syntax, and its generated schemes agree with the runtime's schemes", () =>
+    fc.assert(
       fc.property(fc.nat({ max: 5 }), height => {
-        const unfold = anaFamily(Corecursive)<Sizes>(grow)
         const [expr, stmt] = [unfold.Expr(height), unfold.Stmt(height)]
         checkFamilyLaws<Syntax.Syntax, SyntaxFTypeLambda, never, never, never, Sizes, Sizes>(
           Recursive,
@@ -486,22 +693,7 @@ describe('the Recursive and Corecursive of a family', () => {
         )
         assert.deepStrictEqual(anaSyntax<Sizes>(grow).Stmt(height), stmt)
         assert.strictEqual(cataSyntax<Sizes>(size).Expr(expr), cataFamily(Recursive)<Sizes>(size).Expr(expr))
-        // para: each child in a layer is a pair of the original child and its result. `show` prints the layer.
-        const show = (layer: unknown): string => JSON.stringify(layer)
-        const shown = { Expr: show, Stmt: show }
-        type Shown = { Expr: string; Stmt: string }
         assert.strictEqual(paraSyntax<Shown>(shown).Stmt(stmt), paraFamily(Recursive)<Shown>(shown).Stmt(stmt))
-        // apo: for an even seed, the coalgebra returns `{ done }` with the structure that the seed would unfold to.
-        // For an odd seed, it returns `{ seed }` and the unfold continues.
-        type Steps = { Expr: { seed: number } | { done: Syntax.Expr }; Stmt: { seed: number } | { done: Syntax.Stmt } }
-        const step = {
-          Expr: (h: number): Steps['Expr'] => (h % 2 === 0 ? { done: unfold.Expr(h) } : { seed: h }),
-          Stmt: (h: number): Steps['Stmt'] => (h % 2 === 0 ? { done: unfold.Stmt(h) } : { seed: h })
-        }
-        const stop = {
-          Expr: (h: number) => mapSyntaxExprF<Sizes, Steps>(grow.Expr(h), step),
-          Stmt: (h: number) => mapSyntaxStmtF<Sizes, Steps>(grow.Stmt(h), step)
-        }
         assert.deepStrictEqual(apoSyntax<Sizes>(stop).Stmt(height), stmt)
         assert.deepStrictEqual(apoFamily(Corecursive)<Sizes>(stop).Stmt(height), stmt)
         // zygo: each child in a layer is a pair of its size, which the helper `size` computes, and its result.
@@ -509,35 +701,156 @@ describe('the Recursive and Corecursive of a family', () => {
           zygoSyntax<Sizes, Shown>(size, shown).Stmt(stmt),
           zygoFamily(Recursive)<Sizes, Shown>(size, shown).Stmt(stmt)
         )
-        // histo: `measure` returns the length of a layer as JSON. The layer has each child's result and the layer
-        // that the result was computed from.
-        const measure = (layer: unknown): number => JSON.stringify(layer).length
-        const measured = { Expr: measure, Stmt: measure }
         assert.strictEqual(histoSyntax<Sizes>(measured).Stmt(stmt), histoFamily(Recursive)<Sizes>(measured).Stmt(stmt))
-        // futu: for an even seed, the coalgebra also returns the layer of the child (`Free`), so that step makes two
-        // layers. For an odd seed, it returns the seed (`Pure`).
-        type Frees = SyntaxFree<Sizes>
-        const pure = {
-          Expr: (h: number): Frees['Expr'] => ({ type: 'Pure', value: h }),
-          Stmt: (h: number): Frees['Stmt'] => ({ type: 'Pure', value: h })
-        }
-        const ahead = {
-          Expr: (h: number): Frees['Expr'] =>
-            h % 2 === 0 ? { type: 'Free', layer: mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), pure) } : pure.Expr(h),
-          Stmt: (h: number): Frees['Stmt'] =>
-            h % 2 === 0 ? { type: 'Free', layer: mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), pure) } : pure.Stmt(h)
-        }
-        const two = {
-          Expr: (h: number) => mapSyntaxExprF<Sizes, Frees>(grow.Expr(h), ahead),
-          Stmt: (h: number) => mapSyntaxStmtF<Sizes, Frees>(grow.Stmt(h), ahead)
-        }
         assert.deepStrictEqual(futuSyntax<Sizes>(two).Stmt(height), stmt)
         assert.deepStrictEqual(futuFamily(Corecursive)<Sizes>(two).Stmt(height), stmt)
         const refold = hyloFamily(SyntaxFInstances.Covariant)<Sizes, Sizes>(size, grow)
         assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), refold.Expr(height))
         assert.strictEqual(hyloSyntax<Sizes, Sizes>(size, grow).Expr(height), cataSyntax<Sizes>(size).Expr(expr))
       })
-    )
+    ))
+
+  test('a Mendler-style scheme of Syntax is the ordinary scheme when its algebras map the layer first', () => {
+    type Sorts = SyntaxSorts
+    /** The record of functions that a Mendler-style scheme passes to an algebra, from `A` to `B`. */
+    type Fns<A extends Sorts, B extends Sorts> = { [K in keyof Sorts]: (a: A[K]) => B[K] }
+    const { map } = SyntaxFInstances.Covariant
+    /** Checks the folds and the unfolds of a generated scheme and of the scheme of the runtime. */
+    const same = <A, B>(x: A, expected: (x: A) => B, ...actual: ReadonlyArray<(x: A) => B>): void => {
+      for (const f of actual) assert.deepStrictEqual(f(x), expected(x))
+    }
+
+    const viaMap = {
+      Expr: <Y extends Sorts>(recur: Fns<Y, Sizes>, layer: SyntaxExprF<Y>) => size.Expr(map.Expr(layer, recur)),
+      Stmt: <Y extends Sorts>(recur: Fns<Y, Sizes>, layer: SyntaxStmtF<Y>) => size.Stmt(map.Stmt(layer, recur))
+    }
+    type Pairs = { Expr: [Syntax.Expr, string]; Stmt: [Syntax.Stmt, string] }
+    const pairs = <Y extends Sorts>(recur: Fns<Y, Shown>, original: Fns<Y, Syntax.Syntax>): Fns<Y, Pairs> => ({
+      Expr: child => [original.Expr(child), recur.Expr(child)],
+      Stmt: child => [original.Stmt(child), recur.Stmt(child)]
+    })
+    const paired = {
+      Expr: <Y extends Sorts>(recur: Fns<Y, Shown>, original: Fns<Y, Syntax.Syntax>, layer: SyntaxExprF<Y>) =>
+        shown.Expr(map.Expr(layer, pairs(recur, original))),
+      Stmt: <Y extends Sorts>(recur: Fns<Y, Shown>, original: Fns<Y, Syntax.Syntax>, layer: SyntaxStmtF<Y>) =>
+        shown.Stmt(map.Stmt(layer, pairs(recur, original)))
+    }
+    type Cofrees = SyntaxCofree<Sizes>
+    type Project<Y extends Sorts> = { [K in keyof Sorts]: (child: Y[K]) => SyntaxLayer<Y, K> }
+    const cofrees = <Y extends Sorts>(recur: Fns<Y, Sizes>, project: Project<Y>): Fns<Y, Cofrees> => {
+      const to: Fns<Y, Cofrees> = {
+        Expr: child => ({ head: recur.Expr(child), tail: map.Expr(project.Expr(child), to) }),
+        Stmt: child => ({ head: recur.Stmt(child), tail: map.Stmt(project.Stmt(child), to) })
+      }
+      return to
+    }
+    const looking = {
+      Expr: <Y extends Sorts>(recur: Fns<Y, Sizes>, project: Project<Y>, layer: SyntaxExprF<Y>) =>
+        measured.Expr(map.Expr(layer, cofrees(recur, project))),
+      Stmt: <Y extends Sorts>(recur: Fns<Y, Sizes>, project: Project<Y>, layer: SyntaxStmtF<Y>) =>
+        measured.Stmt(map.Stmt(layer, cofrees(recur, project)))
+    }
+    type Both = Zipped<keyof Sorts, Sizes, Shown>
+    const zipped = <Y extends Sorts>(recur: Fns<Y, Shown>, helper: Fns<Y, Sizes>): Fns<Y, Both> => ({
+      Expr: child => [helper.Expr(child), recur.Expr(child)],
+      Stmt: child => [helper.Stmt(child), recur.Stmt(child)]
+    })
+    const both = {
+      Expr: <Y extends Sorts>(recur: Fns<Y, Shown>, helper: Fns<Y, Sizes>, layer: SyntaxExprF<Y>) =>
+        shown.Expr(map.Expr(layer, zipped(recur, helper))),
+      Stmt: <Y extends Sorts>(recur: Fns<Y, Shown>, helper: Fns<Y, Sizes>, layer: SyntaxStmtF<Y>) =>
+        shown.Stmt(map.Stmt(layer, zipped(recur, helper)))
+    }
+    const grown = {
+      Expr: <Y extends Sorts>(recur: Fns<Sizes, Y>, seed: number) => map.Expr(grow.Expr(seed), recur),
+      Stmt: <Y extends Sorts>(recur: Fns<Sizes, Y>, seed: number) => map.Stmt(grow.Stmt(seed), recur)
+    }
+    const steps = <Y extends Sorts>(done: Fns<Syntax.Syntax, Y>, recur: Fns<Sizes, Y>): Fns<Steps, Y> => ({
+      Expr: step => ('seed' in step ? recur.Expr(step.seed) : done.Expr(step.done)),
+      Stmt: step => ('seed' in step ? recur.Stmt(step.seed) : done.Stmt(step.done))
+    })
+    const stopped = {
+      Expr: <Y extends Sorts>(done: Fns<Syntax.Syntax, Y>, recur: Fns<Sizes, Y>, seed: number) =>
+        map.Expr(stop.Expr(seed), steps(done, recur)),
+      Stmt: <Y extends Sorts>(done: Fns<Syntax.Syntax, Y>, recur: Fns<Sizes, Y>, seed: number) =>
+        map.Stmt(stop.Stmt(seed), steps(done, recur))
+    }
+    type Embed<Y extends Sorts> = { [K in keyof Sorts]: (layer: SyntaxLayer<Y, K>) => Y[K] }
+    const built = <Y extends Sorts>(embed: Embed<Y>, recur: Fns<Sizes, Y>): Fns<Frees, Y> => {
+      const build: Fns<Frees, Y> = {
+        Expr: free => (free.type === 'Pure' ? recur.Expr(free.value) : embed.Expr(map.Expr(free.layer, build))),
+        Stmt: free => (free.type === 'Pure' ? recur.Stmt(free.value) : embed.Stmt(map.Stmt(free.layer, build)))
+      }
+      return build
+    }
+    const skipping = {
+      Expr: <Y extends Sorts>(embed: Embed<Y>, recur: Fns<Sizes, Y>, seed: number) =>
+        map.Expr(two.Expr(seed), built(embed, recur)),
+      Stmt: <Y extends Sorts>(embed: Embed<Y>, recur: Fns<Sizes, Y>, seed: number) =>
+        map.Stmt(two.Stmt(seed), built(embed, recur))
+    }
+
+    for (let height = 0; height <= 5; height++) {
+      const stmt = unfold.Stmt(height)
+      same(
+        stmt,
+        cataSyntax<Sizes>(size).Stmt,
+        mcataSyntax<Sizes>(viaMap).Stmt,
+        mcataFamily(Recursive)<Sizes>(viaMap).Stmt
+      )
+      same(
+        stmt,
+        paraSyntax<Shown>(shown).Stmt,
+        mparaSyntax<Shown>(paired).Stmt,
+        mparaFamily(Recursive)<Shown>(paired).Stmt
+      )
+      same(
+        stmt,
+        histoSyntax<Sizes>(measured).Stmt,
+        mhistoSyntax<Sizes>(looking).Stmt,
+        mhistoFamily(Recursive)<Sizes>(looking).Stmt
+      )
+      same(
+        stmt,
+        zygoSyntax<Sizes, Shown>(size, shown).Stmt,
+        mzygoSyntax<Sizes, Shown>(viaMap, both).Stmt,
+        mzygoFamily(Recursive)<Sizes, Shown>(viaMap, both).Stmt
+      )
+      same(height, unfold.Stmt, manaSyntax<Sizes>(grown).Stmt, manaFamily(Corecursive)<Sizes>(grown).Stmt)
+      same(height, unfold.Stmt, mapoSyntax<Sizes>(stopped).Stmt, mapoFamily(Corecursive)<Sizes>(stopped).Stmt)
+      same(height, unfold.Stmt, mfutuSyntax<Sizes>(skipping).Stmt, mfutuFamily(Corecursive)<Sizes>(skipping).Stmt)
+    }
+  })
+
+  test('histo and mhisto of a family call an algebra once for each node', () => {
+    const expr = unfold.Expr(5)
+    const nodes = cataSyntax<Sizes>(size).Expr(expr)
+    let calls = 0
+    const count = (): number => calls++
+    histoSyntax<Sizes>({ Expr: count, Stmt: count }).Expr(expr)
+    assert.strictEqual(calls, nodes)
+    calls = 0
+    // Each algebra asks for the result of every child, and of every child of a child.
+    type Fns<Y extends SyntaxSorts> = { [K in keyof SyntaxSorts]: (child: Y[K]) => number }
+    type Project<Y extends SyntaxSorts> = { [K in keyof SyntaxSorts]: (child: Y[K]) => SyntaxLayer<Y, K> }
+    const { reduce } = SyntaxFInstances.Foldable
+    const twice = <Y extends SyntaxSorts>(recur: Fns<Y>, project: Project<Y>) => ({
+      Expr: (sum: number, child: Y['Expr']): number =>
+        reduce.Expr(project.Expr(child), sum + recur.Expr(child), {
+          Expr: (s: number, c: Y['Expr']) => s + recur.Expr(c),
+          Stmt: (s: number, c: Y['Stmt']) => s + recur.Stmt(c)
+        }),
+      Stmt: (sum: number, child: Y['Stmt']): number =>
+        reduce.Stmt(project.Stmt(child), sum + recur.Stmt(child), {
+          Expr: (s: number, c: Y['Expr']) => s + recur.Expr(c),
+          Stmt: (s: number, c: Y['Stmt']) => s + recur.Stmt(c)
+        })
+    })
+    mhistoSyntax<Sizes>({
+      Expr: (recur, project, layer) => reduce.Expr(layer, count(), twice(recur, project)),
+      Stmt: (recur, project, layer) => reduce.Stmt(layer, count(), twice(recur, project))
+    }).Expr(expr)
+    assert.strictEqual(calls, nodes)
   })
 })
 

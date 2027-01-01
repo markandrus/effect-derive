@@ -7,6 +7,7 @@
  * layer are.
  */
 import type { FreeFamily } from '../data/Free.ts'
+import { identity } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
 
@@ -92,4 +93,74 @@ export const futu =
         (seed: A[K]): T[K] =>
           unfold[sort]({ type: 'Pure', value: seed })
     )
+  }
+
+/**
+ * Unfolds every sort like {@link ana}, in the style of Mendler: a coalgebra receives the record `recur` with the
+ * function that unfolds a seed of each sort, and calls it for each child of the layer that it returns. See `mana` in
+ * `typeclass/Corecursive`.
+ */
+export const mana =
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    coalgs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, A, Y>,
+        seed: A[K]
+      ) => Layer<F, R, O, E, Y, K>
+    }
+  ): Functions<keyof T, A, T> => {
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): T[K] => embed(coalg(go, seed))
+    })
+    return go
+  }
+
+/**
+ * Unfolds like {@link mana}. A coalgebra also receives the record `done`, whose functions make a child from a
+ * finished value. See `mapo` in `typeclass/Corecursive`.
+ */
+export const mapo =
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    coalgs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        done: Functions<keyof T, T, Y>,
+        recur: Functions<keyof T, A, Y>,
+        seed: A[K]
+      ) => Layer<F, R, O, E, Y, K>
+    }
+  ): Functions<keyof T, A, T> => {
+    const same: Functions<keyof T, T, T> = forEachSort(T.embed, () => identity)
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): T[K] => embed(coalg(same, go, seed))
+    })
+    return go
+  }
+
+/**
+ * Unfolds like {@link mana}. A coalgebra also receives the record `embed`, whose functions make a child from a
+ * layer, so one call can make several layers. See `mfutu` in `typeclass/Corecursive`.
+ */
+export const mfutu =
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    coalgs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        embed: { readonly [J in keyof T]: (layer: Layer<F, R, O, E, Y, J>) => Y[J] },
+        recur: Functions<keyof T, A, Y>,
+        seed: A[K]
+      ) => Layer<F, R, O, E, Y, K>
+    }
+  ): Functions<keyof T, A, T> => {
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): T[K] => embed(coalg(T.embed, go, seed))
+    })
+    return go
   }

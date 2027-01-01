@@ -7,6 +7,7 @@
  * for each sort. See `typeclass/CovariantFamily` for what a family, a sort and a layer are.
  */
 import type { CofreeFamily } from '../data/Cofree.ts'
+import { identity, memoize } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
 import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
@@ -227,6 +228,114 @@ export const hylo =
       const map = F.map[sort]
       const coalg = coalgs[sort]
       return (seed: A[K]): B[K] => alg(map(coalg(seed), go))
+    })
+    return go
+  }
+
+/**
+ * Folds every sort like {@link cata}, in the style of Mendler: an algebra receives the layer as it is, and the record
+ * `recur` with the function that folds a child of each sort. No layer is mapped or copied. See `mcata` in
+ * `typeclass/Recursive`.
+ *
+ * An algebra must work for any record `Y` of child types, so it can only pass a child to `recur`.
+ */
+export const mcata =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    algs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, Y, A>,
+        layer: Layer<F, R, O, E, Y, K>
+      ) => A[K]
+    }
+  ): Functions<keyof T, T, A> => {
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = algs[sort]
+      const project = T.project[sort]
+      return (self: T[K]): A[K] => alg(go, project(self))
+    })
+    return go
+  }
+
+/**
+ * Folds like {@link mcata}. An algebra also receives the record `original`, whose functions turn a child into the
+ * value that it is. See `mpara` in `typeclass/Recursive`.
+ */
+export const mpara =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    algs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, Y, A>,
+        original: Functions<keyof T, Y, T>,
+        layer: Layer<F, R, O, E, Y, K>
+      ) => A[K]
+    }
+  ): Functions<keyof T, T, A> => {
+    const same: Functions<keyof T, T, T> = forEachSort(T.project, () => identity)
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = algs[sort]
+      const project = T.project[sort]
+      return (self: T[K]): A[K] => alg(go, same, project(self))
+    })
+    return go
+  }
+
+/**
+ * Folds like {@link mcata}. An algebra also receives the record `project`, whose functions turn a child into its
+ * layer. The fold keeps the result of each node, so an algebra runs once for a node. See `mhisto` in
+ * `typeclass/Recursive`.
+ */
+export const mhisto =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <A extends Carriers<keyof T>>(
+    algs: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, Y, A>,
+        project: { readonly [J in keyof T]: (child: Y[J]) => Layer<F, R, O, E, Y, J> },
+        layer: Layer<F, R, O, E, Y, K>
+      ) => A[K]
+    }
+  ): Functions<keyof T, T, A> => {
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = algs[sort]
+      const project = T.project[sort]
+      return memoize((self: T[K]): A[K] => alg(go, T.project, project(self)))
+    })
+    return go
+  }
+
+/**
+ * Runs two folds like {@link mcata} and returns the results of `main`. An algebra of `main` also receives the record
+ * `helper`, whose functions give the result of the helper fold for a child. The helper fold keeps the result of each
+ * node. See `mzygo` in `typeclass/Recursive`.
+ */
+export const mzygo =
+  <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
+  <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
+    helper: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, Y, H>,
+        layer: Layer<F, R, O, E, Y, K>
+      ) => H[K]
+    },
+    main: {
+      readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
+        recur: Functions<keyof T, Y, A>,
+        helper: Functions<keyof T, Y, H>,
+        layer: Layer<F, R, O, E, Y, K>
+      ) => A[K]
+    }
+  ): Functions<keyof T, T, A> => {
+    const help: Functions<keyof T, T, H> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = helper[sort]
+      const project = T.project[sort]
+      return memoize((self: T[K]): H[K] => alg(help, project(self)))
+    })
+    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
+      const alg = main[sort]
+      const project = T.project[sort]
+      return (self: T[K]): A[K] => alg(go, help, project(self))
     })
     return go
   }

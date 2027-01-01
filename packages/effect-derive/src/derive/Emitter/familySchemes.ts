@@ -50,7 +50,7 @@ import { fresh } from '../Printer.ts'
 import type { Wants } from './baseFunctor.ts'
 import { generic } from './common.ts'
 import type { Sort } from './family.ts'
-import { declareSchemes, type Scheme } from './schemes.ts'
+import { declareSchemes, hiddenLayer, named, type Scheme, type Side } from './schemes.ts'
 
 /** The family that the schemes are written for, as `family.ts` has declared it. */
 export interface Family {
@@ -94,6 +94,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
   const layer = (sort: Sort, carriers: Doc): Doc => [`${functorOf(sort.key)}<`, join(', ', [...params, carriers]), '>']
   const H = fresh('H', [...params, R])
   const R2 = fresh(`${R}2`, [...params, R])
+  const Y = fresh('Y', [...params, R, H, R2])
   const [algs, coalgs, go, children, tail] = ['algs', 'coalgs', 'go', 'children', 'tail'].map(local => variable(local))
   const type = (sort: Sort): Doc => at(self, sort)
   const carrier = (sort: Sort): Doc => at(R, sort)
@@ -102,17 +103,18 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
   /**
    * Writes a record with one function for each sort. Each function has a parameter named `x` of the type that `from`
    * writes, and returns the type that `to` writes. `value` writes its body from the sort, the index of the sort, and
-   * the parameter.
+   * the parameter. `wrap` writes the entry of a sort from its function.
    */
   const functions = (
     x: string,
     from: (sort: Sort) => Doc,
     to: (sort: Sort) => Doc,
-    value: (sort: Sort, i: number, x: Code) => Code
+    value: (sort: Sort, i: number, x: Code) => Code,
+    wrap: (fn: Code) => Code = fn => fn
   ): Code =>
     objectOf(
       sorts.map((sort, i) =>
-        entry(sort.key, arrow([`(${x}: `, from(sort), '): ', to(sort)], value(sort, i, variable(x))))
+        entry(sort.key, wrap(arrow([`(${x}: `, from(sort), '): ', to(sort)], value(sort, i, variable(x)))))
       )
     )
   /** Writes the function of a sort in a record of functions: `algs.Expr`. */
@@ -133,6 +135,32 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       op`${functions} as ${raw([`{ [${K} in keyof ${to} & keyof ${record}]: (a: `, from, `[${K}]) => ${to}[${K}] }`])}`
     )
   ]
+  /** Writes one side of a function of a Mendler-style scheme, for the sort `K`: `Y[K]`, or `SyntaxLayer<Y, K>`. */
+  const side = (of: Side): Doc =>
+    of === hiddenLayer ? generic(`${declared.name}Layer`, [...params, Y, K]) : `${of}[${K}]`
+  const runtime = (fn: string): Code => raw(emitter.out.addRuntime(emitter.runtime('Function'), fn, false))
+  const same = variable('same')
+  /** Declares the record of identity functions that a Mendler-style scheme passes to an algebra or a coalgebra. */
+  const identities = declare('same', objectOf(sorts.map(sort => entry(sort.key, runtime('identity')))))
+  /**
+   * Writes the recursive functions of a Mendler-style scheme. The function of a sort calls the function of that sort in
+   * the record `fns`, at the family itself in the place of the hidden types, with `args` and then its own parameter:
+   * `(self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self)`. A value of a sort is a layer of its own base functor, so
+   * nothing is mapped or copied. With `memoized`, each function keeps its result for each node.
+   */
+  const steps = (
+    [x, from, to]: [string, (sort: Sort) => Doc, (sort: Sort) => Doc],
+    fns: string,
+    args: ReadonlyArray<Code>,
+    memoized = false
+  ): Code =>
+    functions(
+      x,
+      from,
+      to,
+      (sort, _, x) => call(code`${of(variable(fns), sort)}<${raw(self)}>`, [...args, x]),
+      memoized ? fn => call(runtime('memoize'), [fn]) : undefined
+    )
   const body = (scheme: Scheme, child: Doc): Array<Code> => {
     /** Writes the fold of a sort: the algebra of the sort, applied to the layer with its children mapped. */
     const folded = (sort: Sort, i: number, x: Code): Code =>
@@ -271,6 +299,32 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           ...widened('children', go, R, R2),
           returns(go)
         ]
+      case 'mcata':
+        return [declare('go', steps(['self', type, carrier], 'algs', [go])), returns(go)]
+      // The second record of `mpara` gives a child itself, and that of `mhisto` gives the layer of a child. Both are
+      // identity functions, because a child is a value of its sort.
+      case 'mpara':
+        return [identities, declare('go', steps(['self', type, carrier], 'algs', [go, same])), returns(go)]
+      // `mhisto` keeps the result of each node, so an algebra that asks for the result of a node below a child does
+      // not compute it a second time.
+      case 'mhisto':
+        return [identities, declare('go', steps(['self', type, carrier], 'algs', [go, same], true)), returns(go)]
+      // The helper folds of `mzygo` keep the result of each node, because the main algebras ask for it at every level.
+      case 'mzygo': {
+        const help = variable('help')
+        return [
+          declare('help', steps(['self', type, sort => at(H, sort)], 'helper', [help], true)),
+          declare('go', steps(['self', type, carrier], 'main', [go, help])),
+          returns(go)
+        ]
+      }
+      case 'mana':
+        return [declare('go', steps(['seed', carrier, type], 'coalgs', [go])), returns(go)]
+      // The first record of `mapo` takes a finished value, and that of `mfutu` takes a layer. Both are identity
+      // functions.
+      case 'mapo':
+      case 'mfutu':
+        return [identities, declare('go', steps(['seed', carrier, type], 'coalgs', [same, go])), returns(go)]
     }
   }
   declareSchemes(
@@ -287,7 +341,7 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           '}',
           line
         ),
-      carriers: { result: R, seed: R, helper: H, refolded: R2 },
+      carriers: { result: R, seed: R, helper: H, refolded: R2, hidden: Y },
       constraint: ` extends ${record}`,
       sorts: [`keyof ${record}`],
       pair: result => `{ [${K} in keyof ${record}]: [${self}[${K}], ${result}[${K}]] }`,
@@ -310,12 +364,34 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           each(sort => ['(seed: ', at(seed, sort), ') => ', layer(sort, child)])
         )
       ],
+      passed: (x, from, to) => [`{ [${K} in keyof ${record}]: (${x}: `, side(from), ') => ', side(to), ' }'],
+      mendlerAlg: (passed, result, as = 'algs') => [
+        as,
+        block(
+          '{',
+          each(sort => [
+            `<${Y} extends ${record}>`,
+            list('(', [...passed, ['layer', layer(sort, Y)] as const].map(named), ')'),
+            ' => ',
+            at(result, sort)
+          ])
+        )
+      ],
+      mendlerCoalg: (passed, seed) => [
+        'coalgs',
+        block(
+          '{',
+          each(sort => [
+            `<${Y} extends ${record}>`,
+            list('(', [...passed, ['seed', at(seed, sort)] as const].map(named), ')'),
+            ' => ',
+            layer(sort, Y)
+          ])
+        )
+      ],
       head: (typeParams, functions, x, from, to) => [
         `<${typeParams.join(', ')}>(`,
-        join(
-          ', ',
-          functions.map(([as, type]) => [`${as}: `, type])
-        ),
+        join(', ', functions.map(named)),
         '): ',
         block(
           '{',

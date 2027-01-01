@@ -8,6 +8,7 @@
  * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe.
  */
 import type { Free } from '../data/Free.ts'
+import { identity } from '../Function.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Covariant } from './Covariant.ts'
 
@@ -56,4 +57,43 @@ export const futu =
     const build = (layer: Kind<F, R, O, E, Free<F, R, O, E, A>>): T => T.embed(T.F.map(layer, unfold))
     const unfold = (free: Free<F, R, O, E, A>): T => build(free.type === 'Pure' ? coalg(free.value) : free.layer)
     return seed => build(coalg(seed))
+  }
+
+/**
+ * Unfolds like {@link ana}, in the style of Mendler: `coalg` receives the function `recur` that unfolds a seed, and
+ * calls it for each child of the layer that it returns. recursion-schemes names this scheme `mana`.
+ *
+ * `coalg` must work for children of any type `Y`, so the only children that it can make are results of `recur`.
+ *
+ * Law: `mana(T)((recur, seed) => T.F.map(coalg(seed), recur))` is `ana(T)(coalg)`.
+ */
+export const mana =
+  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <A>(coalg: <Y>(recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
+    const go = (seed: A): T => T.embed(coalg(go, seed))
+    return go
+  }
+
+/**
+ * Unfolds like {@link mana}. `coalg` also receives `done`, which makes a child from a finished value. This is
+ * {@link apo} in the style of Mendler.
+ */
+export const mapo =
+  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <A>(coalg: <Y>(done: (value: T) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
+    const go = (seed: A): T => T.embed(coalg(identity, go, seed))
+    return go
+  }
+
+/**
+ * Unfolds like {@link mana}. `coalg` also receives `embed`, which makes a child from a layer, so one call can make
+ * several layers. This is {@link futu} in the style of Mendler.
+ */
+export const mfutu =
+  <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
+  <A>(
+    coalg: <Y>(embed: (layer: Kind<F, R, O, E, Y>) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>
+  ): ((seed: A) => T) => {
+    const go = (seed: A): T => T.embed(coalg(T.embed, go, seed))
+    return go
   }

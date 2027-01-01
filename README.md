@@ -20,7 +20,7 @@ The type classes are the ones you may know from Haskell, Scala or
 | [Bitraversable](#bitraversable) | `bitraverseFoo` | [Bitraversable][h_bitraversable] | `bitraverse` |
 | [Profunctor](#profunctor) | `dimapFoo` | [Profunctor][h_profunctor] | `dimap` |
 | [BaseFunctor](#basefunctor) | <ul><li>the type `FooF`</li><li>with `Functor for FooF`: `mapFooF`, `hyloFoo`</li></ul> | [`makeBaseFunctor`][recursion_schemes] | <ul><li>`fmap`</li><li>`hylo`</li></ul> |
-| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`</li><li>`ana`, `apo`, `futu`</li></ul> |
+| <ul><li>[Recursive](#recursive-and-corecursive)</li><li>[Corecursive](#recursive-and-corecursive)</li></ul> | <ul><li>`cataFoo`, `paraFoo`, `zygoFoo`, `histoFoo`, and `mcataFoo`, `mparaFoo`, `mzygoFoo`, `mhistoFoo`</li><li>`anaFoo`, `apoFoo`, `futuFoo`, and `manaFoo`, `mapoFoo`, `mfutuFoo`</li></ul> | <ul><li>[Recursive][recursion_schemes]</li><li>[Corecursive][recursion_schemes]</li></ul> | <ul><li>`cata`, `para`, `zygo`, `histo`, `mcata`, `mpara`, `mzygo`, `mhisto`</li><li>`ana`, `apo`, `futu`, `mana`, `mapo`, `mfutu`</li></ul> |
 
 Each class also gives you an instance in Effect's
 [encoding of higher-kinded types][hkt], for code written against the type
@@ -480,12 +480,16 @@ a [family](#families) instead.
 
 ### Recursive and Corecursive
 
-Every scheme maps one layer with `mapFooF`, so every scheme needs
-`// @derive BaseFunctor` and `// @derive Functor for FooF`. The schemes that
+Every scheme except the Mendler-style ones maps one layer with `mapFooF`.
+The Recursive and Corecursive instances hold the Covariant instance of the
+base functor, so every scheme needs `// @derive BaseFunctor` and
+`// @derive Functor for FooF`. The schemes that
 you get depend on the other classes:
 
-- `cataFoo`, `paraFoo`, `zygoFoo` and `histoFoo` need `Recursive`.
-- `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`.
+- `cataFoo`, `paraFoo`, `zygoFoo` and `histoFoo` need `Recursive`. So do
+  `mcataFoo`, `mparaFoo`, `mzygoFoo` and `mhistoFoo`.
+- `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`. So do `manaFoo`,
+  `mapoFoo` and `mfutuFoo`.
 - `hyloFoo` needs neither. It comes with `Functor for FooF`.
 
 #### `cataFoo`
@@ -578,6 +582,96 @@ function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (
 Unfolds from a seed and folds the result in the same pass, one layer at a
 time. No `Expr` is built in between.
 
+#### `mcataFoo` and the other Mendler-style schemes
+
+The `m` stands for Mendler-style, as in recursion-schemes. A Mendler-style
+algebra receives the layer as it is, with the children still in it, and a
+function `recur` that folds a child:
+
+```ts
+function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B, layer: ExprF<Ann, Y>) => B): B
+```
+
+```ts
+// mcata :: (forall y. (y -> c) -> f y -> c) -> Fix f -> c
+const size = (expr: Expr<unknown>): number =>
+  mcataExpr(expr, (recur, layer) => reduceExprF(layer, 1, (total, child) => total + recur(child)))
+```
+
+The algebra decides which children are folded, and in which order. A child
+that is not passed to `recur` is not visited. The scheme does not call
+`mapExprF` and does not copy a layer: `layer` is the node itself.
+
+The algebra must work for children of any type `Y`. It therefore cannot
+look into a child or build one, and the only children that it can pass to
+`recur` are the children of the layer. That is why the fold always
+finishes. To fold a node that you build on the spot, call the finished fold
+on it: `size(node)`, not `recur(node)`.
+
+The other Mendler-style schemes pass one more function before the layer.
+The functions come first and the layer or the seed comes last, as in
+recursion-schemes:
+
+```ts
+// mpara :: (forall y. (y -> c) -> (y -> Fix f) -> f y -> c) -> Fix f -> c
+function mparaExpr<Ann, B>(
+  self: Expr<Ann>,
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Expr<Ann>, layer: ExprF<Ann, Y>) => B
+): B
+
+// mhisto :: (forall y. (y -> c) -> (y -> f y) -> f y -> c) -> Fix f -> c
+function mhistoExpr<Ann, B>(
+  self: Expr<Ann>,
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ExprF<Ann, Y>, layer: ExprF<Ann, Y>) => B
+): B
+
+// mzygo :: (forall y. (y -> b) -> f y -> b) -> (forall y. (y -> c) -> (y -> b) -> f y -> c) -> Fix f -> c
+function mzygoExpr<Ann, H, B>(
+  self: Expr<Ann>,
+  helper: <Y>(recur: (child: Y) => H, layer: ExprF<Ann, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: ExprF<Ann, Y>) => B
+): B
+
+// mana :: (forall y. (x -> y) -> x -> f y) -> x -> Fix f
+function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>): Expr<Ann>
+
+// mapo :: (forall y. (Fix f -> y) -> (x -> y) -> x -> f y) -> x -> Fix f
+function mapoExpr<Ann, S>(
+  seed: S,
+  coalg: <Y>(done: (value: Expr<Ann>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+): Expr<Ann>
+
+// mfutu :: (forall y. (f y -> y) -> (x -> y) -> x -> f y) -> x -> Fix f
+function mfutuExpr<Ann, S>(
+  seed: S,
+  coalg: <Y>(embed: (layer: ExprF<Ann, Y>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+): Expr<Ann>
+```
+
+- `mparaExpr`: `original(child)` is the child as an `Expr`, so the algebra
+  can look at it.
+- `mhistoExpr`: `project(child)` is the layer of the child. Its children can
+  be passed to `recur` and to `project` in turn, so the algebra can look any
+  number of layers down.
+- `mzygoExpr`: `helper(child)` is the result of the helper fold for the child.
+- `manaExpr`: the coalgebra calls `recur` with a seed to make each child.
+- `mapoExpr`: `done(expr)` makes a child from a finished `Expr`.
+- `mfutuExpr`: `embed(layer)` makes a child from a layer, so one step can
+  make several layers.
+
+`mhistoExpr` and the helper fold of `mzygoExpr` keep the result of each node
+in a `WeakMap`, so an algebra runs once for a node however often its result
+is asked for. The other Mendler-style folds keep nothing: an algebra that
+calls `recur` twice on a child folds that child twice.
+
+A Mendler-style scheme with an algebra that maps the layer first is the
+ordinary scheme:
+
+```ts
+// the same as cataExpr(expr, alg)
+mcataExpr<Ann, B>(expr, (recur, layer) => alg(mapExprF(layer, recur)))
+```
+
 #### The schemes
 
 Each generated function is the recursion scheme of the same name, written
@@ -594,10 +688,11 @@ The runtime has every scheme as a generic function that takes an instance,
 those for an instance that you write by hand, or in code that is generic in
 the type. They return the same results as the generated functions:
 
-- `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo` and `hylo`.
-  `hylo` takes only the Covariant instance of the base functor:
-  `hylo(ExprFInstances.Covariant)(alg, coalg)`.
-- `typeclass/Corecursive` has `ana`, `apo` and `futu`.
+- `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo`, `mcata`,
+  `mpara`, `mzygo`, `mhisto` and `hylo`. `hylo` takes only the Covariant
+  instance of the base functor: `hylo(ExprFInstances.Covariant)(alg, coalg)`.
+- `typeclass/Corecursive` has `ana`, `apo`, `futu`, `mana`, `mapo` and
+  `mfutu`.
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
   generated file exports the aliases `ExprCofree` and `ExprFree` for them.
 
@@ -741,6 +836,39 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
   const go = {
     Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), go),
     Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), go)
+  }
+  return go
+}
+```
+
+The Mendler-style schemes are generated for a family too. Each algebra is
+generic in a record `Y` of child types, and `recur` is a record with the
+fold of each sort:
+
+```ts
+const size = mcataSyntax<{ Expr: number; Stmt: number }>({
+  Expr: (recur, layer) => (layer.type === 'Add' ? 1 + recur.Expr(layer.left) + recur.Expr(layer.right) : 1),
+  Stmt: (recur, layer) => (layer.type === 'Print' ? 1 + recur.Expr(layer.expr) : 1)
+})
+```
+
+```ts
+export function mcataSyntax<R extends SyntaxSorts>(algs: {
+  Expr: <Y extends SyntaxSorts>(
+    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
+    layer: SyntaxExprF<Y>
+  ) => R["Expr"]
+  Stmt: <Y extends SyntaxSorts>(
+    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
+    layer: SyntaxStmtF<Y>
+  ) => R["Stmt"]
+}): {
+  Expr: (self: Expr) => R["Expr"]
+  Stmt: (self: Stmt) => R["Stmt"]
+} {
+  const go = {
+    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, self)
   }
   return go
 }
