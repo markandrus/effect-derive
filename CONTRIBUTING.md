@@ -115,8 +115,11 @@ as the file: `Printer.ts` and `Printer/`.
    `traverse.ts` (which also writes `bitraverse`) writes calls of `F.map`,
    `F.product` and `F.of`. It keeps the effects of a value apart from the
    function that rebuilds the value, so nested structs and tuples are
-   rebuilt by one `F.map`. Function fields with parameters, and the choice
-   between `map`, `contramap` and `imap` for a referenced type, are in
+   rebuilt by one `F.map`. `reduce.ts` has one more operation, `chooseByTag`.
+   For a union with a tag inside a type, it writes a test for every member
+   that is folded, and a check for the compiler that no other member is left
+   (`self.window satisfies never`). Function fields with parameters, and the
+   choice between `map`, `contramap` and `imap` for a referenced type, are in
    `map.ts` only. To change which values are visited, change `visit.ts`, and
    all three methods change together.
 

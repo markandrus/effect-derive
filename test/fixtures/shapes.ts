@@ -91,6 +91,22 @@ export type End = { typ: 'End' }
 // @derive Covariant
 export type Ended<A> = { typ: 'Nil' } | { typ: 'Cons'; head: A; tail: Ended<A> | End }
 
+/**
+ * Two unions with a tag, each the type of a field. `reduce` writes a test for every member that holds an `A`.
+ *
+ * Every member of `all` holds an `A`. After the two tests, the generated code checks that no member is left:
+ * `self.all satisfies never`. The check is for the compiler, and fails when the union gets a member that the
+ * generated file does not know.
+ *
+ * In `byError`, the member whose `error` is a string has no value of the tag to test. It is folded when `error` is
+ * not `undefined`, which is the tag of the member that holds no `A`.
+ */
+// @derive Foldable
+export type TagInField<A> = {
+  all: { kind: 'one'; value: A } | { kind: 'many'; values: A[] }
+  byError: { error: string; data: A } | { error: undefined; data: null } | { error: null; data: A[] }
+}
+
 // Unions without a tag ------------------------------------------------------------------------------------------------
 
 /** The union has no tag. `error` is absent in the first member and a string in the second. */

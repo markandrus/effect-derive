@@ -26,6 +26,7 @@ import {
   op,
   raw,
   returning,
+  separated,
   variable
 } from '../Code.ts'
 import type { Shape } from '../Shape.ts'
@@ -66,6 +67,34 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
         if (thens[i].length > 0) return [ifElse(test(), thens[i], rest, i < tests.length - 1)]
         return rest.length === 0 ? rest : [ifElse(test(true), rest)]
       }, otherwise),
+    // The chain has a branch for each member that is folded, in the order of the union. Its last `else` holds the
+    // check for a value that is none of those members (see `tagCheck` in `Context.ts`):
+    //
+    //     if (self.w.t === "a") { ... } else if (self.w.t === "b") { ... } else { self.w.t satisfies "c" | "d" }
+    //
+    // A member without a test is the one that is left when every test fails. When it is folded, its statements are
+    // the last branch, after a test that the value is none of the members that are not folded:
+    //
+    //     if (self.w.e === null) { ... } else if (self.w.e !== undefined) { ... }
+    chooseByTag: (members, check) => {
+      const folds = members.map(({ test, effect }) => ({ test, lines: effect ?? [] }))
+      if (folds.every(m => m.lines.length === 0)) return null
+      const rest = folds.find(m => m.test == null)
+      let last: Array<Code>
+      if (rest == null) {
+        const left = check()
+        last = left == null ? [] : [left]
+      } else if (rest.lines.length === 0) {
+        last = []
+      } else {
+        const others = folds.flatMap(m => (m.test == null || m.lines.length > 0 ? [] : [m.test(true)]))
+        last = others.length === 0 ? rest.lines : [ifElse(separated(' && ', others), rest.lines)]
+      }
+      return folds.reduceRight((after, { test, lines }) => {
+        if (test == null || lines.length === 0) return after
+        return [ifElse(test(), lines, after, after.length === 1 && after[0].kind === 'If')]
+      }, last)
+    },
     bind: declared,
     through: (layer, x, b) => {
       const [only] = layer.args

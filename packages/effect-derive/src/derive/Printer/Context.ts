@@ -13,7 +13,7 @@
 
 import { overNames } from '../Analyzer.ts'
 import { type Code, call, code, entry, loose, member, objectOf, op, raw, separated, variable } from '../Code.ts'
-import { type Cell, type Doc, late, list } from '../Doc.ts'
+import { type Cell, type Doc, join, late, list } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
@@ -229,6 +229,31 @@ export class Context {
     const tag = member(x, shape.tag!)
     const tests = c.values.map(value => op`${tag} ${negate ? '!==' : '==='} ${raw(this.tagValue(value))}`)
     return oneOf(tests, negate)
+  }
+
+  /**
+   * Writes a check of what `x` is when it is none of the members of a union that the generated code has tested. The
+   * check is for the compiler. It does nothing when the code runs. `skipped` are the members that have no test.
+   *
+   * When every member has a test, `x` is no member at all:
+   *
+   *     self.window satisfies never
+   *
+   * Otherwise the tag of `x` is one of the tags of `skipped`:
+   *
+   *     self.window.typ satisfies "Named" | "Inline"
+   *
+   * The check fails to compile when the union has a member that the generated code does not know, which happens when
+   * a member is added and the file is not generated again.
+   *
+   * Returns `null` when the compiler does not narrow `x` by the tests: a member has no values of the tag to test, or
+   * the generated code casts `x` to a member.
+   */
+  tagCheck(x: Code, shape: ShapeF_Union<unknown>, skipped: ReadonlyArray<ShapeF_Case<unknown>>): Code | null {
+    if (shape.cases.some(c => c.values.length === 0 || c.cast != null)) return null
+    if (skipped.length === 0) return op`${x} satisfies never`
+    const values = skipped.flatMap(c => c.values.map(value => this.tagValue(value)))
+    return op`${member(x, shape.tag!)} satisfies ${raw(join(' | ', values))}`
   }
 
   /**

@@ -69,6 +69,8 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
         b = reduceDocF_Indent<X, B>(self, b, f)
       } else if (self.kind === "late") {
         b = reduceDocF_Late<X, B>(self, b, f)
+      } else {
+        self.kind satisfies "cell" | "line"
       }
     }
   }

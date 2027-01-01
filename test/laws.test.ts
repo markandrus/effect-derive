@@ -607,6 +607,12 @@ describe('the fixtures', () => {
       { kind: 'node', value: 1, children: [{ kind: 'leaf' }, { kind: 'node', value: 2, children: [] }] },
       [1, 2]
     ])
+    checkSamples(
+      shapes.TagInFieldInstances,
+      [{ all: { kind: 'one', value: 1 }, byError: { error: 'e', data: 2 } }, [1, 2]],
+      [{ all: { kind: 'many', values: [1, 2] }, byError: { error: undefined, data: null } }, [1, 2]],
+      [{ all: { kind: 'one', value: 1 }, byError: { error: null, data: [2, 3] } }, [1, 2, 3]]
+    )
   })
 
   test('unions whose members are told apart by the presence or the value of a property', () => {

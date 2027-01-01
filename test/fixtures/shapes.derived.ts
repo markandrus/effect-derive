@@ -25,6 +25,7 @@ import type {
   Queried,
   Reexported,
   self as self_,
+  TagInField,
   Tied,
   Trailing,
   Unlawful,
@@ -69,6 +70,8 @@ export function reduceFields<A, B>(self: Fields<A>, b: B, f: (b: B, a: A) => B):
     }
   } else if (self.inline.kind === "many") {
     for (const a of self.inline.values) b = f(b, a)
+  } else {
+    self.inline.kind satisfies "none"
   }
   b = reduceBox<A, B>(self.intersection, b, f)
   return f(b, self.intersection.extra)
@@ -276,6 +279,26 @@ export function mapEnded<A, B>(self: Ended<A>, f: (a: A) => B): Ended<B> {
         tail: ((self.tail.typ === "Nil" || self.tail.typ === "Cons") ? mapEnded<A, B>(self.tail, f) : self.tail)
       }
   }
+}
+
+export interface TagInFieldTypeLambda extends TypeLambda {
+  readonly type: TagInField<this["Target"]>
+}
+
+export function reduceTagInField<A, B>(self: TagInField<A>, b: B, f: (b: B, a: A) => B): B {
+  if (self.all.kind === "one") {
+    b = f(b, self.all.value)
+  } else if (self.all.kind === "many") {
+    for (const a of self.all.values) b = f(b, a)
+  } else {
+    self.all satisfies never
+  }
+  if (self.byError.error === null) {
+    for (const a of self.byError.data) b = f(b, a)
+  } else if (self.byError.error !== undefined) {
+    b = f(b, self.byError.data)
+  }
+  return b
 }
 
 export interface FetchedTypeLambda extends TypeLambda {
@@ -773,6 +796,10 @@ export const IntersectedInstances = {
 
 export const EndedInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<EndedTypeLambda>(mapEnded<"Target", "NewTarget">)
+}
+
+export const TagInFieldInstances = {
+  Foldable: /*#__PURE__*/ makeFoldableAt<TagInFieldTypeLambda>(reduceTagInField<"Target", "NewTarget">)
 }
 
 export const FetchedInstances = {

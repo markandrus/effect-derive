@@ -96,6 +96,14 @@ export interface Visitor<R, E> {
    */
   choose(tests: ReadonlyArray<Test>, thens: ReadonlyArray<R>, otherwise: R): R
   /**
+   * Chooses between the members of a union with a tag, with a test for every member that is visited. No member is the
+   * fallback: `check` is written for a value that passes none of the tests.
+   *
+   * A method has this step when it writes statements. `reduce` has it. A method that writes one expression, as `map`
+   * and `traverse` do, writes such a union with `choose`, where the last member is the fallback of the expression.
+   */
+  chooseByTag?(members: ReadonlyArray<Tagged<R>>, check: Lazy<Code | null>): R | null
+  /**
    * Puts `value` where `body` mentions the placeholder `mark`. The value is written in place of the placeholder where
    * that is enough. Otherwise it is given a local name, which `fresh` chooses (see `named` in `Code.ts`).
    */
@@ -115,6 +123,17 @@ export interface Visitor<R, E> {
    * (see {@link callNow}).
    */
   call(layer: Layer<'Fn', Visit<R, E>>, x: Code, env: E, wide?: Lazy<Doc>): R | null
+}
+
+/** One member of a union with a tag, for {@link Visitor.chooseByTag}. */
+export interface Tagged<R> {
+  /**
+   * Writes the test for the tag of the member. It is `null` for the member that has every value of the tag that no
+   * other member has, which is the `default` of a `switch`.
+   */
+  test: Test | null
+  /** The effect of visiting the member, or `null` when the member holds nothing to visit. */
+  effect: R | null
 }
 
 /** A part of a struct or a tuple whose value is visited. */
@@ -286,6 +305,15 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
         // In a member that TypeScript does not narrow `x` to, the value is cast to the type of the member:
         // `self.v as Leaf<A>`.
         const value = (cast?: Type): Code => (cast == null ? x : op`${x} as ${raw(before(cast))}`)
+        if (layer.tag != null && method.chooseByTag != null) {
+          const members = layer.cases.map(c => ({
+            c,
+            test: c.values.length === 0 ? null : (negate?: boolean) => ctx.memberTest(x, layer, c, negate),
+            effect: branch(value(c.cast), c.shape, () => value(c.cast), union).effect
+          }))
+          const skipped = members.flatMap(({ c, effect }) => (effect == null ? [c] : []))
+          return method.chooseByTag(members, () => ctx.tagCheck(x, layer, skipped))
+        }
         return chosen(
           layer.cases.map(c => negate => ctx.memberTest(x, layer, c, negate)),
           layer.cases.map(c => branch(value(c.cast), c.shape, () => value(c.cast), union)),
