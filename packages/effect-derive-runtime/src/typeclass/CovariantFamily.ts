@@ -8,6 +8,8 @@
  * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`), the
  * class `CovariantFamily`, `make` to write an instance by hand, and `forEachSort` and `bySort` to build a record with
  * a property for each sort. Generated code uses `makeAt` and `Placeholders`.
+ *
+ * The name of a sort is a string. `make` does not accept a family that names a sort with a symbol.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { LayerAt } from '../internal/family.ts'
@@ -36,6 +38,28 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
 }
 
 /**
+ * Builds a record with a property for each of the sorts `S`, from three records that have a property for each sort.
+ * The property for the sort `K` is the result of `f`, which is called with the values that `a`, `b` and `c` have for
+ * `K`, and with the name of the sort:
+ *
+ *     zipWith(a, b, c, f)
+ *     // { Expr: f(a.Expr, b.Expr, c.Expr, 'Expr'), Stmt: f(a.Stmt, b.Stmt, c.Stmt, 'Stmt') }
+ *
+ * `f` can take fewer parameters than four. A caller that has one record passes it three times.
+ */
+export type ZipWith<S extends PropertyKey> = <
+  A extends Carriers<S>,
+  B extends Carriers<S>,
+  C extends Carriers<S>,
+  Out extends Carriers<S>
+>(
+  a: A,
+  b: B,
+  c: C,
+  f: <K extends S>(a: A[K], b: B[K], c: C[K], sort: K) => Out[K]
+) => Out
+
+/**
  * The Covariant class for the functor of a family with the sorts `S`. It has a `map` for the base functor of each
  * sort. A layer of one sort can have children of any sort, so each `map` takes a function for every sort.
  */
@@ -46,6 +70,14 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
       f: Functions<S, A, B>
     ) => Layer<F, R, O, E, B, K>
   }
+  /**
+   * Builds a record with a property for each sort of the family. See {@link ZipWith}.
+   *
+   * The recursion schemes build their records of functions with it, once for each fold or unfold. {@link make}
+   * supplies a `zipWith` that enumerates the sorts. A generated instance has one that names every sort in an object
+   * literal. For a family of eight sorts on Node.js 23, the literal takes about a third of the time.
+   */
+  readonly zipWith: ZipWith<S>
 }
 
 /**
@@ -64,16 +96,22 @@ export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
  *       self: TreeF<A>,
  *       f: Functions<keyof RoseSorts, A, B>
  *     ): TreeF<B> => ({ label: self.label, children: f.Forest(self.children) })
+ *
+ * The sorts of the instance are the enumerable string keys of `map`. The name of a sort must therefore be a string,
+ * and `S` does not accept a symbol.
  */
-export const make = <F extends TypeLambda, S extends PropertyKey>(
+export const make = <F extends TypeLambda, S extends string>(
   map: CovariantFamily<F, S>['map']
-): CovariantFamily<F, S> => ({ map })
+): CovariantFamily<F, S> => ({
+  map,
+  zipWith: (a, b, c, f) => forEachSort(map, sort => f(a[sort], b[sort], c[sort], sort))
+})
 
 /**
  * Builds a record with one property for each sort, by calling `at` with the name of each sort.
  *
  * `sorts` can be any record that has the family's sorts as its keys, such as the `map` of the family's Covariant
- * instance. Only its keys are read.
+ * instance. Only its enumerable string keys are read, so a key that is a symbol gets no property.
  *
  * `Out` is the type of the record that is built. The compiler does not infer it from `at`, so write it out, or give
  * the result a type.
@@ -87,10 +125,8 @@ export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
   at: <K extends S>(sort: K) => Out[K]
 ): Out => {
   const out: Partial<Out> = {}
-  // `Reflect.ownKeys` returns string and symbol keys. A number key is returned as the string that it is stored as,
-  // which reads the same property, so every element can be used as an `S`.
-  for (const sort of Reflect.ownKeys(sorts) as Array<S>) out[sort] = at(sort)
-  // The loop has set every property, so `out` is a complete `Out`.
+  for (const sort in sorts) out[sort] = at(sort)
+  // The name of every sort is a string, so the loop has set every property, and `out` is a complete `Out`.
   return out as Out
 }
 
@@ -109,8 +145,8 @@ export const forEachSort = <S extends PropertyKey, Out extends Carriers<S>>(
  *       )
  *     )
  *
- * `sorts` can be any record that has the family's sorts as its keys. Only its keys are read. The compiler does not
- * infer `A` and `B`, so write them out.
+ * `sorts` can be any record that has the family's sorts as its keys. Only its enumerable string keys are read. The
+ * compiler does not infer `A` and `B`, so write them out.
  */
 export const bySort =
   <S extends PropertyKey>(sorts: Carriers<S>) =>
@@ -142,15 +178,30 @@ export type Placeholders<M, S extends PropertyKey> = { readonly [K in S]: readon
  * The placeholder types are records made with {@link Placeholders}. `Placeholders<'Target', S>` stands for the children
  * that a layer has before `map`, and `Placeholders<'NewTarget', S>` for the children that it has afterwards.
  *
+ * `zipWith` is the {@link ZipWith} of the instance, written with an object literal that names every sort:
+ *
+ *     (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, 'Expr'), Stmt: f(a.Stmt, b.Stmt, c.Stmt, 'Stmt') })
+ *
  * @internal
  */
-export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
+export const makeAt = <F extends TypeLambda, S extends string>(
   map: {
     readonly [K in S]: (
       self: LayerAt<F, S, 'Target', K>,
       f: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
     ) => LayerAt<F, S, 'NewTarget', K>
-  }
-): CovariantFamily<F, S> =>
+  },
+  zipWith: (
+    a: Carriers<S>,
+    b: Carriers<S>,
+    c: Carriers<S>,
+    f: (a: unknown, b: unknown, c: unknown, sort: S) => unknown
+  ) => Carriers<S>
+): CovariantFamily<F, S> => ({
   // See the comment on the cast in `makeAt` of `Covariant.ts`.
-  make<F, S>(map as CovariantFamily<F, S>['map'])
+  map: map as CovariantFamily<F, S>['map'],
+  // The generated `zipWith` gives `f` the three values of one sort and the name of that sort, and puts the result
+  // in the property of that sort. Its parameter type above cannot say so: an object literal is never assignable to
+  // the type parameter `Out`, so a function with the type `ZipWith<S>` cannot be written with a literal.
+  zipWith: zipWith as ZipWith<S>
+})

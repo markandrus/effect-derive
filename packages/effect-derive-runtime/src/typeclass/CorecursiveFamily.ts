@@ -8,7 +8,7 @@
  */
 import type { FreeFamily } from '../data/Free.ts'
 import type { TypeLambda } from '../HKT.ts'
-import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
  * A family `T` whose sorts can each be built one layer at a time. `T` is a record from the name of each sort to its
@@ -27,12 +27,14 @@ export const ana =
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, A, K>
     }
   ): Functions<keyof T, A, T> => {
-    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
-      const embed = T.embed[sort]
-      const map = T.F.map[sort]
-      const coalg = coalgs[sort]
-      return (a: A[K]): T[K] => embed(map(coalg(a), go))
-    })
+    const go: Functions<keyof T, A, T> = T.F.zipWith(
+      coalgs,
+      T.F.map,
+      T.embed,
+      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
+        (a: A[K]): T[K] =>
+          embed(map(coalg(a), go))
+    )
     return go
   }
 
@@ -49,18 +51,24 @@ export const apo =
       ) => Layer<F, R, O, E, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
     }
   ): Functions<keyof T, A, T> => {
-    const next: Functions<keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, T> = forEachSort(
+    type Steps = { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }
+    const go: Functions<keyof T, A, T> = T.F.zipWith(
+      coalgs,
+      T.F.map,
       T.embed,
-      <K extends keyof T>(sort: K) =>
-        (step: { seed: A[K] } | { done: T[K] }): T[K] =>
-          'seed' in step ? go[sort](step.seed) : step.done
+      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
+        (a: A[K]): T[K] =>
+          embed(map(coalg(a), next))
     )
-    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
-      const embed = T.embed[sort]
-      const map = T.F.map[sort]
-      const coalg = coalgs[sort]
-      return (a: A[K]): T[K] => embed(map(coalg(a), next))
-    })
+    // No unfold runs before `apo` returns, so the functions of `go` read `next` after it is set.
+    const next: Functions<keyof T, Steps, T> = T.F.zipWith(
+      go,
+      go,
+      go,
+      <K extends keyof T>(unfold: (typeof go)[K]) =>
+        (step: Steps[K]): T[K] =>
+          'seed' in step ? unfold(step.seed) : step.done
+    )
     return go
   }
 
@@ -76,20 +84,20 @@ export const futu =
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
   ): Functions<keyof T, A, T> => {
-    const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = forEachSort(
+    const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = T.F.zipWith(
+      coalgs,
+      T.F.map,
       T.embed,
-      <K extends keyof T>(sort: K) => {
-        const embed = T.embed[sort]
-        const map = T.F.map[sort]
-        const coalg = coalgs[sort]
-        return (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
+      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
+        (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
           embed(map(free.type === 'Pure' ? coalg(free.value) : free.layer, unfold))
-      }
     )
-    return forEachSort(
-      T.embed,
-      <K extends keyof T>(sort: K) =>
+    return T.F.zipWith(
+      unfold,
+      unfold,
+      unfold,
+      <K extends keyof T>(from: (typeof unfold)[K]) =>
         (a: A[K]): T[K] =>
-          unfold[sort]({ type: 'Pure', value: a })
+          from({ type: 'Pure', value: a })
     )
   }

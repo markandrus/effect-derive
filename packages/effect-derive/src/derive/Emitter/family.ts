@@ -269,7 +269,22 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       out: [Placeholders, `<"NewTarget", keyof ${record}>`]
     }
     const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
-    const make = [block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members)), ')']
+    // The second argument is the `zipWith` of the instance. The schemes of the runtime build a record of functions
+    // with it for each fold, and a literal that names every sort is the fastest way to build such a record:
+    //
+    //     (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })
+    const zipWith = list(
+      '{',
+      each(({ key }) => `f(a.${key}, b.${key}, c.${key}, "${key}")`),
+      '}',
+      line
+    )
+    const make = [
+      block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members), '},'),
+      ' (a, b, c, f) => (',
+      zipWith,
+      '))'
+    ]
     emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
     identityRecord(emitter, emitter.analyzer.derivation(whole, index), identities)
   }

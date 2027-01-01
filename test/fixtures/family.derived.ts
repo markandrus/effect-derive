@@ -780,7 +780,10 @@ export const SqlFInstances = {
       Placeholders<"Target", keyof SqlSorts> & SqlSorts,
       Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
     >
-  }),
+  }, (a, b, c, f) => ({
+    DataType: f(a.DataType, b.DataType, c.DataType, "DataType"),
+    Expr: f(a.Expr, b.Expr, c.Expr, "Expr")
+  })),
   Bicovariant: SqlFBicovariant
 }
 
@@ -801,7 +804,11 @@ export const QueriesFInstances = {
       Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
       Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
     >
-  }),
+  }, (a, b, c, f) => ({
+    Col: f(a.Col, b.Col, c.Col, "Col"),
+    Query: f(a.Query, b.Query, c.Query, "Query"),
+    Limit: f(a.Limit, b.Limit, c.Limit, "Limit")
+  })),
   Foldable: QueriesFFoldable,
   Traversable: QueriesFTraversable,
   Bicovariant: QueriesFBicovariant,
@@ -823,7 +830,7 @@ export const ListsFInstances = {
       Placeholders<"Target", keyof ListsSorts> & ListsSorts,
       Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
     >
-  })
+  }, (a, b, c, f) => ({ Item: f(a.Item, b.Item, c.Item, "Item"), List: f(a.List, b.List, c.List, "List") }))
 }
 
 export const ListsFOverBInstances = {
@@ -840,7 +847,7 @@ export const RoseFInstances = {
       Placeholders<"Target", keyof RoseSorts> & RoseSorts,
       Placeholders<"NewTarget", keyof RoseSorts> & RoseSorts
     >
-  })
+  }, (a, b, c, f) => ({ Forest: f(a.Forest, b.Forest, c.Forest, "Forest") }))
 }
 
 export const QueriesInstances = {

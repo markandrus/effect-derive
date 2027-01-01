@@ -236,7 +236,7 @@ export const SyntaxFInstances = {
       Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
       Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
     >
-  }),
+  }, (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })),
   Foldable: SyntaxFFoldable
 }
 

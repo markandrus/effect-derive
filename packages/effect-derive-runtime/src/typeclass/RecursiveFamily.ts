@@ -9,7 +9,7 @@
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { TypeLambda } from '../HKT.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
-import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
  * A family `T` whose sorts can each be taken apart one layer at a time. `T` is a record from the name of each sort
@@ -32,15 +32,16 @@ export type Zipped<S extends PropertyKey, A extends Carriers<S>, B extends Carri
 }
 
 /**
- * Returns a record with a function for each sort that takes the first result out of a pair. {@link zip} and
- * {@link zygo} map a layer of pairs with it, to get the layer that the first algebra takes. Only the keys of `sorts`
- * are read.
+ * Returns a record with a function for each sort of the family of `F` that takes the first result out of a pair.
+ * {@link zip} and {@link zygo} map a layer of pairs with it, to get the layer that the first algebra takes.
  */
-const firsts = <S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>>(
-  sorts: Carriers<S>
+const firsts = <F extends TypeLambda, S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>>(
+  F: CovariantFamily<F, S>
 ): Functions<S, Zipped<S, A, B>, A> =>
-  forEachSort(
-    sorts,
+  F.zipWith(
+    F.map,
+    F.map,
+    F.map,
     <K extends S>() =>
       (pair: Zipped<S, A, B>[K]): A[K] =>
         pair[0]
@@ -50,13 +51,14 @@ const firsts = <S extends PropertyKey, A extends Carriers<S>, B extends Carriers
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> => {
-    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      // The functions of the sort are read from their records here, once for each fold, and not at every node.
-      const alg = algs[sort]
-      const map = T.F.map[sort]
-      const project = T.project[sort]
-      return (t: T[K]): A[K] => alg(map(project(t), go))
-    })
+    const go: Functions<keyof T, T, A> = T.F.zipWith(
+      algs,
+      T.F.map,
+      T.project,
+      <K extends keyof T>(alg: (typeof algs)[K], map: (typeof T.F.map)[K], project: (typeof T.project)[K]) =>
+        (t: T[K]): A[K] =>
+          alg(map(project(t), go))
+    )
     return go
   }
 
@@ -71,17 +73,23 @@ export const para =
       readonly [K in keyof T]: (layer: Layer<F, R, O, E, { readonly [J in keyof T]: [T[J], A[J]] }, K>) => A[K]
     }
   ): Functions<keyof T, T, A> => {
-    const both: Functions<keyof T, T, { readonly [J in keyof T]: [T[J], A[J]] }> = forEachSort(
+    type Both = { readonly [J in keyof T]: [T[J], A[J]] }
+    const go: Functions<keyof T, T, A> = T.F.zipWith(
+      algs,
+      T.F.map,
       T.project,
-      <K extends keyof T>(sort: K) =>
-        (t: T[K]): [T[K], A[K]] => [t, go[sort](t)]
+      <K extends keyof T>(alg: (typeof algs)[K], map: (typeof T.F.map)[K], project: (typeof T.project)[K]) =>
+        (t: T[K]): A[K] =>
+          alg(map(project(t), both))
     )
-    const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
-      const map = T.F.map[sort]
-      const project = T.project[sort]
-      return (t: T[K]): A[K] => alg(map(project(t), both))
-    })
+    // No fold runs before `para` returns, so the functions of `go` read `both` after it is set.
+    const both: Functions<keyof T, T, Both> = T.F.zipWith(
+      go,
+      go,
+      go,
+      <K extends keyof T>(fold: (typeof go)[K]) =>
+        (t: T[K]): Both[K] => [t, fold(t)]
+    )
     return go
   }
 
@@ -99,22 +107,25 @@ export const zip =
     b: Algebras<T, F, R, O, E, B>
   ): Algebras<T, F, R, O, E, Zipped<keyof T, A, B>> => {
     type Both = Zipped<keyof T, A, B>
-    const first = firsts<keyof T, A, B>(T.project)
-    const second: Functions<keyof T, Both, B> = forEachSort(
-      T.project,
+    const first = firsts<F, keyof T, A, B>(T.F)
+    const second: Functions<keyof T, Both, B> = T.F.zipWith(
+      a,
+      a,
+      a,
       <K extends keyof T>() =>
         (pair: Both[K]): B[K] =>
           pair[1]
     )
-    return forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(T.project, <K extends keyof T>(sort: K) => {
-      const algA = a[sort]
-      const algB = b[sort]
-      const map = T.F.map[sort]
-      return (layer: Layer<F, R, O, E, Both, K>): Both[K] => [
-        algA(map<R, O, E, Both, A>(layer, first)),
-        algB(map<R, O, E, Both, B>(layer, second))
-      ]
-    })
+    return T.F.zipWith(
+      a,
+      b,
+      T.F.map,
+      <K extends keyof T>(algA: (typeof a)[K], algB: (typeof b)[K], map: (typeof T.F.map)[K]) =>
+        (layer: Layer<F, R, O, E, Both, K>): Both[K] => [
+          algA(map<R, O, E, Both, A>(layer, first)),
+          algB(map<R, O, E, Both, B>(layer, second))
+        ]
+    )
   }
 
 /**
@@ -133,20 +144,23 @@ export const zygo =
     }
   ): Functions<keyof T, T, A> => {
     type Both = Zipped<keyof T, H, A>
-    const first = firsts<keyof T, H, A>(T.project)
+    const first = firsts<F, keyof T, H, A>(T.F)
     const go = cata(T)<Both>(
-      forEachSort<keyof T, Algebras<T, F, R, O, E, Both>>(T.project, <K extends keyof T>(sort: K) => {
-        const algH = helper[sort]
-        const algA = main[sort]
-        const map = T.F.map[sort]
-        return (layer: Layer<F, R, O, E, Both, K>): Both[K] => [algH(map<R, O, E, Both, H>(layer, first)), algA(layer)]
-      })
+      T.F.zipWith(
+        helper,
+        main,
+        T.F.map,
+        <K extends keyof T>(algH: (typeof helper)[K], algA: (typeof main)[K], map: (typeof T.F.map)[K]) =>
+          (layer: Layer<F, R, O, E, Both, K>): Both[K] => [algH(map<R, O, E, Both, H>(layer, first)), algA(layer)]
+      )
     )
-    return forEachSort(
-      T.project,
-      <K extends keyof T>(sort: K) =>
+    return T.F.zipWith(
+      go,
+      go,
+      go,
+      <K extends keyof T>(fold: (typeof go)[K]) =>
         (t: T[K]): A[K] =>
-          go[sort](t)[1]
+          fold(t)[1]
     )
   }
 
@@ -164,16 +178,21 @@ export const histo =
   ): Functions<keyof T, T, A> => {
     type Cofrees = CofreeFamily<F, R, O, E, keyof T, A>
     const go = cata(T)<Cofrees>(
-      forEachSort<keyof T, Algebras<T, F, R, O, E, Cofrees>>(T.project, <K extends keyof T>(sort: K) => {
-        const alg = algs[sort]
-        return (tail: Layer<F, R, O, E, Cofrees, K>): Cofrees[K] => ({ head: alg(tail), tail })
-      })
+      T.F.zipWith(
+        algs,
+        algs,
+        algs,
+        <K extends keyof T>(alg: (typeof algs)[K]) =>
+          (tail: Layer<F, R, O, E, Cofrees, K>): Cofrees[K] => ({ head: alg(tail), tail })
+      )
     )
-    return forEachSort(
-      T.project,
-      <K extends keyof T>(sort: K) =>
+    return T.F.zipWith(
+      go,
+      go,
+      go,
+      <K extends keyof T>(fold: (typeof go)[K]) =>
         (t: T[K]): A[K] =>
-          go[sort](t).head
+          fold(t).head
     )
   }
 
@@ -197,11 +216,13 @@ export const hoist =
     }
   ): Functions<keyof S, S, T> =>
     cata(S)<T>(
-      forEachSort(
-        S.project,
-        <K extends keyof S>(sort: K) =>
+      S.F.zipWith(
+        to,
+        T.embed,
+        to,
+        <K extends keyof S>(toLayer: (typeof to)[K], embed: (typeof T.embed)[K]) =>
           (layer: Layer<F, R, O, E, T, K>): T[K] =>
-            T.embed[sort](to[sort](layer))
+            embed(toLayer(layer))
       )
     )
 
@@ -222,11 +243,13 @@ export const hylo =
     algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
     coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, A, K> }
   ): Functions<S, A, B> => {
-    const go: Functions<S, A, B> = forEachSort(F.map, <K extends S>(sort: K) => {
-      const alg = algs[sort]
-      const map = F.map[sort]
-      const coalg = coalgs[sort]
-      return (a: A[K]): B[K] => alg(map(coalg(a), go))
-    })
+    const go: Functions<S, A, B> = F.zipWith(
+      algs,
+      F.map,
+      coalgs,
+      <K extends S>(alg: (typeof algs)[K], map: (typeof F.map)[K], coalg: (typeof coalgs)[K]) =>
+        (a: A[K]): B[K] =>
+          alg(map(coalg(a), go))
+    )
     return go
   }
