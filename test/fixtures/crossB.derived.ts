@@ -2,8 +2,9 @@
 
 import { mapExpr, traversePing } from "./crossA.derived.ts"
 import type { Ping } from "./crossA.ts"
-import type { Maybe, Phase, Pong, Stmt } from "./crossB.ts"
+import type { ArrayF, Maybe, Phase, Pong, Stmt } from "./crossB.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
@@ -46,6 +47,17 @@ export function mapStmt<P extends Phase, P1 extends Phase>(
   return { ...self, from: f.Table(self.from), where: (self.where === null ? null : mapExpr<P, P1>(self.where, f)) }
 }
 
+export interface ArrayFTypeLambda extends TypeLambda {
+  readonly type: ArrayF<this["Target"]>
+}
+
+export function traverseArrayF<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseArrayF_ = traverseArray(F)
+  return function go<A, B, R, O, E>(self: ArrayF<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, ArrayF<B>> {
+    return F.map(traverseArrayF_(self.items, f), (v1): ArrayF<B> => ({ ...self, items: v1 }))
+  }
+}
+
 export const PongInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<PongTypeLambda>(
     F => traversePong(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
@@ -54,4 +66,10 @@ export const PongInstances = {
 
 export const MaybeInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<MaybeTypeLambda>(mapMaybe<"Out1", "Target", "NewTarget">)
+}
+
+export const ArrayFInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<ArrayFTypeLambda>(
+    F => traverseArrayF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
 }

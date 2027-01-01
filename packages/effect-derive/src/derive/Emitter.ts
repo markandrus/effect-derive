@@ -422,7 +422,7 @@ export class Emitter {
       )
     }
     this.objects = new Map()
-    this.out.checkQueries()
+    this.out.finish()
   }
 
   /**

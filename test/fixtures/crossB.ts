@@ -13,3 +13,10 @@ export interface Phase {
 
 // @derive Covariant
 export type Stmt<P extends Phase> = { from: P['Table']; where: Expr<P> | null }
+
+/**
+ * The `traverse` of this type is named `traverseArrayF`. That is also the name that a generated function gives to the
+ * constant for the traversal of an array, so in this file the constant is named `traverseArrayF_`.
+ */
+// @derive Traversable
+export type ArrayF<A> = { items: A[] }

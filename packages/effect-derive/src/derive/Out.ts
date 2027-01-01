@@ -44,9 +44,14 @@ export class Out {
    * The values that a type of the file mentions in a type query, by the local name of their import. Each entry holds
    * the identifier of the value in the user's type. The import of such a value is type-only, but its local name is
    * written where a value is expected, as in `typeof config`. So the file cannot declare another value of that name,
-   * and no generated function can have a parameter or a constant of that name. See {@link Out.query}.
+   * and no generated function can have a parameter of that name. See {@link Out.query}.
    */
   private readonly queried = new Map<string, Node>()
+  /**
+   * The constants that generated functions declare for the traversals that they use, by the name that each asks for
+   * (see {@link Out.constant}).
+   */
+  private readonly constants = new Map<string, Cell>()
   /** The types and functions that the file imports from the runtime, by the local name that they ask for. */
   private readonly runtime = new Map<string, Deferred>()
   /**
@@ -84,14 +89,13 @@ export class Out {
   }
 
   /**
-   * Returns a name for a constant inside a generated function. The name is `base` when that is free. It is not free
-   * when a value that the file declares or imports has that name, or when it is in `inUse`, the names already taken in
-   * the same function. A number is then added to make it free: `go2`, `go3`. A later declaration of the file cannot
-   * take the returned name.
+   * Returns a name for a parameter of a function that a generated function writes. The name is `base` when that is
+   * free. It is not free when a value that the file declares or imports has that name. A number is then added to make
+   * it free: `go2`, `go3`. A later declaration of the file cannot take the returned name.
    */
-  reserve(base: string, inUse: ReadonlyArray<string> = []): string {
+  reserve(base: string): string {
     const taken = (name: string): boolean =>
-      inUse.includes(name) || this.declared.value.has(name) || this.bindings.get(name)?.typeOnly === false
+      this.declared.value.has(name) || this.bindings.get(name)?.typeOnly === false
     let name = base
     for (let i = 2; taken(name); i++) name = `${base}${i}`
     this.locals.add(name)
@@ -116,14 +120,39 @@ export class Out {
   }
 
   /**
-   * Throws when a generated function has a parameter or a constant with the name of a value in a type query. Call it
-   * when every function of the file has been written.
+   * Returns a cell for the name of a constant that a generated function declares outside its inner function `go`.
+   * The cell holds `name`, unless the finished file declares or imports a value called `name`. The constant then gets
+   * a `_` added to its name. {@link Out.finish} decides this, so the name does not depend on the order in which the
+   * functions of the file are written. For a type of the user's that is named `ArrayF`:
+   *
+   *     export function traverseArrayF<F extends TypeLambda>(F: Applicative<F>) {
+   *       const traverseArrayF_ = traverseArray(F)
+   *
+   * Two functions that ask for the same name get the same cell.
    */
-  checkQueries(): void {
+  constant(name: string): Cell {
+    const local = this.constants.get(name) ?? cell(name)
+    this.constants.set(name, local)
+    return local
+  }
+
+  /**
+   * Decides the names that depend on the whole file, and checks them. Call it when every function and every other
+   * declaration of the file has been written.
+   *
+   * Each constant from {@link Out.constant} gets its name. Then the values of type queries are checked: the function
+   * throws when a generated function has a parameter with the name of such a value.
+   */
+  finish(): void {
+    for (const [name, local] of this.constants) {
+      let free = name
+      while (this.declared.value.has(free) || this.importsValue(free) || this.locals.has(free)) free += '_'
+      local.text = this.local(free)
+    }
     for (const [local, id] of this.queried) {
       if (!this.locals.has(local)) continue
       throw new DeriveError(
-        `The generated file writes the type query "typeof ${id.getText()}", and a generated function has a parameter or a constant named "${local}". Inside that function, "typeof ${local}" would be the type of the parameter or the constant. Rename the value ${id.getText()}, or the parameter of that name in a function type`,
+        `The generated file writes the type query "typeof ${id.getText()}", and a generated function has a parameter named "${local}", which it takes from a function type. Inside that function, "typeof ${local}" would be the type of the parameter. Rename the value ${id.getText()}, or the parameter`,
         id
       )
     }
@@ -161,9 +190,8 @@ export class Out {
   /**
    * Imports a type or a function of the runtime. Returns a cell to write wherever the import is used. The cell holds
    * the local name of the import. That is `local`, unless the finished file has something else called `local`: an enum
-   * `Kind` of the user's, for example, or a constant `traverseArray` inside a generated function. The import then gets
-   * a `_` added to its local name, as in `import { type Kind as Kind_ }`. {@link Out.toString} decides this, when the
-   * file is complete.
+   * `Kind` of the user's, for example. The import then gets a `_` added to its local name, as in
+   * `import { type Kind as Kind_ }`. {@link Out.toString} decides this, when the file is complete.
    *
    * `local` is `name` unless two modules of the runtime export the same name. The schemes of a family have the names of
    * the schemes of a single type, so they are imported as `import { cata as cataFamily }`.
@@ -265,7 +293,7 @@ export class Out {
 
   private add(local: string, binding: Binding): void {
     // The value of a type query may not have the name of a value that the file declares. Whether a generated function
-    // has a parameter or a constant of that name is only known when the file is complete (see `checkQueries`).
+    // has a parameter of that name is only known when the file is complete (see `finish`).
     const queried = this.queried.has(local) && this.declared.value.has(local)
     if (queried || this.clashes(local, binding.typeOnly)) {
       throw new DeriveError(

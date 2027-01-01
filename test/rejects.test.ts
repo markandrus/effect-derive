@@ -55,7 +55,7 @@ export type Foo<A> = { inner: { a: A; meta: typeof config } }`,
     `export const config = { n: 1 }
 // @derive Covariant
 export type Foo<A> = { on: (config: number) => A; pair: [typeof config, A] }`,
-    /^The generated file writes the type query "typeof config", and a generated function has a parameter or a constant named "config"\. Inside that function, "typeof config" would be the type of the parameter or the constant\. Rename the value config, or the parameter of that name in a function type\n {4}at \/Foo\.ts:3:65$/
+    /^The generated file writes the type query "typeof config", and a generated function has a parameter named "config", which it takes from a function type\. Inside that function, "typeof config" would be the type of the parameter\. Rename the value config, or the parameter\n {4}at \/Foo\.ts:3:65$/
   ],
   [
     'a class that does not exist',

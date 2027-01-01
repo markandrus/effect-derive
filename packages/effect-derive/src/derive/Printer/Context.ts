@@ -13,7 +13,7 @@
 
 import { overNames } from '../Analyzer.ts'
 import { type Code, call, code, entry, loose, member, objectOf, op, raw, separated, variable } from '../Code.ts'
-import { type Doc, late, list } from '../Doc.ts'
+import { type Cell, type Doc, late, list } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
 import { type Origin, typeDoc, typeText, withoutParens } from '../lower.ts'
@@ -84,7 +84,7 @@ export class Context {
    *
    *     const traverseArrayF = traverseArray(F)
    */
-  readonly hoisted = new Map<string, { name: string; traversal: Doc }>()
+  readonly hoisted = new Map<string, { name: Cell; traversal: Doc }>()
 
   // The fields below are used by `map.ts` only.
 
@@ -340,9 +340,10 @@ export class Context {
       case 'instance': {
         const fn = resolved.fn(method)
         if (method !== 'traverse') return fn
-        const names = [...this.hoisted.values()].map(({ name }) => name)
+        // Two types of the same name get different constants: `traverseChunkF` and `traverseChunkF1`.
+        const names = [...this.hoisted.values()].map(({ name }) => name.text)
         const name =
-          this.hoisted.get(resolved.id)?.name ?? this.emitter.out.reserve(`traverse${target.typeName}F`, names)
+          this.hoisted.get(resolved.id)?.name ?? this.emitter.out.constant(fresh(`traverse${target.typeName}F`, names))
         this.hoisted.set(resolved.id, {
           name,
           traversal: [fn, resolved.supplied ? `<${this.F}>` : '', `(${this.useParam('F')})`]
