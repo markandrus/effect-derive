@@ -26,7 +26,7 @@
 
 import { Node } from 'ts-morph'
 import { key } from '../Code.ts'
-import { block, braces, commas, type Doc, group, indent, line, list } from '../Doc.ts'
+import { block, braces, commas, type Doc, group, hard, indent, line, list } from '../Doc.ts'
 import { familyTag, readDirectives } from '../directives.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
@@ -269,21 +269,35 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
       out: [Placeholders, `<"NewTarget", keyof ${record}>`]
     }
     const members = each((_, i) => emitter.atPlaceholders('map', functors[i], lambda, maps[i], carriers))
-    // The second argument is the `zipWith` of the instance. The schemes of the runtime build a record of functions
-    // with it for each fold, and a literal that names every sort is the fastest way to build such a record:
+    // The second and the third argument are the `zipWith` and the `refold` of the instance. The schemes of the
+    // runtime build their records of functions with them, for each fold. `zipWith` names every sort in a literal,
+    // which is the fastest way to build such a record:
     //
     //     (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })
+    //
+    // `refold` has a function for each sort, so that a JavaScript engine optimizes each one for the `map` of its
+    // sort:
+    //
+    //     (map, pre, post, children) => ({
+    //       Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions)),
+    //       Stmt: a => post.Stmt(map.Stmt(pre.Stmt(a), children.functions))
+    //     })
     const zipWith = list(
       '{',
       each(({ key }) => `f(a.${key}, b.${key}, c.${key}, "${key}")`),
       '}',
       line
     )
+    const refold = block(
+      '(map, pre, post, children) => ({',
+      commas(each(({ key }) => `a => post.${key}(map.${key}(pre.${key}(a), children.functions))`)),
+      '})'
+    )
     const make = [
-      block(`makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>({`, commas(members), '},'),
-      ' (a, b, c, f) => (',
-      zipWith,
-      '))'
+      `makeCovariantFamilyAt<${lambda.ref}, keyof ${record}>(`,
+      indent([hard, block('{', commas(members), '},'), hard, ['(a, b, c, f) => (', zipWith, '),'], hard, refold]),
+      hard,
+      ')'
     ]
     emitter.addInstance(`${name}Instances`, whole, emitter.instanceFrom('Covariant', lambda, make))
     identityRecord(emitter, emitter.analyzer.derivation(whole, index), identities)

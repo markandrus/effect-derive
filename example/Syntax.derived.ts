@@ -227,16 +227,23 @@ export function hyloSyntax<R extends SyntaxSorts, R2 extends SyntaxSorts>(algs: 
 }
 
 export const SyntaxFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>({
-    Expr: mapSyntaxExprF<
-      Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
-      Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
-    >,
-    Stmt: mapSyntaxStmtF<
-      Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
-      Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
-    >
-  }, (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") })),
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SyntaxFTypeLambda, keyof SyntaxSorts>(
+    {
+      Expr: mapSyntaxExprF<
+        Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
+        Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
+      >,
+      Stmt: mapSyntaxStmtF<
+        Placeholders<"Target", keyof SyntaxSorts> & SyntaxSorts,
+        Placeholders<"NewTarget", keyof SyntaxSorts> & SyntaxSorts
+      >
+    },
+    (a, b, c, f) => ({ Expr: f(a.Expr, b.Expr, c.Expr, "Expr"), Stmt: f(a.Stmt, b.Stmt, c.Stmt, "Stmt") }),
+    (map, pre, post, children) => ({
+      Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions)),
+      Stmt: a => post.Stmt(map.Stmt(pre.Stmt(a), children.functions))
+    })
+  ),
   Foldable: SyntaxFFoldable
 }
 

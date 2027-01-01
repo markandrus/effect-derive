@@ -769,46 +769,61 @@ export function hyloRose<R extends RoseSorts, R2 extends RoseSorts>(algs: {
 }
 
 export const SqlFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SqlFTypeLambda, keyof SqlSorts>({
-    DataType: mapSqlDataTypeF<
-      "Out1" & Phase,
-      Placeholders<"Target", keyof SqlSorts> & SqlSorts,
-      Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
-    >,
-    Expr: mapSqlExprF<
-      "Out1" & Phase,
-      Placeholders<"Target", keyof SqlSorts> & SqlSorts,
-      Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
-    >
-  }, (a, b, c, f) => ({
-    DataType: f(a.DataType, b.DataType, c.DataType, "DataType"),
-    Expr: f(a.Expr, b.Expr, c.Expr, "Expr")
-  })),
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<SqlFTypeLambda, keyof SqlSorts>(
+    {
+      DataType: mapSqlDataTypeF<
+        "Out1" & Phase,
+        Placeholders<"Target", keyof SqlSorts> & SqlSorts,
+        Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
+      >,
+      Expr: mapSqlExprF<
+        "Out1" & Phase,
+        Placeholders<"Target", keyof SqlSorts> & SqlSorts,
+        Placeholders<"NewTarget", keyof SqlSorts> & SqlSorts
+      >
+    },
+    (a, b, c, f) => ({
+      DataType: f(a.DataType, b.DataType, c.DataType, "DataType"),
+      Expr: f(a.Expr, b.Expr, c.Expr, "Expr")
+    }),
+    (map, pre, post, children) => ({
+      DataType: a => post.DataType(map.DataType(pre.DataType(a), children.functions)),
+      Expr: a => post.Expr(map.Expr(pre.Expr(a), children.functions))
+    })
+  ),
   Bicovariant: SqlFBicovariant
 }
 
 export const QueriesFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<QueriesFTypeLambda, keyof QueriesSorts>({
-    Col: mapQueriesColF<
-      "Out1" & Phase,
-      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
-      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
-    >,
-    Query: mapQueriesQueryF<
-      "Out1" & Phase,
-      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
-      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
-    >,
-    Limit: mapQueriesLimitF<
-      "Out1" & Phase,
-      Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
-      Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
-    >
-  }, (a, b, c, f) => ({
-    Col: f(a.Col, b.Col, c.Col, "Col"),
-    Query: f(a.Query, b.Query, c.Query, "Query"),
-    Limit: f(a.Limit, b.Limit, c.Limit, "Limit")
-  })),
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<QueriesFTypeLambda, keyof QueriesSorts>(
+    {
+      Col: mapQueriesColF<
+        "Out1" & Phase,
+        Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+        Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
+      >,
+      Query: mapQueriesQueryF<
+        "Out1" & Phase,
+        Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+        Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
+      >,
+      Limit: mapQueriesLimitF<
+        "Out1" & Phase,
+        Placeholders<"Target", keyof QueriesSorts> & QueriesSorts,
+        Placeholders<"NewTarget", keyof QueriesSorts> & QueriesSorts
+      >
+    },
+    (a, b, c, f) => ({
+      Col: f(a.Col, b.Col, c.Col, "Col"),
+      Query: f(a.Query, b.Query, c.Query, "Query"),
+      Limit: f(a.Limit, b.Limit, c.Limit, "Limit")
+    }),
+    (map, pre, post, children) => ({
+      Col: a => post.Col(map.Col(pre.Col(a), children.functions)),
+      Query: a => post.Query(map.Query(pre.Query(a), children.functions)),
+      Limit: a => post.Limit(map.Limit(pre.Limit(a), children.functions))
+    })
+  ),
   Foldable: QueriesFFoldable,
   Traversable: QueriesFTraversable,
   Bicovariant: QueriesFBicovariant,
@@ -817,20 +832,27 @@ export const QueriesFInstances = {
 }
 
 export const ListsFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<ListsFTypeLambda, keyof ListsSorts>({
-    Item: mapListsItemF<
-      "Out2",
-      "Out1",
-      Placeholders<"Target", keyof ListsSorts> & ListsSorts,
-      Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
-    >,
-    List: mapListsListF<
-      "Out2",
-      "Out1",
-      Placeholders<"Target", keyof ListsSorts> & ListsSorts,
-      Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
-    >
-  }, (a, b, c, f) => ({ Item: f(a.Item, b.Item, c.Item, "Item"), List: f(a.List, b.List, c.List, "List") }))
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<ListsFTypeLambda, keyof ListsSorts>(
+    {
+      Item: mapListsItemF<
+        "Out2",
+        "Out1",
+        Placeholders<"Target", keyof ListsSorts> & ListsSorts,
+        Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
+      >,
+      List: mapListsListF<
+        "Out2",
+        "Out1",
+        Placeholders<"Target", keyof ListsSorts> & ListsSorts,
+        Placeholders<"NewTarget", keyof ListsSorts> & ListsSorts
+      >
+    },
+    (a, b, c, f) => ({ Item: f(a.Item, b.Item, c.Item, "Item"), List: f(a.List, b.List, c.List, "List") }),
+    (map, pre, post, children) => ({
+      Item: a => post.Item(map.Item(pre.Item(a), children.functions)),
+      List: a => post.List(map.List(pre.List(a), children.functions))
+    })
+  )
 }
 
 export const ListsFOverBInstances = {
@@ -842,12 +864,18 @@ export const ForestFInstances = {
 }
 
 export const RoseFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<RoseFTypeLambda, keyof RoseSorts>({
-    Forest: mapRoseForestF<
-      Placeholders<"Target", keyof RoseSorts> & RoseSorts,
-      Placeholders<"NewTarget", keyof RoseSorts> & RoseSorts
-    >
-  }, (a, b, c, f) => ({ Forest: f(a.Forest, b.Forest, c.Forest, "Forest") }))
+  Covariant: /*#__PURE__*/ makeCovariantFamilyAt<RoseFTypeLambda, keyof RoseSorts>(
+    {
+      Forest: mapRoseForestF<
+        Placeholders<"Target", keyof RoseSorts> & RoseSorts,
+        Placeholders<"NewTarget", keyof RoseSorts> & RoseSorts
+      >
+    },
+    (a, b, c, f) => ({ Forest: f(a.Forest, b.Forest, c.Forest, "Forest") }),
+    (map, pre, post, children) => ({
+      Forest: a => post.Forest(map.Forest(pre.Forest(a), children.functions))
+    })
+  )
 }
 
 export const QueriesInstances = {

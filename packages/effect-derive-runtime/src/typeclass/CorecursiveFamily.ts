@@ -26,17 +26,8 @@ export const ana =
     coalgs: {
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, A, K>
     }
-  ): Functions<keyof T, A, T> => {
-    const go: Functions<keyof T, A, T> = T.F.zipWith(
-      coalgs,
-      T.F.map,
-      T.embed,
-      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
-        (a: A[K]): T[K] =>
-          embed(map(coalg(a), go))
-    )
-    return go
-  }
+  ): Functions<keyof T, A, T> =>
+    T.F.refold<R, O, E, A, T, A, T>(coalgs, T.embed, go => go)
 
 /**
  * Unfolds like {@link ana}, and can stop early. In the place of each child, a layer has either `{ seed }` to
@@ -52,24 +43,16 @@ export const apo =
     }
   ): Functions<keyof T, A, T> => {
     type Steps = { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }
-    const go: Functions<keyof T, A, T> = T.F.zipWith(
-      coalgs,
-      T.F.map,
-      T.embed,
-      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
-        (a: A[K]): T[K] =>
-          embed(map(coalg(a), next))
+    return T.F.refold<R, O, E, A, T, Steps, T>(coalgs, T.embed, go =>
+      T.F.zipWith(
+        go,
+        go,
+        go,
+        <K extends keyof T>(unfold: (typeof go)[K]) =>
+          (step: Steps[K]): T[K] =>
+            'seed' in step ? unfold(step.seed) : step.done
+      )
     )
-    // No unfold runs before `apo` returns, so the functions of `go` read `next` after it is set.
-    const next: Functions<keyof T, Steps, T> = T.F.zipWith(
-      go,
-      go,
-      go,
-      <K extends keyof T>(unfold: (typeof go)[K]) =>
-        (step: Steps[K]): T[K] =>
-          'seed' in step ? unfold(step.seed) : step.done
-    )
-    return go
   }
 
 /**
@@ -84,13 +67,18 @@ export const futu =
       readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
   ): Functions<keyof T, A, T> => {
-    const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = T.F.zipWith(
-      coalgs,
-      T.F.map,
+    type Frees = FreeFamily<F, R, O, E, keyof T, A>
+    const unfold = T.F.refold<R, O, E, Frees, T, Frees, T>(
+      T.F.zipWith(
+        coalgs,
+        coalgs,
+        coalgs,
+        <K extends keyof T>(coalg: (typeof coalgs)[K]) =>
+          (free: Frees[K]): Layer<F, R, O, E, Frees, K> =>
+            free.type === 'Pure' ? coalg(free.value) : free.layer
+      ),
       T.embed,
-      <K extends keyof T>(coalg: (typeof coalgs)[K], map: (typeof T.F.map)[K], embed: (typeof T.embed)[K]) =>
-        (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
-          embed(map(free.type === 'Pure' ? coalg(free.value) : free.layer, unfold))
+      go => go
     )
     return T.F.zipWith(
       unfold,

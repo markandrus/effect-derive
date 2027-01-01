@@ -50,17 +50,8 @@ const firsts = <F extends TypeLambda, S extends PropertyKey, A extends Carriers<
 /** Folds every sort from the bottom up, with an algebra for each sort. The sort `K` folds to an `A[K]`. */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
-  <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> => {
-    const go: Functions<keyof T, T, A> = T.F.zipWith(
-      algs,
-      T.F.map,
-      T.project,
-      <K extends keyof T>(alg: (typeof algs)[K], map: (typeof T.F.map)[K], project: (typeof T.project)[K]) =>
-        (t: T[K]): A[K] =>
-          alg(map(project(t), go))
-    )
-    return go
-  }
+  <A extends Carriers<keyof T>>(algs: Algebras<T, F, R, O, E, A>): Functions<keyof T, T, A> =>
+    T.F.refold<R, O, E, T, A, T, A>(T.project, algs, go => go)
 
 /**
  * Folds like {@link cata}. Each child in a layer is a pair of the original child and its result: a child of the
@@ -74,23 +65,9 @@ export const para =
     }
   ): Functions<keyof T, T, A> => {
     type Both = { readonly [J in keyof T]: [T[J], A[J]] }
-    const go: Functions<keyof T, T, A> = T.F.zipWith(
-      algs,
-      T.F.map,
-      T.project,
-      <K extends keyof T>(alg: (typeof algs)[K], map: (typeof T.F.map)[K], project: (typeof T.project)[K]) =>
-        (t: T[K]): A[K] =>
-          alg(map(project(t), both))
+    return T.F.refold<R, O, E, T, A, T, Both>(T.project, algs, go =>
+      T.F.zipWith(go, go, go, <K extends keyof T>(fold: (typeof go)[K]) => (t: T[K]): Both[K] => [t, fold(t)])
     )
-    // No fold runs before `para` returns, so the functions of `go` read `both` after it is set.
-    const both: Functions<keyof T, T, Both> = T.F.zipWith(
-      go,
-      go,
-      go,
-      <K extends keyof T>(fold: (typeof go)[K]) =>
-        (t: T[K]): Both[K] => [t, fold(t)]
-    )
-    return go
   }
 
 /**
@@ -242,14 +219,5 @@ export const hylo =
   <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
     algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
     coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, A, K> }
-  ): Functions<S, A, B> => {
-    const go: Functions<S, A, B> = F.zipWith(
-      algs,
-      F.map,
-      coalgs,
-      <K extends S>(alg: (typeof algs)[K], map: (typeof F.map)[K], coalg: (typeof coalgs)[K]) =>
-        (a: A[K]): B[K] =>
-          alg(map(coalg(a), go))
-    )
-    return go
-  }
+  ): Functions<S, A, B> =>
+    F.refold<R, O, E, A, B, A, B>(coalgs, algs, go => go)
