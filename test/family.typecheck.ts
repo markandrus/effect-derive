@@ -3,7 +3,7 @@
 //
 // The file is never run. It passes when it compiles, with `pnpm typecheck`. No declaration in it has a cast.
 
-import { hylo } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import { hylo, mpara } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import { mcataExpr } from '../example/Expr.derived.ts'
 import {
   cataQueries,
@@ -13,6 +13,7 @@ import {
   mparaQueries,
   type QueriesColF,
   QueriesFInstances,
+  QueriesInstances,
   type QueriesLayer,
   type QueriesSorts
 } from './fixtures/family.derived.ts'
@@ -109,6 +110,60 @@ export const columns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K])
     Limit: () => 0
   })
   return fold
+}
+
+/**
+ * The same holds for the scheme of the runtime, which cannot name the sorts: the types of the children are `Hide` of
+ * its one type parameter.
+ */
+export const columnsGeneric = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } =>
+  mpara(QueriesInstances.Recursive<P>())<Counts>({
+    Col: (recur, original, layer) => {
+      if (layer.type !== 'Sub') return 1
+      // @ts-expect-error The type of a child is hidden, and has no properties.
+      layer.query.from
+      const built = { ...original.Query(layer.query), exprs: [] }
+      // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
+      recur.Query(built)
+      return recur.Query(layer.query)
+    },
+    Query: (recur, _original, layer) => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
+    Limit: () => 0
+  })
+
+/**
+ * An algebra that is declared apart from the call, in the form that a generated scheme takes (a type parameter for
+ * each sort) and in the form that the runtime's scheme takes (one for the record). Each scheme accepts both.
+ */
+type Children<Y extends QueriesSorts> = { [K in Sort]: (child: Y[K]) => number }
+type Originals<P extends Phase, Y extends QueriesSorts> = { [K in Sort]: (child: Y[K]) => Queries<P>[K] }
+type Each<YCol, YQuery, YLimit> = { Col: YCol; Query: YQuery; Limit: YLimit }
+export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries<P>[K]) => number }> => {
+  const bySort = {
+    Col: <YCol, YQuery, YLimit>(
+      recur: Children<Each<YCol, YQuery, YLimit>>,
+      _original: Originals<P, Each<YCol, YQuery, YLimit>>,
+      layer: QueriesLayer<P, Each<YCol, YQuery, YLimit>, 'Col'>
+    ): number => (layer.type === 'Sub' ? recur.Query(layer.query) : 1),
+    Query: (): number => 0,
+    Limit: (): number => 0
+  }
+  const byRecord = {
+    Col: <Y extends QueriesSorts>(
+      recur: Children<Y>,
+      _original: Originals<P, Y>,
+      layer: QueriesLayer<P, Y, 'Col'>
+    ): number => (layer.type === 'Sub' ? recur.Query(layer.query) : 1),
+    Query: (): number => 0,
+    Limit: (): number => 0
+  }
+  const generic = mpara(QueriesInstances.Recursive<P>())
+  return [
+    mparaQueries<P, Counts>(bySort),
+    mparaQueries<P, Counts>(byRecord),
+    generic<Counts>(bySort),
+    generic<Counts>(byRecord)
+  ]
 }
 
 /** The same holds for a single type. */

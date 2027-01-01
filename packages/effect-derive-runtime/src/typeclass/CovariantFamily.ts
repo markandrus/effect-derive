@@ -35,6 +35,23 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
 }
 
 /**
+ * The record of carriers `Y`, with each type written so that the compiler keeps it abstract while `Y` is a type
+ * parameter. `Hide<Y>` is the same type as `Y` for every `Y`, because `Y extends unknown` always holds.
+ *
+ * The Mendler-style schemes of a family use it for the types of the children in an algebra, which is generic in `Y`.
+ * With a plain `Y["Expr"]`, the compiler accepts any value as a child: it reads the type from the constraint of `Y`,
+ * which gives every sort the type `unknown`. It cannot reduce the conditional type, so only a child of the layer is
+ * a `Hide<Y>["Expr"]`:
+ *
+ *     mcata(SyntaxInstances.Recursive)<Sizes>({
+ *       Expr: (recur, layer) => (layer.type === 'Add' ? recur.Expr(layer.left) + recur.Expr(3) : 1),
+ *       //                                                                                 ^ an error
+ *       Stmt: () => 1
+ *     })
+ */
+export type Hide<Y> = { readonly [K in keyof Y]: Y extends unknown ? Y[K] : never }
+
+/**
  * The Covariant class for the functor of a family with the sorts `S`. It has a `map` for the base functor of each
  * sort. A layer of one sort can have children of any sort, so each `map` takes a function for every sort.
  */

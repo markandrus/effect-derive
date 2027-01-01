@@ -15,7 +15,7 @@ import { identity } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
-import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Hide, Layer } from './CovariantFamily.ts'
 
 /**
  * The part of a {@link RecursiveFamily} instance that takes a value of each sort apart. `T` is a record from the name
@@ -324,10 +324,9 @@ export const chrono =
  * `recur` with the function that folds a child of each sort. No layer is mapped or copied. See `mcata` in
  * `typeclass/Recursive`.
  *
- * An algebra must work for any record `Y` of child types, so it cannot look into a child. TypeScript does not check
- * what an algebra passes to `recur`: it accepts any value where a `Y[K]` is expected, because the constraint of `Y`
- * gives every sort the type `unknown`. The generated `mcataFoo` of a family declares one type parameter for each sort
- * and does check it. The same holds for the other Mendler-style schemes of this module and of
+ * An algebra must work for any record `Y` of child types. It can pass a child of the layer to `recur`. It cannot look
+ * into a child, and it cannot pass a value that it builds to `recur`. The types of the children are written as
+ * {@link Hide} of `Y` for that: see there. The same holds for the other Mendler-style schemes of this module and of
  * `typeclass/CorecursiveFamily`.
  */
 export const mcata =
@@ -335,13 +334,15 @@ export const mcata =
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, Y, A>,
-        layer: Layer<F, R, O, E, Y, K>
+        recur: Functions<keyof T, Hide<Y>, A>,
+        layer: Layer<F, R, O, E, Hide<Y>, K>
       ) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the algebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const alg = algs[sort] as (recur: Functions<keyof T, T, A>, layer: Layer<F, R, O, E, T, K>) => A[K]
       const project = T.project[sort]
       return (self: T[K]): A[K] => alg(go, project(self))
     })
@@ -357,15 +358,21 @@ export const mpara =
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, Y, A>,
-        original: Functions<keyof T, Y, T>,
-        layer: Layer<F, R, O, E, Y, K>
+        recur: Functions<keyof T, Hide<Y>, A>,
+        original: Functions<keyof T, Hide<Y>, T>,
+        layer: Layer<F, R, O, E, Hide<Y>, K>
       ) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     const same: Functions<keyof T, T, T> = forEachSort(T.project, () => identity)
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the algebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const alg = algs[sort] as (
+        recur: Functions<keyof T, T, A>,
+        original: Functions<keyof T, T, T>,
+        layer: Layer<F, R, O, E, T, K>
+      ) => A[K]
       const project = T.project[sort]
       return (self: T[K]): A[K] => alg(go, same, project(self))
     })
@@ -381,14 +388,20 @@ export const mhisto =
   <A extends Carriers<keyof T>>(
     algs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, Y, A>,
-        project: { readonly [J in keyof T]: (child: Y[J]) => Layer<F, R, O, E, Y, J> },
-        layer: Layer<F, R, O, E, Y, K>
+        recur: Functions<keyof T, Hide<Y>, A>,
+        project: { readonly [J in keyof T]: (child: Hide<Y>[J]) => Layer<F, R, O, E, Hide<Y>, J> },
+        layer: Layer<F, R, O, E, Hide<Y>, K>
       ) => A[K]
     }
   ): Functions<keyof T, T, A> => {
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the algebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const alg = algs[sort] as (
+        recur: Functions<keyof T, T, A>,
+        project: ProjectFamily<T, F, R, O, E>['project'],
+        layer: Layer<F, R, O, E, T, K>
+      ) => A[K]
       const project = T.project[sort]
       return (self: T[K]): A[K] => alg(go, T.project, project(self))
     })
@@ -405,25 +418,27 @@ export const mzygo =
   <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
     helper: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, Y, H>,
-        layer: Layer<F, R, O, E, Y, K>
+        recur: Functions<keyof T, Hide<Y>, H>,
+        layer: Layer<F, R, O, E, Hide<Y>, K>
       ) => H[K]
     },
     main: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, Y, A>,
-        helper: Functions<keyof T, Y, H>,
-        layer: Layer<F, R, O, E, Y, K>
+        recur: Functions<keyof T, Hide<Y>, A>,
+        helper: Functions<keyof T, Hide<Y>, H>,
+        layer: Layer<F, R, O, E, Hide<Y>, K>
       ) => A[K]
     }
   ): Functions<keyof T, T, A> => {
-    const help: Functions<keyof T, T, H> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = helper[sort]
-      const project = T.project[sort]
-      return (self: T[K]): H[K] => alg(help, project(self))
-    })
+    const help = mcata(T)<H>(helper)
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = main[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the algebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const alg = main[sort] as (
+        recur: Functions<keyof T, T, A>,
+        helper: Functions<keyof T, T, H>,
+        layer: Layer<F, R, O, E, T, K>
+      ) => A[K]
       const project = T.project[sort]
       return (self: T[K]): A[K] => alg(go, help, project(self))
     })

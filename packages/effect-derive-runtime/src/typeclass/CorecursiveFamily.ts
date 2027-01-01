@@ -12,7 +12,7 @@ import type { FreeFamily } from '../data/Free.ts'
 import { identity } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
-import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Hide, Layer } from './CovariantFamily.ts'
 
 /**
  * The part of a {@link CorecursiveFamily} instance that builds a value of each sort. `T` is a record from the name of
@@ -114,21 +114,24 @@ export const futu =
  * function that unfolds a seed of each sort, and calls it for each child of the layer that it returns. See `mana` in
  * `typeclass/Corecursive`.
  *
- * TypeScript does not check that every child is a result of `recur`. See `mcata` in `typeclass/RecursiveFamily`.
+ * A coalgebra must work for any record `Y` of child types, so every child that it returns is a result of `recur`. The
+ * types of the children are written as `Hide` of `Y` for that: see `Hide` in `typeclass/CovariantFamily`.
  */
 export const mana =
   <T, F extends TypeLambda, R, O, E>(T: EmbedFamily<T, F, R, O, E> | CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        recur: Functions<keyof T, A, Y>,
+        recur: Functions<keyof T, A, Hide<Y>>,
         seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
+      ) => Layer<F, R, O, E, Hide<Y>, K>
     }
   ): Functions<keyof T, A, T> => {
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the coalgebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const coalg = coalgs[sort] as (recur: Functions<keyof T, A, T>, seed: A[K]) => Layer<F, R, O, E, T, K>
       return (seed: A[K]): T[K] => embed(coalg(go, seed))
     })
     return go
@@ -143,16 +146,22 @@ export const mapo =
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        done: Functions<keyof T, T, Y>,
-        recur: Functions<keyof T, A, Y>,
+        done: Functions<keyof T, T, Hide<Y>>,
+        recur: Functions<keyof T, A, Hide<Y>>,
         seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
+      ) => Layer<F, R, O, E, Hide<Y>, K>
     }
   ): Functions<keyof T, A, T> => {
     const same: Functions<keyof T, T, T> = forEachSort(T.embed, () => identity)
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the coalgebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const coalg = coalgs[sort] as (
+        done: Functions<keyof T, T, T>,
+        recur: Functions<keyof T, A, T>,
+        seed: A[K]
+      ) => Layer<F, R, O, E, T, K>
       return (seed: A[K]): T[K] => embed(coalg(same, go, seed))
     })
     return go
@@ -167,15 +176,21 @@ export const mfutu =
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
-        embed: { readonly [J in keyof T]: (layer: Layer<F, R, O, E, Y, J>) => Y[J] },
-        recur: Functions<keyof T, A, Y>,
+        embed: { readonly [J in keyof T]: (layer: Layer<F, R, O, E, Hide<Y>, J>) => Hide<Y>[J] },
+        recur: Functions<keyof T, A, Hide<Y>>,
         seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
+      ) => Layer<F, R, O, E, Hide<Y>, K>
     }
   ): Functions<keyof T, A, T> => {
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
+      // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
+      // type of the coalgebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
+      const coalg = coalgs[sort] as (
+        embed: EmbedFamily<T, F, R, O, E>['embed'],
+        recur: Functions<keyof T, A, T>,
+        seed: A[K]
+      ) => Layer<F, R, O, E, T, K>
       return (seed: A[K]): T[K] => embed(coalg(T.embed, go, seed))
     })
     return go

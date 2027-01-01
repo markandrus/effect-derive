@@ -958,10 +958,11 @@ export function mcataSyntax<R extends SyntaxSorts>(algs: {
 }
 ```
 
-The runtime's Mendler-style schemes for a family declare one type parameter
-`Y` for the record of child types. An algebra cannot look into a child
-there either, but TypeScript accepts any value where `recur` takes a
-`Y["Expr"]`, so it does not check what the algebra passes to `recur`.
+The runtime's Mendler-style schemes for a family cannot name the sorts, so
+an algebra there declares one type parameter `Y` for the record of child
+types. The type of a child is written `Hide<Y>["Expr"]`, which the compiler
+keeps abstract. An algebra can neither look into a child nor pass a node
+that it builds to `recur`, as with the generated schemes.
 
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.
