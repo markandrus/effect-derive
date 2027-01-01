@@ -14,7 +14,21 @@
 
 import { SyntaxKind } from 'ts-morph'
 import { overNames } from '../Analyzer.ts'
-import { block, type Code, call, code, declare, lambda, loose, raw, returns, spread, variable } from '../Code.ts'
+import {
+  block,
+  type Code,
+  call,
+  code,
+  conditional,
+  declare,
+  lambda,
+  loose,
+  named,
+  raw,
+  returns,
+  spread,
+  variable
+} from '../Code.ts'
 import { type Doc, list } from '../Doc.ts'
 import { typeText } from '../lower.ts'
 import type { ShapeF_Arg } from '../Shape.derived.ts'
@@ -22,7 +36,7 @@ import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../S
 import type { Type } from '../Type.ts'
 import type { Context } from './Context.ts'
 import { type Dir, type Layer, mentionsValueOnce, opposite, type Part } from './common.ts'
-import { expression, type Visit, type Visitor, visit } from './visit.ts'
+import { type Visit, type Visitor, visit } from './visit.ts'
 import { consumed, flip, Mismatch, parameterNames, produced } from './vocabulary.ts'
 
 /**
@@ -52,7 +66,13 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
     // An array literal on its own is typed as an array, so a tuple is checked against its type with `satisfies`.
     product: (parts, rebuild, type, tuple) =>
       tuple ? code`(${rebuild(parts)} satisfies ${raw(type())})` : rebuild(parts),
-    ...expression,
+    choose: (tests, thens, otherwise) =>
+      conditional(
+        tests.map(test => test()),
+        thens,
+        otherwise
+      ),
+    bind: named,
     // When the type has no single function over all of its type arguments, they are converted one at a time. Each call
     // converts the result of the call before it.
     through: (layer, x, dir) =>

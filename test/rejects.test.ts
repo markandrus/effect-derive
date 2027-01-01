@@ -47,7 +47,7 @@ export type Expr = { kind: 'A'; w: Wrap } | { kind: 'B' }`,
     'a type query on a value that is not exported',
     `const config = { n: 1 }
 // @derive Traversable
-export type Foo<A> = { inner: { a: A; meta: typeof config } }`,
+export type Foo<A> = { items: { a: A; meta: typeof config }[] }`,
     /^config must be exported so that the generated file can import it\n {4}at \/Foo\.ts:1:7$/
   ],
   [

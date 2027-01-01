@@ -113,7 +113,9 @@ as the file: `Printer.ts` and `Printer/`.
    `dimap`) writes expressions that stand where the old values were,
    `reduce.ts` (which also writes `bireduce`) writes statements, and
    `traverse.ts` (which also writes `bitraverse`) writes calls of `F.map`,
-   `F.product` and `F.of`. Function fields with parameters, and the choice
+   `F.product` and `F.of`. It keeps the effects of a value apart from the
+   function that rebuilds the value, so nested structs and tuples are
+   rebuilt by one `F.map`. Function fields with parameters, and the choice
    between `map`, `contramap` and `imap` for a referenced type, are in
    `map.ts` only. To change which values are visited, change `visit.ts`, and
    all three methods change together.

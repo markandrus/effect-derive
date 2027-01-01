@@ -315,9 +315,12 @@ function placed(mark: string, value: Code, codes: ReadonlyArray<Code>, fresh: ()
   const { count, captured } = mentions(block(codes), mark)
   const name = captured || (count > 1 && !isPath(value)) ? fresh() : undefined
   const mentioned = name == null ? value : variable(name)
-  const replace = (code: Code): Code =>
-    cataCode<Code>(code, layer => (layer.kind === 'Name' && layer.name === mark ? mentioned : layer))
-  return { name, codes: codes.map(replace) }
+  return { name, codes: codes.map(code => replaced(mark, mentioned, code)) }
+}
+
+/** Returns `code` with `value` in every place where it mentions the variable `name`. */
+export function replaced(name: string, value: Code, code: Code): Code {
+  return cataCode<Code>(code, layer => (layer.kind === 'Name' && layer.name === name ? value : layer))
 }
 
 /**

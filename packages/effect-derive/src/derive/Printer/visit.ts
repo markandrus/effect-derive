@@ -17,13 +17,11 @@ import {
   arrayOf,
   type Code,
   code,
-  conditional,
   entry,
   isPath,
   key,
   lambda,
   member,
-  named,
   objectOf,
   op,
   raw,
@@ -56,8 +54,9 @@ export type Test = (negate?: boolean) => Code
 export type Visit<R, E> = (x: Code, env: E, wide?: Lazy<Doc>) => R | null
 
 /**
- * The steps of a visit, as one method writes them. `R` is the code that the method writes for one value: an expression
- * in `map` and in `traverse`, and a list of statements in `reduce`. In the terms of an applicative, `R` is an effect.
+ * The steps of a visit, as one method writes them. `R` is what the method writes for one value: an expression in
+ * `map`, a list of statements in `reduce`, and in `traverse` the effects with the function that rebuilds the value
+ * from their results (see `Pending` in `traverse.ts`). In the terms of an applicative, `R` is an effect.
  */
 export interface Visitor<R, E> {
   /** Writes the type that a value has before the method runs: `List<A>`. */
@@ -137,17 +136,6 @@ interface Branch<R> {
   effect: R | null
   /** Writes the expression for the member when it is not visited. */
   kept: Lazy<Code>
-}
-
-/** The steps that `map` and `traverse` write in the same way, because both write one expression. */
-export const expression = {
-  choose: (tests: ReadonlyArray<Test>, thens: ReadonlyArray<Code>, otherwise: Code): Code =>
-    conditional(
-      tests.map(test => test()),
-      thens,
-      otherwise
-    ),
-  bind: named
 }
 
 /**
