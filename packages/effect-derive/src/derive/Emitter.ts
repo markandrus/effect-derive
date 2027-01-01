@@ -437,10 +437,10 @@ export class Emitter {
    * when the type is a copy that a base functor makes (see `Emitter/cut.ts`).
    */
   importNamesIn(type: Type, out = this.out, inCopy = false): void {
-    cataType<void>(type, layer => {
+    cataType<void>(layer => {
       if (layer.kind === 'Ref') this.importName(layer.id, out, inCopy)
       else if (layer.kind === 'Opaque') this.importName(layer.query, out, inCopy, true)
-    })
+    })(type)
   }
 
   /**
@@ -685,7 +685,7 @@ export class Emitter {
    * of the types that the shape refers to.
    */
   variance(shape: Shape, index: number): Variance {
-    return cataShape<Variance>(shape, layer => {
+    return cataShape<Variance>(layer => {
       switch (layer.kind) {
         case 'TypeParam':
           return layer.index === index ? produced : 0
@@ -710,7 +710,7 @@ export class Emitter {
         default:
           return reduceShapeF(layer, 0, (v, part) => v | part)
       }
-    })
+    })(shape)
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------
@@ -921,7 +921,7 @@ export class Emitter {
       const plain = (j: number): Doc => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
       if (constraint == null || within.includes(i) || assigned[i] === 'own') return plain(i)
       this.importNamesIn(constraint)
-      cataType<Type>(constraint, layer => {
+      cataType<Type>(layer => {
         const inside = layer.kind === 'Object' ? typeParams.find(other => mentions(layer, [other])) : undefined
         if (inside == null) return layer
         throw new DeriveError(
@@ -929,7 +929,7 @@ export class Emitter {
           typeParam.node ?? d.declared.decl,
           origin
         )
-      })
+      })(constraint)
       const written = typeDoc(constraint, (param): Printed | undefined => {
         const index = typeParams.indexOf(param)
         if (index < 0) return undefined

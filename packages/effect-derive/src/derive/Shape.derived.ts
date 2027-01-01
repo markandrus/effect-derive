@@ -205,44 +205,43 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
-export function cataShape<B>(self: Shape, alg: (layer: ShapeF<B>) => B): B {
-  return cata(ShapeInstances.Recursive)<B>(alg)(self)
+export function cataShape<B>(alg: (layer: ShapeF<B>) => B): (self: Shape) => B {
+  return cata(ShapeInstances.Recursive)<B>(alg)
 }
 
-export function paraShape<B>(self: Shape, alg: (layer: ShapeF<[Shape, B]>) => B): B {
-  return para(ShapeInstances.Recursive)<B>(alg)(self)
+export function paraShape<B>(alg: (layer: ShapeF<[Shape, B]>) => B): (self: Shape) => B {
+  return para(ShapeInstances.Recursive)<B>(alg)
 }
 
 export function zygoShape<H, B>(
-  self: Shape,
   helper: (layer: ShapeF<H>) => H,
   main: (layer: ShapeF<readonly [H, B]>) => B
-): B {
-  return zygo(ShapeInstances.Recursive)<H, B>(helper, main)(self)
+): (self: Shape) => B {
+  return zygo(ShapeInstances.Recursive)<H, B>(helper, main)
 }
 
 export type ShapeCofree<B> = Cofree<ShapeFTypeLambda, never, never, never, B>
 
-export function histoShape<B>(self: Shape, alg: (layer: ShapeF<ShapeCofree<B>>) => B): B {
-  return histo(ShapeInstances.Recursive)<B>(alg)(self)
+export function histoShape<B>(alg: (layer: ShapeF<ShapeCofree<B>>) => B): (self: Shape) => B {
+  return histo(ShapeInstances.Recursive)<B>(alg)
 }
 
-export function anaShape<S>(seed: S, coalg: (seed: S) => ShapeF<S>): Shape {
-  return ana(ShapeInstances.Corecursive)<S>(coalg)(seed)
+export function anaShape<S>(coalg: (seed: S) => ShapeF<S>): (seed: S) => Shape {
+  return ana(ShapeInstances.Corecursive)<S>(coalg)
 }
 
-export function apoShape<S>(seed: S, coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): Shape {
-  return apo(ShapeInstances.Corecursive)<S>(coalg)(seed)
+export function apoShape<S>(coalg: (seed: S) => ShapeF<{ seed: S } | { done: Shape }>): (seed: S) => Shape {
+  return apo(ShapeInstances.Corecursive)<S>(coalg)
 }
 
 export type ShapeFree<S> = Free<ShapeFTypeLambda, never, never, never, S>
 
-export function futuShape<S>(seed: S, coalg: (seed: S) => ShapeF<ShapeFree<S>>): Shape {
-  return futu(ShapeInstances.Corecursive)<S>(coalg)(seed)
+export function futuShape<S>(coalg: (seed: S) => ShapeF<ShapeFree<S>>): (seed: S) => Shape {
+  return futu(ShapeInstances.Corecursive)<S>(coalg)
 }
 
-export function hyloShape<S, B>(seed: S, alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): B {
-  return hylo(ShapeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
+export function hyloShape<S, B>(alg: (layer: ShapeF<B>) => B, coalg: (seed: S) => ShapeF<S>): (seed: S) => B {
+  return hylo(ShapeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
 }
 
 export const ShapeFInstances = {

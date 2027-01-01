@@ -78,26 +78,29 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
   return b
 }
 
-export function cataDoc<B>(self: Doc, alg: (layer: DocF<B>) => B): B {
-  return cata(DocInstances.Recursive)<B>(alg)(self)
+export function cataDoc<B>(alg: (layer: DocF<B>) => B): (self: Doc) => B {
+  return cata(DocInstances.Recursive)<B>(alg)
 }
 
-export function paraDoc<B>(self: Doc, alg: (layer: DocF<[Doc, B]>) => B): B {
-  return para(DocInstances.Recursive)<B>(alg)(self)
+export function paraDoc<B>(alg: (layer: DocF<[Doc, B]>) => B): (self: Doc) => B {
+  return para(DocInstances.Recursive)<B>(alg)
 }
 
-export function zygoDoc<H, B>(self: Doc, helper: (layer: DocF<H>) => H, main: (layer: DocF<readonly [H, B]>) => B): B {
-  return zygo(DocInstances.Recursive)<H, B>(helper, main)(self)
+export function zygoDoc<H, B>(
+  helper: (layer: DocF<H>) => H,
+  main: (layer: DocF<readonly [H, B]>) => B
+): (self: Doc) => B {
+  return zygo(DocInstances.Recursive)<H, B>(helper, main)
 }
 
 export type DocCofree<B> = Cofree<DocFTypeLambda, never, never, never, B>
 
-export function histoDoc<B>(self: Doc, alg: (layer: DocF<DocCofree<B>>) => B): B {
-  return histo(DocInstances.Recursive)<B>(alg)(self)
+export function histoDoc<B>(alg: (layer: DocF<DocCofree<B>>) => B): (self: Doc) => B {
+  return histo(DocInstances.Recursive)<B>(alg)
 }
 
-export function hyloDoc<S, B>(seed: S, alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): B {
-  return hylo(DocFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
+export function hyloDoc<S, B>(alg: (layer: DocF<B>) => B, coalg: (seed: S) => DocF<S>): (seed: S) => B {
+  return hylo(DocFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
 }
 
 export const DocFInstances = {

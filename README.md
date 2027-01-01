@@ -84,10 +84,12 @@ reduceThese(these, 0, (sum, n) => sum + n)
 TheseInstances.Covariant.map(these, n => n + 1)  // or .map(n => n + 1)(these)
 ```
 
-The generated functions take the value first, and so do the plain functions
-of the runtime, such as `mapArray`. The methods of an instance are in
-[`dual`][dual] form, as in Effect: they take the value first, or the other
-arguments first and the value in a second call.
+The generated functions of a class take the value first, and so do the plain
+functions of the runtime, such as `mapArray`. The methods of an instance are
+in [`dual`][dual] form, as in Effect: they take the value first, or the other
+arguments first and the value in a second call. A generated
+[recursion scheme](#recursive-and-corecursive), such as `cataExpr`, takes its
+algebra and returns the function that takes the value.
 
 The generated file is plain TypeScript, and the compiler checks it like any
 other file. Commit it (see [Generated files](#generated-files)).
@@ -488,24 +490,33 @@ you get depend on the other classes:
 - `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`.
 - `hyloFoo` needs neither. It comes with `Functor for FooF`.
 
+Each scheme takes its algebra or coalgebra and returns a function: a fold
+takes a value, and an unfold takes a seed. You can keep the function and call
+it any number of times.
+
+The compiler infers the type parameters from an algebra whose parameter has
+a type, as in the example of `cataFoo` below. For an algebra without one,
+write them out: `cataExpr<unknown, number>(layer => ...)`.
+
 #### `cataFoo`
 
 ```ts
-function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B
+function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B
 ```
 
 Folds bottom-up. The algebra `alg` handles one layer, in which each child
 has already been replaced by its result.[^carrier]
 
 ```ts
-const size = (expr: Expr<unknown>): number =>
-  cataExpr(expr, layer => reduceExprF(layer, 1, (total, child) => total + child))
+const size = cataExpr((layer: ExprF<unknown, number>) => reduceExprF(layer, 1, (total, child) => total + child))
+
+size(expr)  // the number of nodes in `expr`
 ```
 
 #### `paraFoo`
 
 ```ts
-function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B
+function paraExpr<Ann, B>(alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): (self: Expr<Ann>) => B
 ```
 
 Folds like `cataExpr`. Each child of the layer is the pair `[child, result]`.
@@ -514,10 +525,9 @@ Folds like `cataExpr`. Each child of the layer is the pair `[child, result]`.
 
 ```ts
 function zygoExpr<Ann, H, B>(
-  self: Expr<Ann>,
   helper: (layer: ExprF<Ann, H>) => H,
   main: (layer: ExprF<Ann, readonly [H, B]>) => B
-): B
+): (self: Expr<Ann>) => B
 ```
 
 Runs two folds in one walk and returns the result of `main`. Each child in
@@ -528,7 +538,7 @@ child, and the result of `main`.
 
 ```ts
 type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
-function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B
+function histoExpr<Ann, B>(alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): (self: Expr<Ann>) => B
 ```
 
 Folds like `cataExpr`. Each child of the layer is a `Cofree`, which is a
@@ -539,7 +549,7 @@ layer that the result was computed from. The children of that layer are
 #### `anaFoo`
 
 ```ts
-function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann>
+function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann>
 ```
 
 Unfolds from a seed. The coalgebra `coalg` makes one layer, with a seed in
@@ -549,9 +559,8 @@ the place of each child.
 
 ```ts
 function apoExpr<Ann, S>(
-  seed: S,
   coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>
-): Expr<Ann>
+): (seed: S) => Expr<Ann>
 ```
 
 Unfolds like `anaExpr`, and can stop early. In the place of each child, the
@@ -562,7 +571,7 @@ child.
 
 ```ts
 type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
-function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann>
+function futuExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): (seed: S) => Expr<Ann>
 ```
 
 Unfolds like `anaExpr`, and can make several layers in one step. In the
@@ -572,7 +581,10 @@ place of each child, the layer has a `Free`: either a seed,
 #### `hyloFoo`
 
 ```ts
-function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B
+function hyloExpr<Ann, S, B>(
+  alg: (layer: ExprF<Ann, B>) => B,
+  coalg: (seed: S) => ExprF<Ann, S>
+): (seed: S) => B
 ```
 
 Unfolds from a seed and folds the result in the same pass, one layer at a
@@ -584,8 +596,8 @@ Each generated function calls the recursion scheme of the same name in the
 runtime, and passes it the instance of the type:
 
 ```ts
-export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return cata(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
+  return cata(ExprInstances.Recursive<Ann>())<B>(alg)
 }
 ```
 
@@ -642,7 +654,7 @@ const sizeAlg = (layer: ExprF<unknown, number>): number => reduceExprF(layer, 1,
 const depthAlg = (layer: ExprF<unknown, number>): number => 1 + reduceExprF(layer, 0, Math.max)
 
 // two algebras, in one walk
-const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))
+const [size, depth] = cataExpr(zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))(expr)
 ```
 
 A `map` followed by a fold can be done as one fold, without building the
@@ -650,8 +662,8 @@ mapped tree in between. Map each layer with `bimapExprF` (from
 `// @derive Bifunctor for ExprF`) before the algebra receives it:
 
 ```ts
-// cataExpr(mapExpr(expr, f), alg), in one walk
-cataExpr(expr, (layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child)))
+// cataExpr(alg)(mapExpr(expr, f)), in one walk
+cataExpr((layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child)))(expr)
 ```
 
 #### Folds with effects
@@ -662,10 +674,9 @@ them.[^cataA] To run the children in order before the algebra, as `cataM`
 would, traverse the layer with [`EffectApplicative`](#traversable):
 
 ```ts
-const evaluate = <Ann>(expr: Expr<Ann>): Effect.Effect<number, UnboundVariable> =>
-  cataExpr(expr, (layer: ExprF<Ann, Effect.Effect<number, UnboundVariable>>) =>
-    Effect.flatMap(traverseExprF(EffectApplicative)(layer, child => child), step)
-  )
+const evaluate = cataExpr((layer: ExprF<unknown, Effect.Effect<number, UnboundVariable>>) =>
+  Effect.flatMap(traverseExprF(EffectApplicative)(layer, child => child), step)
+)
 
 declare function step(layer: ExprF<unknown, number>): Effect.Effect<number, UnboundVariable>
 ```

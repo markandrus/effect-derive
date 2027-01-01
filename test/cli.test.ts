@@ -217,7 +217,7 @@ describe('the command line', () => {
 import { cataList, ListInstances } from './List.derived.ts'
 const list = { type: 'Cons' as const, head: 1, tail: { type: 'Cons' as const, head: 2, tail: { type: 'Nil' as const } } }
 const sum = ListInstances.Foldable.reduce(list, 0, (total, n) => total + n)
-console.log(sum + cataList<number, number>(list, layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail)))
+console.log(sum + cataList<number, number>(layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail))(list))
 `
     const files = { 'src/List.ts': list, 'src/use.ts': use, 'package.json': '{ "type": "module" }' }
     const args = ['--vendor', 'src/runtime', '--import-extension', '.ts', 'src/List.ts']

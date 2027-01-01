@@ -80,7 +80,7 @@ function replaceReferences(
   roots: ReadonlySet<Declared>,
   messages: CutMessages
 ): Type {
-  return cataType<Type>(member.body, layer => {
+  return cataType<Type>(layer => {
     if (layer.kind !== 'Ref' || layer.target == null) return layer
     const { target, args, node } = layer
     const to = replace.get(target)
@@ -89,7 +89,7 @@ function replaceReferences(
       throw new DeriveError(messages.elsewhere(layer.name, node.getText(), roots.has(target)), node)
     }
     return to(node, args)
-  })
+  })(member.body)
 }
 
 /**

@@ -47,44 +47,43 @@ export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function cataPeano<B>(self: Peano, alg: (layer: PeanoF<B>) => B): B {
-  return cata(PeanoInstances.Recursive)<B>(alg)(self)
+export function cataPeano<B>(alg: (layer: PeanoF<B>) => B): (self: Peano) => B {
+  return cata(PeanoInstances.Recursive)<B>(alg)
 }
 
-export function paraPeano<B>(self: Peano, alg: (layer: PeanoF<[Peano, B]>) => B): B {
-  return para(PeanoInstances.Recursive)<B>(alg)(self)
+export function paraPeano<B>(alg: (layer: PeanoF<[Peano, B]>) => B): (self: Peano) => B {
+  return para(PeanoInstances.Recursive)<B>(alg)
 }
 
 export function zygoPeano<H, B>(
-  self: Peano,
   helper: (layer: PeanoF<H>) => H,
   main: (layer: PeanoF<readonly [H, B]>) => B
-): B {
-  return zygo(PeanoInstances.Recursive)<H, B>(helper, main)(self)
+): (self: Peano) => B {
+  return zygo(PeanoInstances.Recursive)<H, B>(helper, main)
 }
 
 export type PeanoCofree<B> = Cofree<PeanoFTypeLambda, never, never, never, B>
 
-export function histoPeano<B>(self: Peano, alg: (layer: PeanoF<PeanoCofree<B>>) => B): B {
-  return histo(PeanoInstances.Recursive)<B>(alg)(self)
+export function histoPeano<B>(alg: (layer: PeanoF<PeanoCofree<B>>) => B): (self: Peano) => B {
+  return histo(PeanoInstances.Recursive)<B>(alg)
 }
 
-export function anaPeano<S>(seed: S, coalg: (seed: S) => PeanoF<S>): Peano {
-  return ana(PeanoInstances.Corecursive)<S>(coalg)(seed)
+export function anaPeano<S>(coalg: (seed: S) => PeanoF<S>): (seed: S) => Peano {
+  return ana(PeanoInstances.Corecursive)<S>(coalg)
 }
 
-export function apoPeano<S>(seed: S, coalg: (seed: S) => PeanoF<{ seed: S } | { done: Peano }>): Peano {
-  return apo(PeanoInstances.Corecursive)<S>(coalg)(seed)
+export function apoPeano<S>(coalg: (seed: S) => PeanoF<{ seed: S } | { done: Peano }>): (seed: S) => Peano {
+  return apo(PeanoInstances.Corecursive)<S>(coalg)
 }
 
 export type PeanoFree<S> = Free<PeanoFTypeLambda, never, never, never, S>
 
-export function futuPeano<S>(seed: S, coalg: (seed: S) => PeanoF<PeanoFree<S>>): Peano {
-  return futu(PeanoInstances.Corecursive)<S>(coalg)(seed)
+export function futuPeano<S>(coalg: (seed: S) => PeanoF<PeanoFree<S>>): (seed: S) => Peano {
+  return futu(PeanoInstances.Corecursive)<S>(coalg)
 }
 
-export function hyloPeano<S, B>(seed: S, alg: (layer: PeanoF<B>) => B, coalg: (seed: S) => PeanoF<S>): B {
-  return hylo(PeanoFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
+export function hyloPeano<S, B>(alg: (layer: PeanoF<B>) => B, coalg: (seed: S) => PeanoF<S>): (seed: S) => B {
+  return hylo(PeanoFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
 }
 
 export const PeanoFInstances = {

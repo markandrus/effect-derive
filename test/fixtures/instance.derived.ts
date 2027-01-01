@@ -47,11 +47,10 @@ export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function hyloNonEmptyList<A, S, B>(
-  seed: S,
   alg: (layer: NonEmptyListF<A, B>) => B,
   coalg: (seed: S) => NonEmptyListF<A, S>
-): B {
-  return hylo(NonEmptyListFInstances.Covariant)<S, B, never, never, A>(alg, coalg)(seed)
+): (seed: S) => B {
+  return hylo(NonEmptyListFInstances.Covariant)<S, B, never, never, A>(alg, coalg)
 }
 
 export interface SinksTypeLambda extends TypeLambda {

@@ -259,9 +259,7 @@ function lowerBase(base: ExpressionWithTypeArguments): Ref {
  * `lower` is an unfold: {@link layerOf} converts one node and returns its children as syntax, and the generated
  * `anaType` converts the children in the same way.
  */
-export function lower(node: Node): Type {
-  return anaType(node, layerOf)
-}
+export const lower: (node: Node) => Type = anaType(layerOf)
 
 /**
  * Converts one syntax node into one layer of a {@link Type}. The children of the layer are the syntax nodes of the
@@ -531,26 +529,23 @@ export function mentions(type: Type, among?: ReadonlyArray<TParam>): boolean {
  * Returns whether a type mentions something that a base functor may replace: a type parameter, `this`, or a type from
  * the user's sources.
  */
-function isOpen(type: Type): boolean {
-  return cataType<boolean>(
-    type,
-    layer =>
-      layer.kind === 'Param' ||
-      layer.kind === 'This' ||
-      (layer.kind === 'Ref' && layer.target != null && !layer.target.external) ||
-      reduceTypeF(layer, false, or)
-  )
-}
+const isOpen: (type: Type) => boolean = cataType<boolean>(
+  layer =>
+    layer.kind === 'Param' ||
+    layer.kind === 'This' ||
+    (layer.kind === 'Ref' && layer.target != null && !layer.target.external) ||
+    reduceTypeF(layer, false, or)
+)
 
 /**
  * Returns `type` with every type parameter that is a key of `env` replaced by its value. A replacement gets the syntax
  * node of the type parameter that it replaces, so an error about it is reported where the type parameter was written.
  */
 export function substitute(type: Type, env: ReadonlyMap<TParam, Type>): Type {
-  return cataType<Type>(type, layer => {
+  return cataType<Type>(layer => {
     const to = layer.kind === 'Param' ? env.get(layer.param) : undefined
     return to == null ? layer : { ...to, node: layer.node }
-  })
+  })(type)
 }
 
 /**
@@ -592,11 +587,11 @@ function withDefaults(target: Declared, given: ReadonlyArray<Type>, at: Node): A
  * defaults, where {@link leavesOut} says that they matter.
  */
 function fill(type: Type, self?: Type): Type {
-  return cataType<Type>(type, layer => {
+  return cataType<Type>(layer => {
     if (layer.kind === 'This' && self != null) return { ...self, node: layer.node }
     if (layer.kind !== 'Ref' || layer.target == null || !leavesOut(layer)) return layer
     return { ...layer, args: withDefaults(layer.target, layer.args, layer.node) }
-  })
+  })(type)
 }
 
 /**
@@ -656,9 +651,9 @@ export function reachable(from: Declared): Set<Declared> {
   const seen = new Set<Declared>()
   const visit = (d: Declared): void => {
     const found: Array<Declared> = []
-    cataType<void>(d.body, layer => {
+    cataType<void>(layer => {
       if (layer.kind === 'Ref' && layer.target != null && !layer.target.external) found.push(layer.target)
-    })
+    })(d.body)
     for (const target of found) {
       if (seen.has(target)) continue
       seen.add(target)
@@ -730,7 +725,7 @@ function printType(
   rename: (param: TParam) => Printed | undefined = () => undefined,
   generated = false
 ): Printed {
-  return cataType<Printed>(type, layer => {
+  return cataType<Printed>(layer => {
     switch (layer.kind) {
       case 'Param':
         return rename(layer.param) ?? atom(layer.param.name)
@@ -787,7 +782,7 @@ function printType(
         return { doc: weave([renamed, ...rest], types), level: layer.level }
       }
     }
-  })
+  })(type)
 }
 
 /** Returns the text of a type as the user wrote it, on one line. The text is for a message. */

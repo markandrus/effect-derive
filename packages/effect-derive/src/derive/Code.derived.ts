@@ -344,30 +344,29 @@ export function reduceCodeF<X, B>(self: CodeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function cataCode<B>(self: Code, alg: (layer: CodeF<B>) => B): B {
-  return cata(CodeInstances.Recursive)<B>(alg)(self)
+export function cataCode<B>(alg: (layer: CodeF<B>) => B): (self: Code) => B {
+  return cata(CodeInstances.Recursive)<B>(alg)
 }
 
-export function paraCode<B>(self: Code, alg: (layer: CodeF<[Code, B]>) => B): B {
-  return para(CodeInstances.Recursive)<B>(alg)(self)
+export function paraCode<B>(alg: (layer: CodeF<[Code, B]>) => B): (self: Code) => B {
+  return para(CodeInstances.Recursive)<B>(alg)
 }
 
 export function zygoCode<H, B>(
-  self: Code,
   helper: (layer: CodeF<H>) => H,
   main: (layer: CodeF<readonly [H, B]>) => B
-): B {
-  return zygo(CodeInstances.Recursive)<H, B>(helper, main)(self)
+): (self: Code) => B {
+  return zygo(CodeInstances.Recursive)<H, B>(helper, main)
 }
 
 export type CodeCofree<B> = Cofree<CodeFTypeLambda, never, never, never, B>
 
-export function histoCode<B>(self: Code, alg: (layer: CodeF<CodeCofree<B>>) => B): B {
-  return histo(CodeInstances.Recursive)<B>(alg)(self)
+export function histoCode<B>(alg: (layer: CodeF<CodeCofree<B>>) => B): (self: Code) => B {
+  return histo(CodeInstances.Recursive)<B>(alg)
 }
 
-export function hyloCode<S, B>(seed: S, alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): B {
-  return hylo(CodeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
+export function hyloCode<S, B>(alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): (seed: S) => B {
+  return hylo(CodeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
 }
 
 export const CodeFInstances = {

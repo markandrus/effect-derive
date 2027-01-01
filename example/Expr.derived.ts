@@ -212,44 +212,48 @@ export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
-  return cata(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
+  return cata(ExprInstances.Recursive<Ann>())<B>(alg)
 }
 
-export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
-  return para(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+export function paraExpr<Ann, B>(alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): (self: Expr<Ann>) => B {
+  return para(ExprInstances.Recursive<Ann>())<B>(alg)
 }
 
 export function zygoExpr<Ann, H, B>(
-  self: Expr<Ann>,
   helper: (layer: ExprF<Ann, H>) => H,
   main: (layer: ExprF<Ann, readonly [H, B]>) => B
-): B {
-  return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)(self)
+): (self: Expr<Ann>) => B {
+  return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)
 }
 
 export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
 
-export function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B {
-  return histo(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+export function histoExpr<Ann, B>(alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): (self: Expr<Ann>) => B {
+  return histo(ExprInstances.Recursive<Ann>())<B>(alg)
 }
 
-export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
-  return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
+export function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann> {
+  return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)
 }
 
-export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
-  return apo(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
+export function apoExpr<Ann, S>(
+  coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>
+): (seed: S) => Expr<Ann> {
+  return apo(ExprInstances.Corecursive<Ann>())<S>(coalg)
 }
 
 export type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
 
-export function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> {
-  return futu(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
+export function futuExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): (seed: S) => Expr<Ann> {
+  return futu(ExprInstances.Corecursive<Ann>())<S>(coalg)
 }
 
-export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B {
-  return hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)(seed)
+export function hyloExpr<Ann, S, B>(
+  alg: (layer: ExprF<Ann, B>) => B,
+  coalg: (seed: S) => ExprF<Ann, S>
+): (seed: S) => B {
+  return hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)
 }
 
 export const ExprFInstances = {

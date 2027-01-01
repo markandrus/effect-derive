@@ -723,8 +723,8 @@ export function mapForestF<X, B>(self: ForestF<X>, f: (a: X) => B): ForestF<B> {
   }
 }
 
-export function hyloForest<S, B>(seed: S, alg: (layer: ForestF<B>) => B, coalg: (seed: S) => ForestF<S>): B {
-  return hylo(ForestFInstances.Covariant)<S, B, never, never, never>(alg, coalg)(seed)
+export function hyloForest<S, B>(alg: (layer: ForestF<B>) => B, coalg: (seed: S) => ForestF<S>): (seed: S) => B {
+  return hylo(ForestFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
 }
 
 export type RoseSorts = { Forest: unknown }

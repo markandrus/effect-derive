@@ -1,20 +1,20 @@
 /**
  * Writes the recursion schemes of one recursive type or of one family of types, and the Recursive and Corecursive
  * instances. Each scheme is the scheme of the same name in the runtime, applied to an instance. The generated function
- * fixes the types, so a call needs no type arguments.
+ * fixes the types of the scheme to the type.
  *
- * A scheme of a single type takes the value first:
+ * A scheme of a single type takes an algebra or a coalgebra, and returns the fold or the unfold:
  *
- *     export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
- *       return cata(ExprInstances.Recursive<Ann>())<B>(alg)(self)
+ *     export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
+ *       return cata(ExprInstances.Recursive<Ann>())<B>(alg)
  *     }
  *
- *     export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
- *       return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)(seed)
+ *     export function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann> {
+ *       return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)
  *     }
  *
- * A scheme of a family takes a record with one function for each sort, and returns a record with one function for
- * each sort (see `familySchemes.ts`):
+ * A scheme of a family does the same with a record in the place of each function. It takes a record with one
+ * function for each sort, and returns a record with one function for each sort (see `familySchemes.ts`):
  *
  *     export function cataSyntax<R extends SyntaxSorts>(algs: {
  *       Expr: (layer: SyntaxExprF<R>) => R["Expr"]
@@ -107,14 +107,9 @@ export interface Target {
    */
   coalg: (child: Doc, seed: string) => Parameter
   /**
-   * True when the generated function takes the value to fold, or the seed to unfold, as its first parameter. A scheme
-   * of a family returns a record of functions instead.
-   */
-  applied: boolean
-  /**
-   * Writes the signature of a scheme, from its type parameters to the `{` that opens its body. The scheme goes from a
-   * `from` to a `to`, and `x` is the name of the parameter for the `from`. Each of `from` and `to` is one of the
-   * `carriers`, or the type itself.
+   * Writes the signature of a scheme, from its type parameters to the `{` that opens its body. The scheme returns a
+   * function from a `from` to a `to`, or a record of such functions, and `x` is the name of the parameter of that
+   * function. Each of `from` and `to` is one of the `carriers`, or the type itself.
    */
   head: (
     typeParams: ReadonlyArray<string>,
@@ -155,12 +150,11 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       step: seed => `{ seed: ${seed} } | { done: ${self} }`,
       alg: (child, result, as = 'alg') => [as, ['(layer: ', layer(child), `) => ${result}`]],
       coalg: (child, seed) => ['coalg', [`(seed: ${seed}) => `, layer(child)]],
-      applied: true,
       head: (typeParams, functions, x, from, to) =>
         signature(
           typeParams,
-          [[x, from], ...functions].map(([as, type]) => [`${as}: `, type]),
-          to
+          functions.map(([as, type]) => [`${as}: `, type]),
+          `(${x}: ${from}) => ${to}`
         )
     },
     wants
@@ -180,7 +174,7 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   const self = generic(typeName, params)
   /**
    * Declares the function of one scheme. Its body is one call of the scheme of the runtime:
-   * `return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)(self)`. A family imports the scheme under another
+   * `return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)`. A family imports the scheme under another
    * name (`zygoFamily`), because the same file can have the schemes of a single type.
    */
   const declare = (
@@ -205,8 +199,7 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
           '(',
           functions.map(([as]) => as),
           ')'
-        ),
-        target.applied ? `(${x})` : ''
+        )
       ]
     ])
   }
@@ -321,7 +314,7 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   // The scheme `hylo` never builds a value of the type, so it takes the Covariant instance of the base functor and
   // neither of the instances of the type. The scheme of the runtime cannot infer the type parameters of the type from
   // that instance, so they are passed as type arguments:
-  // `hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)(seed)`.
+  // `hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)`.
   declare(
     'hylo',
     'Recursive',

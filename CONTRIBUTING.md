@@ -169,7 +169,11 @@ The generator derives parts of itself. `Type.ts`, `Shape.ts`, `Code.ts` and
 - The functions in `Code.ts` that convert a `Code` to a `Doc`, replace a
   variable by its value, and count the mentions of a variable are algebras
   for `cataCode` and `paraCode`.
-- `text` in `Doc.ts` is an algebra for `cataDoc`.
+- `text` in `Doc.ts` is `cataDoc` of an algebra.
+
+A generated scheme takes its algebra and returns the fold or the unfold.
+Where the algebra needs nothing from the call, the function is made once,
+when the module is loaded: `text`, `lower`, and `isOpen` in `lower.ts`.
 
 The tool imports those four generated files when it runs. If you break one,
 restore it with `git checkout` and run `pnpm generate`. When you remove an

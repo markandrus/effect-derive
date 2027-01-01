@@ -226,7 +226,7 @@ describe('Covariant, Foldable and Traversable', () => {
     for (let i = 0; i < 200_000; i++) deep = { type: 'Neg', ann: i, arg: deep }
     assert.throws(() => ExprInstances.Covariant.map(deep, n => n + 1), RangeError)
     assert.throws(() => ExprInstances.Foldable.reduce(deep, 0, (sum, n) => sum + n), RangeError)
-    assert.throws(() => cataExpr(deep, sizeOfExpr), RangeError)
+    assert.throws(() => cataExpr(sizeOfExpr)(deep), RangeError)
   })
 })
 
@@ -289,29 +289,29 @@ describe('Recursive and Corecursive', () => {
     return fc.assert(
       fc.property(fc.nat({ max: 50 }), n => {
         checkRecursionLaws(PeanoInstances.Recursive, PeanoInstances.Corecursive, peano(n), n, pred, succ)
-        assert.deepStrictEqual(anaPeano(n, pred), peano(n))
-        assert.strictEqual(cataPeano(peano(n), succ), n)
+        assert.deepStrictEqual(anaPeano(pred)(n), peano(n))
+        assert.strictEqual(cataPeano(succ)(peano(n)), n)
         // para: `below` lists every number smaller than `n`. It uses both parts of each pair: the original child,
         // which it converts to a number, and the child's result.
         const below = (layer: PeanoF<[Peano, Array<number>]>): Array<number> =>
-          layer.type === 'Z' ? [] : [cataPeano(layer.succ[0], succ), ...layer.succ[1]]
-        assert.deepStrictEqual(paraPeano(peano(n), below), para(Recursive)(below)(peano(n)))
+          layer.type === 'Z' ? [] : [cataPeano(succ)(layer.succ[0]), ...layer.succ[1]]
+        assert.deepStrictEqual(paraPeano(below)(peano(n)), para(Recursive)(below)(peano(n)))
         // apo: `stop` counts down from `n`. At 4 it stops unfolding and returns a finished `peano(3)` as the child.
         const stop = (m: number): PeanoF<{ seed: number } | { done: Peano }> =>
           m <= 0 ? { type: 'Z' } : { type: 'S', succ: m === 4 ? { done: peano(3) } : { seed: m - 1 } }
-        assert.deepStrictEqual(apoPeano(n, stop), apo(Corecursive)(stop)(n))
-        assert.deepStrictEqual(apoPeano(n, stop), peano(n))
+        assert.deepStrictEqual(apoPeano(stop)(n), apo(Corecursive)(stop)(n))
+        assert.deepStrictEqual(apoPeano(stop)(n), peano(n))
         // zygo: `odds` counts the odd numbers below `n`. It needs to know whether each child is even, and the helper
         // `even` computes that.
         const even = (layer: PeanoF<boolean>): boolean => layer.type === 'Z' || !layer.succ
         const odds = (layer: PeanoF<readonly [boolean, number]>): number =>
           layer.type === 'Z' ? 0 : layer.succ[1] + (layer.succ[0] ? 0 : 1)
-        assert.strictEqual(zygoPeano(peano(n), even, odds), zygo(Recursive)(even, odds)(peano(n)))
-        assert.strictEqual(zygoPeano(peano(n), even, odds), Math.floor(n / 2))
+        assert.strictEqual(zygoPeano(even, odds)(peano(n)), zygo(Recursive)(even, odds)(peano(n)))
+        assert.strictEqual(zygoPeano(even, odds)(peano(n)), Math.floor(n / 2))
         // histo: `fib` computes a Fibonacci number. Each step reads the results of the two layers below it.
         const fib = (layer: PeanoF<PeanoCofree<number>>): number =>
           layer.type === 'Z' ? 0 : layer.succ.tail.type === 'Z' ? 1 : layer.succ.head + layer.succ.tail.succ.head
-        assert.strictEqual(histoPeano(peano(n), fib), histo(Recursive)(fib)(peano(n)))
+        assert.strictEqual(histoPeano(fib)(peano(n)), histo(Recursive)(fib)(peano(n)))
         // futu: `two` counts down two at a time, and returns both layers in one step.
         const two = (m: number): PeanoF<PeanoFree<number>> =>
           m <= 0
@@ -323,11 +323,11 @@ describe('Recursive and Corecursive', () => {
                     ? { type: 'Pure', value: 0 }
                     : { type: 'Free', layer: { type: 'S', succ: { type: 'Pure', value: m - 2 } } }
               }
-        assert.deepStrictEqual(futuPeano(n, two), futu(Corecursive)(two)(n))
-        assert.deepStrictEqual(futuPeano(n, two), peano(n))
+        assert.deepStrictEqual(futuPeano(two)(n), futu(Corecursive)(two)(n))
+        assert.deepStrictEqual(futuPeano(two)(n), peano(n))
         const refold = hylo(F)<number, number, never, never, never>(succ, pred)
-        assert.strictEqual(hyloPeano(n, succ, pred), refold(n))
-        assert.strictEqual(hyloPeano(n, succ, pred), n)
+        assert.strictEqual(hyloPeano(succ, pred)(n), refold(n))
+        assert.strictEqual(hyloPeano(succ, pred)(n), n)
       })
     )
   })
@@ -346,8 +346,8 @@ describe('Recursive and Corecursive', () => {
           f,
           sizeOfExpr
         )
-        assert.strictEqual(cataExpr(expr, sizeOfExpr), cata(Recursive)(sizeOfExpr)(expr))
-        assert.deepStrictEqual(anaExpr(height, grow), ana(Corecursive)(grow)(height))
+        assert.strictEqual(cataExpr(sizeOfExpr)(expr), cata(Recursive)(sizeOfExpr)(expr))
+        assert.deepStrictEqual(anaExpr(grow)(height), ana(Corecursive)(grow)(height))
       })
     ))
 })

@@ -107,7 +107,6 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           each(sort => [`(seed: ${at(seed, sort)}) => `, layer(sort, child)])
         )
       ],
-      applied: false,
       head: (typeParams, functions, x, from, to) => [
         `<${typeParams.join(', ')}>(`,
         join(

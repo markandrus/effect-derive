@@ -1003,7 +1003,7 @@ export class Analyzer {
       allowUnlawful: this.allowUnlawful || declared.allowUnlawful
     }
     try {
-      derivation.shape = futuShape<Seed>({ type: declared.body, ctx }, this.layer)
+      derivation.shape = futuShape<Seed>(this.layer)({ type: declared.body, ctx })
       const { some, not } = ctx.discriminated
       if (!some && not != null) {
         throw indistinct(
