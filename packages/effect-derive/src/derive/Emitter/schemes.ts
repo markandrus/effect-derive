@@ -1,37 +1,62 @@
 /**
  * Writes the recursion schemes of one recursive type or of one family of types, and the Recursive and Corecursive
- * instances. Each scheme is the scheme of the same name in the runtime, applied to an instance. The generated function
- * fixes the types of the scheme to the type.
+ * instances. Each generated scheme has its own recursion, and calls the generated `map` of the base functor by name.
+ * It computes what the scheme of the same name in the runtime computes for the instances of the type.
  *
- * A scheme of a single type takes an algebra or a coalgebra, and returns the fold or the unfold:
+ * A scheme of a single type takes the value to fold, or the seed to unfold, and then its algebra or coalgebra:
  *
- *     export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
- *       return cata(ExprInstances.Recursive<Ann>())<B>(alg)
+ *     export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+ *       return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
  *     }
  *
- *     export function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann> {
- *       return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)
+ *     export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
+ *       return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
  *     }
  *
- * A scheme of a family does the same with a record in the place of each function. It takes a record with one
- * function for each sort, and returns a record with one function for each sort (see `familySchemes.ts`):
+ * A scheme of a family takes a record with one function for each sort, and returns a record with one function for
+ * each sort (see `familySchemes.ts`):
  *
- *     export function cataSyntax<R extends SyntaxSorts>(algs: {
- *       Expr: (layer: SyntaxExprF<R>) => R["Expr"]
- *       Stmt: (layer: SyntaxStmtF<R>) => R["Stmt"]
+ *     export function anaSyntax<R extends SyntaxSorts>(coalgs: {
+ *       Expr: (seed: R["Expr"]) => SyntaxExprF<R>
+ *       Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
  *     }): {
- *       Expr: (self: Expr) => R["Expr"]
- *       Stmt: (self: Stmt) => R["Stmt"]
+ *       Expr: (seed: R["Expr"]) => Expr
+ *       Stmt: (seed: R["Stmt"]) => Stmt
  *     } {
- *       return cataFamily(SyntaxInstances.Recursive)<R>(algs)
+ *       const go = {
+ *         Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), go),
+ *         Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), go)
+ *       }
+ *       return go
  *     }
  *
  * `// @derive Recursive` asks for the folds (`cata`, `para`, `zygo`, `histo`), and `// @derive Corecursive` for the
- * unfolds (`ana`, `apo`, `futu`). Both instances hold the Covariant instance of the base functor, so both need
- * `// @derive Covariant for ExprF`. `hylo` takes that Covariant instance alone, so it is written whenever Covariant is
- * derived.
+ * unfolds (`ana`, `apo`, `futu`). Every scheme calls the `map` of the base functor, so both need
+ * `// @derive Covariant for ExprF`. `hylo` needs nothing else, so it is written whenever Covariant is derived.
+ *
+ * {@link declareSchemes} has one row for each scheme, which gives its name, its type parameters and the types of its
+ * parameters. The schemes of a single type and of a family are written from the same rows. The two differ in their
+ * bodies, which this module writes for a single type and `familySchemes.ts` for a family.
  */
 
+import {
+  arrayOf,
+  block,
+  type Code,
+  call,
+  code,
+  conditional,
+  declare,
+  entry,
+  lambda,
+  member,
+  objectOf,
+  op,
+  raw,
+  returns,
+  statements,
+  variable
+} from '../Code.ts'
 import { type Doc, group, indent, join, line, list, signature } from '../Doc.ts'
 import type { Emitter, Lambda } from '../Emitter.ts'
 import type { Declared } from '../lower.ts'
@@ -56,6 +81,9 @@ interface BaseFunctor {
 
 /** A parameter of a generated scheme that is an algebra or a coalgebra: its name and its type. */
 type Parameter = [name: string, type: Doc]
+
+/** The schemes that are generated, by the name that each has in the runtime. */
+export type Scheme = 'cata' | 'para' | 'zygo' | 'histo' | 'ana' | 'apo' | 'futu' | 'hylo'
 
 /**
  * The type or the family that schemes are written for, and how the types of its schemes are written. The schemes of a
@@ -107,9 +135,10 @@ export interface Target {
    */
   coalg: (child: Doc, seed: string) => Parameter
   /**
-   * Writes the signature of a scheme, from its type parameters to the `{` that opens its body. The scheme returns a
-   * function from a `from` to a `to`, or a record of such functions, and `x` is the name of the parameter of that
-   * function. Each of `from` and `to` is one of the `carriers`, or the type itself.
+   * Writes the signature of a scheme, from its type parameters to the `{` that opens its body. The scheme goes from a
+   * `from` to a `to`, and `x` is the name of the parameter for the `from`. Each of `from` and `to` is one of the
+   * `carriers`, or the type itself. A scheme of a single type takes the `from` as its first parameter and returns the
+   * `to`. A scheme of a family returns a record of functions from a `from` to a `to`.
    */
   head: (
     typeParams: ReadonlyArray<string>,
@@ -118,6 +147,11 @@ export interface Target {
     from: string,
     to: string
   ) => Doc
+  /**
+   * Writes the statements of the body of a scheme. `children` is the type that the children of a layer have in the
+   * scheme: the results for `cata`, `[Expr<Ann>, B]` for `para`, or the record of such types for a family.
+   */
+  body: (scheme: Scheme, children: Doc) => ReadonlyArray<Code>
 }
 
 /** Writes the schemes of a single type, and the instances that `wants` asks for. */
@@ -126,9 +160,96 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
   const params = declared.params.map(p => p.name)
   const self = generic(declared.name, params)
   const B = fresh('B', [...params, ...used])
+  const S = fresh('S', [...params, ...used, B])
+  const H = fresh('H', [...params, ...used, B])
   /** Writes the base functor with `child` in place of its children: `ExprF<Ann, child>`. */
   const layer = (child: Doc): Doc => [`${name}<`, join(', ', [...params, child]), '>']
   if (wants.recursive || wants.corecursive) emitter.importDecl(declared)
+  const mapF = emitter.ensureFunction('map', functor, true)
+  /** Writes a generated function at the type parameters of the type and then `args`: `mapExprF<Ann, S, B>`. */
+  const at = (fn: string, ...args: ReadonlyArray<Doc>): Code => raw([fn, '<', join(', ', [...params, ...args]), '>'])
+  const [value, alg, coalg, seed, child, next, go, tail, free] = [
+    'self',
+    'alg',
+    'coalg',
+    'seed',
+    'child',
+    'next',
+    'go',
+    'tail',
+    'free'
+  ].map(local => variable(local))
+  /**
+   * Writes the call of a scheme by itself, on a child: `cataExpr<Ann, B>(child, alg)`. The call is inside a function
+   * that is written where it is passed to `map`:
+   *
+   *     return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
+   *
+   * A scheme could instead declare one local function that passes itself to `map`. On Node.js 23 that form is faster
+   * while `mapExprF` has been called by one scheme only. Once five schemes of the type have run, V8 no longer inlines
+   * the call of the function that `mapExprF` is given, unless the function is written at the call of `mapExprF`: a
+   * fold of `Peano` then takes 20 ns for each node in place of 15 ns, and overflows the stack at half the depth.
+   */
+  const again = (scheme: Scheme, carriers: ReadonlyArray<Doc>, ...args: ReadonlyArray<Code>): Code =>
+    call(at(`${scheme}${declared.name}`, ...carriers), args)
+  const body = (scheme: Scheme, children: Doc): Array<Code> => {
+    switch (scheme) {
+      case 'cata':
+        return [returns(call(alg, [call(at(mapF, self, B), [value, lambda('child', again(scheme, [B], child, alg))])]))]
+      // `para` is `cata` with each child paired with its result.
+      case 'para': {
+        const pair = arrayOf([child, again(scheme, [B], child, alg)])
+        return [returns(call(alg, [call(at(mapF, self, children), [value, lambda('child', pair)])]))]
+      }
+      // `zygo` is a `cata` to the pair of the helper's result and the main result. The helper algebra is given only the
+      // helper results of the children, and the main algebra is given the pairs.
+      case 'zygo': {
+        const pairs = variable('layer')
+        const firsts = call(at(mapF, children, H), [pairs, lambda('pair', member(variable('pair'), 0))])
+        const both = arrayOf([call(variable('helper'), [firsts]), call(variable('main'), [pairs])])
+        return [returns(member(again('cata', [children], value, lambda('layer', both)), 1))]
+      }
+      // `histo` returns each result (`head`) together with the layer that it was made from (`tail`), which is a
+      // `Cofree`. The algebra is given a layer of those.
+      case 'histo': {
+        const cofree = objectOf([entry('head', call(alg, [tail])), tail])
+        const step = block([declare('tail', call(at(mapF, self, children), [child, go])), returns(cofree)])
+        return [
+          declare('go', lambda([`(child: ${self}): `, children], step)),
+          returns(member(call(go, [value]), 'head'))
+        ]
+      }
+      case 'ana':
+        return [
+          returns(call(at(mapF, S, self), [call(coalg, [seed]), lambda('next', again(scheme, [S], next, coalg))]))
+        ]
+      // In `apo`, each child of a layer is a seed to go on from (`{ seed }`) or a finished value (`{ done }`).
+      case 'apo': {
+        const more = again(scheme, [S], member(next, 'seed'), coalg)
+        const step = conditional([code`"seed" in ${next}`], [more], member(next, 'done'))
+        return [returns(call(at(mapF, children, self), [call(coalg, [seed]), lambda('next', step)]))]
+      }
+      // In `futu`, each child of a layer is a seed or a further layer, whose children are again one or the other (a
+      // `Free`). One call of the coalgebra can therefore make several layers.
+      case 'futu': {
+        const layerOf = op`${free}.type === "Pure" ? ${call(coalg, [member(free, 'value')])} : ${member(free, 'layer')}`
+        const built = call(at(mapF, children, self), [variable('layer'), lambda('free', call(go, [layerOf]))])
+        return [
+          declare('go', lambda(['(layer: ', layer(children), `): ${self}`], built)),
+          returns(call(go, [call(coalg, [seed])]))
+        ]
+      }
+      // `hylo` unfolds and folds one layer at a time. It never builds a value of the type.
+      case 'hylo':
+        return [
+          returns(
+            call(alg, [
+              call(at(mapF, S, B), [call(coalg, [seed]), lambda('next', again(scheme, [S, B], next, alg, coalg))])
+            ])
+          )
+        ]
+    }
+  }
   declareSchemes(
     emitter,
     {
@@ -139,8 +260,8 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       identities: identity => identity,
       carriers: {
         result: B,
-        seed: fresh('S', [...params, ...used, B]),
-        helper: fresh('H', [...params, ...used, B]),
+        seed: S,
+        helper: H,
         refolded: B
       },
       constraint: '',
@@ -153,9 +274,10 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       head: (typeParams, functions, x, from, to) =>
         signature(
           typeParams,
-          functions.map(([as, type]) => [`${as}: `, type]),
-          `(${x}: ${from}) => ${to}`
-        )
+          [[x, from], ...functions].map(([as, type]) => [`${as}: `, type]),
+          to
+        ),
+      body
     },
     wants
   )
@@ -163,7 +285,8 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
 
 /**
  * Writes the schemes of `target`, and the instances that `wants` asks for. Every scheme is one row below: its name, the
- * algebras or coalgebras that it takes, and the type of the children in their layers.
+ * type of the children in the layers of its algebras or coalgebras, and those algebras or coalgebras where the scheme
+ * takes more than one.
  */
 export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): void {
   const { declared, family, lambda, covariant, constraint, sorts, alg, coalg } = target
@@ -173,43 +296,27 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   const typeParams = emitter.declared(declared.params)
   const self = generic(typeName, params)
   /**
-   * Declares the function of one scheme. Its body is one call of the scheme of the runtime:
-   * `return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)`. A family imports the scheme under another
-   * name (`zygoFamily`), because the same file can have the schemes of a single type.
+   * Declares the function of one scheme. `carriers` are the type parameters that it declares after those of the type,
+   * `functions` are its algebras or coalgebras, and `children` is the type of the children in their layers.
    */
   const declare = (
-    scheme: string,
-    cls: 'Recursive' | 'Corecursive',
-    instance: string,
+    scheme: Scheme,
     carriers: ReadonlyArray<string>,
     functions: ReadonlyArray<Parameter>,
     [x, from, to]: [string, string, string],
-    typeArgs = carriers
+    children: Doc
   ): void => {
-    const module = emitter.runtime(`typeclass/${cls}${family}`)
-    const run = emitter.out.addRuntime(module, scheme, false, `${scheme}${family}`)
     const declared = [...typeParams, ...carriers.map(carrier => `${carrier}${constraint}`)]
-    emitter.declareFunction(`${scheme}${typeName}`, target.head(declared, functions, x, from, to), [
-      [
-        'return ',
-        run,
-        `(${instance})`,
-        list('<', typeArgs, '>'),
-        list(
-          '(',
-          functions.map(([as]) => as),
-          ')'
-        )
-      ]
-    ])
+    emitter.declareFunction(
+      `${scheme}${typeName}`,
+      target.head(declared, functions, x, from, to),
+      statements(target.body(scheme, children))
+    )
   }
-  /** Writes an expression for the Recursive or Corecursive instance at the type parameters of the type. */
-  const instanceOf = (cls: string): string =>
-    `${typeName}Instances.${cls}${params.length === 0 ? '' : `<${params.join(', ')}>()`}`
-  const fold = (scheme: string, functions: ReadonlyArray<Parameter>, carriers = [B]): void =>
-    declare(scheme, 'Recursive', instanceOf('Recursive'), carriers, functions, ['self', self, B])
-  const unfold = (scheme: string, child: Doc): void =>
-    declare(scheme, 'Corecursive', instanceOf('Corecursive'), [S], [coalg(child, S)], ['seed', S, self])
+  const fold = (scheme: Scheme, children: Doc, functions = [alg(children, B)], carriers = [B]): void =>
+    declare(scheme, carriers, functions, ['self', self, B], children)
+  const unfold = (scheme: Scheme, children: Doc): void =>
+    declare(scheme, [S], [coalg(children, S)], ['seed', S, self], children)
   /**
    * Declares an alias for the runtime's `Cofree` or `Free` at the base functor. The alias takes the type parameters of
    * the type and then the carrier:
@@ -298,30 +405,18 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
 
   if (wants.recursive) {
     fixpoint('Recursive')
-    fold('cata', [alg(B, B)])
-    fold('para', [alg(target.pair(B), B)])
-    fold('zygo', [alg(H, H, 'helper'), alg(target.both(H, B), B, 'main')], [H, B])
-    // In `histo`, each child is its result together with the layer that the result was computed from.
-    fold('histo', [alg(alias('Cofree', B), B)])
+    fold('cata', B)
+    fold('para', target.pair(B))
+    const both = target.both(H, B)
+    fold('zygo', both, [alg(H, H, 'helper'), alg(both, B, 'main')], [H, B])
+    fold('histo', alias('Cofree', B))
   }
   if (wants.corecursive) {
     fixpoint('Corecursive')
     unfold('ana', S)
     unfold('apo', target.step(S))
-    // In `futu`, each child is a seed or another layer, whose children are of the same form.
     unfold('futu', alias('Free', S))
   }
-  // The scheme `hylo` never builds a value of the type, so it takes the Covariant instance of the base functor and
-  // neither of the instances of the type. The scheme of the runtime cannot infer the type parameters of the type from
-  // that instance, so they are passed as type arguments:
-  // `hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)`.
-  declare(
-    'hylo',
-    'Recursive',
-    covariant,
-    [S, B2],
-    [alg(B2, B2), coalg(S, S)],
-    ['seed', S, B2],
-    [S, B2, ...filled(params)]
-  )
+  // `hylo` never builds a value of the type, so it needs neither instance of the type.
+  declare('hylo', [S, B2], [alg(B2, B2), coalg(S, S)], ['seed', S, B2], S)
 }

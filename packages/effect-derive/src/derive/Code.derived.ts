@@ -5,7 +5,7 @@ import type { TypeLambda } from "../runtime/HKT.ts"
 import type { Cofree } from "../runtime/data/Cofree.ts"
 import { makeAt as makeCovariantAt } from "../runtime/typeclass/Covariant.ts"
 import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
-import { cata, histo, hylo, para, type Recursive, zygo } from "../runtime/typeclass/Recursive.ts"
+import type { Recursive } from "../runtime/typeclass/Recursive.ts"
 import type { Code, Name } from "./Code.ts"
 import type { Doc } from "./Doc.ts"
 
@@ -344,45 +344,41 @@ export function reduceCodeF<X, B>(self: CodeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function cataCode<B>(alg: (layer: CodeF<B>) => B): (self: Code) => B {
-  return cata(CodeInstances.Recursive)<B>(alg)
+export function cataCode<B>(self: Code, alg: (layer: CodeF<B>) => B): B {
+  return alg(mapCodeF<Code, B>(self, child => cataCode<B>(child, alg)))
 }
 
-export function paraCode<B>(alg: (layer: CodeF<[Code, B]>) => B): (self: Code) => B {
-  return para(CodeInstances.Recursive)<B>(alg)
+export function paraCode<B>(self: Code, alg: (layer: CodeF<[Code, B]>) => B): B {
+  return alg(mapCodeF<Code, [Code, B]>(self, child => [child, paraCode<B>(child, alg)]))
 }
 
 export function zygoCode<H, B>(
+  self: Code,
   helper: (layer: CodeF<H>) => H,
   main: (layer: CodeF<readonly [H, B]>) => B
-): (self: Code) => B {
-  return zygo(CodeInstances.Recursive)<H, B>(helper, main)
+): B {
+  return cataCode<readonly [H, B]>(
+    self,
+    layer => [helper(mapCodeF<readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
 }
 
 export type CodeCofree<B> = Cofree<CodeFTypeLambda, never, never, never, B>
 
-export function histoCode<B>(alg: (layer: CodeF<CodeCofree<B>>) => B): (self: Code) => B {
-  return histo(CodeInstances.Recursive)<B>(alg)
+export function histoCode<B>(self: Code, alg: (layer: CodeF<CodeCofree<B>>) => B): B {
+  const go = (child: Code): CodeCofree<B> => {
+    const tail = mapCodeF<Code, CodeCofree<B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
 }
 
-export function hyloCode<S, B>(alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): (seed: S) => B {
-  return hylo(CodeFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
+export function hyloCode<S, B>(seed: S, alg: (layer: CodeF<B>) => B, coalg: (seed: S) => CodeF<S>): B {
+  return alg(mapCodeF<S, B>(coalg(seed), next => hyloCode<S, B>(next, alg, coalg)))
 }
 
 export const CodeFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CodeFTypeLambda>(
-    mapCodeF<"Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapCodeF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapCodeF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  ),
+  Covariant: /*#__PURE__*/ makeCovariantAt<CodeFTypeLambda>(mapCodeF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<CodeFTypeLambda>(reduceCodeF<"Target", "NewTarget">)
 }
 

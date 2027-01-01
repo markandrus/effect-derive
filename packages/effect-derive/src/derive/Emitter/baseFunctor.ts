@@ -95,10 +95,9 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
 
   declareCopies(emitter, copies)
   emitter.typeLambda(functor, name)
-  // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first. It gets
-  // the member `hylo`, which the recursion schemes are written with.
+  // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first.
   const [covariant] = childClasses.flatMap(cls =>
-    wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name, cls === 'Covariant') }] : []
+    wants.classes.includes(cls) ? [{ cls, instance: emitter.instanceOf(cls, functor, name) }] : []
   )
   for (const { cls, over } of wants.own) {
     const d = emitter.analyzer.derivation(functor.declared, over)

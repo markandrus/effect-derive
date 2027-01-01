@@ -8,16 +8,11 @@
  *
  * The names follow Edward Kmett's recursion-schemes library for Haskell.
  *
- * Every scheme is written with `hylo`. A scheme uses the `hylo` of the base functor's Covariant instance when the
- * instance has one, as a generated instance does, and a generic `hylo` otherwise. See `hylo` in
- * `typeclass/Covariant`.
- *
  * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe: a
  * structure that is nested deeply enough overflows the stack.
  */
 import type { Cofree } from '../data/Cofree.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
-import { hyloOf } from '../internal/hylo.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
 
@@ -40,7 +35,9 @@ export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = ne
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (layer: Kind<F, R, O, E, A>) => A): ((self: T) => A) =>
-    hyloOf(T.F)(alg, T.project)
+    function go(self: T): A {
+      return alg(T.F.map(T.project(self), go))
+    }
 
 /**
  * Folds like {@link cata}. Each child in the layer is a pair `[T, A]`: the original child, and the result of folding
@@ -49,11 +46,13 @@ export const cata =
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(alg: (layer: Kind<F, R, O, E, [T, A]>) => A): ((self: T) => A) =>
-    hyloOf(T.F)(alg, T.project, go => (child: T): [T, A] => [child, go(child)])
+    function go(self: T): A {
+      return alg(T.F.map(T.project(self), (child): [T, A] => [child, go(child)]))
+    }
 
 /**
- * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(algA, algB))` returns the
- * results of `cata(T)(algA)` and `cata(T)(algB)`, and walks the structure once.
+ * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(algA, algB))` returns the results
+ * of `cata(T)(algA)` and `cata(T)(algB)`, and walks the structure once.
  *
  * The combined algebra is an ordinary algebra. You can pass it to a generated `cataFoo`, to {@link zygo} or to
  * another `zip`.
@@ -117,4 +116,6 @@ export const hoist =
 export const hylo =
   <F extends TypeLambda>(F: Covariant<F>) =>
   <A, B, R, O, E>(alg: (layer: Kind<F, R, O, E, B>) => B, coalg: (seed: A) => Kind<F, R, O, E, A>): ((seed: A) => B) =>
-    hyloOf(F)(alg, coalg)
+    function go(seed: A): B {
+      return alg(F.map(coalg(seed), go))
+    }

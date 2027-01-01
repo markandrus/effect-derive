@@ -51,7 +51,6 @@ import * as Option from 'effect/Option'
 import * as fc from 'fast-check'
 
 import { dual } from '../packages/effect-derive-runtime/src/dual.ts'
-import { hyloOf } from '../packages/effect-derive-runtime/src/internal/hylo.ts'
 import { checkLawsOn, EffectApplicative, OptionApplicative } from './laws.ts'
 
 // These tests do not use the generator. The two types below have instances that are written by hand: `List`, for
@@ -222,12 +221,6 @@ describe('the schemes of one type', () => {
       countdown
     )
     assert.deepStrictEqual([0, 1, 5].map(factorial), [1, 1, 120])
-  })
-
-  test('the schemes use the hylo of a Covariant instance that has one, and the generic hylo otherwise', () => {
-    const generic = hyloOf(ListFCovariant)
-    assert.strictEqual(ListFCovariant.hylo, undefined)
-    assert.strictEqual(hyloOf({ ...ListFCovariant, hylo: generic }), generic)
   })
 })
 

@@ -84,12 +84,10 @@ reduceThese(these, 0, (sum, n) => sum + n)
 TheseInstances.Covariant.map(these, n => n + 1)  // or .map(n => n + 1)(these)
 ```
 
-The generated functions of a class take the value first, and so do the plain
-functions of the runtime, such as `mapArray`. The methods of an instance are
-in [`dual`][dual] form, as in Effect: they take the value first, or the other
-arguments first and the value in a second call. A generated
-[recursion scheme](#recursive-and-corecursive), such as `cataExpr`, takes its
-algebra and returns the function that takes the value.
+The generated functions take the value first, and so do the plain functions
+of the runtime, such as `mapArray`. The methods of an instance are in
+[`dual`][dual] form, as in Effect: they take the value first, or the other
+arguments first and the value in a second call.
 
 The generated file is plain TypeScript, and the compiler checks it like any
 other file. Commit it (see [Generated files](#generated-files)).
@@ -490,33 +488,24 @@ you get depend on the other classes:
 - `anaFoo`, `apoFoo` and `futuFoo` need `Corecursive`.
 - `hyloFoo` needs neither. It comes with `Functor for FooF`.
 
-Each scheme takes its algebra or coalgebra and returns a function: a fold
-takes a value, and an unfold takes a seed. You can keep the function and call
-it any number of times.
-
-The compiler infers the type parameters from an algebra whose parameter has
-a type, as in the example of `cataFoo` below. For an algebra without one,
-write them out: `cataExpr<unknown, number>(layer => ...)`.
-
 #### `cataFoo`
 
 ```ts
-function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B
+function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B
 ```
 
 Folds bottom-up. The algebra `alg` handles one layer, in which each child
 has already been replaced by its result.[^carrier]
 
 ```ts
-const size = cataExpr((layer: ExprF<unknown, number>) => reduceExprF(layer, 1, (total, child) => total + child))
-
-size(expr)  // the number of nodes in `expr`
+const size = (expr: Expr<unknown>): number =>
+  cataExpr(expr, layer => reduceExprF(layer, 1, (total, child) => total + child))
 ```
 
 #### `paraFoo`
 
 ```ts
-function paraExpr<Ann, B>(alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): (self: Expr<Ann>) => B
+function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B
 ```
 
 Folds like `cataExpr`. Each child of the layer is the pair `[child, result]`.
@@ -525,9 +514,10 @@ Folds like `cataExpr`. Each child of the layer is the pair `[child, result]`.
 
 ```ts
 function zygoExpr<Ann, H, B>(
+  self: Expr<Ann>,
   helper: (layer: ExprF<Ann, H>) => H,
   main: (layer: ExprF<Ann, readonly [H, B]>) => B
-): (self: Expr<Ann>) => B
+): B
 ```
 
 Runs two folds in one walk and returns the result of `main`. Each child in
@@ -538,7 +528,7 @@ child, and the result of `main`.
 
 ```ts
 type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
-function histoExpr<Ann, B>(alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): (self: Expr<Ann>) => B
+function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B
 ```
 
 Folds like `cataExpr`. Each child of the layer is a `Cofree`, which is a
@@ -549,7 +539,7 @@ layer that the result was computed from. The children of that layer are
 #### `anaFoo`
 
 ```ts
-function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann>
+function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann>
 ```
 
 Unfolds from a seed. The coalgebra `coalg` makes one layer, with a seed in
@@ -559,8 +549,9 @@ the place of each child.
 
 ```ts
 function apoExpr<Ann, S>(
+  seed: S,
   coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>
-): (seed: S) => Expr<Ann>
+): Expr<Ann>
 ```
 
 Unfolds like `anaExpr`, and can stop early. In the place of each child, the
@@ -571,7 +562,7 @@ child.
 
 ```ts
 type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
-function futuExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): (seed: S) => Expr<Ann>
+function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann>
 ```
 
 Unfolds like `anaExpr`, and can make several layers in one step. In the
@@ -581,10 +572,7 @@ place of each child, the layer has a `Free`: either a seed,
 #### `hyloFoo`
 
 ```ts
-function hyloExpr<Ann, S, B>(
-  alg: (layer: ExprF<Ann, B>) => B,
-  coalg: (seed: S) => ExprF<Ann, S>
-): (seed: S) => B
+function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B
 ```
 
 Unfolds from a seed and folds the result in the same pass, one layer at a
@@ -592,17 +580,19 @@ time. No `Expr` is built in between.
 
 #### The schemes
 
-Each generated function calls the recursion scheme of the same name in the
-runtime, and passes it the instance of the type:
+Each generated function is the recursion scheme of the same name, written
+out for one type. It recurses by itself, and calls `mapExprF` by name:
 
 ```ts
-export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
-  return cata(ExprInstances.Recursive<Ann>())<B>(alg)
+export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
 ```
 
-The schemes of the runtime are generic functions that take an instance,
-`ExprInstances.Recursive<Ann>()` or `ExprInstances.Corecursive<Ann>()`:
+The runtime has every scheme as a generic function that takes an instance,
+`ExprInstances.Recursive<Ann>()` or `ExprInstances.Corecursive<Ann>()`. Use
+those for an instance that you write by hand, or in code that is generic in
+the type. They return the same results as the generated functions:
 
 - `typeclass/Recursive` has `cata`, `para`, `zygo`, `histo` and `hylo`.
   `hylo` takes only the Covariant instance of the base functor:
@@ -610,37 +600,6 @@ The schemes of the runtime are generic functions that take an instance,
 - `typeclass/Corecursive` has `ana`, `apo` and `futu`.
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
   generated file exports the aliases `ExprCofree` and `ExprFree` for them.
-
-The runtime writes every scheme with `hylo`: `cata(alg)` is
-`hylo(alg, project)`, and `ana(coalg)` is `hylo(embed, coalg)`. A Covariant
-instance can have a `hylo` of its own, as an optional member. The generated
-instance of a base functor has one, which calls `mapExprF` by name:
-
-```ts
-export const ExprFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(
-    mapExprF<"Out1", "Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapExprF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapExprF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  )
-}
-```
-
-For an instance without the member, such as one that you write with `make`
-or one from `@effect/typeclass`, the schemes use a generic `hylo` that calls
-the `map` of the instance. Both give the same results. The member is there
-for speed: a JavaScript engine compiles the generic `hylo` once for all
-functors, and stops inlining its call of `map` when a program folds several
-types. `para` and `apo` pass the third argument, `children`, which says what
-to do with each child of a layer.
 
 `typeclass/Recursive` also has two functions that are not generated for a
 type. `zip` combines two algebras into one that returns both results as a
@@ -654,7 +613,7 @@ const sizeAlg = (layer: ExprF<unknown, number>): number => reduceExprF(layer, 1,
 const depthAlg = (layer: ExprF<unknown, number>): number => 1 + reduceExprF(layer, 0, Math.max)
 
 // two algebras, in one walk
-const [size, depth] = cataExpr(zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))(expr)
+const [size, depth] = cataExpr(expr, zip(ExprInstances.Recursive<unknown>())(sizeAlg, depthAlg))
 ```
 
 A `map` followed by a fold can be done as one fold, without building the
@@ -662,8 +621,8 @@ mapped tree in between. Map each layer with `bimapExprF` (from
 `// @derive Bifunctor for ExprF`) before the algebra receives it:
 
 ```ts
-// cataExpr(alg)(mapExpr(expr, f)), in one walk
-cataExpr((layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child)))(expr)
+// cataExpr(mapExpr(expr, f), alg), in one walk
+cataExpr(expr, (layer: ExprF<A, B>) => alg(bimapExprF(layer, f, child => child)))
 ```
 
 #### Folds with effects
@@ -674,9 +633,10 @@ them.[^cataA] To run the children in order before the algebra, as `cataM`
 would, traverse the layer with [`EffectApplicative`](#traversable):
 
 ```ts
-const evaluate = cataExpr((layer: ExprF<unknown, Effect.Effect<number, UnboundVariable>>) =>
-  Effect.flatMap(traverseExprF(EffectApplicative)(layer, child => child), step)
-)
+const evaluate = <Ann>(expr: Expr<Ann>): Effect.Effect<number, UnboundVariable> =>
+  cataExpr(expr, (layer: ExprF<Ann, Effect.Effect<number, UnboundVariable>>) =>
+    Effect.flatMap(traverseExprF(EffectApplicative)(layer, child => child), step)
+  )
 
 declare function step(layer: ExprF<unknown, number>): Effect.Effect<number, UnboundVariable>
 ```
@@ -767,33 +727,30 @@ sort `Expr` is the pair `[Expr, R["Expr"]]`. In `apoSyntax`, it is
 `SyntaxCofree<R>` and `SyntaxFree<R>`, which are aliases for the runtime's
 `CofreeFamily` and `FreeFamily`.
 
-Each generated function calls the scheme of the same name in the runtime
-module `typeclass/RecursiveFamily` or `typeclass/CorecursiveFamily`:
+Each generated function has one function for each sort, which calls the
+`map` of that sort by name:
 
 ```ts
-export function cataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: (layer: SyntaxExprF<R>) => R["Expr"]
-  Stmt: (layer: SyntaxStmtF<R>) => R["Stmt"]
+export function anaSyntax<R extends SyntaxSorts>(coalgs: {
+  Expr: (seed: R["Expr"]) => SyntaxExprF<R>
+  Stmt: (seed: R["Stmt"]) => SyntaxStmtF<R>
 }): {
-  Expr: (self: Expr) => R["Expr"]
-  Stmt: (self: Stmt) => R["Stmt"]
+  Expr: (seed: R["Expr"]) => Expr
+  Stmt: (seed: R["Stmt"]) => Stmt
 } {
-  return cataFamily(SyntaxInstances.Recursive)<R>(algs)
+  const go = {
+    Expr: (seed: R["Expr"]): Expr => mapSyntaxExprF<R, Syntax>(coalgs.Expr(seed), go),
+    Stmt: (seed: R["Stmt"]): Stmt => mapSyntaxStmtF<R, Syntax>(coalgs.Stmt(seed), go)
+  }
+  return go
 }
 ```
 
-The schemes of the runtime take `SyntaxInstances.Recursive` or
-`SyntaxInstances.Corecursive`, and `hylo` takes
-`SyntaxFInstances.Covariant`. The generated file imports them with `Family`
-after their names (`import { cata as cataFamily }`), because the schemes of
-one type have the same names.
-
-`SyntaxFInstances.Covariant` has the optional `hylo` too, as the instance of
-one type does. It has a function for each sort, which calls the generated
-`map` function of that sort by name. The instance has one more optional
-member, `zipWith`, which builds a record with a property for each sort from
-an object literal. A family instance that you write by hand needs neither:
-`make` of `typeclass/CovariantFamily` takes the `map` of each sort.
+The runtime modules `typeclass/RecursiveFamily` and
+`typeclass/CorecursiveFamily` have the same schemes as generic functions.
+They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
+`hylo` takes `SyntaxFInstances.Covariant`. A family instance that you write
+by hand is the `map` of each sort: see `make` of `typeclass/CovariantFamily`.
 
 #### The classes of the base functors, for a family
 
@@ -1186,10 +1143,7 @@ Generated files
   type arguments are fixed placeholder types
   (`mapThese<"Out1", "Target", "NewTarget">`). The compiler can then check a
   generated file without inferring anything, which keeps large groups of
-  types quick to type-check. The one call without type arguments is in the
-  `hylo` of a base functor, `mapExprF(coalg(seed), go)`. Its arguments have
-  placeholder types already, so the compiler reads the type arguments from
-  them.
+  types quick to type-check.
 
 Limitations
 -----------

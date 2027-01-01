@@ -6,8 +6,8 @@ these modules, and you can use them directly too:
 
 - `typeclass/*`: the type classes Covariant, Foldable, Traversable, Applicative, Contravariant, Invariant,
   Bicovariant and Profunctor; Recursive and Corecursive, with the recursion schemes; and versions of those for
-  families of mutually recursive types. Every recursion scheme is written with `hylo`, and a Covariant instance can
-  supply a faster `hylo` of its own as an optional member, as the generated instances of base functors do.
+  families of mutually recursive types. The recursion schemes here are generic in the instance. Generated code has
+  its own copy of each scheme for each type, and imports only the classes and the types from these modules.
 - `instances/*`: instances for arrays, records, Map, Set, Promise, Task and Identity.
 - `data/Cofree` and `data/Free`: the types that `histo` and `futu` use.
 - `HKT`: `TypeLambda` and `Kind`, which have the same structure as the ones in `effect/HKT`.

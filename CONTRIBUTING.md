@@ -135,13 +135,15 @@ as the file: `Printer.ts` and `Printer/`.
    replaces each recursive reference with a type parameter. `baseFunctor.ts`
    and `schemes.ts` write the base functor and the recursion schemes of a
    single type. `family.ts` and `familySchemes.ts` write the base functors
-   and the schemes of a family. Each scheme is a call of the scheme of the
-   same name in the runtime. The runtime writes every scheme with the `hylo`
-   of the Covariant instance of the base functor. `Emitter.instance` writes
-   that member for a single type, and `family.ts` writes it for a family.
-   It is the only place where generated code recurses. `schemes.ts` has one row for each scheme, and
-   the schemes of a single type and of a family are written from the same
-   rows. `common.ts` has the helpers for text that these modules write in the
+   and the schemes of a family. A generated scheme has its own recursion and
+   calls the generated `map` by name: the generator writes the scheme out for
+   each type, so that a JavaScript engine compiles it for that type alone.
+   `schemes.ts` has one row for each scheme, with its name and the types of
+   its parameters, and the schemes of a single type and of a family are
+   written from the same rows. Each of the two modules writes the bodies of
+   its schemes. The scheme of the same name in the runtime is generic in the
+   instance, and `test/laws.test.ts` checks that the two agree.
+   `common.ts` has the helpers for text that these modules write in the
    same way.
 6. `derive.ts` runs these steps for one file, or for several files whose
    generated files may import from each other. With `--vendor`, `vendor.ts`
@@ -169,11 +171,7 @@ The generator derives parts of itself. `Type.ts`, `Shape.ts`, `Code.ts` and
 - The functions in `Code.ts` that convert a `Code` to a `Doc`, replace a
   variable by its value, and count the mentions of a variable are algebras
   for `cataCode` and `paraCode`.
-- `text` in `Doc.ts` is `cataDoc` of an algebra.
-
-A generated scheme takes its algebra and returns the fold or the unfold.
-Where the algebra needs nothing from the call, the function is made once,
-when the module is loaded: `text`, `lower`, and `isOpen` in `lower.ts`.
+- `text` in `Doc.ts` is an algebra for `cataDoc`.
 
 The tool imports those four generated files when it runs. If you break one,
 restore it with `git checkout` and run `pnpm generate`. When you remove an

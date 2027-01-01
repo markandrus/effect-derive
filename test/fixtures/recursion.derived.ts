@@ -7,7 +7,6 @@ import { mapRecord, reduceRecord, traverseRecord } from "@markandrus/effect-deri
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { hylo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export type JsonF<X> = null | boolean | number | string | X[] | { [key: string]: X }
@@ -53,8 +52,8 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function hyloJson<S, B>(alg: (layer: JsonF<B>) => B, coalg: (seed: S) => JsonF<S>): (seed: S) => B {
-  return hylo(JsonFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
+export function hyloJson<S, B>(seed: S, alg: (layer: JsonF<B>) => B, coalg: (seed: S) => JsonF<S>): B {
+  return alg(mapJsonF<S, B>(coalg(seed), next => hyloJson<S, B>(next, alg, coalg)))
 }
 
 export type SplitF<X> = { type: 'Leaf'; size: number } | { type: 'Split'; parts: Pair<X, X> }
@@ -126,8 +125,8 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
   }
 }
 
-export function hyloEven<A, S, B>(alg: (layer: EvenF<A, B>) => B, coalg: (seed: S) => EvenF<A, S>): (seed: S) => B {
-  return hylo(EvenFInstances.Covariant)<S, B, never, never, A>(alg, coalg)
+export function hyloEven<A, S, B>(seed: S, alg: (layer: EvenF<A, B>) => B, coalg: (seed: S) => EvenF<A, S>): B {
+  return alg(mapEvenF<A, S, B>(coalg(seed), next => hyloEven<A, S, B>(next, alg, coalg)))
 }
 
 export interface OddTypeLambda extends TypeLambda {
@@ -291,10 +290,11 @@ export function traverseDiscriminatedFOverA<F extends TypeLambda>(F: Applicative
 }
 
 export function hyloDiscriminated<A, S, B>(
+  seed: S,
   alg: (layer: DiscriminatedF<A, B>) => B,
   coalg: (seed: S) => DiscriminatedF<A, S>
-): (seed: S) => B {
-  return hylo(DiscriminatedFInstances.Covariant)<S, B, never, never, A>(alg, coalg)
+): B {
+  return alg(mapDiscriminatedF<A, S, B>(coalg(seed), next => hyloDiscriminated<A, S, B>(next, alg, coalg)))
 }
 
 export interface TreeTypeLambda extends TypeLambda {
@@ -324,8 +324,8 @@ export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
   return { ...(self as Omit<typeof self, "alias">), ...(self.alias === undefined ? {} : { alias: f(self.alias) }) }
 }
 
-export function hyloCall<S, B>(alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): (seed: S) => B {
-  return hylo(CallFInstances.Covariant)<S, B, never, never, never>(alg, coalg)
+export function hyloCall<S, B>(seed: S, alg: (layer: CallF<B>) => B, coalg: (seed: S) => CallF<S>): B {
+  return alg(mapCallF<S, B>(coalg(seed), next => hyloCall<S, B>(next, alg, coalg)))
 }
 
 export type EF<X> = EF_Neg<X> | EF_Add<X> | EF_Mul<X>
@@ -347,19 +347,7 @@ export interface KeyedFTypeLambda extends TypeLambda {
 }
 
 export const JsonFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(
-    mapJsonF<"Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapJsonF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapJsonF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  ),
+  Covariant: /*#__PURE__*/ makeCovariantAt<JsonFTypeLambda>(mapJsonF<"Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<JsonFTypeLambda>(reduceJsonF<"Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<JsonFTypeLambda>(
     F => traverseJsonF(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
@@ -377,19 +365,7 @@ export const EvenInstances = {
 }
 
 export const EvenFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(
-    mapEvenF<"Out1", "Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapEvenF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapEvenF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<EvenFTypeLambda>(mapEvenF<"Out1", "Target", "NewTarget">)
 }
 
 export const OddInstances = {
@@ -399,19 +375,7 @@ export const OddInstances = {
 }
 
 export const DiscriminatedFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(
-    mapDiscriminatedF<"Out1", "Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapDiscriminatedF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapDiscriminatedF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<DiscriminatedFTypeLambda>(mapDiscriminatedF<"Out1", "Target", "NewTarget">)
 }
 
 export const DiscriminatedFOverAInstances = {
@@ -431,17 +395,5 @@ export const TreeInstances = {
 }
 
 export const CallFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(
-    mapCallF<"Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapCallF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapCallF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  )
+  Covariant: /*#__PURE__*/ makeCovariantAt<CallFTypeLambda>(mapCallF<"Target", "NewTarget">)
 }

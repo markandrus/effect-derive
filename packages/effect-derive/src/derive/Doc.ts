@@ -156,12 +156,14 @@ export function isArray<X>(doc: DocF<X>): doc is ReadonlyArray<X> {
 }
 
 /** Returns a document as text on one line, whatever its width. A {@link hard} line is still a line break. */
-export const text: (doc: Doc) => string = cataDoc<string>(layer => {
-  if (typeof layer === 'string') return layer
-  if (isArray(layer)) return layer.join('')
-  if (layer.kind === 'cell') return layer.text
-  return layer.kind === 'line' ? (layer.flat ?? '\n') : layer.doc
-})
+export function text(doc: Doc): string {
+  return cataDoc<string>(doc, layer => {
+    if (typeof layer === 'string') return layer
+    if (isArray(layer)) return layer.join('')
+    if (layer.kind === 'cell') return layer.text
+    return layer.kind === 'line' ? (layer.flat ?? '\n') : layer.doc
+  })
+}
 
 /** The answers that {@link breaks} has given, by document. A document never changes, except for the text of a cell. */
 const broken = new WeakMap<object, boolean>()

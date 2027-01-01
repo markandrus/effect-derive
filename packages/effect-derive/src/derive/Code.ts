@@ -298,14 +298,14 @@ export function isPath(expr: Code): boolean {
  * function, or the function that a {@link Let} is written as.
  */
 function mentions(expr: Code, name: string): { count: number; captured: boolean } {
-  return cataCode<{ count: number; captured: boolean }>(layer => {
+  return cataCode<{ count: number; captured: boolean }>(expr, layer => {
     if (layer.kind === 'Name') return { count: Number(layer.name === name), captured: false }
     const inside = reduceCodeF(layer, { count: 0, captured: false }, (all, part) => ({
       count: all.count + part.count,
       captured: all.captured || part.captured
     }))
     return layer.kind === 'Arrow' || layer.kind === 'Let' ? { ...inside, captured: inside.count > 0 } : inside
-  })(expr)
+  })
 }
 
 /**
@@ -326,7 +326,7 @@ function placed(mark: string, value: Code, codes: ReadonlyArray<Code>, fresh: ()
 
 /** Returns `code` with `value` in every place where it mentions the variable `name`. */
 export function replaced(name: string, value: Code, code: Code): Code {
-  return cataCode<Code>(layer => (layer.kind === 'Name' && layer.name === name ? value : layer))(code)
+  return cataCode<Code>(code, layer => (layer.kind === 'Name' && layer.name === name ? value : layer))
 }
 
 /**
@@ -385,7 +385,7 @@ interface Written extends Printed {
  * Converts code to a `Doc`. Each expression is put in parentheses where the place that it is written in needs them.
  */
 export function written(expr: Code): Written {
-  return paraCode<Written>(layer => {
+  return paraCode<Written>(expr, layer => {
     const breaks = reduceCodeF(layer, false, (found, [, part]) => found || part.breaks)
     const flat = (doc: Doc, level: number = levels.primary): Written => ({ doc, level, breaks })
     const broken = (doc: Doc): Written => ({ doc, level: levels.primary, breaks: true })
@@ -475,7 +475,7 @@ export function written(expr: Code): Written {
         return { ...broken(docBlock('{', docs(layer.body))), ...(value == null ? {} : { body: value }) }
       }
     }
-  })(expr)
+  })
 }
 
 /** Converts statements to `Doc`s, one for each statement. */

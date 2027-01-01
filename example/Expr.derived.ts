@@ -10,10 +10,10 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import { makeAt as makeBicovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Bicovariant"
 import { makeAt as makeBifoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Bifoldable"
 import { makeAt as makeBitraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Bitraversable"
-import { ana, apo, type Corecursive, futu } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
+import type { Corecursive } from "@markandrus/effect-derive-runtime/typeclass/Corecursive"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
-import { cata, histo, hylo, para, type Recursive, zygo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
+import type { Recursive } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 
 export interface ExprTypeLambda extends TypeLambda {
@@ -212,64 +212,62 @@ export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function cataExpr<Ann, B>(alg: (layer: ExprF<Ann, B>) => B): (self: Expr<Ann>) => B {
-  return cata(ExprInstances.Recursive<Ann>())<B>(alg)
+export function cataExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, B>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, B>(self, child => cataExpr<Ann, B>(child, alg)))
 }
 
-export function paraExpr<Ann, B>(alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): (self: Expr<Ann>) => B {
-  return para(ExprInstances.Recursive<Ann>())<B>(alg)
+export function paraExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, [Expr<Ann>, B]>) => B): B {
+  return alg(mapExprF<Ann, Expr<Ann>, [Expr<Ann>, B]>(self, child => [child, paraExpr<Ann, B>(child, alg)]))
 }
 
 export function zygoExpr<Ann, H, B>(
+  self: Expr<Ann>,
   helper: (layer: ExprF<Ann, H>) => H,
   main: (layer: ExprF<Ann, readonly [H, B]>) => B
-): (self: Expr<Ann>) => B {
-  return zygo(ExprInstances.Recursive<Ann>())<H, B>(helper, main)
+): B {
+  return cataExpr<Ann, readonly [H, B]>(
+    self,
+    layer => [helper(mapExprF<Ann, readonly [H, B], H>(layer, pair => pair[0])), main(layer)]
+  )[1]
 }
 
 export type ExprCofree<Ann, B> = Cofree<ExprFTypeLambda, never, never, Ann, B>
 
-export function histoExpr<Ann, B>(alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): (self: Expr<Ann>) => B {
-  return histo(ExprInstances.Recursive<Ann>())<B>(alg)
+export function histoExpr<Ann, B>(self: Expr<Ann>, alg: (layer: ExprF<Ann, ExprCofree<Ann, B>>) => B): B {
+  const go = (child: Expr<Ann>): ExprCofree<Ann, B> => {
+    const tail = mapExprF<Ann, Expr<Ann>, ExprCofree<Ann, B>>(child, go)
+    return { head: alg(tail), tail }
+  }
+  return go(self).head
 }
 
-export function anaExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, S>): (seed: S) => Expr<Ann> {
-  return ana(ExprInstances.Corecursive<Ann>())<S>(coalg)
+export function anaExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, S>): Expr<Ann> {
+  return mapExprF<Ann, S, Expr<Ann>>(coalg(seed), next => anaExpr<Ann, S>(next, coalg))
 }
 
-export function apoExpr<Ann, S>(
-  coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>
-): (seed: S) => Expr<Ann> {
-  return apo(ExprInstances.Corecursive<Ann>())<S>(coalg)
+export function apoExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, { seed: S } | { done: Expr<Ann> }>): Expr<Ann> {
+  return mapExprF<Ann, { seed: S } | { done: Expr<Ann> }, Expr<Ann>>(
+    coalg(seed),
+    next => ("seed" in next ? apoExpr<Ann, S>(next.seed, coalg) : next.done)
+  )
 }
 
 export type ExprFree<Ann, S> = Free<ExprFTypeLambda, never, never, Ann, S>
 
-export function futuExpr<Ann, S>(coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): (seed: S) => Expr<Ann> {
-  return futu(ExprInstances.Corecursive<Ann>())<S>(coalg)
+export function futuExpr<Ann, S>(seed: S, coalg: (seed: S) => ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> {
+  const go = (layer: ExprF<Ann, ExprFree<Ann, S>>): Expr<Ann> => mapExprF<Ann, ExprFree<Ann, S>, Expr<Ann>>(
+    layer,
+    free => go(free.type === "Pure" ? coalg(free.value) : free.layer)
+  )
+  return go(coalg(seed))
 }
 
-export function hyloExpr<Ann, S, B>(
-  alg: (layer: ExprF<Ann, B>) => B,
-  coalg: (seed: S) => ExprF<Ann, S>
-): (seed: S) => B {
-  return hylo(ExprFInstances.Covariant)<S, B, never, never, Ann>(alg, coalg)
+export function hyloExpr<Ann, S, B>(seed: S, alg: (layer: ExprF<Ann, B>) => B, coalg: (seed: S) => ExprF<Ann, S>): B {
+  return alg(mapExprF<Ann, S, B>(coalg(seed), next => hyloExpr<Ann, S, B>(next, alg, coalg)))
 }
 
 export const ExprFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(
-    mapExprF<"Out1", "Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapExprF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapExprF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  ),
+  Covariant: /*#__PURE__*/ makeCovariantAt<ExprFTypeLambda>(mapExprF<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<ExprFTypeLambda>(reduceExprF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<ExprFTypeLambda>(
     F => traverseExprF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">

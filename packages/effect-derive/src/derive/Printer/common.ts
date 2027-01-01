@@ -46,7 +46,10 @@ export type Layer<K extends Shape['kind'], R = unknown> = Extract<ShapeF<Part<R>
  * Folds a shape with `alg`. This is `paraShape`, so the algebra sees each child shape as well as the result of folding
  * it.
  */
-export const foldShape = <R>(alg: (layer: ShapeF<Part<R>>) => R): ((shape: Shape) => R) => paraShape<R>(alg)
+export const foldShape =
+  <R>(alg: (layer: ShapeF<Part<R>>) => R) =>
+  (shape: Shape): R =>
+    paraShape<R>(shape, alg)
 
 /** Returns the shape that a layer was made from, by dropping the folded results of its children. */
 export function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {
@@ -64,13 +67,13 @@ export function shapeOf<R>(layer: ShapeF<Part<R>>): Shape {
 export function nothingToVisit(shape: Shape): boolean {
   // The result for each child is a function, which makes the fold lazy: the derivation of another type is only computed
   // when the answer depends on it.
-  return cataShape<() => boolean>(layer => () => {
+  return cataShape<() => boolean>(shape, layer => () => {
     if (layer.kind === 'TypeParam' || layer.kind === 'Fn') return false
     if (layer.kind !== 'App') return reduceShapeF(layer, true, (all, part) => all && part())
     return layer.recordParams.length > 0
       ? layer.together?.().shape.kind === 'Const'
       : layer.args.every(arg => arg.shape())
-  })(shape)()
+  })()
 }
 
 /**

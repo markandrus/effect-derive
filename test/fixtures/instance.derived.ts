@@ -9,7 +9,6 @@ import { makeAt as makeContravariantAt } from "@markandrus/effect-derive-runtime
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import { makeAt as makeFoldableAt } from "@markandrus/effect-derive-runtime/typeclass/Foldable"
 import { makeAt as makeInvariantAt } from "@markandrus/effect-derive-runtime/typeclass/Invariant"
-import { hylo } from "@markandrus/effect-derive-runtime/typeclass/Recursive"
 import { makeAt as makeTraversableAt } from "@markandrus/effect-derive-runtime/typeclass/Traversable"
 import type * as O from "effect/Option"
 
@@ -47,10 +46,11 @@ export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
 }
 
 export function hyloNonEmptyList<A, S, B>(
+  seed: S,
   alg: (layer: NonEmptyListF<A, B>) => B,
   coalg: (seed: S) => NonEmptyListF<A, S>
-): (seed: S) => B {
-  return hylo(NonEmptyListFInstances.Covariant)<S, B, never, never, A>(alg, coalg)
+): B {
+  return alg(mapNonEmptyListF<A, S, B>(coalg(seed), next => hyloNonEmptyList<A, S, B>(next, alg, coalg)))
 }
 
 export interface SinksTypeLambda extends TypeLambda {
@@ -86,19 +86,7 @@ export const NonEmptyListInstances = {
 }
 
 export const NonEmptyListFInstances = {
-  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListFTypeLambda>(
-    mapNonEmptyListF<"Out1", "Target", "NewTarget">,
-    (alg, coalg, children) => {
-      if (children === undefined) {
-        return function go(seed: "Target"): "NewTarget" {
-          return alg(mapNonEmptyListF(coalg(seed), go))
-        }
-      }
-      const go = (seed: "Target"): "NewTarget" => alg(mapNonEmptyListF(coalg(seed), child))
-      const child = children(go)
-      return go
-    }
-  ),
+  Covariant: /*#__PURE__*/ makeCovariantAt<NonEmptyListFTypeLambda>(mapNonEmptyListF<"Out1", "Target", "NewTarget">),
   Foldable: /*#__PURE__*/ makeFoldableAt<NonEmptyListFTypeLambda>(reduceNonEmptyListF<"Out1", "Target", "NewTarget">),
   Traversable: /*#__PURE__*/ makeTraversableAt<NonEmptyListFTypeLambda>(
     F => traverseNonEmptyListF(F)<"Out1", "Target", "NewTarget", "FIn", "FOut2", "FOut1">

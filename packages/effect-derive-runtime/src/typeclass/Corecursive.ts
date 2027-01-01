@@ -5,13 +5,10 @@
  * coalgebra, which receives a seed and returns a layer with a new seed in the place of each child. See
  * `typeclass/Recursive` for folds.
  *
- * Every scheme is written with `hylo`, as the folds are.
- *
  * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe.
  */
 import type { Free } from '../data/Free.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
-import { hyloOf } from '../internal/hylo.ts'
 import type { Covariant } from './Covariant.ts'
 
 /**
@@ -34,7 +31,9 @@ export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = 
 export const ana =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (seed: A) => Kind<F, R, O, E, A>): ((seed: A) => T) =>
-    hyloOf(T.F)(T.embed, coalg)
+    function go(seed: A): T {
+      return T.embed(T.F.map(coalg(seed), go))
+    }
 
 /**
  * Unfolds like {@link ana}, and can stop early. In the place of each child, the layer has either `{ seed }` to
@@ -43,13 +42,9 @@ export const ana =
 export const apo =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (seed: A) => Kind<F, R, O, E, { seed: A } | { done: T }>): ((seed: A) => T) =>
-    hyloOf(T.F)(
-      T.embed,
-      coalg,
-      go =>
-        (step: { seed: A } | { done: T }): T =>
-          'seed' in step ? go(step.seed) : step.done
-    )
+    function go(seed: A): T {
+      return T.embed(T.F.map(coalg(seed), next => ('seed' in next ? go(next.seed) : next.done)))
+    }
 
 /**
  * Unfolds like {@link ana}, and can make several layers in one step. In the place of each child, the layer has a
@@ -58,8 +53,7 @@ export const apo =
 export const futu =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(coalg: (seed: A) => Kind<F, R, O, E, Free<F, R, O, E, A>>): ((seed: A) => T) => {
-    const unfold = hyloOf(T.F)(T.embed, (free: Free<F, R, O, E, A>) =>
-      free.type === 'Pure' ? coalg(free.value) : free.layer
-    )
-    return seed => unfold({ type: 'Pure', value: seed })
+    const build = (layer: Kind<F, R, O, E, Free<F, R, O, E, A>>): T => T.embed(T.F.map(layer, unfold))
+    const unfold = (free: Free<F, R, O, E, A>): T => build(free.type === 'Pure' ? coalg(free.value) : free.layer)
+    return seed => build(coalg(seed))
   }

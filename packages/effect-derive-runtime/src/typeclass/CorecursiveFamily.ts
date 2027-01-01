@@ -5,20 +5,14 @@
  * These work like the schemes in `typeclass/Corecursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. See `typeclass/CovariantFamily` for what a family, a sort and a
  * layer are.
- *
- * Every scheme is written with `hylo`, as the folds are.
- *
- * The schemes recurse on the call stack, with one call for each level of nesting. They are not stack-safe.
  */
 import type { FreeFamily } from '../data/Free.ts'
 import type { TypeLambda } from '../HKT.ts'
-import { hyloOf, zipWithOf } from '../internal/family.ts'
-import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
+import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
 
 /**
  * A family `T` whose sorts can each be built one layer at a time. `T` is a record from the name of each sort to its
- * type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a value. `R`, `O`
- * and `E` are the functor's other type parameters.
+ * type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a value.
  */
 export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
@@ -32,8 +26,15 @@ export const ana =
     coalgs: {
       readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, A, K>
     }
-  ): Functions<keyof T, A, T> =>
-    hyloOf(T.F)<A, T, R, O, E>(T.embed, coalgs)
+  ): Functions<keyof T, A, T> => {
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const map = T.F.map[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): T[K] => embed(map(coalg(seed), go))
+    })
+    return go
+  }
 
 /**
  * Unfolds like {@link ana}, and can stop early. In the place of each child, a layer has either `{ seed }` to
@@ -44,21 +45,23 @@ export const apo =
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: (
-        seed: A[K]
+        a: A[K]
       ) => Layer<F, R, O, E, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
     }
   ): Functions<keyof T, A, T> => {
-    type Steps = { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }
-    return hyloOf(T.F)<A, T, R, O, E, Steps, T>(T.embed, coalgs, go =>
-      zipWithOf(T.F)(
-        go,
-        go,
-        go,
-        <K extends keyof T>(unfold: (typeof go)[K]) =>
-          (step: Steps[K]): T[K] =>
-            'seed' in step ? unfold(step.seed) : step.done
-      )
+    const next: Functions<keyof T, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, T> = forEachSort(
+      T.embed,
+      <K extends keyof T>(sort: K) =>
+        (step: { seed: A[K] } | { done: T[K] }): T[K] =>
+          'seed' in step ? go[sort](step.seed) : step.done
     )
+    const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
+      const embed = T.embed[sort]
+      const map = T.F.map[sort]
+      const coalg = coalgs[sort]
+      return (seed: A[K]): T[K] => embed(map(coalg(seed), next))
+    })
+    return go
   }
 
 /**
@@ -73,24 +76,20 @@ export const futu =
       readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
   ): Functions<keyof T, A, T> => {
-    type Frees = FreeFamily<F, R, O, E, keyof T, A>
-    const unfold = hyloOf(T.F)<Frees, T, R, O, E>(
+    const unfold: Functions<keyof T, FreeFamily<F, R, O, E, keyof T, A>, T> = forEachSort(
       T.embed,
-      zipWithOf(T.F)(
-        coalgs,
-        coalgs,
-        coalgs,
-        <K extends keyof T>(coalg: (typeof coalgs)[K]) =>
-          (free: Frees[K]): Layer<F, R, O, E, Frees, K> =>
-            free.type === 'Pure' ? coalg(free.value) : free.layer
-      )
+      <K extends keyof T>(sort: K) => {
+        const embed = T.embed[sort]
+        const map = T.F.map[sort]
+        const coalg = coalgs[sort]
+        return (free: FreeFamily<F, R, O, E, keyof T, A>[K]): T[K] =>
+          embed(map(free.type === 'Pure' ? coalg(free.value) : free.layer, unfold))
+      }
     )
-    return zipWithOf(T.F)(
-      unfold,
-      unfold,
-      unfold,
-      <K extends keyof T>(from: (typeof unfold)[K]) =>
+    return forEachSort(
+      T.embed,
+      <K extends keyof T>(sort: K) =>
         (seed: A[K]): T[K] =>
-          from({ type: 'Pure', value: seed })
+          unfold[sort]({ type: 'Pure', value: seed })
     )
   }

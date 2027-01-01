@@ -2,7 +2,7 @@ import * as path from 'node:path'
 
 import { type EnumDeclaration, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { type Analyzer, constrained } from './Analyzer.ts'
-import { block, type Cell, cell, commas, type Doc, hard, indent, list, text } from './Doc.ts'
+import { block, type Cell, cell, commas, type Doc, list, text } from './Doc.ts'
 import { type InstanceTag, keyedClasses, type PairClass } from './directives.ts'
 import { baseFunctor, type Wants } from './Emitter/baseFunctor.ts'
 import { generic, words } from './Emitter/common.ts'
@@ -437,10 +437,10 @@ export class Emitter {
    * when the type is a copy that a base functor makes (see `Emitter/cut.ts`).
    */
   importNamesIn(type: Type, out = this.out, inCopy = false): void {
-    cataType<void>(layer => {
+    cataType<void>(type, layer => {
       if (layer.kind === 'Ref') this.importName(layer.id, out, inCopy)
       else if (layer.kind === 'Opaque') this.importName(layer.query, out, inCopy, true)
-    })(type)
+    })
   }
 
   /**
@@ -685,7 +685,7 @@ export class Emitter {
    * of the types that the shape refers to.
    */
   variance(shape: Shape, index: number): Variance {
-    return cataShape<Variance>(layer => {
+    return cataShape<Variance>(shape, layer => {
       switch (layer.kind) {
         case 'TypeParam':
           return layer.index === index ? produced : 0
@@ -710,7 +710,7 @@ export class Emitter {
         default:
           return reduceShapeF(layer, 0, (v, part) => v | part)
       }
-    })(shape)
+    })
   }
 
   // Functions ---------------------------------------------------------------------------------------------------------
@@ -921,7 +921,7 @@ export class Emitter {
       const plain = (j: number): Doc => (assigned[j] === 'own' ? d.params[j] : write(assigned[j]))
       if (constraint == null || within.includes(i) || assigned[i] === 'own') return plain(i)
       this.importNamesIn(constraint)
-      cataType<Type>(layer => {
+      cataType<Type>(constraint, layer => {
         const inside = layer.kind === 'Object' ? typeParams.find(other => mentions(layer, [other])) : undefined
         if (inside == null) return layer
         throw new DeriveError(
@@ -929,7 +929,7 @@ export class Emitter {
           typeParam.node ?? d.declared.decl,
           origin
         )
-      })(constraint)
+      })
       const written = typeDoc(constraint, (param): Printed | undefined => {
         const index = typeParams.indexOf(param)
         if (index < 0) return undefined
@@ -1036,60 +1036,18 @@ export class Emitter {
    * Returns the instance of the class `cls` that is made from the generated function `fn` of `d`, which is the
    * `method` of the class. The function is passed to `makeAt` of the runtime at placeholder types (see
    * {@link Emitter.atPlaceholders}).
-   *
-   * With `hylo`, the instance is the Covariant instance of a base functor, and it gets the member `hylo` as well. The
-   * runtime writes every recursion scheme with that member. It is the generic `hylo` of the runtime with the generated
-   * `map` function in the place of the `map` of the instance, so that a JavaScript engine compiles the recursion for
-   * this functor alone:
-   *
-   *     makeCovariantAt<PeanoFTypeLambda>(
-   *       mapPeanoF<"Target", "NewTarget">,
-   *       (alg, coalg, children) => {
-   *         if (children === undefined) {
-   *           return function go(seed: "Target"): "NewTarget" {
-   *             return alg(mapPeanoF(coalg(seed), go))
-   *           }
-   *         }
-   *         const go = (seed: "Target"): "NewTarget" => alg(mapPeanoF(coalg(seed), child))
-   *         const child = children(go)
-   *         return go
-   *       }
-   *     )
-   *
-   * `"Target"` is also the type of a seed there, and `"NewTarget"` the type of a result, as the parameter of `makeAt`
-   * declares them. The calls of `mapPeanoF` have no type arguments: `coalg(seed)` and `go` have placeholder types
-   * already, and the compiler reads the type arguments from them.
-   *
-   * The function has the recursion twice. The first is for `hylo(alg, coalg)`, where `go` handles the children and
-   * passes itself to `map` by its own name. With one body for both cases, `go` would read the function for the
-   * children from a variable. On Node.js 23, `cataPeano` then overflows the stack at about 17,000 levels after
-   * warm-up, and with the two bodies at about 20,700.
    */
-  private instance(cls: string, lambda: Lambda, d: Derivation, method: Method, fn: string, hylo = false): Instance {
+  private instance(cls: string, lambda: Lambda, d: Derivation, method: Method, fn: string): Instance {
     this.out.addNamed(this.runtime(`typeclass/${cls}`), 'makeAt', `make${cls}At`)
     const arg = this.atPlaceholders(method, d, lambda, fn)
-    const make = `make${cls}At<${lambda.ref}>`
-    if (!hylo) return this.instanceFrom(cls, lambda, [make, list('(', [arg], ')')])
-    const { at, out } = placeholder('Target')
-    const head = ['(seed: ', at, '): ', out]
-    const body = block('(alg, coalg, children) => {', [
-      block('if (children === undefined) {', [
-        block(['return function go', head, ' {'], [`return alg(${fn}(coalg(seed), go))`])
-      ]),
-      ['const go = ', head, ` => alg(${fn}(coalg(seed), child))`],
-      'const child = children(go)',
-      'return go'
-    ])
-    return this.instanceFrom(cls, lambda, [make, '(', indent([hard, arg, ',', hard, body]), hard, ')'])
+    return this.instanceFrom(cls, lambda, [`make${cls}At<${lambda.ref}>`, list('(', [arg], ')')])
   }
 
   /**
    * Adds the instance of `cls` to the exported object `<prefix>Instances`, exports the functions that the instance is
    * made from, and returns an expression for the instance: `TheseInstances.Covariant`.
-   *
-   * Pass `hylo` for the Covariant instance of a base functor, which also gets the member `hylo`.
    */
-  instanceOf(cls: string, d: Derivation, prefix: string, hylo = false): string {
+  instanceOf(cls: string, d: Derivation, prefix: string): string {
     const lambda = this.typeLambda(d, prefix)
     const name = `${prefix}Instances.${cls}${lambda.apply}`
     if (this.done.has(`${cls}Instance:${d.name}`)) return name
@@ -1098,7 +1056,7 @@ export class Emitter {
     // The function of the class is exported, and the instance is made from it.
     const method = methodOf(cls)
     const fn = this.ensureFunction(method, d, true)
-    this.addInstance(`${prefix}Instances`, d.declared, this.instance(cls, lambda, d, method, fn, hylo))
+    this.addInstance(`${prefix}Instances`, d.declared, this.instance(cls, lambda, d, method, fn))
     return name
   }
 
