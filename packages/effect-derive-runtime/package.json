@@ -22,6 +22,9 @@
   },
   "typesVersions": {
     "*": {
+      "Function": [
+        "./lib/cjs/Function.d.ts"
+      ],
       "HKT": [
         "./lib/cjs/HKT.d.ts"
       ],

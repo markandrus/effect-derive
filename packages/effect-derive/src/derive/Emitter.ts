@@ -187,6 +187,12 @@ export interface Lambda {
 export interface Instance {
   cls: string
   value: Doc
+  /**
+   * A declaration that the file needs above the object, when `value` refers to a constant of the file. The Recursive
+   * instance of `Expr<Ann>` is the member `Recursive: <Ann>(): ... => ExprRecursive`, and its `constant` is the
+   * declaration `const ExprRecursive = ...`.
+   */
+  constant?: Doc
 }
 
 /**
@@ -410,13 +416,14 @@ export class Emitter {
    * complete. Call it once, after everything else has been generated.
    */
   finish(): void {
-    // An object with a Recursive or Corecursive instance refers to the object of its base functor (`F:
-    // ExprFInstances.Covariant`), so these objects are written last.
+    // The constant of a Recursive or Corecursive instance reads the object of its base functor when the module is
+    // loaded (`F: ExprFInstances.Covariant`), so the objects with these instances are written last.
     const late = (entry: { members: Array<Instance> }): boolean =>
       entry.members.some(({ cls }) => cls === 'Recursive' || cls === 'Corecursive')
     const entries = [...this.objects].sort(([, a], [, b]) => Number(late(a)) - Number(late(b)))
     for (const [name, { members }] of entries) {
       this.out.declare(name, 'value')
+      for (const { constant } of members) if (constant != null) this.out.chunks.push(constant)
       this.out.chunks.push(
         block(`export const ${name} = {`, commas(members.map(({ cls, value }) => [`${cls}: `, value])))
       )

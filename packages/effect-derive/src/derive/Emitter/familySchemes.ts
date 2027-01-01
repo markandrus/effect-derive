@@ -72,12 +72,13 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       family: 'Family',
       lambda,
       covariant: `${name}Instances.Covariant${lambda.apply}`,
-      identity: list(
-        '{',
-        sorts.map(sort => `${sort.key}: t => t`),
-        '}',
-        line
-      ),
+      identities: identity =>
+        list(
+          '{',
+          sorts.map(sort => [`${sort.key}: `, identity]),
+          '}',
+          line
+        ),
       carriers: {
         result: R,
         seed: R,

@@ -74,8 +74,11 @@ export interface Target {
   lambda: Lambda
   /** An expression for the Covariant instance: `ExprFInstances.Covariant`, or `SyntaxFInstances.Covariant`. */
   covariant: string
-  /** The expression for `project` and `embed`: `t => t`, or `{ Expr: t => t, Stmt: t => t }`. */
-  identity: Doc
+  /**
+   * Writes the expression for `project` and `embed` from the name of the runtime's `identity`: `identity`, or
+   * `{ Expr: identity, Stmt: identity }`.
+   */
+  identities: (identity: Doc) => Doc
   /**
    * The names of the type parameters that the schemes declare. A fold returns `result`, an unfold starts from `seed`,
    * `zygo` has `helper` for its first fold, and `hylo` goes from `seed` to `refolded`. They are `B`, `S`, `H` and `B`
@@ -138,7 +141,7 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       family: '',
       lambda: emitter.typeLambda(functor, name),
       covariant,
-      identity: 't => t',
+      identities: identity => identity,
       carriers: {
         result: B,
         seed: fresh('S', [...params, ...used, B]),
@@ -169,7 +172,7 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
  * algebras or coalgebras that it takes, and the type of the children in their layers.
  */
 export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): void {
-  const { declared, family, lambda, covariant, identity, constraint, sorts, alg, coalg } = target
+  const { declared, family, lambda, covariant, constraint, sorts, alg, coalg } = target
   const { result: B, seed: S, helper: H, refolded: B2 } = target.carriers
   const typeName = declared.name
   const params = declared.params.map(p => p.name)
@@ -244,15 +247,35 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
   }
 
   /**
-   * Adds the Recursive or Corecursive instance to the instances of the type:
+   * Adds the Recursive or Corecursive instance to the instances of the type. The instance is a constant of the file,
+   * and the object of instances refers to it:
    *
-   *     export const ExprInstances = {
-   *       Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> =>
-   *         ({ F: ExprFInstances.Covariant, project: t => t })
+   *     const PeanoRecursive: Recursive<Peano, PeanoFTypeLambda> = /*#__PURE__*\/ (() => ({
+   *       F: PeanoFInstances.Covariant,
+   *       project: identity
+   *     }))()
+   *
+   *     export const PeanoInstances = {
+   *       Recursive: PeanoRecursive
    *     }
    *
-   * `project` takes a value of the type to one layer of it, and `embed` goes back. Both return their argument at
-   * runtime. For a type with type parameters, the member is a function of them that returns the instance.
+   * `project` takes a value of the type to one layer of it, and `embed` goes back. Both are the runtime's `identity`,
+   * because a value of the type is already such a layer.
+   *
+   * For a type with type parameters, the member is a function of them that returns the instance. `identity` has every
+   * type that `project` and `embed` can have, so the function returns the same constant at every type argument, and a
+   * scheme that calls it allocates nothing:
+   *
+   *     const ExprRecursive = /*#__PURE__*\/ (() => ({ F: ExprFInstances.Covariant, project: identity }))()
+   *
+   *     export const ExprInstances = {
+   *       Recursive: <Ann>(): Recursive<Expr<Ann>, ExprFTypeLambda, never, never, Ann> => ExprRecursive
+   *     }
+   *
+   * The constant reads `ExprFInstances.Covariant` when the module is loaded. esbuild keeps a statement at the top of a
+   * module that reads a property, and with it the whole of `ExprFInstances`, even when nothing uses the constant. So
+   * the read is inside a function that is called at once, and the `/*#__PURE__*\/` annotation lets a bundler drop the
+   * call.
    */
   const fixpoint = (cls: 'Recursive' | 'Corecursive'): void => {
     const fill = params.length === 0 ? '' : `, ${filled(params).join(', ')}`
@@ -260,20 +283,24 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
       emitter.runtimeType(`typeclass/${cls}${family}`, `${cls}${family}`),
       `<${self}, ${lambda.ref}${fill}>`
     ]
+    const identity = emitter.out.addRuntime(emitter.runtime('Function'), 'identity', false)
     const instance = list(
       '{',
       [
         ['F: ', covariant],
-        [cls === 'Recursive' ? 'project: ' : 'embed: ', identity]
+        [cls === 'Recursive' ? 'project: ' : 'embed: ', target.identities(identity)]
       ],
       '}',
       line
     )
-    const value =
-      typeParams.length === 0
-        ? [instance, ' satisfies ', type, ' as ', type]
-        : [`<${typeParams.join(', ')}>(): `, type, ' =>', group(indent([line, '(', instance, ')']))]
-    emitter.addInstance(`${typeName}Instances`, declared, { cls, value })
+    const constant = `${typeName}${cls}`
+    emitter.out.declare(constant, 'value', false)
+    const parameterised = typeParams.length > 0
+    emitter.addInstance(`${typeName}Instances`, declared, {
+      cls,
+      value: parameterised ? [`<${typeParams.join(', ')}>(): `, type, ' => ', constant] : constant,
+      constant: ['const ', constant, parameterised ? '' : [': ', type], ' = /*#__PURE__*/ (() => (', instance, '))()']
+    })
   }
 
   if (wants.recursive) {
