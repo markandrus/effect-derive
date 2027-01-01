@@ -3,7 +3,6 @@
 //
 // The file is never run. It passes when it compiles, with `pnpm typecheck`. No declaration in it has a cast.
 
-import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { hylo } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import {
   cataQueries,
@@ -11,7 +10,6 @@ import {
   identityQueriesF,
   identityQueriesFOverP,
   type QueriesColF,
-  type QueriesF,
   QueriesFInstances,
   type QueriesLayer,
   type QueriesSorts
@@ -51,9 +49,13 @@ export const fromLayer = <P extends Phase, R extends QueriesSorts>(
 
 type Counts = { Col: number; Query: number; Limit: number }
 
-/** The algebras of a fold are built from one function of the sort and the layer. */
+/** Each algebra of a fold calls one function of the sort and the layer. */
 export const countColumns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } =>
-  cataQueries<P, Counts>(bySort(QueriesFInstances.Covariant.map)<QueriesF<P, Counts>, Counts>(foldLayer))
+  cataQueries<P, Counts>({
+    Col: layer => foldLayer('Col', layer),
+    Query: layer => foldLayer('Query', layer),
+    Limit: layer => foldLayer('Limit', layer)
+  })
 
 /** The identity records are what `bimap` takes, for any `P` and any carriers. */
 export const unchanged = <P extends Phase, R extends QueriesSorts>(

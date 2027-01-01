@@ -11,8 +11,9 @@ import type { CofreeFamily } from '../data/Cofree.ts'
 import type { FreeFamily } from '../data/Free.ts'
 import { identity, memoize } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
+import { forEachSort } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
-import { type Carriers, type CovariantFamily, type Functions, forEachSort, type Layer } from './CovariantFamily.ts'
+import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFamily.ts'
 
 /**
  * A family `T` whose sorts can each be taken apart one layer at a time. `T` is a record from the name of each sort

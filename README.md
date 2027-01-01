@@ -980,13 +980,14 @@ function size<K extends keyof SyntaxSorts>(sort: K, layer: SyntaxLayer<Sizes, K>
 }
 ```
 
-A scheme takes a record with a function for each sort. `bySort`, from the
-runtime module `typeclass/CovariantFamily`, builds that record from one
-function that is generic in the sort, such as `size`. The algebras of a fold
-go from `SyntaxF<Sizes>` to `Sizes`, sort by sort:
+A scheme takes a record with a function for each sort. Call a function that
+is generic in the sort, such as `size`, with the name of each sort:
 
 ```ts
-const sizes = cataSyntax<Sizes>(bySort(SyntaxFInstances.Covariant.map)<SyntaxF<Sizes>, Sizes>(size))
+const sizes = cataSyntax<Sizes>({
+  Expr: layer => size('Expr', layer),
+  Stmt: layer => size('Stmt', layer)
+})
 ```
 
 #### A family with type parameters

@@ -12,7 +12,6 @@ import {
   mfutu as mfutuFamily
 } from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
 import { make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
-import { bySort } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
 import {
   cata,
@@ -638,12 +637,13 @@ describe('the classes of the base functors of a family', () => {
       limit: { rows: 'e' }
     }
     const add = (n: number, m: number): number => n + m
-    const columns = family.cataQueries<Named, Sizes>(
-      bySort(Covariant.map)<family.QueriesF<Named, Sizes>, Sizes>(
-        (sort, sorted) =>
-        Bifoldable.bireduce[sort]<Named, Sizes, number>(sorted, 0, { Column: n => n + 1 }, { Col: add, Query: add, Limit: add }) // biome-ignore format: one line
-      )
-    )
+    const count = <K extends keyof family.QueriesSorts>(sort: K, sorted: family.QueriesLayer<Named, Sizes, K>): number =>
+      Bifoldable.bireduce[sort]<Named, Sizes, number>(sorted, 0, { Column: n => n + 1 }, { Col: add, Query: add, Limit: add }) // biome-ignore format: one line
+    const columns = family.cataQueries<Named, Sizes>({
+      Col: sorted => count('Col', sorted),
+      Query: sorted => count('Query', sorted),
+      Limit: sorted => count('Limit', sorted)
+    })
     assert.strictEqual(columns.Query(query), 7)
 
     type Trees = Queries<Named>
