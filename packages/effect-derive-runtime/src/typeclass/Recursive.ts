@@ -27,7 +27,7 @@ import type { Covariant } from './Covariant.ts'
  */
 export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: Covariant<F>
-  readonly project: (t: T) => Kind<F, R, O, E, T>
+  readonly project: (self: T) => Kind<F, R, O, E, T>
 }
 
 /**
@@ -39,7 +39,7 @@ export interface Recursive<T, F extends TypeLambda, R = never, O = never, E = ne
  */
 export const cata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
-  <A>(alg: (fa: Kind<F, R, O, E, A>) => A): ((t: T) => A) =>
+  <A>(alg: (layer: Kind<F, R, O, E, A>) => A): ((self: T) => A) =>
     hyloOf(T.F)(alg, T.project)
 
 /**
@@ -48,12 +48,12 @@ export const cata =
  */
 export const para =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
-  <A>(alg: (fa: Kind<F, R, O, E, [T, A]>) => A): ((t: T) => A) =>
+  <A>(alg: (layer: Kind<F, R, O, E, [T, A]>) => A): ((self: T) => A) =>
     hyloOf(T.F)(alg, T.project, go => (child: T): [T, A] => [child, go(child)])
 
 /**
- * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(a, b))` returns the results
- * of `cata(T)(a)` and `cata(T)(b)`, and walks the structure once.
+ * Combines two algebras into one that returns both results as a pair. `cata(T)(zip(T)(algA, algB))` returns the
+ * results of `cata(T)(algA)` and `cata(T)(algB)`, and walks the structure once.
  *
  * The combined algebra is an ordinary algebra. You can pass it to a generated `cataFoo`, to {@link zygo} or to
  * another `zip`.
@@ -61,10 +61,10 @@ export const para =
 export const zip =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A, B>(
-    a: (fa: Kind<F, R, O, E, A>) => A,
-    b: (fb: Kind<F, R, O, E, B>) => B
+    algA: (layer: Kind<F, R, O, E, A>) => A,
+    algB: (layer: Kind<F, R, O, E, B>) => B
   ): ((layer: Kind<F, R, O, E, readonly [A, B]>) => readonly [A, B]) =>
-  layer => [a(T.F.map(layer, pair => pair[0])), b(T.F.map(layer, pair => pair[1]))]
+  layer => [algA(T.F.map(layer, pair => pair[0])), algB(T.F.map(layer, pair => pair[1]))]
 
 /**
  * Runs two folds in one walk and returns the result of `main`. Each child in the layer that `main` receives is a
@@ -74,11 +74,11 @@ export const zip =
 export const zygo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <H, A>(
-    helper: (fh: Kind<F, R, O, E, H>) => H,
+    helper: (layer: Kind<F, R, O, E, H>) => H,
     main: (layer: Kind<F, R, O, E, readonly [H, A]>) => A
-  ): ((t: T) => A) => {
+  ): ((self: T) => A) => {
     const go = cata(T)<readonly [H, A]>(layer => [helper(T.F.map(layer, pair => pair[0])), main(layer)])
-    return t => go(t)[1]
+    return self => go(self)[1]
   }
 
 /**
@@ -88,9 +88,9 @@ export const zygo =
  */
 export const histo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
-  <A>(alg: (fa: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => A): ((t: T) => A) => {
+  <A>(alg: (layer: Kind<F, R, O, E, Cofree<F, R, O, E, A>>) => A): ((self: T) => A) => {
     const go = cata(T)<Cofree<F, R, O, E, A>>(tail => ({ head: alg(tail), tail }))
-    return t => go(t).head
+    return self => go(self).head
   }
 
 /**
@@ -104,7 +104,7 @@ export const hoist =
     S: Recursive<S, F, R, O, E>,
     T: Corecursive<T, G, R2, O2, E2>
   ) =>
-  (to: <A>(layer: Kind<F, R, O, E, A>) => Kind<G, R2, O2, E2, A>): ((s: S) => T) =>
+  (to: <A>(layer: Kind<F, R, O, E, A>) => Kind<G, R2, O2, E2, A>): ((self: S) => T) =>
     cata(S)<T>(layer => T.embed(to(layer)))
 
 /**
@@ -116,5 +116,5 @@ export const hoist =
  */
 export const hylo =
   <F extends TypeLambda>(F: Covariant<F>) =>
-  <A, B, R, O, E>(alg: (fb: Kind<F, R, O, E, B>) => B, coalg: (a: A) => Kind<F, R, O, E, A>): ((a: A) => B) =>
+  <A, B, R, O, E>(alg: (layer: Kind<F, R, O, E, B>) => B, coalg: (seed: A) => Kind<F, R, O, E, A>): ((seed: A) => B) =>
     hyloOf(F)(alg, coalg)

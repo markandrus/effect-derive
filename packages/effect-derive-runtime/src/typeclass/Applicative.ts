@@ -80,7 +80,7 @@ export const make = <F extends TypeLambda>(methods: Methods<F>): Applicative<F> 
   const productAll =
     methods.productAll ??
     (<R, O, E, A>(collection: Iterable<Kind<F, R, O, E, A>>) =>
-      traverseIterable(F)(collection, (fa: Kind<F, R, O, E, A>) => fa))
+      traverseIterable(F)(collection, (element: Kind<F, R, O, E, A>) => element))
   return {
     ...F,
     imap: methods.imap ?? imap<F>(map),

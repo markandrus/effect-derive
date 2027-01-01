@@ -20,7 +20,7 @@ import type { Covariant } from './Covariant.ts'
  */
 export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: Covariant<F>
-  readonly embed: (ft: Kind<F, R, O, E, T>) => T
+  readonly embed: (layer: Kind<F, R, O, E, T>) => T
 }
 
 /**
@@ -33,7 +33,7 @@ export interface Corecursive<T, F extends TypeLambda, R = never, O = never, E = 
  */
 export const ana =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
-  <A>(coalg: (a: A) => Kind<F, R, O, E, A>): ((a: A) => T) =>
+  <A>(coalg: (seed: A) => Kind<F, R, O, E, A>): ((seed: A) => T) =>
     hyloOf(T.F)(T.embed, coalg)
 
 /**
@@ -42,7 +42,7 @@ export const ana =
  */
 export const apo =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
-  <A>(coalg: (a: A) => Kind<F, R, O, E, { seed: A } | { done: T }>): ((a: A) => T) =>
+  <A>(coalg: (seed: A) => Kind<F, R, O, E, { seed: A } | { done: T }>): ((seed: A) => T) =>
     hyloOf(T.F)(
       T.embed,
       coalg,
@@ -57,9 +57,9 @@ export const apo =
  */
 export const futu =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
-  <A>(coalg: (a: A) => Kind<F, R, O, E, Free<F, R, O, E, A>>): ((a: A) => T) => {
+  <A>(coalg: (seed: A) => Kind<F, R, O, E, Free<F, R, O, E, A>>): ((seed: A) => T) => {
     const unfold = hyloOf(T.F)(T.embed, (free: Free<F, R, O, E, A>) =>
       free.type === 'Pure' ? coalg(free.value) : free.layer
     )
-    return a => unfold({ type: 'Pure', value: a })
+    return seed => unfold({ type: 'Pure', value: seed })
   }

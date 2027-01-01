@@ -25,7 +25,7 @@ import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFam
  */
 export interface RecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
-  readonly project: { readonly [K in keyof T]: (t: T[K]) => Layer<F, R, O, E, T, K> }
+  readonly project: { readonly [K in keyof T]: (self: T[K]) => Layer<F, R, O, E, T, K> }
 }
 
 /** A record with an algebra for each sort of the family `T`. The algebra for the sort `K` returns an `A[K]`. */
@@ -73,13 +73,17 @@ export const para =
   ): Functions<keyof T, T, A> => {
     type Both = { readonly [J in keyof T]: [T[J], A[J]] }
     return hyloOf(T.F)<T, A, R, O, E, T, Both>(algs, T.project, go =>
-      zipWithOf(T.F)(go, go, go, <K extends keyof T>(fold: (typeof go)[K]) => (t: T[K]): Both[K] => [t, fold(t)])
+      zipWithOf(T.F)(go, go, go, <K extends keyof T>(fold: (typeof go)[K]) => (child: T[K]): Both[K] => [
+        child,
+        fold(child)
+      ])
     )
   }
 
 /**
  * Combines two records of algebras into one whose algebras return both results as a pair.
- * `cata(T)(zip(T)<A, B>(a, b))` returns the results of `cata(T)(a)` and `cata(T)(b)`, and walks the structure once.
+ * `cata(T)(zip(T)<A, B>(algsA, algsB))` returns the results of `cata(T)(algsA)` and `cata(T)(algsB)`, and walks the
+ * structure once.
  *
  * The compiler does not infer `A` and `B`, so write them out. The combined record is an ordinary record of
  * algebras. You can pass it to a generated `cataFoo`, to {@link zygo} or to another `zip`.
@@ -87,24 +91,24 @@ export const para =
 export const zip =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>, B extends Carriers<keyof T>>(
-    a: Algebras<T, F, R, O, E, A>,
-    b: Algebras<T, F, R, O, E, B>
+    algsA: Algebras<T, F, R, O, E, A>,
+    algsB: Algebras<T, F, R, O, E, B>
   ): Algebras<T, F, R, O, E, Zipped<keyof T, A, B>> => {
     type Both = Zipped<keyof T, A, B>
     const first = firsts<F, keyof T, A, B>(T.F)
     const second: Functions<keyof T, Both, B> = zipWithOf(T.F)(
-      a,
-      a,
-      a,
+      algsA,
+      algsA,
+      algsA,
       <K extends keyof T>() =>
         (pair: Both[K]): B[K] =>
           pair[1]
     )
     return zipWithOf(T.F)(
-      a,
-      b,
+      algsA,
+      algsB,
       T.F.map,
-      <K extends keyof T>(algA: (typeof a)[K], algB: (typeof b)[K], map: (typeof T.F.map)[K]) =>
+      <K extends keyof T>(algA: (typeof algsA)[K], algB: (typeof algsB)[K], map: (typeof T.F.map)[K]) =>
         (layer: Layer<F, R, O, E, Both, K>): Both[K] => [
           algA(map<R, O, E, Both, A>(layer, first)),
           algB(map<R, O, E, Both, B>(layer, second))
@@ -143,8 +147,8 @@ export const zygo =
       go,
       go,
       <K extends keyof T>(fold: (typeof go)[K]) =>
-        (t: T[K]): A[K] =>
-          fold(t)[1]
+        (self: T[K]): A[K] =>
+          fold(self)[1]
     )
   }
 
@@ -175,8 +179,8 @@ export const histo =
       go,
       go,
       <K extends keyof T>(fold: (typeof go)[K]) =>
-        (t: T[K]): A[K] =>
-          fold(t).head
+        (self: T[K]): A[K] =>
+          fold(self).head
     )
   }
 
@@ -225,6 +229,6 @@ export const hylo =
   <F extends TypeLambda, S extends PropertyKey>(F: CovariantFamily<F, S>) =>
   <A extends Carriers<S>, B extends Carriers<S>, R = never, O = never, E = never>(
     algs: { readonly [K in S]: (layer: Layer<F, R, O, E, B, K>) => B[K] },
-    coalgs: { readonly [K in S]: (a: A[K]) => Layer<F, R, O, E, A, K> }
+    coalgs: { readonly [K in S]: (seed: A[K]) => Layer<F, R, O, E, A, K> }
   ): Functions<S, A, B> =>
     hyloOf(F)<A, B, R, O, E>(algs, coalgs)

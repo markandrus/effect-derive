@@ -17,7 +17,8 @@ import type { Carriers, CovariantFamily, Functions, Layer } from './CovariantFam
 
 /**
  * A family `T` whose sorts can each be built one layer at a time. `T` is a record from the name of each sort to its
- * type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a value.
+ * type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a value. `R`, `O`
+ * and `E` are the functor's other type parameters.
  */
 export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
@@ -29,7 +30,7 @@ export const ana =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
-      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, A, K>
+      readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, A, K>
     }
   ): Functions<keyof T, A, T> =>
     hyloOf(T.F)<A, T, R, O, E>(T.embed, coalgs)
@@ -43,7 +44,7 @@ export const apo =
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: (
-        a: A[K]
+        seed: A[K]
       ) => Layer<F, R, O, E, { readonly [J in keyof T]: { seed: A[J] } | { done: T[J] } }, K>
     }
   ): Functions<keyof T, A, T> => {
@@ -69,7 +70,7 @@ export const futu =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
-      readonly [K in keyof T]: (a: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
+      readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, FreeFamily<F, R, O, E, keyof T, A>, K>
     }
   ): Functions<keyof T, A, T> => {
     type Frees = FreeFamily<F, R, O, E, keyof T, A>
@@ -89,7 +90,7 @@ export const futu =
       unfold,
       unfold,
       <K extends keyof T>(from: (typeof unfold)[K]) =>
-        (a: A[K]): T[K] =>
-          from({ type: 'Pure', value: a })
+        (seed: A[K]): T[K] =>
+          from({ type: 'Pure', value: seed })
     )
   }

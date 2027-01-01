@@ -202,8 +202,8 @@ export function checkRecursionLaws<T, F extends TypeLambda, R, O, E, S, A>(
   Corecursive: Corecursive<T, F, R, O, E>,
   sample: T,
   seed: S,
-  coalg: (s: S) => Kind<F, R, O, E, S>,
-  alg: (fa: Kind<F, R, O, E, A>) => A
+  coalg: (seed: S) => Kind<F, R, O, E, S>,
+  alg: (layer: Kind<F, R, O, E, A>) => A
 ): void {
   assert.deepStrictEqual(cata(Recursive)(Corecursive.embed)(sample), sample, 'cata(embed) is the identity')
   assert.deepStrictEqual(ana(Corecursive)(Recursive.project)(sample), sample, 'ana(project) is the identity')
@@ -289,7 +289,7 @@ export function checkFamilyLaws<
   Corecursive: CorecursiveFamily<T, F, R, O, E>,
   samples: { readonly [K in keyof T]: ReadonlyArray<T[K]> },
   seeds: { readonly [K in keyof T]: ReadonlyArray<S[K]> },
-  coalgs: { readonly [K in keyof T]: (s: S[K]) => Layer<F, R, O, E, S, K> },
+  coalgs: { readonly [K in keyof T]: (seed: S[K]) => Layer<F, R, O, E, S, K> },
   algs: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, A, K>) => A[K] }
 ): void {
   const rebuild = cataFamily(Recursive)<T>(Corecursive.embed)
