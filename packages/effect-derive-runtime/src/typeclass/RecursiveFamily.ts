@@ -9,7 +9,7 @@
  */
 import type { CofreeFamily } from '../data/Cofree.ts'
 import type { FreeFamily } from '../data/Free.ts'
-import { identity, memoize } from '../Function.ts'
+import { identity } from '../Function.ts'
 import type { TypeLambda } from '../HKT.ts'
 import { forEachSort } from '../internal/family.ts'
 import type { CorecursiveFamily } from './CorecursiveFamily.ts'
@@ -362,8 +362,7 @@ export const mpara =
 
 /**
  * Folds like {@link mcata}. An algebra also receives the record `project`, whose functions turn a child into its
- * layer. The fold keeps the result of each node, so an algebra runs once for a node. See `mhisto` in
- * `typeclass/Recursive`.
+ * layer. The fold does not keep results. See `mhisto` in `typeclass/Recursive`.
  */
 export const mhisto =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -379,15 +378,15 @@ export const mhisto =
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
       const alg = algs[sort]
       const project = T.project[sort]
-      return memoize((self: T[K]): A[K] => alg(go, T.project, project(self)))
+      return (self: T[K]): A[K] => alg(go, T.project, project(self))
     })
     return go
   }
 
 /**
  * Runs two folds like {@link mcata} and returns the results of `main`. An algebra of `main` also receives the record
- * `helper`, whose functions give the result of the helper fold for a child. The helper fold keeps the result of each
- * node. See `mzygo` in `typeclass/Recursive`.
+ * `helper`, whose functions fold a child with the helper algebras. No result is kept. See `mzygo` in
+ * `typeclass/Recursive`.
  */
 export const mzygo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
@@ -409,7 +408,7 @@ export const mzygo =
     const help: Functions<keyof T, T, H> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
       const alg = helper[sort]
       const project = T.project[sort]
-      return memoize((self: T[K]): H[K] => alg(help, project(self)))
+      return (self: T[K]): H[K] => alg(help, project(self))
     })
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
       const alg = main[sort]

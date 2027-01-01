@@ -351,17 +351,17 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       case 'mcata':
         return fold(step('child', self, B, 'alg', go))
       // The second function of `mpara` gives the child itself, and that of `mhisto` gives the layer of the child.
-      // Both are the identity, because a child is a value of the type.
+      // Both are the identity, because a child is a value of the type. The two schemes therefore have the same body,
+      // as `mpara psi = psi c id . unFix` and `mhisto psi = psi c unFix . unFix` have in recursion-schemes once
+      // `unFix` is the identity.
       case 'mpara':
-        return fold(step('child', self, B, 'alg', go, runtime('identity')))
-      // `mhisto` keeps the result of each node, so an algebra that asks for the result of a node below a child does
-      // not compute it a second time.
       case 'mhisto':
-        return fold(call(runtime('memoize'), [step('child', self, B, 'alg', go, runtime('identity'))]))
-      // The helper fold of `mzygo` keeps the result of each node, because the main algebra asks for it at every level.
+        return fold(step('child', self, B, 'alg', go, runtime('identity')))
+      // `mzygo` gives the main algebra the whole helper fold, which is an `mcata`. Each call of that function folds
+      // its child from the start.
       case 'mzygo':
         return [
-          declare('help', call(runtime('memoize'), [step('child', self, H, 'helper', help)])),
+          declare('help', step('child', self, H, 'helper', help)),
           ...fold(step('child', self, B, 'main', go, help))
         ]
       case 'mana':

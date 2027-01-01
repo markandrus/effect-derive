@@ -58,7 +58,6 @@ import {
   ExprInstances,
   type ExprTypeLambda,
   histoExpr,
-  mhistoExpr,
   reduceExprF
 } from '../example/Expr.derived.ts'
 import type { Expr } from '../example/Expr.ts'
@@ -423,7 +422,10 @@ describe('Recursive and Corecursive', () => {
           })
           return fib(mapPeanoF(layer, cofree))
         }
-        same(histoPeano(p, fib), mhistoPeano(p, cofrees), mhisto(Recursive)(cofrees)(p))
+        // `mhisto` keeps no result, and this algebra asks for the result of every node below it. The number of calls
+        // doubles with each layer, so the check is on a small number.
+        const small = peano(n % 12)
+        same(histoPeano(small, fib), mhistoPeano(small, cofrees), mhisto(Recursive)(cofrees)(small))
 
         const evens = <Y>(recur: (child: Y) => boolean, layer: PeanoF<Y>): boolean => even(mapPeanoF(layer, recur))
         const both = <Y>(recur: (child: Y) => number, helper: (child: Y) => boolean, layer: PeanoF<Y>): number =>
@@ -447,7 +449,7 @@ describe('Recursive and Corecursive', () => {
     )
   })
 
-  test('a fold calls an algebra once for each node, and an unfold calls its coalgebra once for each seed', () => {
+  test('histo, zygo and chrono call an algebra once for each node, futu calls its coalgebra once for each seed, and mhisto and mzygo keep no result', () => {
     const calls = {
       histo: 0,
       mhisto: 0,
@@ -462,7 +464,7 @@ describe('Recursive and Corecursive', () => {
     const n = 20
     const p = peano(n)
 
-    // histo and mhisto: Fibonacci reads the results of the two layers below. Each result is computed once.
+    // histo: Fibonacci reads the results of the two layers below. Each result is computed once.
     const counting = <Args extends ReadonlyArray<unknown>, A>(name: keyof typeof calls, f: (...args: Args) => A) => {
       return (...args: Args): A => {
         calls[name]++
@@ -478,10 +480,14 @@ describe('Recursive and Corecursive', () => {
         const below = project(layer.succ)
         return below.type === 'Z' ? 1 : recur(layer.succ) + recur(below.succ)
       }
+    // mhisto: `recur` folds a node again each time, as in recursion-schemes, so the algebra runs 1 + F(n-1) + F(n-2)
+    // times for the number n, where F counts the calls and F(0) = F(1) = 1.
     assert.strictEqual(mhistoPeano(p, fibonacci('mhisto')), 6765)
     assert.strictEqual(mhisto(PeanoInstances.Recursive)(fibonacci('generic'))(p), 6765)
+    const refolds = (k: number): number => (k < 2 ? 1 : 1 + refolds(k - 1) + refolds(k - 2))
 
-    // zygo and mzygo: the helper runs once for each node that `main` asks about. `zygo` asks about the root too.
+    // zygo: the helper runs once for each node. mzygo: `helper(child)` is a whole fold of the child, which calls the
+    // helper algebra once for each node of the child. `main` asks for it at every node but the last.
     assert.strictEqual(zygoPeano(p, counting('zygo', even), odds), n / 2)
     const help = <Y>(recur: (child: Y) => boolean, layer: PeanoF<Y>): boolean => {
       calls.mzygo++
@@ -507,10 +513,10 @@ describe('Recursive and Corecursive', () => {
     const seeds = n / 2 + 1
     assert.deepStrictEqual(calls, {
       histo: nodes,
-      mhisto: nodes,
-      generic: nodes,
+      mhisto: refolds(n),
+      generic: refolds(n),
       zygo: nodes,
-      mzygo: n,
+      mzygo: (n * (n + 1)) / 2,
       futu: seeds,
       mfutu: seeds,
       chronoAlg: nodes,
@@ -518,7 +524,7 @@ describe('Recursive and Corecursive', () => {
     })
   })
 
-  test('histo and mhisto of a type with several children call the algebra once for each node', () =>
+  test('histo of a type with several children calls the algebra once for each node', () =>
     fc.assert(
       fc.property(exprs, expr => {
         let calls = 0
@@ -528,17 +534,6 @@ describe('Recursive and Corecursive', () => {
           return reduceExprF(layer, 0, (sum, child) => reduceExprF(child.tail, sum + child.head, (s, c) => s + c.head))
         })
         const nodes = cataExpr(expr, sizeOfExpr)
-        assert.strictEqual(calls, nodes)
-        calls = 0
-        mhistoExpr(
-          expr,
-          <Y>(recur: (child: Y) => number, project: (child: Y) => ExprF<number, Y>, layer: ExprF<number, Y>) => {
-            calls++
-            return reduceExprF(layer, 0, (sum, child) =>
-              reduceExprF(project(child), sum + recur(child), (s, c) => s + recur(c))
-            )
-          }
-        )
         assert.strictEqual(calls, nodes)
       })
     ))
@@ -902,7 +897,7 @@ describe('the Recursive and Corecursive of a family', () => {
     }
   })
 
-  test('histo, mhisto and chrono of a family call an algebra once for each node', () => {
+  test('histo and chrono of a family call an algebra once for each node, and mhisto keeps no result', () => {
     const expr = unfold.Expr(5)
     const nodes = cataSyntax<Sizes>(size).Expr(expr)
     let calls = 0
@@ -927,8 +922,8 @@ describe('the Recursive and Corecursive of a family', () => {
     assert.strictEqual(calls, nodes)
     assert.strictEqual(seeds.chrono, seeds.futu)
     assert.ok(seeds.futu < nodes)
-    calls = 0
-    // Each algebra asks for the result of every child, and of every child of a child.
+    // mhisto: each algebra asks for the result of every child, and of every child of a child. `recur` folds a node
+    // again each time, so the number of calls for a node is one more than the sum of the numbers for those nodes.
     type Fns<Y extends SyntaxSorts> = { [K in keyof SyntaxSorts]: (child: Y[K]) => number }
     type Project<Y extends SyntaxSorts> = { [K in keyof SyntaxSorts]: (child: Y[K]) => SyntaxLayer<Y, K> }
     const { reduce } = SyntaxFInstances.Foldable
@@ -944,11 +939,17 @@ describe('the Recursive and Corecursive of a family', () => {
           Stmt: (s: number, c: Y['Stmt']) => s + recur.Stmt(c)
         })
     })
-    mhistoSyntax<Sizes>({
-      Expr: (recur, project, layer) => reduce.Expr(layer, count(), twice(recur, project)),
-      Stmt: (recur, project, layer) => reduce.Stmt(layer, count(), twice(recur, project))
+    calls = 0
+    const one = (): number => {
+      calls++
+      return 1
+    }
+    const refolds = mhistoSyntax<Sizes>({
+      Expr: (recur, project, layer) => reduce.Expr(layer, one(), twice(recur, project)),
+      Stmt: (recur, project, layer) => reduce.Stmt(layer, one(), twice(recur, project))
     }).Expr(expr)
-    assert.strictEqual(calls, nodes)
+    assert.strictEqual(calls, refolds)
+    assert.ok(refolds > nodes)
   })
 })
 

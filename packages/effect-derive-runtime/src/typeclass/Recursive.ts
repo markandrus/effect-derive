@@ -14,7 +14,7 @@
  */
 import type { Cofree } from '../data/Cofree.ts'
 import type { Free } from '../data/Free.ts'
-import { identity, memoize } from '../Function.ts'
+import { identity } from '../Function.ts'
 import type { Kind, TypeLambda } from '../HKT.ts'
 import type { Corecursive } from './Corecursive.ts'
 import type { Covariant } from './Covariant.ts'
@@ -218,15 +218,15 @@ export const mpara =
  * layer can be passed to `recur` and to `project` in turn, so `alg` can look any number of layers down. This is
  * {@link histo} in the style of Mendler.
  *
- * The fold keeps the result of each node in a WeakMap, so `alg` runs once for a node however often its result is
- * asked for. A node that is not an object has no entry there.
+ * The fold does not keep results. When `alg` asks for the result of a node below a child, that node is folded again.
+ * {@link histo} computes the result of each node once. recursion-schemes defines `mhisto psi = psi c unFix . unFix`.
  */
 export const mhisto =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(
     alg: <Y>(recur: (child: Y) => A, project: (child: Y) => Kind<F, R, O, E, Y>, layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
-    const go: (self: T) => A = memoize(self => alg(go, T.project, T.project(self)))
+    const go = (self: T): A => alg(go, T.project, T.project(self))
     return go
   }
 
@@ -234,8 +234,8 @@ export const mhisto =
  * Runs two folds like {@link mcata} and returns the result of `main`. `main` also receives the function `helper`,
  * which gives the result of the helper fold for a child. This is {@link zygo} in the style of Mendler.
  *
- * The helper fold keeps the result of each node in a WeakMap, as {@link mhisto} does, so the algebra `helper` runs
- * once for a node.
+ * `helper` is the whole helper fold, an {@link mcata}. Each call of it folds its child from the start, and no result
+ * is kept. recursion-schemes defines `mzygo phi psi = psi c (mcata phi) . unFix`.
  */
 export const mzygo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
@@ -243,7 +243,7 @@ export const mzygo =
     helper: <Y>(recur: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => H,
     main: <Y>(recur: (child: Y) => A, helper: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
-    const help: (self: T) => H = memoize(self => helper(help, T.project(self)))
+    const help = (self: T): H => helper(help, T.project(self))
     const go = (self: T): A => main(go, help, T.project(self))
     return go
   }

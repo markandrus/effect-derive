@@ -722,10 +722,11 @@ function mfutuExpr<Ann, S>(
 - `mfutuExpr`: `embed(layer)` makes a child from a layer, so one step can
   make several layers.
 
-`mhistoExpr` and the helper fold of `mzygoExpr` keep the result of each node
-in a `WeakMap`, so an algebra runs once for a node however often its result
-is asked for. The other Mendler-style folds keep nothing: an algebra that
-calls `recur` twice on a child folds that child twice.
+No Mendler-style fold keeps results, as in recursion-schemes. An algebra
+that calls `recur` twice on a child folds that child twice. `mhistoExpr`
+does not keep results either: an algebra that asks for the result of a
+grandchild computes it again, where `histoExpr` keeps it. Each call of
+`helper` in `mzygoExpr` folds the child from the start.
 
 A Mendler-style scheme with an algebra that maps the layer first is the
 ordinary scheme:
