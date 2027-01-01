@@ -33,7 +33,15 @@ export type TypeF<X> =
   | { kind: 'Paren'; node: Node; type: X }
   | { kind: 'Literal'; node: Node; text: string; value: string | undefined }
   | { kind: 'Keyword'; node: Node; text: string }
-  | { kind: 'Opaque'; node: Node; level: number; texts: Array<string>; types: Array<X>; levels: Array<number> }
+  | {
+      kind: 'Opaque'
+      node: Node
+      level: number
+      texts: Array<string>
+      types: Array<X>
+      levels: Array<number>
+      query: Identifier | undefined
+    }
 
 export type TypeF_Member<X> =
   | {

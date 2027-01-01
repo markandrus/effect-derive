@@ -44,6 +44,20 @@ export type Expr = { kind: 'A'; w: Wrap } | { kind: 'B' }`,
     /Line must be exported so that the generated file can import it\. Only a type that the recursion goes through is copied into the generated file, and such a type does not need to be exported[\s\S]*\n {4}at \/Foo\.ts:1:1$/
   ],
   [
+    'a type query on a value that is not exported',
+    `const config = { n: 1 }
+// @derive Traversable
+export type Foo<A> = { inner: { a: A; meta: typeof config } }`,
+    /^config must be exported so that the generated file can import it\n {4}at \/Foo\.ts:1:7$/
+  ],
+  [
+    'a type query on a value that has the name of a parameter in a function type',
+    `export const config = { n: 1 }
+// @derive Covariant
+export type Foo<A> = { on: (config: number) => A; pair: [typeof config, A] }`,
+    /^The generated file writes the type query "typeof config", and a generated function has a parameter or a constant named "config"\. Inside that function, "typeof config" would be the type of the parameter or the constant\. Rename the value config, or the parameter of that name in a function type\n {4}at \/Foo\.ts:3:65$/
+  ],
+  [
     'a class that does not exist',
     `// @derive Monad
 export type Foo<A> = { a: A }`,

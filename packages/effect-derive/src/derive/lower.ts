@@ -13,6 +13,7 @@ import {
 import { braces, type Doc, group, indent, join, late, list, sep, text } from './Doc.ts'
 import { readDirectives } from './directives.ts'
 import { DeriveError } from './errors.ts'
+import { queryName } from './Printer/vocabulary.ts'
 import {
   anaType,
   cataType,
@@ -311,7 +312,8 @@ function layerOf(node: Node): Layer {
   // A parameter is the child of a function type when it is written without a type (see `fnParamLayer`).
   if (Node.isParameterDeclaration(node)) return { kind: 'Keyword', node, text: 'any' }
   if (node.getChildCount() === 0) return { kind: 'Keyword', node, text: node.getText() }
-  return { kind: 'Opaque', node, level: syntaxLevel(node), ...pieces(node) }
+  const query = Node.isTypeQuery(node) ? leftmost(node.getExprName()) : undefined
+  return { kind: 'Opaque', node, level: syntaxLevel(node), ...pieces(node), query }
 }
 
 function elemLayer(node: Node): TypeF_Elem<Node> {
@@ -708,16 +710,26 @@ function printMember(member: TypeF_Member<Printed>): Doc {
 }
 
 /**
- * Prints a type as the user wrote it, without its comments and with line breaks of the generator's own. `rename` can
- * return what to write for a type parameter in place of its name. A union that does not fit on one line is written with
- * one member to a line, each after a `|`.
+ * Prints a type for a generated file: as the user wrote it, without its comments and with line breaks of the
+ * generator's own. `rename` can return what to write for a type parameter in place of its name. A union that does not
+ * fit on one line is written with one member to a line, each after a `|`.
+ *
+ * The value of a type query is written under the name that the generated file imports it by (see `queryName` in
+ * `Printer/vocabulary.ts`): `typeof self` becomes `typeof self_`.
  */
 export function typeDoc(type: Type, rename?: (param: TParam) => Printed | undefined): Doc {
-  return late(printType(type, rename).doc)
+  return late(printType(type, rename, true).doc)
 }
 
-/** Prints a type, and returns it with how tightly it binds. See {@link typeDoc} for `rename`. */
-function printType(type: Type, rename: (param: TParam) => Printed | undefined = () => undefined): Printed {
+/**
+ * Prints a type, and returns it with how tightly it binds. See {@link typeDoc} for `rename`. With `generated`, the
+ * type is printed for a generated file, and otherwise for a message.
+ */
+function printType(
+  type: Type,
+  rename: (param: TParam) => Printed | undefined = () => undefined,
+  generated = false
+): Printed {
   return cataType<Printed>(type, layer => {
     switch (layer.kind) {
       case 'Param':
@@ -765,15 +777,22 @@ function printType(type: Type, rename: (param: TParam) => Printed | undefined = 
         return atom(layer.text)
       case 'Opaque': {
         const types = layer.types.map((inner, i) => fit(inner, layer.levels[i]))
-        return { doc: weave(layer.texts, types), level: layer.level }
+        const name = layer.query?.getText()
+        if (!generated || name == null || queryName(name) === name) {
+          return { doc: weave(layer.texts, types), level: layer.level }
+        }
+        // The text of a type query starts with `typeof` and the name of the value: `typeof self.n`.
+        const [first, ...rest] = layer.texts
+        const renamed = `typeof ${queryName(name)}${first.replace(/^typeof\s+/, '').slice(name.length)}`
+        return { doc: weave([renamed, ...rest], types), level: layer.level }
       }
     }
   })
 }
 
-/** Returns the text of a type, on one line. */
+/** Returns the text of a type as the user wrote it, on one line. The text is for a message. */
 export function typeText(type: Type, rename?: (param: TParam) => Printed | undefined): string {
-  return text(typeDoc(type, rename))
+  return text(late(printType(type, rename).doc))
 }
 
 /** Prints a member of an object type on one line, without a separator after it. */

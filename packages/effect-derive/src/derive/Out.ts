@@ -1,3 +1,4 @@
+import type { Node } from 'ts-morph'
 import { type Cell, cell, type Doc, hard, join, line, list, render } from './Doc.ts'
 import { DeriveError } from './errors.ts'
 import { parameterNames } from './Printer/vocabulary.ts'
@@ -39,6 +40,13 @@ export class Out {
    * module and the exported name. See {@link Out.addValue}.
    */
   private readonly values = new Map<string, Deferred>()
+  /**
+   * The values that a type of the file mentions in a type query, by the local name of their import. Each entry holds
+   * the identifier of the value in the user's type. The import of such a value is type-only, but its local name is
+   * written where a value is expected, as in `typeof config`. So the file cannot declare another value of that name,
+   * and no generated function can have a parameter or a constant of that name. See {@link Out.query}.
+   */
+  private readonly queried = new Map<string, Node>()
   /** The types and functions that the file imports from the runtime, by the local name that they ask for. */
   private readonly runtime = new Map<string, Deferred>()
   /**
@@ -53,8 +61,7 @@ export class Out {
    * the name.
    */
   declare(name: string, space: 'type' | 'value', exported = true): void {
-    const binding = this.bindings.get(name)
-    const imported = binding != null && (exported || space === 'type' || !binding.typeOnly)
+    const imported = this.bindings.has(name) && (exported || space === 'type' || this.importsValue(name))
     if (this.declared[space].has(name) || imported || (space === 'value' && this.locals.has(name))) {
       throw new DeriveError(
         `The generated file would declare "${name}", which clashes with ${imported ? 'an import' : 'another declaration'} of that name; rename one of them (see "as" in @derive)`
@@ -98,6 +105,36 @@ export class Out {
   local(name: string): string {
     this.locals.add(name)
     return name
+  }
+
+  /**
+   * Records that a type of the file mentions a value in a type query, and that the file imports the value as `local`.
+   * `id` is the identifier of the value in the type. Call it before the import is added.
+   */
+  query(local: string, id: Node): void {
+    this.queried.set(local, id)
+  }
+
+  /**
+   * Throws when a generated function has a parameter or a constant with the name of a value in a type query. Call it
+   * when every function of the file has been written.
+   */
+  checkQueries(): void {
+    for (const [local, id] of this.queried) {
+      if (!this.locals.has(local)) continue
+      throw new DeriveError(
+        `The generated file writes the type query "typeof ${id.getText()}", and a generated function has a parameter or a constant named "${local}". Inside that function, "typeof ${local}" would be the type of the parameter or the constant. Rename the value ${id.getText()}, or the parameter of that name in a function type`,
+        id
+      )
+    }
+  }
+
+  /**
+   * Returns whether the file imports a value under the name `local`: with an import that is not type-only, or for a
+   * type query.
+   */
+  private importsValue(local: string): boolean {
+    return this.bindings.get(local)?.typeOnly === false || (this.bindings.has(local) && this.queried.has(local))
   }
 
   /**
@@ -227,7 +264,10 @@ export class Out {
   }
 
   private add(local: string, binding: Binding): void {
-    if (this.clashes(local, binding.typeOnly)) {
+    // The value of a type query may not have the name of a value that the file declares. Whether a generated function
+    // has a parameter or a constant of that name is only known when the file is complete (see `checkQueries`).
+    const queried = this.queried.has(local) && this.declared.value.has(local)
+    if (queried || this.clashes(local, binding.typeOnly)) {
       throw new DeriveError(
         `The generated file would import "${local}" from "${binding.module}", which clashes with its own declaration of that name`
       )

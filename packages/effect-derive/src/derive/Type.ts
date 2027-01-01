@@ -67,8 +67,20 @@ export type Type =
    *
    * `levels[i]` is how tightly `types[i]` binds as it is written. A type that is put in place of `types[i]` needs
    * parentheses when it binds less tightly than that.
+   *
+   * `query` is set for a type query, such as `typeof config.port`. It is the identifier of the value that the query
+   * starts from: `config`. The generated file imports that value, and may write it under another name (see
+   * `queryName` in `Printer/vocabulary.ts`).
    */
-  | { kind: 'Opaque'; node: Node; level: number; texts: Array<string>; types: Array<Type>; levels: Array<number> }
+  | {
+      kind: 'Opaque'
+      node: Node
+      level: number
+      texts: Array<string>
+      types: Array<Type>
+      levels: Array<number>
+      query: Identifier | undefined
+    }
 
 export type Member =
   /**

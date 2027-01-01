@@ -36,6 +36,15 @@ export type Unnameable<A> = { hidden: { v: A; h: Hidden }[] }
 // @derive Traversable
 export type Proto<A> = { __proto__: A; b: A }
 
+export const self = { n: 1 }
+
+/**
+ * The type of `inner` has a type query on the value `self`. Every generated function has a parameter named `self`, so
+ * the generated file imports the value as `self_`, and writes the type with that name: `{ a: B; meta: typeof self_ }`.
+ */
+// @derive Traversable
+export type Queried<A> = { inner: { a: A; meta: typeof self } }
+
 /** The whole type is a tuple, with a rest element in the middle. */
 // @derive Foldable
 export type Middle<A> = [first: A, ...middle: A[], last: string]

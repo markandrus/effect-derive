@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 
-import { type EnumDeclaration, type ExportableNode, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
+import { type EnumDeclaration, type Identifier, Node, type SourceFile, SyntaxKind } from 'ts-morph'
 import { type Analyzer, constrained } from './Analyzer.ts'
 import { block, type Cell, cell, commas, type Doc, list, text } from './Doc.ts'
 import { type InstanceTag, keyedClasses, type PairClass } from './directives.ts'
@@ -12,17 +12,16 @@ import {
   type Decl,
   type Declared,
   isExternal,
-  leftmost,
   levelOf,
   mentions,
   type Origin,
   type Printed,
-  paramText,
   type TParam,
   typeDoc,
   typeText
 } from './lower.ts'
 import { Out } from './Out.ts'
+import { queryName } from './Printer/vocabulary.ts'
 import {
   type Class,
   classOf,
@@ -357,21 +356,22 @@ export class Emitter {
   }
 
   /**
-   * Imports one of the user's declarations into `out`, under the name `name`. The import is type-only unless `typeOnly`
-   * is false. Throws when the declaration is not exported. `inCopy` says that the name is written in a copy that a base
-   * functor makes, and the error then explains which types need to be exported.
+   * Imports one of the user's declarations into `out`, under the name `local`, which is `name` unless the caller
+   * passes another. The import is type-only unless `typeOnly` is false. Throws when the declaration is not exported,
+   * and names it `name` in the error. `inCopy` says that the name is written in a copy that a base functor makes, and
+   * the error then explains which types need to be exported.
    */
-  private importExported(decl: Node & ExportableNode, name: string, out: Out, typeOnly = true, inCopy = false): void {
+  private importExported(decl: Node, name: string, out: Out, typeOnly = true, inCopy = false, local = name): void {
     const [module, exported] = this.exportOf(decl, name, inCopy)
-    if (exported === 'default') out.addDefault(module, name, typeOnly)
-    else out.addNamed(module, exported, name, typeOnly)
+    if (exported === 'default') out.addDefault(module, local, typeOnly)
+    else out.addNamed(module, exported, local, typeOnly)
   }
 
   /**
    * Returns the module specifier of the file that declares `decl`, and the name that the file exports `decl` under.
    * Throws when the declaration is not exported. `name` is the name of the declaration in the error.
    */
-  private exportOf(decl: Node & ExportableNode, name: string, inCopy = false): [module: string, exported: string] {
+  private exportOf(decl: Node, name: string, inCopy = false): [module: string, exported: string] {
     const module = this.outputOf(decl.getSourceFile().getFilePath())
     // The name it is exported under: its own, "default", or another one from `export { T as U }`.
     const symbol = decl.getSymbol()
@@ -405,7 +405,10 @@ export class Emitter {
     this.objects.set(object, entry)
   }
 
-  /** Writes the exported objects that hold the instances. Call it once, after everything else has been generated. */
+  /**
+   * Writes the exported objects that hold the instances, and checks the names that can only be checked when the file is
+   * complete. Call it once, after everything else has been generated.
+   */
   finish(): void {
     // An object with a Recursive or Corecursive instance refers to the object of its base functor (`F:
     // ExprFInstances.Covariant`), so these objects are written last.
@@ -419,6 +422,7 @@ export class Emitter {
       )
     }
     this.objects = new Map()
+    this.out.checkQueries()
   }
 
   /**
@@ -428,7 +432,7 @@ export class Emitter {
   importNamesIn(type: Type, out = this.out, inCopy = false): void {
     cataType<void>(type, layer => {
       if (layer.kind === 'Ref') this.importName(layer.id, out, inCopy)
-      else if (Node.isTypeQuery(layer.node)) this.importName(leftmost(layer.node.getExprName()), out, inCopy)
+      else if (layer.kind === 'Opaque') this.importName(layer.query, out, inCopy, true)
     })
   }
 
@@ -437,25 +441,37 @@ export class Emitter {
    * name, as a namespace, or as a default import. A name that the user's file declares at its top level is imported
    * from that file. Type parameters and names from outside the user's sources, such as the standard library, need no
    * import.
+   *
+   * With `query`, the identifier is the value of a type query, such as `config` in `typeof config.port`. The import is
+   * type-only all the same, which is enough for a type query. Its local name is the one that the type is written with
+   * (see `queryName`), and `out` keeps that name from meaning anything else where a type is written.
    */
-  private importName(id: Identifier | undefined, out: Out, inCopy: boolean): void {
-    const decl = id?.getSymbol()?.getDeclarations()[0]
+  private importName(id: Identifier | undefined, out: Out, inCopy: boolean, query = false): void {
+    const symbol = id?.getSymbol()
+    const decl = (query ? symbol?.getValueDeclaration() : undefined) ?? symbol?.getDeclarations()[0]
     if (id == null || decl == null || Node.isTypeParameterDeclaration(decl)) return
     const from = id.getSourceFile()
+    const name = id.getText()
+    const local = query ? queryName(name) : name
+    // A constant is declared inside a statement, and the statement is what the file exports.
+    const variable = Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)
+    const statement = variable ? decl.getFirstAncestorByKind(SyntaxKind.VariableStatement) : decl
+    const imported = Node.isImportSpecifier(decl) || Node.isNamespaceImport(decl) || Node.isImportClause(decl)
+    const declared = Node.isExportable(statement) && Node.isSourceFile(statement.getParent())
+    if (!imported && (!declared || isExternal(decl.getSourceFile()))) return
+    if (query) out.query(local, id)
 
     if (Node.isImportSpecifier(decl)) {
       const module = this.rebase(decl.getImportDeclaration().getModuleSpecifierValue(), from)
-      out.addNamed(module, decl.getName(), id.getText(), true)
+      out.addNamed(module, decl.getName(), local, true)
     } else if (Node.isNamespaceImport(decl)) {
       const importDecl = decl.getFirstAncestorByKindOrThrow(SyntaxKind.ImportDeclaration)
-      out.addNamespace(this.rebase(importDecl.getModuleSpecifierValue(), from), id.getText(), true)
+      out.addNamespace(this.rebase(importDecl.getModuleSpecifierValue(), from), local, true)
     } else if (Node.isImportClause(decl)) {
       const importDecl = decl.getFirstAncestorByKindOrThrow(SyntaxKind.ImportDeclaration)
-      out.addDefault(this.rebase(importDecl.getModuleSpecifierValue(), from), id.getText(), true)
-    } else if (Node.isExportable(decl) && Node.isSourceFile(decl.getParent())) {
-      const sourceFile = decl.getSourceFile()
-      if (isExternal(sourceFile)) return
-      this.importExported(decl, id.getText(), out, true, inCopy)
+      out.addDefault(this.rebase(importDecl.getModuleSpecifierValue(), from), local, true)
+    } else {
+      this.importExported(decl, name, out, true, inCopy, local)
     }
   }
 
@@ -697,10 +713,9 @@ export class Emitter {
    * (`T extends string`). The names that the constraints mention are imported.
    */
   declared(typeParams: ReadonlyArray<TParam>): Array<string> {
-    return typeParams.map(typeParam => {
-      if (typeParam.constraint != null) this.importNamesIn(typeParam.constraint)
-      return paramText(typeParam)
-    })
+    return typeParams.map(({ name, constraint }) =>
+      constraint == null ? name : `${name} extends ${text(this.typeAsWritten(constraint))}`
+    )
   }
 
   /**

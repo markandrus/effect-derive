@@ -24,7 +24,9 @@ import type {
   Nonregular,
   Ok,
   Proto,
+  Queried,
   Reexported,
+  self as self_,
   Tied,
   Trailing,
   Unlawful,
@@ -166,6 +168,19 @@ export function traverseProto<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(f(self.__proto__), f(self.b)),
       ([v1, v2]): Proto<B> => ({ ...self, ["__proto__"]: v1, b: v2 })
+    )
+  }
+}
+
+export interface QueriedTypeLambda extends TypeLambda {
+  readonly type: Queried<this["Target"]>
+}
+
+export function traverseQueried<F extends TypeLambda>(F: Applicative<F>) {
+  return function go<A, B, R, O, E>(self: Queried<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Queried<B>> {
+    return F.map(
+      F.map(f(self.inner.a), (v1): { a: B; meta: typeof self_ } => ({ ...self.inner, a: v1 })),
+      (v2): Queried<B> => ({ ...self, inner: v2 })
     )
   }
 }
@@ -692,6 +707,12 @@ export const UnnameableInstances = {
 export const ProtoInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ProtoTypeLambda>(
     F => traverseProto(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const QueriedInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<QueriedTypeLambda>(
+    F => traverseQueried(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 

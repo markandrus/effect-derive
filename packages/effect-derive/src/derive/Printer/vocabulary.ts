@@ -85,6 +85,22 @@ export const consumed: Variance = 2
  */
 export const parameterNames: ReadonlyArray<string> = ['self', 'f', 'g', 'to', 'from', 'b', 'F', 'go', 'args']
 
+/**
+ * Returns the name that a generated file imports a value under, when a type of the user's mentions the value in a type
+ * query. The name is the value's own, unless a generated function could have a parameter or a local variable of that
+ * name: one of {@link parameterNames}, or a name that ends in a digit, as the numbered local variables do. Inside the
+ * function, the type query would then be about the parameter. Such a value is imported with a `_` added:
+ *
+ *     export const self = { n: 1 }
+ *     export type T<A> = { a: A; meta: typeof self }
+ *
+ *     import type { self as self_, T } from "./source.ts"
+ *     ... (v1): { a: B; meta: typeof self_ } => ...
+ */
+export function queryName(name: string): string {
+  return parameterNames.includes(name) || /\d$/.test(name) ? `${name}_` : name
+}
+
 /** Swaps the two bits. This is what a function parameter does to the variance of the type parameters in it. */
 export function flip(v: Variance): Variance {
   return ((v & produced) << 1) | ((v & consumed) >> 1)
