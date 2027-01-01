@@ -1057,7 +1057,8 @@ export class Emitter {
    *     )
    *
    * `"Target"` is also the type of a seed there, and `"NewTarget"` the type of a result, as the parameter of `makeAt`
-   * declares them.
+   * declares them. The calls of `mapPeanoF` have no type arguments: `coalg(seed)` and `go` have placeholder types
+   * already, and the compiler reads the type arguments from them.
    *
    * The function has the recursion twice. The first is for `hylo(alg, coalg)`, where `go` handles the children and
    * passes itself to `map` by its own name. With one body for both cases, `go` would read the function for the

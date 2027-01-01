@@ -23,7 +23,7 @@ export const hyloOf = <F extends TypeLambda>(F: Covariant<F>): Hylo<F> => F.hylo
  * Returns the generic definition of `hylo` for the functor `F`, which calls `F.map`.
  *
  * It is a function of its own, so that {@link hyloOf} is small. On Node.js 23, a scheme that calls `hyloOf` for an
- * instance with a `hylo` then takes about 6 ns less to build.
+ * instance with a `hylo` then takes about 2 ns less to build.
  */
 const generic =
   <F extends TypeLambda>(F: Covariant<F>): Hylo<F> =>

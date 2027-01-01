@@ -1186,7 +1186,10 @@ Generated files
   type arguments are fixed placeholder types
   (`mapThese<"Out1", "Target", "NewTarget">`). The compiler can then check a
   generated file without inferring anything, which keeps large groups of
-  types quick to type-check.
+  types quick to type-check. The one call without type arguments is in the
+  `hylo` of a base functor, `mapExprF(coalg(seed), go)`. Its arguments have
+  placeholder types already, so the compiler reads the type arguments from
+  them.
 
 Limitations
 -----------
