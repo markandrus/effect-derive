@@ -1,2 +1,6 @@
-/lib
 /node_modules
+/packages/*/node_modules
+/packages/*/lib
+/packages/effect-derive/src/runtime
+/packages/*/*.tgz
+/packages/effect-derive/README.md

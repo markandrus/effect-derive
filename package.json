@@ -1,56 +1,42 @@
 {
-  "name": "@markandrus/effect-derive",
-  "version": "0.2.0",
-  "description": "Derive Covariant (Functor), Foldable, and Traversable instances, as well as base functors, for algebraic data types (ADTs)",
+  "name": "effect-derive-workspace",
+  "private": true,
   "type": "module",
-  "main": "lib/index.js",
-  "exports": {
-    "import": "lib/index.js",
-    "module-sync": "lib/index.js",
-    "types": "lib/index.d.ts"
-  },
-  "bin": {
-    "effect-derive": "bin/effect-derive.js"
-  },
   "scripts": {
-    "build": "rm -rf lib && tsc",
+    "build": "pnpm -r build",
     "check": "biome check",
     "fix": "biome check --fix",
-    "generate:Complex": "node src/index.ts Covariant Foldable Traversable --for-type Complex --discriminator type --in-file example/Complex.ts --out-file example/Complex.derived.ts --covariant './example/Sum.derived#Covariant#Sum<A, _>' --covariant './example/Product.derived#Covariant#Product<A, _>' --covariant '@effect/typeclass/data/Array#Covariant#ReadonlyArray<_>' --foldable './example/Sum.derived#Foldable#Sum<A, _>' --foldable './example/Product.derived#Foldable#Product<A, _>' --foldable '@effect/typeclass/data/Array#Foldable#ReadonlyArray<_>' --traversable './example/Sum.derived#Traversable#Sum<A, _>' --traversable './example/Product.derived#Traversable#Product<A, _>' --traversable '@effect/typeclass/data/Array#Traversable#ReadonlyArray<_>'",
-    "generate:List": "node src/index.ts Covariant Foldable Traversable --for-type List --discriminator type --in-file example/List.ts --out-file example/List.derived.ts",
-    "generate:ListF": "node src/index.ts BaseFunctor Recursive Corecursive --for-type List --discriminator type --in-file example/List.ts --out-file example/ListF.derived.ts --type-lambda './example/List.derived#ListTypeLambda#List'",
-    "generate:Maybe": "node src/index.ts Covariant Foldable Traversable --for-type Maybe --discriminator type --in-file example/Maybe.ts --out-file example/Maybe.derived.ts",
-    "generate:NonEmptyList": "node src/index.ts Covariant Foldable Traversable --for-type NonEmptyList --in-file example/NonEmptyList.ts --out-file example/NonEmptyList.derived.ts --covariant './example/Maybe.derived#Covariant#Maybe<_>' --foldable './example/Maybe.derived#Foldable#Maybe<_>' --traversable './example/Maybe.derived#Traversable#Maybe<_>'",
-    "generate:PeanoF": "node src/index.ts BaseFunctor Foldable Traversable Recursive Corecursive --for-type Peano --discriminator type --in-file example/Peano.ts --out-file example/PeanoF.derived.ts",
-    "generate:Product": "node src/index.ts Covariant Foldable Traversable --for-type Product --in-file example/Product.ts --out-file example/Product.derived.ts",
-    "generate:RoseTree": "node src/index.ts Covariant Foldable Traversable --for-type RoseTree --in-file example/RoseTree.ts --out-file example/RoseTree.derived.ts --covariant '@effect/typeclass/data/Array#Covariant#ReadonlyArray<_>' --foldable '@effect/typeclass/data/Array#Foldable#ReadonlyArray<_>' --traversable '@effect/typeclass/data/Array#Traversable#ReadonlyArray<_>'",
-    "generate:Sum": "node src/index.ts Covariant Foldable Traversable --for-type Sum --discriminator type --in-file example/Sum.ts --out-file example/Sum.derived.ts",
-    "prepublish": "rm -rf lib && tsc",
-    "test": "node --test 'test/**/*.ts'"
+    "prepare": "node scripts/copy-runtime.js",
+    "generate": "node scripts/generate.js",
+    "generate:check": "node scripts/generate.js --check",
+    "test": "node scripts/copy-runtime.js && node -C effect-derive-source --test \"test/**/*.test.ts\"",
+    "smoke": "pnpm build && node scripts/smoke.js",
+    "test:effect3": "node scripts/copy-runtime.js && node -C effect-derive-source --import ./scripts/use-effect3.js --test test/laws.test.ts test/runtime.test.ts",
+    "test:all": "pnpm test && pnpm test:effect3 && pnpm smoke",
+    "typecheck": "node scripts/copy-runtime.js && tsc -p tsconfig.json && tsc -p tsconfig.exact.json",
+    "typecheck:effect3": "node scripts/copy-runtime.js && tsc -p tsconfig.effect3.json"
   },
-  "keywords": [
-    "effect",
-    "derive",
-    "deriving",
-    "functor",
-    "covariant",
-    "foldable",
-    "traversable",
-    "corecursive",
-    "recursion-schemes"
-  ],
   "author": "Mark Roberts <markandrusroberts@gmail.com>",
-  "license": "BSD-3-Clause",
-  "dependencies": {
-    "@effect/typeclass": "^0.29.19",
-    "effect": "^3.13.4",
-    "ts-morph": "^24.0.0"
-  },
+  "license": "MIT",
   "devDependencies": {
-    "@biomejs/biome": "1.9.4",
-    "@tsconfig/node22": "^22.0.0",
-    "@types/node": "^22.13.5",
-    "typescript": "5.8.0-beta"
+    "@biomejs/biome": "2.6.12",
+    "@effect/typeclass": "^0.41.0",
+    "@markandrus/effect-derive": "workspace:*",
+    "@markandrus/effect-derive-runtime": "workspace:*",
+    "@tsconfig/node22": "^22.0.8",
+    "@types/node": "^26.6.12",
+    "effect": "^4.2.2",
+    "effect-3": "npm:effect@^3.22.6",
+    "fast-check": "^5.0.1",
+    "ts-morph": "^29.1.1",
+    "typescript": "^7.1.2"
   },
-  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0"
+  "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0",
+  "pnpm": {
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "@effect/typeclass>effect": "4"
+      }
+    }
+  }
 }

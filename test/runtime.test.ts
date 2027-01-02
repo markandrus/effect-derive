@@ -1,0 +1,612 @@
+import * as assert from 'node:assert'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { describe, test } from 'node:test'
+import * as url from 'node:url'
+import type { CofreeFamily } from '@markandrus/effect-derive-runtime/data/Cofree'
+import type { Free, FreeFamily } from '@markandrus/effect-derive-runtime/data/Free'
+import type { TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
+import {
+  ArrayCovariant,
+  ArrayFoldable,
+  ArrayTraversable,
+  isArray,
+  ReadonlyArrayCovariant,
+  ReadonlyArrayFoldable,
+  ReadonlyArrayTraversable
+} from '@markandrus/effect-derive-runtime/instances/Array'
+import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
+import {
+  MapCovariant,
+  MapFoldable,
+  MapTraversable,
+  ReadonlyMapCovariant,
+  ReadonlyMapFoldable,
+  ReadonlyMapTraversable
+} from '@markandrus/effect-derive-runtime/instances/Map'
+import { PromiseApplicative, type PromiseTypeLambda } from '@markandrus/effect-derive-runtime/instances/Promise'
+import { RecordCovariant, RecordFoldable, RecordTraversable } from '@markandrus/effect-derive-runtime/instances/Record'
+import { ReadonlySetFoldable, SetFoldable } from '@markandrus/effect-derive-runtime/instances/Set'
+import { type Task, TaskApplicative } from '@markandrus/effect-derive-runtime/instances/Task'
+import { make as makeApplicative } from '@markandrus/effect-derive-runtime/typeclass/Applicative'
+import { make as makeContravariant } from '@markandrus/effect-derive-runtime/typeclass/Contravariant'
+import { ana, apo, type Corecursive, futu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import * as CorecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/CorecursiveFamily'
+import { type Covariant, make as makeCovariant } from '@markandrus/effect-derive-runtime/typeclass/Covariant'
+import { make as makeCovariantFamily } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
+import { combineMap, toArray } from '@markandrus/effect-derive-runtime/typeclass/Foldable'
+import {
+  cata,
+  histo,
+  hoist,
+  hylo,
+  para,
+  type Recursive,
+  zip,
+  zygo
+} from '@markandrus/effect-derive-runtime/typeclass/Recursive'
+import * as RecursiveFamily from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
+import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
+import * as fc from 'fast-check'
+
+import { dual } from '../packages/effect-derive-runtime/src/dual.ts'
+import { checkLawsOn, EffectApplicative, OptionApplicative } from './laws.ts'
+
+// These tests do not use the generator. The two types below have instances that are written by hand: `List`, for
+// the schemes of one type, and the family `Rose`, for the schemes of a family.
+
+type List<A> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: List<A> }
+
+type ListF<A, X> = { type: 'Nil' } | { type: 'Cons'; head: A; tail: X }
+
+interface ListFTypeLambda extends TypeLambda {
+  readonly type: ListF<this['Out1'], this['Target']>
+}
+
+const ListFCovariant: Covariant<ListFTypeLambda> = makeCovariant<ListFTypeLambda>((self, f) =>
+  self.type === 'Nil' ? self : { type: 'Cons', head: self.head, tail: f(self.tail) }
+)
+
+const ListRecursive = <A>(): Recursive<List<A>, ListFTypeLambda, never, never, A> => ({
+  F: ListFCovariant,
+  project: list => list
+})
+
+const ListCorecursive = <A>(): Corecursive<List<A>, ListFTypeLambda, never, never, A> => ({
+  F: ListFCovariant,
+  embed: listF => listF
+})
+
+const fromArray = <A>(as: ReadonlyArray<A>): List<A> =>
+  as.reduceRight<List<A>>((tail, head) => ({ type: 'Cons', head, tail }), { type: 'Nil' })
+
+/**
+ * A tree with any number of children. The children are a `Forest`, which is a list of trees, so the two types refer
+ * to each other.
+ */
+type Tree = { label: number; children: Forest }
+type Forest = { type: 'Nil' } | { type: 'Cons'; head: Tree; tail: Forest }
+
+type Rose = { Tree: Tree; Forest: Forest }
+
+type RoseSorts = { Tree: unknown; Forest: unknown }
+
+type TreeF<R extends RoseSorts> = { label: number; children: R['Forest'] }
+type ForestF<R extends RoseSorts> = { type: 'Nil' } | { type: 'Cons'; head: R['Tree']; tail: R['Forest'] }
+
+interface RoseF<R extends RoseSorts> {
+  Tree: TreeF<R>
+  Forest: ForestF<R>
+}
+
+interface RoseFTypeLambda extends TypeLambda {
+  readonly type: RoseF<this['Target'] & RoseSorts>
+}
+
+const RoseFCovariant = makeCovariantFamily<RoseFTypeLambda, keyof RoseSorts>({
+  Tree: (self, f) => ({ label: self.label, children: f.Forest(self.children) }),
+  Forest: (self, f) =>
+    self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
+})
+
+const RoseRecursive: RecursiveFamily.RecursiveFamily<Rose, RoseFTypeLambda> = {
+  F: RoseFCovariant,
+  project: { Tree: t => t, Forest: t => t }
+}
+
+const RoseCorecursive: CorecursiveFamily.CorecursiveFamily<Rose, RoseFTypeLambda> = {
+  F: RoseFCovariant,
+  embed: { Tree: t => t, Forest: t => t }
+}
+
+const tree = (label: number, ...children: ReadonlyArray<Tree>): Tree => ({ label, children: forest(children) })
+
+const forest = (trees: ReadonlyArray<Tree>): Forest =>
+  trees.reduceRight<Forest>((tail, head) => ({ type: 'Cons', head, tail }), { type: 'Nil' })
+
+const root = path.join(import.meta.dirname, '..')
+
+describe('the schemes of one type', () => {
+  const recursive = ListRecursive<number>()
+  const corecursive = ListCorecursive<number>()
+  const sum = (layer: ListF<number, number>): number => (layer.type === 'Nil' ? 0 : layer.head + layer.tail)
+  const text = (layer: ListF<number, string>): string => (layer.type === 'Nil' ? '.' : layer.head + layer.tail)
+  const countdown = (n: number): ListF<number, number> =>
+    n <= 0 ? { type: 'Nil' } : { type: 'Cons', head: n, tail: n - 1 }
+  const list = fromArray([1, 2, 3, 4, 5])
+
+  test('cata folds a layer once the layers under it are folded', () => {
+    assert.strictEqual(cata(recursive)(sum)(list), 15)
+  })
+
+  test('para: a step sees each child as it was, next to its result', () => {
+    // `drops` returns the elements that are larger than the element after them.
+    const drops = para(recursive)<Array<number>>(layer =>
+      layer.type === 'Nil'
+        ? []
+        : layer.tail[0].type === 'Cons' && layer.head > layer.tail[0].head
+          ? [layer.head, ...layer.tail[1]]
+          : layer.tail[1]
+    )
+    assert.deepStrictEqual(drops(fromArray([3, 1, 2, 5, 4])), [3, 5])
+  })
+
+  test('zip is two algebras in one walk', () => {
+    assert.deepStrictEqual(cata(recursive)(zip(recursive)(sum, text))(list), [15, '12345.'])
+  })
+
+  test('zygo: a step sees the result of the helper at each child', () => {
+    const even = (layer: ListF<number, boolean>): boolean => layer.type === 'Nil' || !layer.tail
+    // `kept` returns the elements that have an even number of elements after them.
+    const kept = zygo(recursive)(even, (layer: ListF<number, readonly [boolean, ReadonlyArray<number>]>) =>
+      layer.type === 'Nil' ? [] : layer.tail[0] ? [layer.head, ...layer.tail[1]] : layer.tail[1]
+    )
+    assert.deepStrictEqual(kept(list), [1, 3, 5])
+  })
+
+  test('histo: a step sees the results any number of layers down', () => {
+    // `alternate` returns every other element. It adds the current element to the result from two layers down.
+    // `layer.tail` is the `{ head, tail }` of the rest of the list. Its `tail` is the layer below, and the `tail` of
+    // that layer is the `{ head, tail }` from two layers down.
+    const alternate = histo(recursive)<ReadonlyArray<number>>(layer =>
+      layer.type === 'Nil' ? [] : [layer.head, ...(layer.tail.tail.type === 'Nil' ? [] : layer.tail.tail.tail.head)]
+    )
+    assert.deepStrictEqual(alternate(list), [1, 3, 5])
+  })
+
+  test('hoist changes every layer', () => {
+    const twice = hoist(
+      recursive,
+      corecursive
+    )(layer => (layer.type === 'Nil' ? layer : { ...layer, head: layer.head * 2 }))
+    assert.deepStrictEqual(twice(list), fromArray([2, 4, 6, 8, 10]))
+  })
+
+  test('ana unfolds a seed, layer by layer', () => {
+    assert.deepStrictEqual(ana(corecursive)(countdown)(3), fromArray([3, 2, 1]))
+  })
+
+  test('apo stops unfolding where a step returns a finished child', () => {
+    let steps = 0
+    const insert = (n: number) =>
+      apo(corecursive)((rest: List<number>): ListF<number, { seed: List<number> } | { done: List<number> }> => {
+        steps++
+        return rest.type === 'Cons' && n > rest.head
+          ? { type: 'Cons', head: rest.head, tail: { seed: rest.tail } }
+          : { type: 'Cons', head: n, tail: { done: rest } }
+      })
+    assert.deepStrictEqual(insert(3)(fromArray([1, 2, 4, 5, 6])), fromArray([1, 2, 3, 4, 5, 6]))
+    assert.strictEqual(steps, 3)
+  })
+
+  test('futu: a step may give several layers at once', () => {
+    type Layers = Free<ListFTypeLambda, never, never, number, ReadonlyArray<number>>
+    const pure = (a: ReadonlyArray<number>): Layers => ({ type: 'Pure', value: a })
+    const swap = futu(corecursive)((as: ReadonlyArray<number>): ListF<number, Layers> => {
+      if (as.length === 0) return { type: 'Nil' }
+      if (as.length === 1) return { type: 'Cons', head: as[0], tail: pure([]) }
+      return {
+        type: 'Cons',
+        head: as[1],
+        tail: { type: 'Free', layer: { type: 'Cons', head: as[0], tail: pure(as.slice(2)) } }
+      }
+    })
+    assert.deepStrictEqual(swap([1, 2, 3, 4, 5]), fromArray([2, 1, 4, 3, 5]))
+  })
+
+  test('hylo folds what it unfolds, with no structure in between', () => {
+    const factorial = hylo(ListFCovariant)(
+      (layer: ListF<number, number>) => (layer.type === 'Nil' ? 1 : layer.head * layer.tail),
+      countdown
+    )
+    assert.deepStrictEqual([0, 1, 5].map(factorial), [1, 1, 120])
+  })
+})
+
+describe('the schemes of a family', () => {
+  const { ana, apo, futu } = CorecursiveFamily
+  const { cata, histo, hoist, hylo, para, zip, zygo } = RecursiveFamily
+  type Sorts = 'Tree' | 'Forest'
+  /** The carriers of `size`: a tree folds to its size, and a forest folds to the sizes of its trees. */
+  type Sizes = { Tree: number; Forest: ReadonlyArray<number> }
+  const size = {
+    Tree: (layer: TreeF<Sizes>): number => 1 + layer.children.reduce((sum, n) => sum + n, 0),
+    Forest: (layer: ForestF<Sizes>): ReadonlyArray<number> => (layer.type === 'Nil' ? [] : [layer.head, ...layer.tail])
+  }
+  /** Algebras that find the largest label in a tree, and the largest label in each tree of a forest. */
+  const largest = {
+    Tree: (layer: TreeF<Sizes>): number => Math.max(layer.label, ...layer.children),
+    Forest: size.Forest
+  }
+  /** The seeds of `grow`: a tree is grown from its height, and a forest from the height of its first tree. */
+  type Heights = { Tree: number; Forest: number }
+  const grow = {
+    Tree: (height: number): TreeF<Heights> => ({ label: height, children: height - 1 }),
+    Forest: (height: number): ForestF<Heights> =>
+      height <= 0 ? { type: 'Nil' } : { type: 'Cons', head: height, tail: height - 1 }
+  }
+  const sample = tree(1, tree(2, tree(3)), tree(4), tree(5, tree(6), tree(7)))
+
+  test('cata: each sort has an algebra and a result type of its own', () => {
+    const sizes = cata(RoseRecursive)<Sizes>(size)
+    assert.strictEqual(sizes.Tree(sample), 7)
+    assert.deepStrictEqual(sizes.Forest(sample.children), [2, 1, 3])
+  })
+
+  test('para: a step sees each child as it was, next to its result', () => {
+    // `found` returns the labels of the trees whose first child has a larger label than the tree itself.
+    type Found = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
+    const found = para(RoseRecursive)<Found>({
+      Tree: layer => {
+        const [children, below] = layer.children
+        return children.type === 'Cons' && children.head.label > layer.label ? [layer.label, ...below] : below
+      },
+      Forest: layer => (layer.type === 'Nil' ? [] : [...layer.head[1], ...layer.tail[1]])
+    })
+    assert.deepStrictEqual(found.Tree(sample), [1, 2, 5])
+  })
+
+  test('zip is two algebras for each sort in one walk', () => {
+    const both = cata(RoseRecursive)<RecursiveFamily.Zipped<Sorts, Sizes, Sizes>>(
+      zip(RoseRecursive)<Sizes, Sizes>(size, largest)
+    )
+    assert.deepStrictEqual(both.Tree(sample), [7, 7])
+    assert.deepStrictEqual(both.Forest(sample.children), [
+      [2, 1, 3],
+      [3, 4, 7]
+    ])
+  })
+
+  test('zygo: a step sees the result of the helper for each child, at the sort of the child', () => {
+    // `branches` returns the labels of the trees that have at least one child. The helper `size` gives the sizes
+    // of the children.
+    type Labels = { Tree: ReadonlyArray<number>; Forest: ReadonlyArray<number> }
+    const branches = zygo(RoseRecursive)<Sizes, Labels>(size, {
+      Tree: layer => {
+        const [below, labels] = layer.children
+        return below.length > 0 ? [layer.label, ...labels] : labels
+      },
+      Forest: layer => (layer.type === 'Nil' ? [] : [...layer.head[1], ...layer.tail[1]])
+    })
+    assert.deepStrictEqual(branches.Tree(sample), [1, 2, 5])
+  })
+
+  test('histo: a step sees the results any number of layers down', () => {
+    // `grandchildren` counts the grandchildren of a tree, which takes looking two layers down. The result of a
+    // forest is the number of its trees. For each child of the tree, the algebra adds the result of that child's
+    // forest.
+    type Counts = { Tree: number; Forest: number }
+    type History = CofreeFamily<RoseFTypeLambda, never, never, never, Sorts, Counts>
+    const grandchildren = histo(RoseRecursive)<Counts>({
+      Tree: (layer: TreeF<History>) => {
+        let count = 0
+        // `layer.children` is the `{ head, tail }` of a forest. Its `tail` is the layer of the forest, and the
+        // `head` and `tail` of that layer are the fields of a `Cons`.
+        for (let forest = layer.children.tail; forest.type === 'Cons'; forest = forest.tail.tail) {
+          count += forest.head.tail.children.head
+        }
+        return count
+      },
+      Forest: layer => (layer.type === 'Nil' ? 0 : 1 + layer.tail.head)
+    })
+    assert.strictEqual(grandchildren.Tree(sample), 3)
+  })
+
+  test('hoist changes every layer of each sort', () => {
+    const doubled = hoist(
+      RoseRecursive,
+      RoseCorecursive
+    )({ Tree: layer => ({ ...layer, label: layer.label * 2 }), Forest: layer => layer })
+    assert.deepStrictEqual(doubled.Tree(tree(1, tree(2), tree(3, tree(4)))), tree(2, tree(4), tree(6, tree(8))))
+  })
+
+  test('ana unfolds each sort from a seed of its own', () => {
+    const unfold = ana(RoseCorecursive)<Heights>(grow)
+    assert.deepStrictEqual(unfold.Tree(3), tree(3, tree(2, tree(1)), tree(1)))
+    assert.deepStrictEqual(unfold.Forest(1), forest([tree(1)]))
+  })
+
+  test('apo: a position is a seed to go on from, or a finished structure of its sort', () => {
+    type Whole = { Tree: Tree; Forest: Forest }
+    type Steps = { Tree: { seed: Tree } | { done: Tree }; Forest: { seed: Forest } | { done: Forest } }
+    let steps = 0
+    // `leftmost` negates the labels along the leftmost path. In each forest it continues into the first tree
+    // (`seed`) and keeps the rest of the forest as it is (`done`).
+    const leftmost = apo(RoseCorecursive)<Whole>({
+      Tree: (t): TreeF<Steps> => {
+        steps++
+        return { label: -t.label, children: { seed: t.children } }
+      },
+      Forest: (f): ForestF<Steps> => {
+        steps++
+        return f.type === 'Nil' ? f : { type: 'Cons', head: { seed: f.head }, tail: { done: f.tail } }
+      }
+    })
+    assert.deepStrictEqual(leftmost.Tree(sample), tree(-1, tree(-2, tree(-3)), tree(4), tree(5, tree(6), tree(7))))
+    assert.strictEqual(steps, 6)
+  })
+
+  test('futu: a step may give several layers at once, each of its own sort', () => {
+    type Layers = FreeFamily<RoseFTypeLambda, never, never, never, Sorts, Heights>
+    const none: Layers['Forest'] = { type: 'Free', layer: { type: 'Nil' } }
+    // `chain` builds a tree with one child at every level. The coalgebra of a tree returns the layer of the tree
+    // together with the layer of its forest (`Free`), so the coalgebra of a forest is never called.
+    const chain = futu(RoseCorecursive)<Heights>({
+      Tree: (height): TreeF<Layers> => ({
+        label: height,
+        children:
+          height <= 1
+            ? none
+            : { type: 'Free', layer: { type: 'Cons', head: { type: 'Pure', value: height - 1 }, tail: none } }
+      }),
+      Forest: (): ForestF<Layers> => assert.fail('no forest is left as a seed')
+    })
+    assert.deepStrictEqual(chain.Tree(3), tree(3, tree(2, tree(1))))
+  })
+
+  test('hylo folds the layers that the coalgebras make, with no tree in between', () => {
+    const sizes = hylo(RoseFCovariant)<Heights, Sizes>(size, grow)
+    assert.deepStrictEqual([1, 2, 3, 4].map(sizes.Tree), [1, 2, 4, 8])
+    assert.deepStrictEqual(sizes.Forest(3), [4, 2, 1])
+  })
+})
+
+describe('the built-in instances', () => {
+  const later = <A>(a: A, ms: number): Promise<A> => new Promise(resolve => setTimeout(() => resolve(a), ms))
+  const numbers = fc.array(fc.integer(), { maxLength: 5 })
+  const entries = fc.array(fc.tuple(fc.string({ maxLength: 2 }), fc.integer()), { maxLength: 5 })
+
+  test('Array and ReadonlyArray', async () => {
+    await checkLawsOn({ Covariant: ArrayCovariant, Foldable: ArrayFoldable, Traversable: ArrayTraversable }, numbers)
+    await checkLawsOn(
+      { Covariant: ReadonlyArrayCovariant, Foldable: ReadonlyArrayFoldable, Traversable: ReadonlyArrayTraversable },
+      numbers
+    )
+    assert.ok(isArray([]) && !isArray({ length: 0 }))
+  })
+
+  test('Record, and a key named __proto__', async () => {
+    await checkLawsOn(
+      { Covariant: RecordCovariant(), Foldable: RecordFoldable(), Traversable: RecordTraversable() },
+      entries.map(Object.fromEntries)
+    )
+    const sample: Record<string, number> = JSON.parse('{ "__proto__": 1, "a": 2 }')
+    const mapped = RecordCovariant().map(sample, n => n + 1)
+    assert.deepStrictEqual(Object.entries(mapped), [['__proto__', 2], ['a', 3]]) // biome-ignore format: short
+    assert.strictEqual(Object.getPrototypeOf(mapped), Object.prototype)
+    assert.deepStrictEqual(Object.keys(RecordTraversable().traverse(IdentityApplicative)(sample, n => n)), [
+      '__proto__',
+      'a'
+    ])
+  })
+
+  test('Record visits symbol keys after the string keys', () => {
+    const s = Symbol('s')
+    const sample: Record<PropertyKey, number> = { [s]: 1, a: 2 }
+    assert.deepStrictEqual(
+      RecordCovariant<PropertyKey>().map(sample, n => n + 1),
+      { a: 3, [s]: 2 }
+    )
+    assert.deepStrictEqual(
+      RecordFoldable<PropertyKey>().reduce(sample, [] as Array<number>, (ns, n) => [...ns, n]),
+      [2, 1]
+    )
+    const visited: Array<number> = []
+    const traversed = RecordTraversable<PropertyKey>().traverse(IdentityApplicative)(sample, n => visited.push(n))
+    assert.deepStrictEqual([traversed, visited], [{ a: 1, [s]: 2 }, [2, 1]])
+  })
+
+  test('Map and ReadonlyMap keep their keys, in order', async () => {
+    const maps = entries.map(pairs => new Map(pairs))
+    await checkLawsOn({ Covariant: MapCovariant(), Foldable: MapFoldable(), Traversable: MapTraversable() }, maps)
+    await checkLawsOn(
+      { Covariant: ReadonlyMapCovariant(), Foldable: ReadonlyMapFoldable(), Traversable: ReadonlyMapTraversable() },
+      maps
+    )
+  })
+
+  test('Set and ReadonlySet fold in the order of insertion', () => {
+    assert.deepStrictEqual(toArray(SetFoldable)(new Set(['b', 'a', 'b'])), ['b', 'a'])
+    assert.deepStrictEqual(toArray(ReadonlySetFoldable)(new Set([2, 1])), [2, 1])
+  })
+
+  test('Promise: a traversal starts every call before any has finished, and the first rejection rejects it', async () => {
+    const events: Array<string> = []
+    const result = ArrayTraversable.traverse(PromiseApplicative)([1, 2, 3], async n => {
+      events.push(`start ${n}`)
+      await later(null, 4 - n)
+      events.push(`end ${n}`)
+      return String(n)
+    })
+    assert.deepStrictEqual(events, ['start 1', 'start 2', 'start 3'])
+    assert.deepStrictEqual(await result, ['1', '2', '3'])
+    await assert.rejects(
+      ArrayTraversable.traverse(PromiseApplicative)([1, 2], n =>
+        n === 2 ? Promise.reject(new Error('two')) : later(n, 1)
+      ),
+      /two/
+    )
+  })
+
+  test('Task: a traversal runs nothing until it is called, then one at a time, and a rejection stops the rest', async () => {
+    const events: Array<string> = []
+    const visit =
+      (n: number): Task<string> =>
+      async () => {
+        events.push(`start ${n}`)
+        if (n === 0) throw new Error('zero')
+        await later(null, 4 - n)
+        events.push(`end ${n}`)
+        return String(n)
+      }
+    const task = ArrayTraversable.traverse(TaskApplicative)([1, 2], visit)
+    assert.deepStrictEqual(events, [])
+    assert.deepStrictEqual(await task(), ['1', '2'])
+    assert.deepStrictEqual(events, ['start 1', 'end 1', 'start 2', 'end 2'])
+    await assert.rejects(ArrayTraversable.traverse(TaskApplicative)([0, 3], visit)(), /zero/)
+    assert.strictEqual(events.at(-1), 'start 0')
+  })
+
+  // The runtime has no Applicative for Effect's types. The two that are used below are written in laws.ts from
+  // Effect's own functions, as the README shows.
+  test('Option: a traversal is none where any call gives none', () => {
+    const halve = (n: number): Option.Option<number> => (n % 2 === 0 ? Option.some(n / 2) : Option.none())
+    const traverse = ArrayTraversable.traverse(OptionApplicative)
+    assert.deepStrictEqual(traverse([2, 4], halve), Option.some([1, 2]))
+    assert.deepStrictEqual(traverse([2, 3], halve), Option.none())
+  })
+
+  test('Effect: a traversal runs in order, and can fail with any error that its effects can fail with', async () => {
+    const events: Array<number> = []
+    const visit = (n: number): Effect.Effect<string, 'big'> =>
+      Effect.suspend(() => {
+        events.push(n)
+        return n > 2 ? Effect.fail('big' as const) : Effect.succeed(String(n))
+      })
+    const traverse = ArrayTraversable.traverse(EffectApplicative)
+    const failing: Effect.Effect<Array<string>, 'big'> = traverse([1, 2, 3], visit)
+    assert.deepStrictEqual(events, [])
+    await assert.rejects(Effect.runPromise(failing))
+    assert.deepStrictEqual(events, [1, 2, 3])
+    assert.deepStrictEqual(await Effect.runPromise(traverse([1, 2], visit)), ['1', '2'])
+  })
+
+  test('Identity: a traversal is a map', () => {
+    assert.deepStrictEqual(ArrayTraversable.traverse(IdentityApplicative)([1, 2], n => n + 1), [2, 3]) // biome-ignore format: short
+    assert.deepStrictEqual(IdentityApplicative.product(IdentityApplicative.of(1), 'a'), [1, 'a'])
+  })
+})
+
+describe('Foldable', () => {
+  test('combineMap combines in order, from the empty value', () => {
+    const text = combineMap(ArrayFoldable)({ empty: '', combine: (x: string, y: string) => x + y })
+    assert.strictEqual(text([1, 2, 3], n => `<${n}>`), '<1><2><3>') // biome-ignore format: short
+    assert.strictEqual(text((n: number) => `<${n}>`)([]), '')
+  })
+})
+
+describe('Invariant', () => {
+  test('the imap of a Covariant instance maps with `to`, and that of a Contravariant instance with `from`', () => {
+    assert.deepStrictEqual(ArrayCovariant.imap([1, 2], n => `${n}`, s => s.length), ['1', '2']) // biome-ignore format: short
+    interface PredicateTypeLambda extends TypeLambda {
+      readonly type: (a: this['Target']) => boolean
+    }
+    const Predicate = makeContravariant<PredicateTypeLambda>((self, f) => b => self(f(b)))
+    const long = Predicate.imap((n: number) => n > 2, n => `${n}`, s => s.length) // biome-ignore format: short
+    assert.deepStrictEqual([long('ab'), long('abc')], [false, true])
+  })
+})
+
+describe('Applicative', () => {
+  test('make writes imap, productMany and productAll with map, of and product', async () => {
+    const F = PromiseApplicative
+    const [one, two, three] = [1, 2, 3].map(n => Promise.resolve(n))
+    assert.deepStrictEqual(await F.productAll([one, two, three]), [1, 2, 3])
+    assert.deepStrictEqual(await F.productAll([]), [])
+    assert.deepStrictEqual(await F.productMany(one, [two, three]), [1, 2, 3])
+    assert.strictEqual(await F.imap(one, n => `${n}`, Number), '1')
+    // A method that `make` is given is kept.
+    assert.strictEqual(makeApplicative<PromiseTypeLambda>(F).productAll, F.productAll)
+  })
+})
+
+describe('dual', () => {
+  const minus = dual<(b: number) => (a: number) => number, (a: number, b: number) => number>(2, (a, b) => a - b)
+  const clamp = dual<(lo: number, hi: number) => (n: number) => number, (n: number, lo: number, hi: number) => number>(
+    3,
+    (n, lo, hi) => Math.min(hi, Math.max(lo, n))
+  )
+
+  test('data-first and data-last agree', () => {
+    assert.strictEqual(minus(5, 2), 3)
+    assert.strictEqual(minus(2)(5), 3)
+    assert.strictEqual(clamp(7, 0, 5), 5)
+    assert.strictEqual(clamp(0, 5)(7), 5)
+  })
+
+  test('goes by the number of arguments, not by whether they are defined', () => {
+    const second = dual<(b: unknown) => (a: unknown) => unknown, (a: unknown, b: unknown) => unknown>(2, (_, b) => b)
+    assert.strictEqual(second(1, undefined), undefined)
+  })
+})
+
+describe('the packages', () => {
+  const runtime = 'packages/effect-derive-runtime/src'
+  // An import statement of `effect`, or the last line of one that spans several lines. A comment that shows such an
+  // import does not match.
+  const anyImport = /^(?:import\b.*|\})\s*from\s*['"]effect(?:\/[^'"]*)?['"]/m
+
+  // The runtime declares the encoding of higher-kinded types in its own `HKT` module, so neither package needs the
+  // `effect` package, not even for types. A generated file imports `effect` only when its source names one of
+  // Effect's types.
+  test('do not import effect, and generated code imports it only where the source names its types', () => {
+    const files = [
+      ...fs.globSync('packages/*/src/**/*.ts', { cwd: root }),
+      ...fs.globSync('{example,test/fixtures}/*.derived.ts', { cwd: root })
+    ].filter(file => anyImport.test(fs.readFileSync(path.join(root, file), 'utf8')))
+    assert.deepStrictEqual(files.sort(), ['test/fixtures/instance.derived.ts', 'test/fixtures/shapes.derived.ts'])
+    assert.match(
+      fs.readFileSync(path.join(root, 'test/fixtures/instance.derived.ts'), 'utf8'),
+      /^import type \* as O from "effect\/Option"$/m
+    )
+  })
+
+  test('the runtime has no dependencies, and exports every module but the internal ones', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, runtime, '../package.json'), 'utf8'))
+    assert.strictEqual(manifest.dependencies, undefined)
+    assert.strictEqual(manifest.peerDependencies, undefined)
+    // One pattern covers every module. It has three conditions: the TypeScript source, which this repository uses,
+    // then the ES module build and the CommonJS build, each with its own type declarations. `dual` and `internal/*`
+    // are not exported.
+    const built = (kind: string) => ({ types: `./lib/${kind}/*.d.ts`, default: `./lib/${kind}/*.js` })
+    assert.deepStrictEqual(manifest.exports, {
+      './package.json': './package.json',
+      './dual': null,
+      './internal/*': null,
+      './*': { 'effect-derive-source': './src/*.ts', import: built('esm'), require: built('cjs') }
+    })
+    // `typesVersions` is for projects that use `moduleResolution: node`, which does not read `exports`.
+    const patterns = fs
+      .globSync('{Function,HKT,Types,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
+      .map(file => file.replace(/\.ts$/, '').replace(/\/.*$/, '/*'))
+    assert.deepStrictEqual(manifest.typesVersions, {
+      '*': Object.fromEntries([...new Set(patterns)].sort().map(pattern => [pattern, [`./lib/cjs/${pattern}.d.ts`]]))
+    })
+  })
+
+  // `pnpm test:effect3` tests Effect 3 only if its loader hook also runs in the process that `node --test` starts
+  // for each test file. This test checks that it does.
+  test('effect is Effect 3 under scripts/use-effect3.js and Effect 4 otherwise', () => {
+    const expected = process.execArgv.some(arg => arg.endsWith('use-effect3.js')) ? '3' : '4'
+    // Effect 3 has a one-line package.json in `dist/esm` that has no name. Walk up to the first package.json that
+    // has one.
+    let dir = path.dirname(url.fileURLToPath(import.meta.resolve('effect/Option')))
+    const manifest = (): { name?: string; version: string } | undefined =>
+      fs.existsSync(path.join(dir, 'package.json'))
+        ? JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+        : undefined
+    while (manifest()?.name === undefined) dir = path.dirname(dir)
+    assert.deepStrictEqual([manifest()?.name, manifest()?.version.split('.')[0]], ['effect', expected])
+  })
+})

@@ -1,15 +1,16 @@
 {
-  "extends": "@tsconfig/node22/tsconfig.json",
-  "include": ["src/**/*.ts"],
+  "extends": "./tsconfig.base.json",
+  "include": ["packages/*/src/**/*.ts", "example/**/*.ts", "test/**/*.ts"],
+  "exclude": [
+    "test/effect-typeclass.typecheck.ts",
+    "packages/effect-derive/src/runtime"
+  ],
   "compilerOptions": {
-    "declaration": true,
-    "module": "preserve",
-    "moduleResolution": "node",
-    "rootDir": "src",
-    "outDir": "lib",
-    "allowImportingTsExtensions": true,
-    "rewriteRelativeImportExtensions": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rewriteRelativeImportExtensions": false,
+    "customConditions": ["effect-derive-source"]
   }
 }

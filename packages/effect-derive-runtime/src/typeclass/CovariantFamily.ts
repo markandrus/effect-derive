@@ -1,0 +1,126 @@
+/**
+ * The Covariant type class for a family of mutually recursive types.
+ *
+ * A family is a record type that names several types that refer to each other, such as
+ * `{ Expr: Expr; Stmt: Stmt }`. Each property of the record is called a sort. Every sort has a base functor, and
+ * the base functors share one type parameter: a record that says which type each sort's children have.
+ *
+ * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`, `Opaque`), the
+ * class `CovariantFamily`, and `make` to write an instance by hand. Generated code uses `makeAt` and `Placeholders`.
+ */
+import type { Kind, TypeLambda } from '../HKT.ts'
+import type { LayerAt } from '../internal/family.ts'
+
+/**
+ * A record with one type for each of the sorts `S`. A fold uses one to say what each sort folds to, for example
+ * `{ Expr: string; Stmt: ReadonlyArray<string> }`.
+ */
+export type Carriers<S extends PropertyKey> = { readonly [K in S]: unknown }
+
+/**
+ * One layer of the sort `K`: the base functor of that sort, with the type `A[J]` in every place where it refers to
+ * the sort `J`.
+ *
+ * `F` is the functor of the family. It is a TypeLambda whose target is the record of carriers `A`. It gives a record
+ * with the base functor of every sort, and `Layer` reads the property for `K` from it:
+ *
+ *     Layer<SyntaxFTypeLambda, never, never, never, { Expr: number; Stmt: string }, 'Expr'>
+ *     // SyntaxF<{ Expr: number; Stmt: string }>['Expr']
+ */
+export type Layer<F extends TypeLambda, R, O, E, A, K> = Kind<F, R, O, E, A>[K & keyof Kind<F, R, O, E, A>]
+
+/** A record with a function for each of the sorts `S`. The function for the sort `K` goes from `A[K]` to `B[K]`. */
+export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Carriers<S>> = {
+  readonly [K in S]: (a: A[K]) => B[K]
+}
+
+/**
+ * The constraint of the type parameter `Y` that an algebra of a Mendler-style scheme of a family declares, for the
+ * record of the types of its children: `<Y extends Opaque<'Expr' | 'Stmt', Y>>`. Every record of carriers of the
+ * sorts `S` meets it, so a scheme calls the algebra at the family itself.
+ *
+ * The constraint mentions `Y`, and that keeps the type of a child abstract inside the algebra. With the constraint
+ * `Carriers<S>` alone, the compiler accepts any value as a child: it reads the type `Y["Expr"]` from the constraint,
+ * which gives every sort the type `unknown`. It does not read a type from a constraint that refers to the type
+ * parameter, so only a child of the layer is a `Y["Expr"]`:
+ *
+ *     mcata(SyntaxInstances.Recursive)<Sizes>(recur => ({
+ *       Expr: layer => (layer.type === 'Add' ? recur.Expr(layer.left) + recur.Expr(3) : 1),
+ *       //                                                                        ^ an error
+ *       Stmt: () => 1
+ *     }))
+ *
+ * Algebras that are declared apart from the call declare `Y` with this constraint.
+ */
+export type Opaque<S extends PropertyKey, Y> = Carriers<S> & { readonly [K in keyof Y]: Y[K] }
+
+/**
+ * The Covariant class for the functor of a family with the sorts `S`. It has a `map` for the base functor of each
+ * sort. A layer of one sort can have children of any sort, so each `map` takes a function for every sort.
+ */
+export interface CovariantFamily<F extends TypeLambda, S extends PropertyKey> {
+  readonly map: {
+    readonly [K in S]: <R, O, E, A extends Carriers<S>, B extends Carriers<S>>(
+      self: Layer<F, R, O, E, A, K>,
+      f: Functions<S, A, B>
+    ) => Layer<F, R, O, E, B, K>
+  }
+}
+
+/**
+ * Builds a {@link CovariantFamily} from the `map` of each sort's base functor. Use this to write an instance by
+ * hand. The compiler infers the types of `self` and `f` from the TypeLambda:
+ *
+ *     const RoseFCovariant = make<RoseFTypeLambda, keyof RoseSorts>({
+ *       Tree: (self, f) => ({ label: self.label, children: f.Forest(self.children) }),
+ *       Forest: (self, f) =>
+ *         self.type === 'Nil' ? self : { type: 'Cons', head: f.Tree(self.head), tail: f.Forest(self.tail) }
+ *     })
+ *
+ * A `map` that is declared apart from the call takes `f` as a {@link Functions}:
+ *
+ *     const mapTreeF = <A extends RoseSorts, B extends RoseSorts>(
+ *       self: TreeF<A>,
+ *       f: Functions<keyof RoseSorts, A, B>
+ *     ): TreeF<B> => ({ label: self.label, children: f.Forest(self.children) })
+ */
+export const make = <F extends TypeLambda, S extends PropertyKey>(
+  map: CovariantFamily<F, S>['map']
+): CovariantFamily<F, S> => ({ map })
+
+/**
+ * A record of carriers that are placeholder types. The placeholder for the sort `K` is the tuple type
+ * `readonly [M, K]`, and it stands for any type:
+ *
+ *     Placeholders<'Target', 'Expr' | 'Stmt'>
+ *     // { Expr: readonly ['Target', 'Expr']; Stmt: readonly ['Target', 'Stmt'] }
+ *
+ * Generated code uses it as the type argument of the functions that it passes to {@link makeAt}.
+ *
+ * @internal
+ */
+export type Placeholders<M, S extends PropertyKey> = { readonly [K in S]: readonly [M, K] }
+
+/**
+ * Builds a {@link CovariantFamily} for generated code. Use {@link make} for an instance that you write by hand.
+ *
+ * `makeAt` takes the `map` of each sort with its type arguments already filled in with placeholder types, which stand
+ * for any type. With the placeholders in place, the compiler compares two concrete function types and has nothing to
+ * infer. That keeps large generated files quick to type-check. See "Generated files" in the README.
+ *
+ * The placeholder types are records made with {@link Placeholders}. `Placeholders<'Target', S>` stands for the children
+ * that a layer has before `map`, and `Placeholders<'NewTarget', S>` for the children that it has afterwards.
+ *
+ * @internal
+ */
+export const makeAt = <F extends TypeLambda, S extends PropertyKey>(
+  map: {
+    readonly [K in S]: (
+      self: LayerAt<F, S, 'Target', K>,
+      f: Functions<S, Placeholders<'Target', S>, Placeholders<'NewTarget', S>>
+    ) => LayerAt<F, S, 'NewTarget', K>
+  }
+): CovariantFamily<F, S> =>
+  // The cast is safe. Generated code passes generic functions with the placeholder types filled in, and a generic
+  // function works the same way for every choice of type arguments.
+  make<F, S>(map as CovariantFamily<F, S>['map'])
