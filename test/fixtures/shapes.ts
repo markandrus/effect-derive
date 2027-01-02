@@ -43,13 +43,33 @@ export type Sparse<A> =
     }
 
 /**
- * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code does not
- * need the name: it calls the array's `map` without a type argument, and the compiler infers the element type.
+ * A struct with an optional property is written as statements wherever it stands. Each property of this type has
+ * such a struct in another place:
  *
- *     self.hidden.map(x1 => ({ ...x1, v: f(x1.v) }))
+ * - `maybe`: a branch of a conditional expression, which becomes an `if` statement.
+ * - `rows`: the result of a callback, which gets a block with the statements.
+ * - `pair`: an element of a tuple, where the statements are in a function that is called on the spot.
+ * - `both`: an intersection with another type, whose new value is spread into the copy before the assignments. Its
+ *   optional property holds two values, which `traverse` combines before it tests for the property.
+ */
+// @derive Covariant, Traversable
+export type Nested<A> = {
+  maybe: { o?: A[]; a: A } | null
+  rows: ({ o?: A[]; a: A } | null)[]
+  pair: [A, { o?: A[]; a: A }]
+  both: Box<A> & { o?: [A, A] }
+}
+
+/**
+ * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code does not
+ * need the name. It calls the array's `map` without a type argument, and the compiler infers the element type. The
+ * copy of an element is cast to a type that is written as a path from the result type:
+ *
+ *     self.hidden.map(x1 => {
+ *       const out2 = { ...(x1 as Omit<typeof x1, "v" | "o">) } as Mutable<Unnameable<B>["hidden"][number]>
  */
 // @derive Covariant
-export type Unnameable<A> = { hidden: { v: A; h: Hidden }[] }
+export type Unnameable<A> = { hidden: { v: A; o?: A[]; h: Hidden }[] }
 
 /**
  * The generated code writes the property `__proto__` as a computed key: `{ ...self, ["__proto__"]: v1, b: v2 }`.
@@ -57,6 +77,15 @@ export type Unnameable<A> = { hidden: { v: A; h: Hidden }[] }
  */
 // @derive Traversable
 export type Proto<A> = { __proto__: A; b: A }
+
+/**
+ * The struct has an optional property, so its properties are assigned to a copy. An assignment to `__proto__` would
+ * set the prototype of the copy, so the generated code defines that property:
+ *
+ *     Object.defineProperty(out1, "__proto__", { value: v1 satisfies ..., writable: true, ... })
+ */
+// @derive Traversable
+export type ProtoAssigned<A> = { __proto__: A; b?: A[] }
 
 export const self = { n: 1 }
 

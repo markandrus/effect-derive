@@ -1367,11 +1367,11 @@ Generated files
   (`mapThese<"Out1", "Target", "NewTarget">`). The compiler can then check a
   generated file without inferring anything, which keeps large groups of
   types quick to type-check.
-- `map` and the functions like it (`contramap`, `imap`, `bimap`, `dimap`)
-  rebuild an object as one object literal. When the object has an optional
-  property that is rebuilt, they copy it with one spread and assign the new
-  values to the copy, which takes less time than a literal with a second
-  spread for each optional property:
+- `map`, the functions like it (`contramap`, `imap`, `bimap`, `dimap`) and
+  `traverse` rebuild an object as one object literal. When the object has an
+  optional property that is rebuilt, they copy it with one spread and assign
+  the new values to the copy, which takes less time than a literal with a
+  second spread for each optional property:
 
   ```ts
   const out1 = { ...(self as Omit<typeof self, "left" | "kids">) } as Mutable<Node<B>>
@@ -1380,7 +1380,18 @@ Generated files
   return out1
   ```
 
-  The cast names the properties that the statements below it assign.
+  The cast names the properties that the statements below it assign. An
+  object inside another value is written in the same way. Its type is then
+  a path from the result type, which needs no import:
+
+  ```ts
+  hidden: self.hidden.map(x1 => {
+    const out2 = { ...(x1 as Omit<typeof x1, "v" | "o">) } as Mutable<Unnameable<B>["hidden"][number]>
+    out2.v = f(x1.v)
+    if (x1.o !== undefined) out2.o = x1.o.map(a => f(a))
+    return out2
+  })
+  ```
 
 Limitations
 -----------

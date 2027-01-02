@@ -177,6 +177,14 @@ export class Context {
     return late([this.emitter.runtimeType('HKT', 'Kind'), list('<', [this.F, this.R, this.O, this.E, target], '>')])
   }
 
+  /**
+   * Writes `type` with every property writable: `Mutable<Node<B>>`. It is the type of a struct while its properties are
+   * assigned (see `sequenced` in `Code.ts`).
+   */
+  mutable(type: Doc): Doc {
+    return late([this.emitter.runtimeType('Types', 'Mutable'), list('<', [type], '>')])
+  }
+
   /** Records that the body uses the parameter `param` of the function, and returns its name. */
   useParam(param: string): string {
     this.used.add(param)

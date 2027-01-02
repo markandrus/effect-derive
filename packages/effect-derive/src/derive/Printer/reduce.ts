@@ -58,6 +58,8 @@ export function reduce(ctx: Context): (shape: Shape) => Reduce {
       return [ctx.keyed(param.index) ? guarded(code`if (${f} !== undefined)`, [set]) : set]
     },
     product: parts => parts.flat(),
+    // The fold of an optional field has nothing to place in a struct.
+    optional: (_, absent, value) => ({ part: method.choose([absent], [[]], value), place: x => x }),
     // The chain is built from the last test backwards. A member with no statements gets no branch of its own: its test
     // is negated, and guards the statements of the members after it.
     //

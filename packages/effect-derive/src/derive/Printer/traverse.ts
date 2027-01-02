@@ -31,6 +31,7 @@ import {
   member,
   named,
   op,
+  optionalEntry,
   raw,
   replaced,
   variable
@@ -166,37 +167,43 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
     return p.narrowed.reduce((body, { mark, value, fresh }) => named(mark, value, body, fresh), expression())
   }
 
-  // A choice with one effect, in one branch, that is not `plain`, is written without an `F.map` in that branch. The
-  // effect results in `undefined` in the other branches, and the function that rebuilds the value makes the choice
-  // again. For an optional field `o`:
+  // A traversal with one effect, in one branch of a choice, is written without an `F.map` in that branch. The effect
+  // results in `undefined` in the other branches, and the function that rebuilds the value makes the choice again. For
+  // an optional field `o`:
   //
   //     (self.o === undefined ? F.of<B | undefined>(undefined) : (f(self.o) as Kind<F, R, O, E, B | undefined>))
-  //     ... v1 => ({ ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: v1 as B }) })
+  //     ... v1 => { ...; if (self.o !== undefined) out2.o = v1 as B; ... }
   //
   // The tests are then inside the function that mentions the narrowed value, so the value needs no local name. In the
   // benchmark that the top of this file describes, a type with three optional fields took between 7% and 40% more
   // time with an `F.map` in each.
   //
-  // Returns `undefined` for any other choice.
-  const fused = (tests: ReadonlyArray<Code>, branches: ReadonlyArray<Pending>): Pending | undefined => {
-    const [only, ...others] = branches.filter(branch => branch.effects.length > 0)
-    if (only == null || others.length > 0 || only.effects.length > 1 || only.plain) return undefined
+  // `only` is the traversal of that branch. Returns the effect for the branch (`run`) and for the other branches
+  // (`idle`), the type of their result (`own`), and a function that writes the value of the branch from the result.
+  const idling = (only: Pending) => {
     const inPlace = (e: Code): Code => only.narrowed.reduce((body, { mark, value }) => replaced(mark, value, body), e)
     const [{ effect, type, idles }] = only.effects
     const own = (): Doc => (idles ? type() : [type(), ' | undefined'])
-    const idle = applicativeOf(ctx, own(), variable('undefined'))
-    const run = idles ? inPlace(effect) : kind(inPlace(effect), own())
+    return {
+      own,
+      idle: applicativeOf(ctx, own(), variable('undefined')),
+      run: idles ? inPlace(effect) : kind(inPlace(effect), own()),
+      value: (result: Code): Code => inPlace(asPart(only, [op`${result} as ${raw(type())}`]))
+    }
+  }
+
+  // Writes a choice as {@link idling} does, when one branch has one effect, that traversal is not `plain`, and the
+  // other branches have no effect. Returns `undefined` for any other choice.
+  const fused = (tests: ReadonlyArray<Code>, branches: ReadonlyArray<Pending>): Pending | undefined => {
+    const [only, ...others] = branches.filter(branch => branch.effects.length > 0)
+    if (only == null || others.length > 0 || only.effects.length > 1 || only.plain) return undefined
+    const { own, idle, run, value } = idling(only)
     const effects = branches.map(branch => (branch === only ? run : idle))
-    const value = (branch: Pending, result: Code): Code =>
-      branch === only ? inPlace(asPart(branch, [op`${result} as ${raw(type())}`])) : asPart(branch, [])
+    const values = (result: Code): Array<Code> =>
+      branches.map(branch => (branch === only ? value(result) : asPart(branch, [])))
     return {
       ...one(conditional(tests, effects.slice(0, -1), effects.at(-1)!), own, only.type, true),
-      finish: ([result]) =>
-        conditional(
-          tests,
-          branches.slice(0, -1).map(branch => value(branch, result)),
-          value(branches.at(-1)!, result)
-        ),
+      finish: ([result]) => conditional(tests, values(result).slice(0, -1), values(result).at(-1)!),
       plain: false
     }
   }
@@ -219,6 +226,24 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
       tuple,
       narrowed: parts.flatMap(part => part.narrowed)
     }),
+    // An optional field is one effect that idles when the field is absent (see `idling`). A field with several effects
+    // gets an `F.map` of its own first. The copy that holds the new value writes the test (see `Copy` in `Code.ts`).
+    optional: (name, absent, value) => {
+      const {
+        own,
+        idle,
+        run,
+        value: placed
+      } = idling(value.effects.length === 1 ? value : one(written(value), value.type))
+      return {
+        part: {
+          ...one(conditional([absent()], [idle], run), own, value.type, true),
+          finish: ([result]) => placed(result),
+          plain: false
+        },
+        place: result => optionalEntry(name, result, absent(true))
+      }
+    },
     choose: (tests, thens, otherwise) => {
       const conditions = tests.map(test => test())
       const branches = [...thens, otherwise]
@@ -266,8 +291,8 @@ export function traverse(ctx: Context): (shape: Shape) => Traverse {
   const pending = visit(ctx, method)
   return shape => {
     const traversal = pending(shape)
-    return (x, _, wide) => {
-      const p = traversal(x, undefined, wide)
+    return (x, _, wide, at) => {
+      const p = traversal(x, undefined, wide, at)
       return p && written(p)
     }
   }

@@ -1,4 +1,4 @@
-import { cataCode, paraCode, reduceCodeF } from './Code.derived.ts'
+import { cataCode, mapCodeF, paraCode, reduceCodeF } from './Code.derived.ts'
 import { braces, type Cell, type Doc, block as docBlock, group, hard, indent, join, line, list, sep } from './Doc.ts'
 import { fit, type Printed, weave } from './lower.ts'
 
@@ -13,6 +13,7 @@ import { fit, type Printed, weave } from './lower.ts'
  *   a branch of a conditional expression, and an object literal gets them as the body of an arrow function.
  * - {@link named} decides whether a value gets a local name or is written in place.
  * - {@link isPath} and {@link mentions} are the facts that {@link named} decides from.
+ * - {@link sequenced} decides whether a struct is rebuilt as one object literal or as statements.
  *
  * The generator derives the base functor of this type with itself (see `Code.derived.ts`). The functions in this file
  * are algebras for the generated `cataCode` and `paraCode`.
@@ -101,33 +102,40 @@ interface List {
 /**
  * A property in an object literal: `name: value`.
  *
- * With `optional`, it is an optional property in a {@link Copy}, which the copy has exactly when the copied object has
- * it. `optional` has the test that the object lacks the property, and the test that the object has it.
+ * With `optional`, it is an optional property in a {@link Copy}. `present` is the test that the copied object has the
+ * property. The copy gets the property exactly when the test holds.
  */
 interface Field {
   kind: 'Field'
   name: string
   value: Code
-  optional: { absent: Code; present: Code } | null
+  optional: { present: Code } | null
 }
 
 /**
  * A copy of the object `from` with other values for some of its properties. This is the struct that `map` and
- * `traverse` rebuild. Each of `parts` is a {@link Field}, or an object that is spread into the copy.
+ * `traverse` rebuild. Each of `parts` is a {@link Field}, or an object that is spread into the copy. The parts that
+ * are spread come before every field.
  *
- * {@link written} writes a copy as one object literal. A property that the literal writes with a spread is first
- * removed from the type of `from` with `Omit`, and `omit` has the keys of those properties, as they are written in a
- * type. Otherwise TypeScript would type the result as possibly still holding the old value of the property.
+ * A copy without an optional property is written as one object literal:
  *
- *     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: f(self.o) }), a: f(self.a) }
+ *     { ...self, a: f(self.a) }
  *
- * {@link returned} writes the copy that a function returns as statements instead, when it has an optional property.
+ * A copy with an optional property is written as a constant and the statements that assign to it (see
+ * {@link sequenced}). `type` writes the type of that constant.
+ *
+ * The properties of a part that is spread are first removed from the type of `from` with `Omit`, and `omit` has the
+ * keys of those properties, as they are written in a type. Otherwise TypeScript would type the result as possibly
+ * still holding the old value of such a property.
+ *
+ *     { ...(self as Omit<typeof self, keyof Box<A>>), ...mapBox<A, B>(self, f), extra: f(self.extra) }
  */
 interface Copy {
   kind: 'Copy'
   from: Code
   omit: ReadonlyArray<Doc>
   parts: ReadonlyArray<Code>
+  type: () => Doc
 }
 
 /**
@@ -240,12 +248,16 @@ export const objectOf = (items: ReadonlyArray<Code>): Code => ({ kind: 'List', o
 export const arrayOf = (items: ReadonlyArray<Code>): Code => ({ kind: 'List', of: 'array', items })
 /** Makes the statement that assigns `value` to the variable `name`. */
 export const assign = (name: string, value: Code): Code => ({ kind: 'Assign', to: variable(name), value })
-/** Makes a {@link Copy} of `from` with `parts`. `omit` has the keys of the parts that are spread. */
-export const copyOf = (from: Code, omit: ReadonlyArray<Doc>, parts: ReadonlyArray<Code>): Code => ({
+/**
+ * Makes a {@link Copy} of `from` with `parts`. `omit` has the keys of the parts that are spread, and `type` writes the
+ * type of the copy with every property writable.
+ */
+export const copyOf = (from: Code, omit: ReadonlyArray<Doc>, parts: ReadonlyArray<Code>, type: () => Doc): Code => ({
   kind: 'Copy',
   from,
   omit,
-  parts
+  parts,
+  type
 })
 export const declare = (name: string, value: Code): Code => ({ kind: 'Declare', name, value })
 export const returns = (value: Code): Code => ({ kind: 'Return', value })
@@ -320,14 +332,14 @@ export function key(name: string): string {
 /** Makes an entry of an object literal: `name: value`. */
 export const entry = (name: string, value: Code): Code => ({ kind: 'Field', name, value, optional: null })
 /**
- * Makes the entry of a {@link Copy} for an optional property. `absent` and `present` are the tests that the copied
- * object lacks the property, and that it has it.
+ * Makes the entry of a {@link Copy} for an optional property. `present` is the test that the copied object has the
+ * property.
  */
-export const optionalEntry = (name: string, value: Code, absent: Code, present: Code): Code => ({
+export const optionalEntry = (name: string, value: Code, present: Code): Code => ({
   kind: 'Field',
   name,
   value,
-  optional: { absent, present }
+  optional: { present }
 })
 /** Makes a spread entry of an object literal, a spread element of an array, or a spread argument: `...value`. */
 export const spread = (value: Code): Code => code`...${value}`
@@ -348,14 +360,16 @@ export function isPath(expr: Code): boolean {
  * function, or the function that a {@link Let} is written as.
  */
 function mentions(expr: Code, name: string): { count: number; captured: boolean } {
-  return cataCode<{ count: number; captured: boolean }>(expr, layer => {
+  return paraCode<{ count: number; captured: boolean }>(expr, layer => {
     if (layer.kind === 'Name') return { count: Number(layer.name === name), captured: false }
-    const inside = reduceCodeF(layer, { count: 0, captured: false }, (all, part) => ({
+    const inside = reduceCodeF(layer, { count: 0, captured: false }, (all, [, part]) => ({
       count: all.count + part.count,
       captured: all.captured || part.captured
     }))
     // A copy is written with `from` twice when it has an `Omit`: `(self.v as Omit<typeof self.v, "o">)`.
-    if (layer.kind === 'Copy' && layer.omit.length > 0) return { ...inside, count: inside.count + layer.from.count }
+    if (layer.kind === 'Copy' && (layer.omit.length > 0 || layer.parts.some(([part]) => isAssigned(part)))) {
+      return { ...inside, count: inside.count + layer.from[1].count }
+    }
     return layer.kind === 'Arrow' || layer.kind === 'Let' ? { ...inside, captured: inside.count > 0 } : inside
   })
 }
@@ -421,67 +435,139 @@ export function returning(statements: ReadonlyArray<Code>, b: string): Array<Cod
 }
 
 /**
- * Writes a {@link Copy} as the object literal that spreads `from`, and then has its parts. An optional property is
- * spread from an object that has the property or is empty.
+ * Returns whether a part of a {@link Copy} makes the copy one that is written as statements (see {@link sequenced}):
+ * an optional property, or a property whose value is written as statements itself.
  */
-function literal({ from, omit, parts }: Copy): Code {
-  const kept = omit.length === 0 ? from : code`(${from} as Omit<typeof ${from}, ${raw(join(' | ', omit))}>)`
-  return objectOf([spread(kept), ...parts.map(part => (part.kind === 'Field' ? spreadIfOptional(part) : part))])
-}
-
-/** Writes an optional property of a {@link Copy} for an object literal: `...(absent ? {} : { name: value })`. */
-function spreadIfOptional(field: Field): Code {
-  if (field.optional == null) return field
-  return spread(conditional([field.optional.absent], [raw('{}')], objectOf([entry(field.name, field.value)])))
+function isAssigned(part: Code): boolean {
+  return part.kind === 'Field' && (part.optional != null || isSequenced(part.value))
 }
 
 /**
- * Ends the statements of `map` with the `return` of `value`, the new value.
+ * Returns whether an expression is written as statements (see {@link sequenced}). That is a {@link Copy} with an
+ * optional property, and a copy or a conditional expression that holds such an expression directly.
+ */
+function isSequenced(expr: Code): boolean {
+  if (expr.kind === 'Copy') return expr.parts.some(isAssigned)
+  return expr.kind === 'Conditional' && [...expr.thens, expr.otherwise].some(isSequenced)
+}
+
+/**
+ * Writes the statement that gives the property `name` of the copy `out` the value `value`: `out1.left = f(self.left)`.
  *
- * A {@link Copy} with an optional property is not returned as one object literal. The literal needs a second object
- * and a second spread for each optional property, which takes longer than an assignment. The copy is made with
- * one spread, and each of its properties is then assigned, in the order of the parts:
+ * An assignment to `__proto__` would set the prototype of the copy, so that property is defined instead. The object
+ * literal defines every property (see {@link key}), and a property that is defined in this way is the same:
+ *
+ *     Object.defineProperty(out1, "__proto__", {
+ *       value: f(self.__proto__) satisfies (typeof out1)["__proto__"], writable: true, enumerable: true, configurable: true
+ *     })
+ */
+function assigned(out: Code, name: string, value: Code): Code {
+  if (name !== '__proto__') return { kind: 'Assign', to: member(out, name), value }
+  const checked = op`${value} satisfies (typeof ${out})["__proto__"]`
+  const descriptor = [
+    entry('value', checked),
+    ...['writable', 'enumerable', 'configurable'].map(k => raw(`${k}: true`))
+  ]
+  return call(raw('Object.defineProperty'), [out, raw('"__proto__"'), objectOf(descriptor)])
+}
+
+/**
+ * Returns the statements of a function with every rebuilt struct in its final form. `body` has the statements as the
+ * printers built them, and `fresh` chooses the names of the constants.
+ *
+ * One rule decides how a {@link Copy} is written, wherever it stands. A copy without an optional property is one
+ * object literal. A copy with an optional property is a constant that is made with one spread, and an assignment for
+ * each of its properties, in the order of the parts:
  *
  *     const out1 = { ...(self as Omit<typeof self, "left" | "kids">) } as Mutable<Node<B>>
  *     if (self.left !== undefined) out1.left = f(self.left)
  *     out1.kids = self.kids.map(a => f(a))
  *     return out1
  *
- * The result is the object that the literal gives. It has the properties of `from` in the order of `from`, because
- * an assignment to a property that an object has keeps the place of the property. It lacks an optional property
- * exactly when `from` lacks it. The values are computed in the same order.
+ * As a literal, such a copy would need a second object and a second spread for each optional property
+ * (`...(self.left === undefined ? {} : { left: f(self.left) })`), which takes longer than an assignment.
  *
- * `type` writes the type of the new value, and `fresh` chooses the name of the constant. The statements are written
- * only when `type` is given and every part is a property. A copy without an optional property stays one literal,
- * which is as fast: the statements then save nothing. So does a copy with a property named `__proto__`.
+ * The result is the object that the literal would give. It has the properties of `from` in the order of `from`,
+ * because an assignment to a property that an object has keeps the place of the property. It lacks an optional
+ * property exactly when `from` lacks it. The values are computed in the same order.
+ *
+ * The statements are written where the value of the copy is needed:
+ *
+ * - For the value that a function returns, they are the last statements of the function. An arrow function whose body
+ *   was the copy gets a block: `x1 => { const out2 = ...; return out2 }`.
+ * - For a property of another copy, the other copy is written as statements too, and the statements of the inner copy
+ *   come before the assignment of that property: `out1.at = out2`.
+ * - For a branch of a conditional expression, the conditional expression is written as an `if` statement, and the
+ *   statements are in its branch.
+ * - Anywhere else, such as an element of a tuple or an argument of a call, they are in a function that is called on
+ *   the spot: `(() => { const out2 = ...; return out2 })()`. TypeScript keeps what it knows about the values around
+ *   such a function, as it does for the function of a {@link Let}.
  */
-export function returned(value: Code, type: (() => Doc) | undefined, fresh: () => string): Array<Code> {
-  if (value.kind !== 'Copy' || type == null) return [returns(value)]
-  const fields = value.parts.flatMap(part => (part.kind === 'Field' ? [part] : []))
-  if (fields.length < value.parts.length || fields.every(field => field.optional == null)) return [returns(value)]
-  // An assignment to `__proto__` would set the prototype of the copy. The literal defines the property (see `key`).
-  if (fields.some(field => field.name === '__proto__')) return [returns(value)]
-  const { from } = value
-  const out = variable(fresh())
-  const keys = raw(
-    join(
-      ' | ',
-      fields.map(field => JSON.stringify(field.name))
-    )
-  )
-  // The cast is safe. The `Omit` takes every property that is assigned below out of the type of the copy, so the
-  // copy is only cast to a type with more properties. Each of those properties is assigned before the copy is
-  // returned, or it is an optional property that `from` lacks, which the type lets the copy lack too. The cast also
-  // makes the properties writable, and the copy is not yet known to any other code.
-  const copy = op`{ ...(${from} as Omit<typeof ${from}, ${keys}>) } as ${raw(type())}`
-  return [
-    declare(out.name, copy),
-    ...fields.map(({ name, value, optional }) => {
-      const set: Code = { kind: 'Assign', to: member(out, name), value }
-      return optional == null ? set : guarded(code`if (${loose(optional.present)})`, [set])
-    }),
-    returns(out)
-  ]
+export function sequenced(body: ReadonlyArray<Code>, fresh: () => string): Array<Code> {
+  // Writes the statements that compute `expr` and pass its value to `put`, which writes one statement. `last` says
+  // that `put` leaves the function, so that the branches of a conditional expression need no `else`.
+  const into = (expr: Code, put: (value: Code) => Code, last: boolean): Array<Code> => {
+    if (expr.kind === 'Conditional' && isSequenced(expr)) {
+      const tests = expr.tests.map(operand)
+      const branches = [...expr.thens, expr.otherwise].map(branch => into(branch, put, last))
+      if (last) {
+        return [...tests.map((test, i) => guarded(code`if (${loose(test)})`, branches[i])), ...branches[tests.length]]
+      }
+      return tests.reduceRight(
+        (otherwise, test, i) => [ifElse(test, branches[i], otherwise, i < tests.length - 1)],
+        branches[tests.length]
+      )
+    }
+    if (expr.kind !== 'Copy' || !isSequenced(expr)) return [put(inside(expr))]
+    const out = variable(fresh())
+    const from = operand(expr.from)
+    const fields = expr.parts.flatMap(part => (part.kind === 'Field' ? [part] : []))
+    const spreads = expr.parts.filter(part => part.kind !== 'Field').map(operand)
+    const keys = raw(join(' | ', [...expr.omit, ...fields.map(field => JSON.stringify(field.name))]))
+    // The cast is safe. The `Omit` takes every property that is assigned below out of the type of `from`, so the
+    // literal is only cast to a type with more properties. Each of those properties is assigned before the copy is
+    // used, or it is an optional property that `from` lacks, which the type lets the copy lack too. A property that
+    // is not assigned mentions no type parameter, so it has the same type in `from` and in the copy. The cast also
+    // makes the properties writable, and the copy is not yet known to any other code.
+    const copy = op`${objectOf([spread(code`(${from} as Omit<typeof ${from}, ${keys}>)`), ...spreads])} as ${raw(expr.type())}`
+    return [
+      declare(out.name, copy),
+      ...fields.flatMap(({ name, value, optional }) => {
+        const set = into(value, result => assigned(out, name, result), false)
+        return optional == null ? set : [guarded(code`if (${loose(operand(optional.present))})`, set)]
+      }),
+      put(out)
+    ]
+  }
+  const lines = (codes: ReadonlyArray<Code>): Array<Code> =>
+    codes.flatMap(code => (code.kind === 'Return' ? into(code.value, returns, true) : [inside(code)]))
+  // The body of an arrow function.
+  const returnedBy = (expr: Code): Code => (isSequenced(expr) ? block(into(expr, returns, true)) : inside(expr))
+  // An expression in a place where no statement can be written.
+  const operand = (expr: Code): Code => (isSequenced(expr) ? call(lambda('()', returnedBy(expr)), []) : inside(expr))
+  const inside = (code: Code): Code => {
+    switch (code.kind) {
+      case 'Arrow':
+        return { ...code, body: returnedBy(code.body) }
+      case 'Let':
+        return { ...code, value: operand(code.value), body: returnedBy(code.body) }
+      case 'Block': {
+        const body = lines(code.body)
+        return { ...code, body, hard: code.hard || body.length > code.body.length }
+      }
+      case 'Guarded':
+        return { ...code, head: operand(code.head), body: lines(code.body) }
+      case 'If':
+        return ifElse(operand(code.test), lines(code.then), lines(code.otherwise), code.chained)
+      case 'Switch': {
+        const clauses = code.clauses.map(clause => ({ ...clause, body: lines(clause.body) }))
+        return { ...code, subject: operand(code.subject), clauses }
+      }
+      default:
+        return mapCodeF(code, operand)
+    }
+  }
+  return lines(body)
 }
 
 // Writing code --------------------------------------------------------------------------------------------------------
@@ -499,6 +585,7 @@ interface Written extends Printed {
 
 /**
  * Converts code to a `Doc`. Each expression is put in parentheses where the place that it is written in needs them.
+ * The code of a function goes through {@link sequenced} first, which leaves no optional property in a {@link Copy}.
  */
 export function written(expr: Code): Written {
   return paraCode<Written>(expr, layer => {
@@ -525,10 +612,14 @@ export function written(expr: Code): Written {
           layer.level
         )
       case 'Call': {
-        // Arguments that already span several lines stay on the line of the call.
+        // A last argument that spans several lines stays on the line of the call, with the arguments before it:
+        // `self.items.map(x1 => {`. When an argument before it is a call itself, or spans several lines too, every
+        // argument is on a line of its own.
         const args = docs(layer.args)
-        const spans = layer.args.some(([, arg]) => arg.breaks)
-        return flat([fit(layer.fn[1], levels.primary), spans ? ['(', join(', ', args), ')'] : list('(', args, ')')])
+        const before = layer.args.slice(0, -1)
+        const hugs =
+          layer.args.at(-1)?.[1].breaks && before.every(([arg, { breaks }]) => arg.kind !== 'Call' && !breaks)
+        return flat([fit(layer.fn[1], levels.primary), hugs ? ['(', join(', ', args), ')'] : list('(', args, ')')])
       }
       case 'Arrow': {
         const [, part] = layer.body
@@ -550,20 +641,19 @@ export function written(expr: Code): Written {
         const doc = list('{', docs(layer.items), '}', line)
         return { ...flat(doc), body: { doc: ['(', doc, ')'], breaks } }
       }
-      case 'Field': {
-        const [, value] = layer.value
-        // An optional property is only written inside a copy, which is converted to a literal below.
-        if (layer.optional != null) {
-          const [absent] = layer.optional.absent
-          const [present] = layer.optional.present
-          return written(spreadIfOptional({ ...layer, value: layer.value[0], optional: { absent, present } }))
-        }
-        return flat(weave([`${key(layer.name)}: `, ''], [fit(value, levels.arrow)]))
-      }
+      case 'Field':
+        // `sequenced` has written every optional property as a statement.
+        if (layer.optional != null)
+          throw new Error(`effect-derive: the optional property "${layer.name}" is not sequenced`)
+        return flat(weave([`${key(layer.name)}: `, ''], [fit(layer.value[1], levels.arrow)]))
       // The literal is written from the parts as they were before they were written, so they are written again. A
       // copy is rarely inside another copy.
-      case 'Copy':
-        return written(literal({ ...layer, from: layer.from[0], parts: layer.parts.map(([part]) => part) }))
+      case 'Copy': {
+        const [from] = layer.from
+        const kept =
+          layer.omit.length === 0 ? from : code`(${from} as Omit<typeof ${from}, ${raw(join(' | ', layer.omit))}>)`
+        return written(objectOf([spread(kept), ...layer.parts.map(([part]) => part)]))
+      }
       case 'Let': {
         const [, body] = layer.body
         return flat(['(', layer.name, ' => ', (body.body ?? body).doc, ')(', layer.value[1].doc, ')'])

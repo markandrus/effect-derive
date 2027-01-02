@@ -140,7 +140,7 @@ import * as recursion from './fixtures/recursion.derived.ts'
 import type { E } from './fixtures/recursion.ts'
 import type { DeferredTypeLambda } from './fixtures/shapes.derived.ts'
 import * as shapes from './fixtures/shapes.derived.ts'
-import type { Sparse, Unlawful } from './fixtures/shapes.ts'
+import type { Nested, Sparse, Unlawful } from './fixtures/shapes.ts'
 import * as variance from './fixtures/variance.derived.ts'
 import {
   anaArbitrary,
@@ -1033,6 +1033,47 @@ describe('the fixtures', () => {
       'value',
       'kind'
     ])
+
+    // A struct inside another value is written in the same way, by `map` and by `traverse`. The properties of each
+    // struct are in another order than in the type, and `pair` lacks the optional property.
+    const nested: Nested<number> = {
+      both: { o: [8, 9], value: 7 },
+      pair: [5, { a: 6 }],
+      rows: [null, { a: 4, o: [3] }],
+      maybe: { a: 2, o: [1] }
+    }
+    checkSamples(shapes.NestedInstances, [nested, [1, 2, 3, 4, 5, 6, 7, 8, 9]])
+    const keys = (n: Nested<number>): unknown => [
+      Object.keys(n),
+      Object.keys(n.maybe ?? {}),
+      n.rows.map(row => row && Object.keys(row)),
+      Object.keys(n.pair[1]),
+      Object.keys(n.both)
+    ]
+    const plusOne = {
+      both: { o: [9, 10], value: 8 },
+      pair: [6, { a: 7 }],
+      rows: [null, { a: 5, o: [4] }],
+      maybe: { a: 3, o: [2] }
+    }
+    for (const rebuilt of [
+      shapes.mapNested(nested, n => n + 1),
+      shapes.traverseNested(IdentityApplicative)(nested, n => n + 1)
+    ]) {
+      assert.deepStrictEqual(rebuilt, plusOne)
+      assert.deepStrictEqual(keys(rebuilt), keys(nested))
+    }
+  })
+
+  test('a property named __proto__ of a struct that is assigned to is defined, and the prototype is kept', () => {
+    const sample = JSON.parse('{ "b": [2], "__proto__": 1 }')
+    checkSamples(shapes.ProtoAssignedInstances, [sample, [1, 2]])
+    const traversed = shapes.traverseProtoAssigned(IdentityApplicative)(sample, (n: number) => n + 1)
+    assert.deepStrictEqual(Object.entries(traversed), [
+      ['b', [3]],
+      ['__proto__', 2]
+    ])
+    assert.strictEqual(Object.getPrototypeOf(traversed), Object.prototype)
   })
 
   test('unions whose members are told apart by a tag', () => {

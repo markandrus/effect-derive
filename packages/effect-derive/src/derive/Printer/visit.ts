@@ -13,22 +13,7 @@
  *     F.map(f(self.head), (v1): List<B> => ({ ...self, head: v1 }))    traverse
  */
 
-import {
-  arrayOf,
-  type Code,
-  code,
-  copyOf,
-  entry,
-  isPath,
-  key,
-  lambda,
-  member,
-  objectOf,
-  op,
-  raw,
-  spread,
-  variable
-} from '../Code.ts'
+import { arrayOf, type Code, code, copyOf, entry, isPath, lambda, member, op, raw, spread, variable } from '../Code.ts'
 import type { Doc } from '../Doc.ts'
 import type { RuntimeKind, Shape, TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
@@ -51,8 +36,21 @@ export type Test = (negate?: boolean) => Code
  *
  * `wide` is passed when `x` is one member of a union. It writes the type of the union after the method has run. Only
  * `traverse` reads it (see `traverse.ts`).
+ *
+ * `at` writes the type that `x` has after the method has run, as a path from the result type of the function. A
+ * struct that is rebuilt as statements is cast to that type (see `sequenced` in `Code.ts`). A path mentions no type
+ * but the result type, so it needs no import:
+ *
+ *     Token<B>["at"]                            the property `at`
+ *     NonNullable<Token<B>["note"]>             an optional property, or a property that may be `null`
+ *     Token<B>["pair"][0]                       an element of a tuple
+ *     Token<B>["items"][number]                 an element of an array
+ *     Extract<Expr<B>, { type: "Neg" }>         a member of a union with a tag
+ *
+ * `at` is left out where the value has no such path, as in the callback for another generic type. The type of a
+ * struct is then written out, as `traverse` writes it for the function that rebuilds the struct.
  */
-export type Visit<R, E> = (x: Code, env: E, wide?: Lazy<Doc>) => R | null
+export type Visit<R, E> = (x: Code, env: E, wide?: Lazy<Doc>, at?: Lazy<Doc>) => R | null
 
 /**
  * The steps of a visit, as one method writes them. `R` is what the method writes for one value: an expression in
@@ -108,17 +106,11 @@ export interface Visitor<R, E> {
    * Writes the part of a struct for the optional field `name`. The new struct has the field exactly when the old one
    * has it. `absent` tests that the old struct lacks the field, and `value` is the effect of visiting the field.
    *
-   * A method that leaves this step out gets it from the other steps, as a choice between two structs: `{}`, and the
-   * struct with the field. The result of the choice is spread into the new struct. `reduce` and `traverse` leave it
-   * out.
-   *
-   * `map` has the step. Its part is the new value of the field alone, which is placed as an optional entry of the
-   * copy, so that the entry can be written as an assignment (see `Copy` in `Code.ts`):
-   *
-   *     ...(self.o === undefined ? {} : { o: f(self.o) })      in an object literal
-   *     if (self.o !== undefined) out1.o = f(self.o)           as a statement
+   *     if (self.o !== undefined) out1.o = f(self.o)             map
+   *     if (self.o !== undefined) b = f(b, self.o)               reduce
+   *     self.o === undefined ? F.of(undefined) : f(self.o)       traverse, with `if (self.o !== undefined) out1.o = v1`
    */
-  optional?(name: string, absent: Test, value: R): Visited<R>
+  optional(name: string, absent: Test, value: R): Visited<R>
   /**
    * Puts `value` where `body` mentions the placeholder `mark`. The value is written in place of the placeholder where
    * that is enough. Otherwise it is given a local name, which `fresh` chooses (see `named` in `Code.ts`).
@@ -132,7 +124,7 @@ export interface Visitor<R, E> {
    *     b = reduceTree<A, B>(self.left, b, f)           reduce
    *     traverseTree(F)<A, B, R, O, E>(self.left, f)    traverse
    */
-  through(layer: Layer<'App', Visit<R, E>>, x: Code, env: E, wide?: Lazy<Doc>): R | null
+  through(layer: Layer<'App', Visit<R, E>>, x: Code, env: E, wide?: Lazy<Doc>, at?: Lazy<Doc>): R | null
   /**
    * Visits the values that the function field `x` returns. `map` writes a new function that converts the result when
    * it is called, and converts the arguments in the opposite direction. `reduce` and `traverse` call the function
@@ -235,15 +227,21 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
     )
   }
 
-  return foldShape<Visit<R, E>>(layer => (x, env, wide) => {
+  return foldShape<Visit<R, E>>(layer => (x, env, wide, at) => {
     const before = (type: Type): Doc => method.before(type, env)
     const own = (type: Type): Lazy<Doc> => wide ?? (() => method.after(type, env))
+    // Writes a path from `at`, when there is one: `wrap` writes the type of a part of the value from the type of the
+    // value.
+    const path = (wrap: (whole: Doc) => Doc): Lazy<Doc> | undefined => at && (() => wrap(at()))
     // A test narrows the type of `value`. TypeScript does not carry the narrowing into a function. So the member is
     // visited under a placeholder, and `bind` gives the value a local name when a function mentions it.
-    const branch = (value: Code, [, visit]: Part<Visit<R, E>>, kept: Lazy<Code>, union?: Lazy<Doc>): Branch<R> => ({
-      effect: ctx.named(value, y => visit(y, env, union), method.bind),
-      kept
-    })
+    const branch = (
+      value: Code,
+      [, visit]: Part<Visit<R, E>>,
+      kept: Lazy<Code>,
+      union: Lazy<Doc>,
+      member?: Lazy<Doc>
+    ): Branch<R> => ({ effect: ctx.named(value, y => visit(y, env, union, member), method.bind), kept })
 
     switch (layer.kind) {
       case 'Const':
@@ -259,42 +257,36 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
             return part == null ? [] : [{ part, place: spread, omit: () => ['keyof ', before(type)] }]
           }
           const fx = member(x, name)
+          const inside = path(whole => [whole, '[', JSON.stringify(name), ']'])
           if (!optional) {
-            const part = shape[1](fx, env)
+            const part = shape[1](fx, env, undefined, inside)
             return part == null ? [] : [{ part, place: value => entry(name, value) }]
           }
-          // An optional field is a choice between two structs: one without the field, and one with it. The new struct
-          // has the field exactly when the old one has it.
-          //
-          //     ...(self.o === undefined ? {} : { o: f(self.o) })
-          const value = ctx.named(fx, y => shape[1](y, env), method.bind)
+          const present = inside && ((): Doc => ['NonNullable<', inside(), '>'])
+          const value = ctx.named(fx, y => shape[1](y, env, undefined, present), method.bind)
           if (value == null) return []
-          const absent: Test = negate => ctx.kindTest(fx, ['undefined'], negate)
-          if (method.optional != null) return [method.optional(name, absent, value)]
-          const fragment = (): Doc => ['{ ', key(name), '?: ', method.after(type, env), ' }']
-          const present = method.product([value], ([result]) => objectOf([entry(name, result)]), fragment, false)
-          const part = method.choose([absent], [method.pure(raw('{}'), fragment)], present)
-          return [{ part, place: spread, omit: () => JSON.stringify(name) }]
+          return [method.optional(name, negate => ctx.kindTest(fx, ['undefined'], negate), value)]
         })
-        // A field that is rebuilt as a spread is first removed from the type of `x` with `Omit` (see `Copy` in
+        // The properties of a member that is spread are first removed from the type of `x` with `Omit` (see `Copy` in
         // `Code.ts`).
-        const struct = (items: Array<Code>): Code =>
-          copyOf(
-            x,
-            slots.flatMap(slot => (slot.omit == null ? [] : [slot.omit()])),
-            items
-          )
+        const omit = (): Array<Doc> => slots.flatMap(slot => (slot.omit == null ? [] : [slot.omit()]))
+        const type = at ?? (() => method.after(layer.type, env))
+        const struct = (items: Array<Code>): Code => copyOf(x, omit(), items, () => ctx.mutable(type()))
         return rebuilt(slots, struct, own(layer.type), false)
       }
 
       case 'Tuple': {
         const xs = ctx.elems(layer, x, before)
+        const variadic = layer.elems.findIndex(elem => elem.rest)
         const slots = layer.elems.map(({ rest, shape }, i): Slot<R> => {
+          // An element before the rest element has a path. The index of any other element depends on the length.
+          const inside = variadic < 0 || i < variadic ? path(whole => [whole, `[${i}]`]) : undefined
           // An element that is written as a cast is not narrowed by a test, so `bind` gives it a local name when its
           // code mentions it more than once:
           //
           //     (x1 => (x1 === null ? null : f(x1)))(self.t[self.t.length - 1] as A | null)
-          const part = isPath(xs[i]) ? shape[1](xs[i], env) : ctx.named(xs[i], y => shape[1](y, env), method.bind)
+          const visit = (y: Code): R | null => shape[1](y, env, undefined, inside)
+          const part = isPath(xs[i]) ? visit(xs[i]) : ctx.named(xs[i], visit, method.bind)
           const place = (value: Code): Code => (rest ? spread(value) : value)
           return part == null ? { item: place(xs[i]) } : { part, place }
         })
@@ -308,9 +300,12 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
         // accept that type, so the value is cast to the type of the union.
         const same = (): Code => (layer.rest[0].kind === 'TypeParam' ? code`(${x} as ${raw(union())})` : x)
         const cases = layer.cases.map(c => branch(x, c.shape, () => unchanged(same(), c.kinds), union))
+        // The last member has a path when the others are `null` and `undefined` only.
+        const nullable = layer.cases.every(c => c.kinds.every(kind => kind === 'null' || kind === 'undefined'))
+        const rest = nullable ? path(whole => ['NonNullable<', whole, '>']) : undefined
         return chosen(
           layer.cases.map(c => negate => ctx.kindTest(x, c.kinds, negate)),
-          [...cases, branch(x, layer.rest, () => x, union)],
+          [...cases, branch(x, layer.rest, () => x, union, rest)],
           union,
           true
         )
@@ -321,6 +316,12 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
         // In a member that TypeScript does not narrow `x` to, the value is cast to the type of the member:
         // `self.v as Leaf<A>`.
         const value = (cast?: Type): Code => (cast == null ? x : op`${x} as ${raw(before(cast))}`)
+        // A member has a path when the tag tells it apart and TypeScript narrows `x` to it.
+        const { tag } = layer
+        const memberAt = (c: (typeof layer.cases)[number]): Lazy<Doc> | undefined =>
+          tag == null || c.cast != null || c.values.length === 0
+            ? undefined
+            : path(whole => ctx.memberOf(whole, tag, c.values))
         if (layer.tag != null && method.chooseByTag != null) {
           const members = layer.cases.map(c => ({
             c,
@@ -332,14 +333,14 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
         }
         return chosen(
           layer.cases.map(c => negate => ctx.memberTest(x, layer, c, negate)),
-          layer.cases.map(c => branch(value(c.cast), c.shape, () => value(c.cast), union)),
+          layer.cases.map(c => branch(value(c.cast), c.shape, () => value(c.cast), union, memberAt(c))),
           union,
-          layer.tag != null
+          tag != null
         )
       }
 
       case 'App':
-        return nothingToVisit(shapeOf(layer)) ? null : method.through(layer, x, env, wide)
+        return nothingToVisit(shapeOf(layer)) ? null : method.through(layer, x, env, wide, at)
 
       case 'Fn':
         return method.call(layer, x, env, wide)

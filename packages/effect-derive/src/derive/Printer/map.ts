@@ -11,9 +11,8 @@
  *
  *     return { ...self, test: (a: B) => self.test(f(a)) }
  *
- * `Printer.ts` writes the `return`. It writes a struct with an optional field as statements that assign to a copy of
- * the struct (see `returned` in `Code.ts`). A struct inside the expression stays an object literal: the statements need
- * the type of the new struct for a cast, and only the struct that the function returns has a type with a name.
+ * `Printer.ts` writes the `return`. A struct with an optional field is then written as statements that assign to a
+ * copy of the struct, wherever the struct is in the expression (see `sequenced` in `Code.ts`).
  */
 
 import { SyntaxKind } from 'ts-morph'
@@ -41,7 +40,7 @@ import { type Group, groupAt, nameIndex, type Shape, type TypeParam } from '../S
 import type { Type } from '../Type.ts'
 import type { Context } from './Context.ts'
 import { type Dir, type Layer, mentionsValueOnce, opposite, type Part } from './common.ts'
-import { type Visit, type Visitor, visit } from './visit.ts'
+import { type Lazy, type Visit, type Visitor, visit } from './visit.ts'
 import { consumed, flip, Mismatch, parameterNames, produced } from './vocabulary.ts'
 
 /**
@@ -77,21 +76,16 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
         thens,
         otherwise
       ),
-    // The part of an optional field is its new value. The copy that holds it writes the tests (see `Copy` in
-    // `Code.ts`).
-    optional: (name, absent, value) => ({
-      part: value,
-      place: result => optionalEntry(name, result, absent(), absent(true)),
-      omit: () => JSON.stringify(name)
-    }),
+    // The part of an optional field is its new value. The copy that holds it writes the test (see `Copy` in `Code.ts`).
+    optional: (name, absent, value) => ({ part: value, place: result => optionalEntry(name, result, absent(true)) }),
     bind: named,
     // When the type has no single function over all of its type arguments, they are converted one at a time. Each call
     // converts the result of the call before it.
-    through: (layer, x, dir) =>
+    through: (layer, x, dir, _, at) =>
       convertAllArgs(ctx, layer, x, dir) ??
       layer.args.reduce((e, arg, i) => {
         const done = layer.args.slice(0, i).map(earlier => earlier.target.paramIndex)
-        return convertArg(ctx, layer.type, arg, e, dir, done)
+        return convertArg(ctx, layer.type, arg, e, dir, done, at)
       }, x),
     call: (layer, x, dir) => {
       const { params } = layer
@@ -228,7 +222,8 @@ function wrappedFunction(
  * The function is then the first of `map`, `contramap` and `imap` that the class being derived has the converting
  * functions for.
  *
- * `done` lists the indices of the type arguments that earlier calls have converted already.
+ * `done` lists the indices of the type arguments that earlier calls have converted already. `at` writes the type of the
+ * converted `x` as a path (see `Visit` in `visit.ts`). An element of an array then has a path too.
  */
 function convertArg(
   ctx: Context,
@@ -236,7 +231,8 @@ function convertArg(
   arg: ShapeF_Arg<Part<Convert>>,
   x: Code,
   dir: Dir,
-  done: Array<number>
+  done: Array<number>,
+  at?: Lazy<Doc>
 ): Code {
   const { target, shape: part } = arg
   let v = ctx.emitter.varianceIn(target)
@@ -251,7 +247,7 @@ function convertArg(
       // The callback is always a new function (`a => f(a)`), never `f` itself: `Array.prototype.map` would pass `f` the
       // index and the array as well.
       if (ctx.isArray('Covariant', target, type)) {
-        return call(code`${x}.map`, [mapCallback(ctx, part, dir, true)])
+        return call(code`${x}.map`, [mapCallback(ctx, part, dir, true, at && (() => [at(), '[number]']))])
       }
       return call(raw(ctx.callee('map', target, type, dir, done)), [x, mapCallback(ctx, part, dir)])
     case consumed:
@@ -337,11 +333,11 @@ function convertAllArgs(ctx: Context, shape: Layer<'App', Convert>, x: Code, dir
  *
  *     mapList<Expr<A>, Expr<B>>(self.items, x1 => mapExpr<A, B>(x1, f))
  */
-function mapCallback(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false): Code {
+function mapCallback(ctx: Context, [arg, convert]: Part<Convert>, dir: Dir, wrapped = false, at?: Lazy<Doc>): Code {
   if (arg.kind === 'TypeParam') {
     const f = converter(ctx, dir, arg)
     return wrapped ? lambda('a', code`${f}(a)`) : f
   }
   const v = ctx.freshLocal('x')
-  return lambda(v, convert(variable(v), dir) ?? variable(v))
+  return lambda(v, convert(variable(v), dir, undefined, at) ?? variable(v))
 }

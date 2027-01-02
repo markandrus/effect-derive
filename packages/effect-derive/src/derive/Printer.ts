@@ -30,9 +30,9 @@ import {
   member,
   op,
   raw,
-  returned,
   returning,
   returns,
+  sequenced,
   statements,
   switchOn,
   variable
@@ -284,10 +284,14 @@ export class Printer {
    * Writes a function declaration. A parameter that the body never uses is declared with a leading underscore, so that
    * a project that compiles with `noUnusedParameters` accepts the file. For example, `map` over a type parameter that
    * no field of the type mentions declares `_f`.
+   *
+   * A struct with an optional property that `body` rebuilds is written as statements here (see `sequenced` in
+   * `Code.ts`).
    */
   private declaration(head: Doc, { typeParams, params, result }: Signature, body: Array<Code>): Doc {
     const declared = params.map(([name, type]) => [`${this.declaredName(name)}: `, type])
-    return block([head, signature(typeParams, declared, result)], statements(body))
+    const lines = sequenced(body, () => this.ctx.freshLocal('out'))
+    return block([head, signature(typeParams, declared, result)], statements(lines))
   }
 
   print(method: Method): Doc {
@@ -298,12 +302,9 @@ export class Printer {
 
     const converted = (fns: Context['converters']): Doc => {
       ctx.converters = fns
-      const mutable = (type: Doc): Doc => [ctx.emitter.runtimeType('Types', 'Mutable'), list('<', [type], '>')]
-      const lines = this.functionBody(d.shape, (shape, x, member) =>
-        returned(convert(ctx)(shape)(x, 'to') ?? x, member && (() => mutable(member(header.result))), () =>
-          ctx.freshLocal('out')
-        )
-      )
+      const lines = this.functionBody(d.shape, (shape, x, member) => [
+        returns(convert(ctx)(shape)(x, 'to', undefined, member && (() => member(header.result))) ?? x)
+      ])
       ctx.useParam('self')
       return this.declaration(head, header, lines)
     }
@@ -333,8 +334,11 @@ export class Printer {
       case 'traverse':
       case 'bitraverse': {
         const { output } = header
-        const lines = this.functionBody(d.shape, (shape, x) => [
-          returns(traverse(ctx)(shape)(x, undefined, () => output!) ?? applicativeOf(ctx, output!, x))
+        const lines = this.functionBody(d.shape, (shape, x, member) => [
+          returns(
+            traverse(ctx)(shape)(x, undefined, () => output!, member && (() => member(output!))) ??
+              applicativeOf(ctx, output!, x)
+          )
         ])
         ctx.useParam('self')
         const go = this.declaration('return function go', header, lines)
@@ -353,7 +357,8 @@ export class Printer {
    * For a type that is not a union, that is the type of the result itself. For a member of a union with a tag, it is
    * the member with that tag: `Extract<ExprF<Ann, B>, { type: "Neg" }>`. The function is undefined for any other
    * member, which has no such name: a member of a union without a tag, a member that `self` is cast to, and the member
-   * with every other value of the tag.
+   * with every other value of the tag. `map` and `traverse` pass the type on as the path of the value (see `Visit` in
+   * `Printer/visit.ts`).
    *
    * For a type that is not a union, the body is the statements for the type. For a union with a tag, the body is a
    * `switch` on the tag with a clause for each member. For a union without a tag, a member gets an `if` test whose

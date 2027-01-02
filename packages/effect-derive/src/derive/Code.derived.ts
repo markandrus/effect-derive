@@ -73,9 +73,15 @@ export type CodeF_Conditional<X> = {
 
 export type CodeF_List<X> = { kind: 'List'; of: 'object' | 'array'; items: ReadonlyArray<X> }
 
-export type CodeF_Field<X> = { kind: 'Field'; name: string; value: X; optional: { absent: X; present: X } | null }
+export type CodeF_Field<X> = { kind: 'Field'; name: string; value: X; optional: { present: X } | null }
 
-export type CodeF_Copy<X> = { kind: 'Copy'; from: X; omit: ReadonlyArray<Doc>; parts: ReadonlyArray<X> }
+export type CodeF_Copy<X> = {
+  kind: 'Copy'
+  from: X
+  omit: ReadonlyArray<Doc>
+  parts: ReadonlyArray<X>
+  type: () => Doc
+}
 
 export type CodeF_Let<X> = { kind: 'Let'; name: string; value: X; body: X }
 
@@ -115,9 +121,7 @@ export function mapCodeF_Field<X, B>(self: CodeF_Field<X>, f: (a: X) => B): Code
   return {
     ...self,
     value: f(self.value),
-    optional: (self.optional === null
-      ? null
-      : { ...self.optional, absent: f(self.optional.absent), present: f(self.optional.present) })
+    optional: (self.optional === null ? null : { ...self.optional, present: f(self.optional.present) })
   }
 }
 
@@ -266,7 +270,6 @@ export function reduceCodeF_List<X, B>(self: CodeF_List<X>, b: B, f: (b: B, a: X
 export function reduceCodeF_Field<X, B>(self: CodeF_Field<X>, b: B, f: (b: B, a: X) => B): B {
   b = f(b, self.value)
   if (self.optional !== null) {
-    b = f(b, self.optional.absent)
     b = f(b, self.optional.present)
   }
   return b

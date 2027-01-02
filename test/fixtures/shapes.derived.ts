@@ -19,9 +19,11 @@ import type {
   Maybe,
   Middle,
   Mixed,
+  Nested,
   Nonregular,
   Ok,
   Proto,
+  ProtoAssigned,
   Queried,
   Reexported,
   self as self_,
@@ -115,11 +117,14 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
                   ([v1, v2]):
                     | { kind: 'one'; value: B; fallback?: B[] }
                     | { kind: 'many'; values: B[] }
-                    | { kind: 'none' } => ({
-                    ...(x3 as Omit<typeof x3, "fallback">),
-                    value: v1,
-                    ...(x3.fallback === undefined ? {} : { fallback: v2 as B[] })
-                  })
+                    | { kind: 'none' } => {
+                    const out13 = {
+                      ...(x3 as Omit<typeof x3, "value" | "fallback">)
+                    } as Mutable<Extract<Fields<B>["inline"], { kind: "one" }>>
+                    out13.value = v1
+                    if (x3.fallback !== undefined) out13.fallback = v2 as B[]
+                    return out13
+                  }
                 ))(self.inline)
               : self.inline.kind === "many"
               ? (x5 => F.map(
@@ -137,14 +142,21 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
         ),
         f(self.intersection.extra)
       ),
-      ([[[[[[v6, v7], v8], v9], v10], v11], v12]): Fields<B> => ({
-        ...(self as Omit<typeof self, "$&">),
-        "quoted-name": v6,
-        ...(self["$&"] === undefined ? {} : { "$&": { ...self["$&"], $1: v7 as B } }),
-        variadic: ([self.variadic[0], ...v8, v9] satisfies [first: string, ...middle: B[], last: B]),
-        inline: v10,
-        intersection: { ...(self.intersection as Omit<typeof self.intersection, keyof Box<A>>), ...v11, extra: v12 }
-      })
+      ([[[[[[v6, v7], v8], v9], v10], v11], v12]): Fields<B> => {
+        const out14 = {
+          ...(self as Omit<typeof self, "quoted-name" | "$&" | "variadic" | "inline" | "intersection">)
+        } as Mutable<Fields<B>>
+        out14["quoted-name"] = v6
+        if (self["$&"] !== undefined) out14["$&"] = { ...self["$&"], $1: v7 as B }
+        out14.variadic = ([self.variadic[0], ...v8, v9] satisfies [first: string, ...middle: B[], last: B])
+        out14.inline = v10
+        out14.intersection = {
+          ...(self.intersection as Omit<typeof self.intersection, keyof Box<A>>),
+          ...v11,
+          extra: v12
+        }
+        return out14
+      }
     )
   }
 }
@@ -158,9 +170,9 @@ export function mapSparse<A, B>(self: Sparse<A>, f: (a: A) => B): Sparse<B> {
     case "leaf":
       return { ...self, value: f(self.value) }
     case "fork": {
-      const out2 = { ...(self as Omit<typeof self, "left-hand" | "value" | "rest">) } as Mutable<
-        Extract<Sparse<B>, { kind: "fork" }>
-      >
+      const out2 = {
+        ...(self as Omit<typeof self, "left-hand" | "value" | "rest">)
+      } as Mutable<Extract<Sparse<B>, { kind: "fork" }>>
       if (self["left-hand"] !== undefined) out2["left-hand"] = mapSparse<A, B>(self["left-hand"], f)
       out2.value = f(self.value)
       out2.rest = self.rest.map(x1 => mapSparse<A, B>(x1, f))
@@ -183,12 +195,150 @@ export function reduceSparse<A, B>(self: Sparse<A>, b: B, f: (b: B, a: A) => B):
   }
 }
 
+export interface NestedTypeLambda extends TypeLambda {
+  readonly type: Nested<this["Target"]>
+}
+
+function mapBox<T, B>(self: Box<T>, f: (a: T) => B): Box<B> {
+  return { ...self, value: f(self.value) }
+}
+
+export function mapNested<A, B>(self: Nested<A>, f: (a: A) => B): Nested<B> {
+  const out2 = { ...(self as Omit<typeof self, "maybe" | "rows" | "pair" | "both">) } as Mutable<Nested<B>>
+  if (self.maybe === null) {
+    out2.maybe = null
+  } else {
+    const out3 = { ...(self.maybe as Omit<typeof self.maybe, "o" | "a">) } as Mutable<NonNullable<Nested<B>["maybe"]>>
+    if (self.maybe.o !== undefined) out3.o = self.maybe.o.map(a => f(a))
+    out3.a = f(self.maybe.a)
+    out2.maybe = out3
+  }
+  out2.rows = self.rows.map(x1 => {
+    if (x1 === null) return null
+    const out4 = { ...(x1 as Omit<typeof x1, "o" | "a">) } as Mutable<NonNullable<Nested<B>["rows"][number]>>
+    if (x1.o !== undefined) out4.o = x1.o.map(a => f(a))
+    out4.a = f(x1.a)
+    return out4
+  })
+  out2.pair = ([
+    f(self.pair[0]),
+    (() => {
+      const out5 = { ...(self.pair[1] as Omit<typeof self.pair[1], "o" | "a">) } as Mutable<Nested<B>["pair"][1]>
+      if (self.pair[1].o !== undefined) out5.o = self.pair[1].o.map(a => f(a))
+      out5.a = f(self.pair[1].a)
+      return out5
+    })()
+  ] satisfies [B, { o?: B[]; a: B }])
+  const out6 = {
+    ...(self.both as Omit<typeof self.both, keyof Box<A> | "o">),
+    ...mapBox<A, B>(self.both, f)
+  } as Mutable<Nested<B>["both"]>
+  if (self.both.o !== undefined) out6.o = ([f(self.both.o[0]), f(self.both.o[1])] satisfies [B, B])
+  out2.both = out6
+  return out2
+}
+
+export function traverseNested<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseArrayF = traverseArray(F)
+  return function go<A, B, R, O, E>(self: Nested<A>, f: (a: A) => Kind<F, R, O, E, B>): Kind<F, R, O, E, Nested<B>> {
+    return F.map(
+      F.product(
+        F.product(
+          F.product(
+            F.product(
+              F.product(
+                F.product(
+                  (self.maybe === null
+                    ? F.of<{ o?: B[]; a: B } | null>(null)
+                    : (x3 => F.map(
+                        F.product(
+                          (x3.o === undefined
+                            ? F.of<B[] | undefined>(undefined)
+                            : (traverseArrayF(x3.o, f) as Kind<F, R, O, E, B[] | undefined>)),
+                          f(x3.a)
+                        ),
+                        ([v1, v2]): { o?: B[]; a: B } | null => {
+                          const out16 = {
+                            ...(x3 as Omit<typeof x3, "o" | "a">)
+                          } as Mutable<NonNullable<Nested<B>["maybe"]>>
+                          if (x3.o !== undefined) out16.o = v1 as B[]
+                          out16.a = v2
+                          return out16
+                        }
+                      ))(self.maybe)),
+                  traverseArrayF(self.rows, x4 => (x4 === null
+                    ? F.of<{ o?: B[]; a: B } | null>(null)
+                    : F.map(
+                        F.product(
+                          (x4.o === undefined
+                            ? F.of<B[] | undefined>(undefined)
+                            : (traverseArrayF(x4.o, f) as Kind<F, R, O, E, B[] | undefined>)),
+                          f(x4.a)
+                        ),
+                        ([v5, v6]): { o?: B[]; a: B } | null => {
+                          const out17 = { ...(x4 as Omit<typeof x4, "o" | "a">) } as Mutable<{ o?: B[]; a: B }>
+                          if (x4.o !== undefined) out17.o = v5 as B[]
+                          out17.a = v6
+                          return out17
+                        }
+                      )))
+                ),
+                f(self.pair[0])
+              ),
+              (self.pair[1].o === undefined
+                ? F.of<B[] | undefined>(undefined)
+                : (traverseArrayF(self.pair[1].o, f) as Kind<F, R, O, E, B[] | undefined>))
+            ),
+            f(self.pair[1].a)
+          ),
+          traverseBox(F)<A, B, R, O, E>(self.both, f)
+        ),
+        (self.both.o === undefined
+          ? F.of<[B, B] | undefined>(undefined)
+          : (F.map(
+              F.product(f(self.both.o[0]), f(self.both.o[1])),
+              ([v7, v8]): [B, B] => [v7, v8]
+            ) as Kind<F, R, O, E, [B, B] | undefined>))
+      ),
+      ([[[[[[v9, v10], v11], v12], v13], v14], v15]): Nested<B> => {
+        const out18 = { ...(self as Omit<typeof self, "maybe" | "rows" | "pair" | "both">) } as Mutable<Nested<B>>
+        out18.maybe = v9
+        out18.rows = v10
+        out18.pair = ([
+          v11,
+          (() => {
+            const out19 = { ...(self.pair[1] as Omit<typeof self.pair[1], "o" | "a">) } as Mutable<Nested<B>["pair"][1]>
+            if (self.pair[1].o !== undefined) out19.o = v12 as B[]
+            out19.a = v13
+            return out19
+          })()
+        ] satisfies [B, { o?: B[]; a: B }])
+        const out20 = {
+          ...(self.both as Omit<typeof self.both, keyof Box<A> | "o">),
+          ...v14
+        } as Mutable<Nested<B>["both"]>
+        if (self.both.o !== undefined) out20.o = v15 as [B, B]
+        out18.both = out20
+        return out18
+      }
+    )
+  }
+}
+
 export interface UnnameableTypeLambda extends TypeLambda {
   readonly type: Unnameable<this["Target"]>
 }
 
 export function mapUnnameable<A, B>(self: Unnameable<A>, f: (a: A) => B): Unnameable<B> {
-  return { ...self, hidden: self.hidden.map(x1 => ({ ...x1, v: f(x1.v) })) }
+  return {
+    ...self,
+    hidden: self.hidden.map(x1 => {
+      const out2 = { ...(x1 as Omit<typeof x1, "v" | "o">) } as Mutable<Unnameable<B>["hidden"][number]>
+      out2.v = f(x1.v)
+      if (x1.o !== undefined) out2.o = x1.o.map(a => f(a))
+      return out2
+    })
+  }
 }
 
 export interface ProtoTypeLambda extends TypeLambda {
@@ -200,6 +350,37 @@ export function traverseProto<F extends TypeLambda>(F: Applicative<F>) {
     return F.map(
       F.product(f(self.__proto__), f(self.b)),
       ([v1, v2]): Proto<B> => ({ ...self, ["__proto__"]: v1, b: v2 })
+    )
+  }
+}
+
+export interface ProtoAssignedTypeLambda extends TypeLambda {
+  readonly type: ProtoAssigned<this["Target"]>
+}
+
+export function traverseProtoAssigned<F extends TypeLambda>(F: Applicative<F>) {
+  const traverseArrayF = traverseArray(F)
+  return function go<A, B, R, O, E>(
+    self: ProtoAssigned<A>,
+    f: (a: A) => Kind<F, R, O, E, B>
+  ): Kind<F, R, O, E, ProtoAssigned<B>> {
+    return F.map(
+      F.product(
+        f(self.__proto__),
+        (self.b === undefined
+          ? F.of<B[] | undefined>(undefined)
+          : (traverseArrayF(self.b, f) as Kind<F, R, O, E, B[] | undefined>))
+      ),
+      ([v1, v2]): ProtoAssigned<B> => {
+        const out3 = { ...(self as Omit<typeof self, "__proto__" | "b">) } as Mutable<ProtoAssigned<B>>
+        Object.defineProperty(
+          out3,
+          "__proto__",
+          { value: v1 satisfies (typeof out3)["__proto__"], writable: true, enumerable: true, configurable: true }
+        )
+        if (self.b !== undefined) out3.b = v2 as B[]
+        return out3
+      }
     )
   }
 }
@@ -426,18 +607,18 @@ export interface XorSameTypeLambda extends TypeLambda {
 
 export function mapXorSame<A, B>(self: XorSame<A>, f: (a: A) => B): XorSame<B> {
   if (self.b !== undefined) {
-    return {
-      ...(self as Omit<typeof self, "o">),
-      ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } })
-    }
+    const out1 = { ...(self as Omit<typeof self, "o">) } as Mutable<{ o?: { a: B }; b: string; c?: never }>
+    if (self.o !== undefined) out1.o = { ...self.o, a: f(self.o.a) }
+    return out1
   }
   if (self.c === undefined) {
-    return {
-      ...(self as Omit<typeof self, "o">),
-      ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } })
-    }
+    const out2 = { ...(self as Omit<typeof self, "o">) } as Mutable<{ o?: { a: B }; b?: never; c?: never }>
+    if (self.o !== undefined) out2.o = { ...self.o, a: f(self.o.a) }
+    return out2
   }
-  return { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: { ...self.o, a: f(self.o.a) } }) }
+  const out3 = { ...(self as Omit<typeof self, "o">) } as Mutable<{ o?: { a: B }; c: number; b?: never }>
+  if (self.o !== undefined) out3.o = { ...self.o, a: f(self.o.a) }
+  return out3
 }
 
 export interface InheritedTypeLambda extends TypeLambda {
@@ -459,10 +640,6 @@ export function mapInherited<A, B>(self: Inherited<A>, f: (a: A) => B): Inherite
 
 export interface AliasedTypeLambda extends TypeLambda {
   readonly type: Aliased<this["Target"]>
-}
-
-function mapBox<T, B>(self: Box<T>, f: (a: T) => B): Box<B> {
-  return { ...self, value: f(self.value) }
 }
 
 export function mapAliased<A, B>(self: Aliased<A>, f: (a: A) => B): Aliased<B> {
@@ -514,12 +691,13 @@ export function traverseUnlawful<F extends TypeLambda>(F: Applicative<F>) {
           ? F.of<B | string>((self.draft as B | string))
           : (f(self.draft) as Kind<F, R, O, E, B | string>))
       ),
-      ([[v1, v2], v3]): Unlawful<B> => ({
-        ...(self as Omit<typeof self, "initial">),
-        value: v1,
-        ...(self.initial === undefined ? {} : { initial: v2 as B }),
-        draft: v3
-      })
+      ([[v1, v2], v3]): Unlawful<B> => {
+        const out4 = { ...(self as Omit<typeof self, "value" | "initial" | "draft">) } as Mutable<Unlawful<B>>
+        out4.value = v1
+        if (self.initial !== undefined) out4.initial = v2 as B
+        out4.draft = v3
+        return out4
+      }
     )
   }
 }
@@ -791,6 +969,13 @@ export const SparseInstances = {
   Foldable: /*#__PURE__*/ makeFoldableAt<SparseTypeLambda>(reduceSparse<"Target", "NewTarget">)
 }
 
+export const NestedInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<NestedTypeLambda>(mapNested<"Target", "NewTarget">),
+  Traversable: /*#__PURE__*/ makeTraversableAt<NestedTypeLambda>(
+    F => traverseNested(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
 export const UnnameableInstances = {
   Covariant: /*#__PURE__*/ makeCovariantAt<UnnameableTypeLambda>(mapUnnameable<"Target", "NewTarget">)
 }
@@ -798,6 +983,12 @@ export const UnnameableInstances = {
 export const ProtoInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<ProtoTypeLambda>(
     F => traverseProto(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
+  )
+}
+
+export const ProtoAssignedInstances = {
+  Traversable: /*#__PURE__*/ makeTraversableAt<ProtoAssignedTypeLambda>(
+    F => traverseProtoAssigned(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
 }
 
