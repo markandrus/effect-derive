@@ -966,6 +966,54 @@ alone would not do that, because the compiler would read the type of a
 child from it, and that type is `unknown`. The runtime's Mendler-style
 schemes for a family declare `Y` in the same way.
 
+A helper that an algebra calls declares `Y` with the same constraint. The
+compiler infers `Y` at the call, from `recur` or from a child:
+
+```ts
+import type { Opaque } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
+
+type Sizes = { Expr: number; Stmt: number }
+
+const add =
+  <Y extends Opaque<keyof SyntaxSorts, Y>>(recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => Sizes[K] }) =>
+  (sum: number, stmt: Y['Stmt']): number =>
+    sum + recur.Stmt(stmt)
+
+const size = mcataSyntax<Sizes>({
+  Expr: (recur, layer) => (layer.type === 'Block' ? layer.body.reduce(add(recur), 0) : 1),
+  Stmt: () => 1
+})
+```
+
+`recur` takes only a child of the layer. An algebra that builds a node and
+wants it folded calls the finished fold. Give the fold a type, and refer to
+it:
+
+```ts
+type Fold = { Expr: (self: Expr) => number; Stmt: (self: Stmt) => number }
+
+const size: Fold = mparaSyntax<Sizes>({
+  Expr: (recur, original, layer) => {
+    if (layer.type !== 'Add') return 1
+    const block: Expr = { type: 'Block', body: [], result: original.Expr(layer.right) }
+    return recur.Expr(layer.left) + size.Expr(block)
+  },
+  Stmt: (recur, _original, layer) => (layer.type === 'Print' ? recur.Expr(layer.expr) : 1)
+})
+```
+
+Algebras that are declared elsewhere take the fold as a parameter, behind a
+function, because the fold does not exist yet when they are made:
+
+```ts
+const algebras = (self: () => Fold): Parameters<typeof mparaSyntax<Sizes>>[0] => ({
+  Expr: (recur, original, layer) => /* ... self().Expr(block) ... */,
+  Stmt: (recur, _original, layer) => /* ... */
+})
+
+const size: Fold = mparaSyntax<Sizes>(algebras(() => size))
+```
+
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.
 They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
