@@ -13,7 +13,7 @@ import type { Doc } from "./Doc.ts"
 export type CodeF<X> = CodeF_Expression<X> | CodeF_Statement<X>
 
 export type CodeF_Expression<X> =
-  | Name
+  | CodeF_Name<X>
   | CodeF_Member<X>
   | CodeF_Tokens<X>
   | CodeF_Call<X>
@@ -84,6 +84,8 @@ export type CodeF_Copy<X> = {
 }
 
 export type CodeF_Let<X> = { kind: 'Let'; name: string; value: X; body: X }
+
+export type CodeF_Name<_X> = Name
 
 export interface CodeFTypeLambda extends TypeLambda {
   readonly type: CodeF<this["Target"]>

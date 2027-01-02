@@ -70,6 +70,24 @@ export type F<A, B> = { T: T<A, B>; U: U<A, B> }
     assert.match(out ?? '', /^export function identityFF<R extends FSorts>\(\): \{ \[K in keyof R & keyof FSorts\]: /m)
   })
 
+  test('a member without children has an alias, unless it is a member at two lists of type arguments', () => {
+    const out = derive(`export interface Lit<A> { type: 'Lit'; value: A }
+export interface Skip { type: 'Skip' }
+export interface Box<T> { type: 'Box'; value: T }
+export interface Neg<A> { type: 'Neg'; arg: Expr<A> }
+export type Expr<A> = Lit<A> | Neg<A> | Box<A> | { type: 'Do'; stmt: Stmt<A> }
+export type Stmt<A> = Skip | Box<string> | { type: 'Run'; expr: Expr<A> }
+// @family
+// @derive BaseFunctor
+// @derive Covariant for SyntaxF
+export type Syntax<A> = { Expr: Expr<A>; Stmt: Stmt<A> }
+`)
+    assert.match(out ?? '', /^export type SyntaxF_Lit<A, _R extends SyntaxSorts> = Lit<A>$/m)
+    assert.match(out ?? '', /^export type SyntaxF_Skip<_A, _R extends SyntaxSorts> = Skip$/m)
+    assert.match(out ?? '', /^ {2}\| SyntaxF_Lit<A, R>\n {2}\| SyntaxF_Neg<A, R>\n {2}\| Box<A>$/m)
+    assert.doesNotMatch(out ?? '', /SyntaxF_Box|mapSyntaxF_Lit|mapSyntaxF_Skip/)
+  })
+
   test('a template literal without substitutions counts as a string when union members are told apart', () => {
     const out = derive('// @derive Covariant\nexport type T<A> = `a` | { a: A }\n')
     assert.match(out ?? '', /typeof self === "string"/)

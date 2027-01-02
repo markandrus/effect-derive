@@ -92,6 +92,71 @@ function replaceReferences(
   })
 }
 
+/** The members of a type: those of a union, or the type itself. */
+function membersOf(type: Type): ReadonlyArray<Type> {
+  return type.kind === 'Union' ? type.types : [type]
+}
+
+/**
+ * The members of `sources` that have no children: each is a reference to a type of the user's that is not in
+ * `copied`, so no sort is inside it. The result has each such type with the first reference to it, and the source that
+ * the reference is in.
+ *
+ * One name stands for one type, so a type that is a member at two different lists of type arguments (`Box<A>` and
+ * `Box<string>`) is left out, and gets no alias.
+ */
+function leafMembers(
+  sources: ReadonlyArray<Declared>,
+  copied: ReadonlySet<Declared>
+): Map<Declared, { reference: Type; source: Declared }> {
+  const leaves = new Map<Declared, { reference: Type; source: Declared }>()
+  const twice = new Set<Declared>()
+  for (const source of sources) {
+    for (const member of membersOf(source.body)) {
+      if (member.kind !== 'Ref' || member.target == null || member.target.external || copied.has(member.target)) {
+        continue
+      }
+      const first = leaves.get(member.target)
+      if (first == null) leaves.set(member.target, { reference: member, source })
+      else if (typeText(first.reference) !== typeText(member)) twice.add(member.target)
+    }
+  }
+  for (const target of twice) leaves.delete(target)
+  return leaves
+}
+
+/**
+ * The alias of a member without children: `ExprF_Lit<Ann, X>` for `Lit<Ann>`. Only the declarations of the base
+ * functor are written with it. The analyzer sees the member itself, so the generated functions are those of a base
+ * functor without aliases.
+ */
+export interface Alias {
+  /** The type of the member: `Lit`. */
+  target: Declared
+  /** The reference to it that the alias stands for, as text: `Lit<Ann>`. */
+  written: string
+  /** The alias, whose body is that reference. */
+  alias: Declared
+}
+
+/**
+ * The body of `copy` with each member that has an alias in `aliases` replaced by a reference to the alias, at the type
+ * parameters of `copy`. Every copy has type parameters of the same names in the same order, so these are the type
+ * arguments that the alias takes.
+ */
+function nameLeaves(copy: Declared, aliases: ReadonlyArray<Alias>): Type {
+  const { body } = copy
+  const name = (member: Type): Type => {
+    if (member.kind !== 'Ref' || member.target == null) return member
+    const found = aliases.find(({ target, written }) => target === member.target && written === typeText(member))
+    if (found == null) return member
+    const { alias } = found
+    const args = copy.params.map((param): Type => ({ kind: 'Param', node: member.node, param }))
+    return { ...member, name: alias.name, id: undefined, decl: undefined, target: alias, args }
+  }
+  return body.kind === 'Union' ? { ...body, types: body.types.map(name) } : name(body)
+}
+
 /**
  * Cuts the recursion of `roots`, and returns their copies followed by the copies of the types between them.
  *
@@ -109,7 +174,7 @@ export function cut(
   roots: ReadonlyArray<Root>,
   record: { constraint: Type; keys: ReadonlyArray<string> } | undefined,
   messages: CutMessages
-): { param: TParam; copies: Array<Declared> } {
+): { param: TParam; copies: Array<Declared>; aliases: Array<Alias> } {
   const params = owner.params.map(p => p.name)
   const sorts = new Set(roots.map(root => root.declared))
   const between = typesBetween(sorts)
@@ -126,6 +191,10 @@ export function cut(
     ...roots.map(root => ({ member: root.declared, as: root.as })),
     ...between.map(member => ({ member, as: `${name}_${member.name}` }))
   ]
+  const leaves = leafMembers(
+    sources.map(source => source.member),
+    new Set([...sorts, ...between])
+  )
   const used = sources.flatMap(({ member }) => [member.name, ...words(typeText(member.body))])
   const X = new TParam(
     fresh(record == null ? 'X' : 'R', [...params, ...used]),
@@ -165,28 +234,43 @@ export function cut(
     return copy
   })
 
+  // A member without children is not copied, because nothing in it is replaced. It gets an alias under the name that
+  // its copy would have, so that every member of a base functor has a name of the same form:
+  // `ExprF_Lit<Ann, X>` is `Lit<Ann>`.
+  // The reference is written with the type parameters of its source, so the alias declares those.
+  const aliases = [...leaves].map(([target, { reference, source }]) => ({
+    target,
+    written: typeText(reference),
+    alias: new Declared(`${name}_${target.name}`, target.decl, [...source.params, X], origin, () => reference)
+  }))
+
   // Every body is read here, so that an error in any copy is reported before anything is generated from the copies.
   for (const copy of copies) void copy.body
-  return { param: X, copies }
+  return { param: X, copies, aliases }
 }
 
 /**
- * Writes the declarations of the copies that {@link cut} makes.
+ * Writes the declarations of the copies that {@link cut} makes, and of the aliases of the members without children.
+ * In the declaration of a copy, such a member is written as its alias.
  *
  * A type parameter that a copy no longer mentions is declared with an underscore (`_P`), so that a project which
  * compiles with `noUnusedParameters` accepts it. The type parameter keeps its place: the functions, the TypeLambda
  * and the user's code give every base functor of a type the same type arguments.
  */
-export function declareCopies(emitter: Emitter, copies: ReadonlyArray<Declared>): void {
-  for (const copy of copies) {
+export function declareCopies(emitter: Emitter, copies: ReadonlyArray<Declared>, aliases: ReadonlyArray<Alias>): void {
+  const declarations = [
+    ...copies.map(copy => ({ copy, body: nameLeaves(copy, aliases) })),
+    ...aliases.map(({ alias }) => ({ copy: alias, body: alias.body }))
+  ]
+  for (const { copy, body } of declarations) {
     emitter.importNamesIn(copy.body, emitter.out, true)
-    const definition = typeText(copy.body)
+    const definition = typeText(body)
     const names = copy.params.map(p => p.name)
     const taken = [...names, ...words(definition)]
     const typeParams = emitter.declared(copy.params).map((declared, i) => {
       const param = [copy.params[i]]
       const used =
-        mentions(copy.body, param) ||
+        mentions(body, param) ||
         copy.params.some((other, j) => j !== i && other.constraint != null && mentions(other.constraint, param))
       if (used || names[i].startsWith('_')) return declared
       const renamed = fresh(`_${names[i]}`, taken)
@@ -194,6 +278,6 @@ export function declareCopies(emitter: Emitter, copies: ReadonlyArray<Declared>)
       return renamed + declared.slice(names[i].length)
     })
     emitter.out.declare(copy.name, 'type')
-    emitter.out.chunks.push([`export type ${copy.name}<${typeParams.join(', ')}> = `, typeDoc(copy.body)])
+    emitter.out.chunks.push([`export type ${copy.name}<${typeParams.join(', ')}> = `, typeDoc(body)])
   }
 }

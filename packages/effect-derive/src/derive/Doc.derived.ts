@@ -10,13 +10,24 @@ import { makeAt as makeFoldableAt } from "../runtime/typeclass/Foldable.ts"
 import type { Recursive } from "../runtime/typeclass/Recursive.ts"
 import type { Cell, Doc, Line } from "./Doc.ts"
 
-export type DocF<X> = string | ReadonlyArray<X> | Cell | DocF_Group<X> | DocF_Indent<X> | DocF_Late<X> | Line
+export type DocF<X> =
+  | string
+  | ReadonlyArray<X>
+  | DocF_Cell<X>
+  | DocF_Group<X>
+  | DocF_Indent<X>
+  | DocF_Late<X>
+  | DocF_Line<X>
 
 export type DocF_Group<X> = { kind: 'group'; doc: X }
 
 export type DocF_Indent<X> = { kind: 'indent'; doc: X }
 
 export type DocF_Late<X> = { kind: 'late'; doc: X }
+
+export type DocF_Cell<_X> = Cell
+
+export type DocF_Line<_X> = Line
 
 export interface DocFTypeLambda extends TypeLambda {
   readonly type: DocF<this["Target"]>

@@ -79,7 +79,7 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const typeName = declared.name
   const params = declared.params.map(p => p.name)
   const self = generic(typeName, params)
-  const { copies } = cut(declared, name, [{ declared, as: name }], undefined, {
+  const { copies, aliases } = cut(declared, name, [{ declared, as: name }], undefined, {
     differentParams: (member, memberParams, ownerParams) =>
       `${typeName} recurs through ${member.name}, which has different type parameters (${memberParams} rather than ${ownerParams}); such a type has no base functor`,
     elsewhere: (other, reference, root) =>
@@ -95,7 +95,7 @@ export function baseFunctor(emitter: Emitter, declared: Declared, name: string, 
   const used = [typeName, ...words(typeText(declared.body), ...emitter.declared(declared.params))]
   const functor = emitter.analyzer.derivation(copies[0], [params.length])
 
-  declareCopies(emitter, copies)
+  declareCopies(emitter, copies, aliases)
   emitter.typeLambda(functor, name)
   // The instances are written in a fixed order, whatever the order of the directives. Covariant is the first.
   const [covariant] = childClasses.flatMap(cls =>

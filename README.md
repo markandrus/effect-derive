@@ -477,6 +477,15 @@ each type on the way: `TermF_Stmt<X>`. The functions of each copy are
 exported with it, such as `mapTermF_Stmt`. All of them must have the same
 type parameters.
 
+A member of the union that has no children, such as `Lit` in
+`Lit | Neg | Add`, is not copied. It gets an alias of the same form,
+`ExprF_Lit<X>`, which is `Lit`. Every named member of a base functor
+therefore has a name `ExprF_Member<X>`, and so has every named member of a
+sort of a [family](#families): `SyntaxF_Lit<R>`. Such an alias has no
+functions. A type that is a member at two different lists of type arguments
+(`Box<A>` and `Box<string>`) gets no alias, because one name cannot stand
+for both.
+
 The base functor does not look inside a class. If a reference to the type is
 not a child, such as a pointer to the parent, hold it in a class, and the
 base functor leaves it as it is. To fold more than one of the types, declare

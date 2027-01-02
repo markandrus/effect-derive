@@ -135,7 +135,7 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
     return { kind: 'Ref', node: decl, name, id: undefined, decl: undefined, target, args }
   }
 
-  const { param, copies } = cut(
+  const { param, copies, aliases } = cut(
     declared,
     name,
     sorts.map(sort => ({ declared: sort.declared, as: functorOf(sort.key), key: sort.key })),
@@ -196,7 +196,7 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
 
   emitter.out.declare(record, 'type')
   emitter.out.chunks.push([`export type ${record} = `, braces(sorts.map(sort => `${sort.key}: unknown`))])
-  declareCopies(emitter, copies)
+  declareCopies(emitter, copies, aliases)
   emitter.out.declare(name, 'type')
   emitter.out.chunks.push(
     block(

@@ -12,8 +12,8 @@ import type { Const, Derivation, Group, Literal, Presence, RuntimeKind, Shape, T
 import type { FnParam, Type } from "./Type.ts"
 
 export type ShapeF<X> =
-  | Const
-  | TypeParam
+  | ShapeF_Const<X>
+  | ShapeF_TypeParam<X>
   | ShapeF_Struct<X>
   | ShapeF_Tuple<X>
   | ShapeF_Union<X>
@@ -50,6 +50,10 @@ export type ShapeF_Arg<X> = { type: Type; target: Target; shape: X }
 export type ShapeF_Fn<X> = { kind: 'Fn'; type: Type; params: Array<ShapeF_Param<X>> | null; ret: X }
 
 export type ShapeF_Param<X> = { param: FnParam; shape: X }
+
+export type ShapeF_Const<_X> = Const
+
+export type ShapeF_TypeParam<_X> = TypeParam
 
 export interface ShapeFTypeLambda extends TypeLambda {
   readonly type: ShapeF<this["Target"]>
