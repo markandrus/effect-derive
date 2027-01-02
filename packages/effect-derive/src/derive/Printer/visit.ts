@@ -17,6 +17,7 @@ import {
   arrayOf,
   type Code,
   code,
+  copyOf,
   entry,
   isPath,
   key,
@@ -28,7 +29,7 @@ import {
   spread,
   variable
 } from '../Code.ts'
-import { type Doc, join } from '../Doc.ts'
+import type { Doc } from '../Doc.ts'
 import type { RuntimeKind, Shape, TypeParam } from '../Shape.ts'
 import type { Type } from '../Type.ts'
 import type { Context } from './Context.ts'
@@ -104,6 +105,21 @@ export interface Visitor<R, E> {
    */
   chooseByTag?(members: ReadonlyArray<Tagged<R>>, check: Lazy<Code | null>): R | null
   /**
+   * Writes the part of a struct for the optional field `name`. The new struct has the field exactly when the old one
+   * has it. `absent` tests that the old struct lacks the field, and `value` is the effect of visiting the field.
+   *
+   * A method that leaves this step out gets it from the other steps, as a choice between two structs: `{}`, and the
+   * struct with the field. The result of the choice is spread into the new struct. `reduce` and `traverse` leave it
+   * out.
+   *
+   * `map` has the step. Its part is the new value of the field alone, which is placed as an optional entry of the
+   * copy, so that the entry can be written as an assignment (see `Copy` in `Code.ts`):
+   *
+   *     ...(self.o === undefined ? {} : { o: f(self.o) })      in an object literal
+   *     if (self.o !== undefined) out1.o = f(self.o)           as a statement
+   */
+  optional?(name: string, absent: Test, value: R): Visited<R>
+  /**
    * Puts `value` where `body` mentions the placeholder `mark`. The value is written in place of the placeholder where
    * that is enough. Otherwise it is given a local name, which `fresh` chooses (see `named` in `Code.ts`).
    */
@@ -137,7 +153,7 @@ export interface Tagged<R> {
 }
 
 /** A part of a struct or a tuple whose value is visited. */
-interface Visited<R> {
+export interface Visited<R> {
   /** The effect of the visit. */
   part: R
   /** Writes the entry of the new struct, or the element of the new tuple, from an expression for the result. */
@@ -253,21 +269,21 @@ export function visit<R, E>(ctx: Context, method: Visitor<R, E>): (shape: Shape)
           //     ...(self.o === undefined ? {} : { o: f(self.o) })
           const value = ctx.named(fx, y => shape[1](y, env), method.bind)
           if (value == null) return []
+          const absent: Test = negate => ctx.kindTest(fx, ['undefined'], negate)
+          if (method.optional != null) return [method.optional(name, absent, value)]
           const fragment = (): Doc => ['{ ', key(name), '?: ', method.after(type, env), ' }']
           const present = method.product([value], ([result]) => objectOf([entry(name, result)]), fragment, false)
-          const absent: Test = negate => ctx.kindTest(fx, ['undefined'], negate)
           const part = method.choose([absent], [method.pure(raw('{}'), fragment)], present)
           return [{ part, place: spread, omit: () => JSON.stringify(name) }]
         })
-        // A field that is rebuilt as a spread is first removed from the type of `x` with `Omit`. Otherwise TypeScript
-        // would type the result as possibly still holding the old value of that field.
-        //
-        //     { ...(self as Omit<typeof self, "o">), ...(self.o === undefined ? {} : { o: f(self.o) }) }
-        const struct = (items: Array<Code>): Code => {
-          const keys = slots.flatMap(slot => (slot.omit == null ? [] : [slot.omit()]))
-          const kept = keys.length === 0 ? x : code`(${x} as Omit<typeof ${x}, ${raw(join(' | ', keys))}>)`
-          return objectOf([spread(kept), ...items])
-        }
+        // A field that is rebuilt as a spread is first removed from the type of `x` with `Omit` (see `Copy` in
+        // `Code.ts`).
+        const struct = (items: Array<Code>): Code =>
+          copyOf(
+            x,
+            slots.flatMap(slot => (slot.omit == null ? [] : [slot.omit()])),
+            items
+          )
         return rebuilt(slots, struct, own(layer.type), false)
       }
 

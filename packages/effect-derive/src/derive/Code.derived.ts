@@ -20,6 +20,8 @@ export type CodeF_Expression<X> =
   | CodeF_Arrow<X>
   | CodeF_Conditional<X>
   | CodeF_List<X>
+  | CodeF_Field<X>
+  | CodeF_Copy<X>
   | CodeF_Let<X>
 
 export type CodeF_Member<X> = { kind: 'Member'; object: X; name: string | number }
@@ -33,7 +35,7 @@ export type CodeF_Statement<X> =
   | CodeF_Switch<X>
   | CodeF_Block<X>
 
-export type CodeF_Assign<X> = { kind: 'Assign'; name: string; value: X }
+export type CodeF_Assign<X> = { kind: 'Assign'; to: X; value: X }
 
 export type CodeF_Declare<X> = { kind: 'Declare'; name: string; value: X }
 
@@ -71,6 +73,10 @@ export type CodeF_Conditional<X> = {
 
 export type CodeF_List<X> = { kind: 'List'; of: 'object' | 'array'; items: ReadonlyArray<X> }
 
+export type CodeF_Field<X> = { kind: 'Field'; name: string; value: X; optional: { absent: X; present: X } | null }
+
+export type CodeF_Copy<X> = { kind: 'Copy'; from: X; omit: ReadonlyArray<Doc>; parts: ReadonlyArray<X> }
+
 export type CodeF_Let<X> = { kind: 'Let'; name: string; value: X; body: X }
 
 export interface CodeFTypeLambda extends TypeLambda {
@@ -105,6 +111,20 @@ export function mapCodeF_List<X, B>(self: CodeF_List<X>, f: (a: X) => B): CodeF_
   return { ...self, items: self.items.map(a => f(a)) }
 }
 
+export function mapCodeF_Field<X, B>(self: CodeF_Field<X>, f: (a: X) => B): CodeF_Field<B> {
+  return {
+    ...self,
+    value: f(self.value),
+    optional: (self.optional === null
+      ? null
+      : { ...self.optional, absent: f(self.optional.absent), present: f(self.optional.present) })
+  }
+}
+
+export function mapCodeF_Copy<X, B>(self: CodeF_Copy<X>, f: (a: X) => B): CodeF_Copy<B> {
+  return { ...self, from: f(self.from), parts: self.parts.map(a => f(a)) }
+}
+
 export function mapCodeF_Let<X, B>(self: CodeF_Let<X>, f: (a: X) => B): CodeF_Let<B> {
   return { ...self, value: f(self.value), body: f(self.body) }
 }
@@ -125,13 +145,17 @@ export function mapCodeF_Expression<X, B>(self: CodeF_Expression<X>, f: (a: X) =
       return mapCodeF_Conditional<X, B>(self, f)
     case "List":
       return mapCodeF_List<X, B>(self, f)
+    case "Field":
+      return mapCodeF_Field<X, B>(self, f)
+    case "Copy":
+      return mapCodeF_Copy<X, B>(self, f)
     case "Let":
       return mapCodeF_Let<X, B>(self, f)
   }
 }
 
 export function mapCodeF_Assign<X, B>(self: CodeF_Assign<X>, f: (a: X) => B): CodeF_Assign<B> {
-  return { ...self, value: f(self.value) }
+  return { ...self, to: f(self.to), value: f(self.value) }
 }
 
 export function mapCodeF_Declare<X, B>(self: CodeF_Declare<X>, f: (a: X) => B): CodeF_Declare<B> {
@@ -190,6 +214,8 @@ export function mapCodeF<X, B>(self: CodeF<X>, f: (a: X) => B): CodeF<B> {
     case "Arrow":
     case "Conditional":
     case "List":
+    case "Field":
+    case "Copy":
     case "Let":
       return mapCodeF_Expression<X, B>(self, f)
     case "Assign":
@@ -237,6 +263,21 @@ export function reduceCodeF_List<X, B>(self: CodeF_List<X>, b: B, f: (b: B, a: X
   return b
 }
 
+export function reduceCodeF_Field<X, B>(self: CodeF_Field<X>, b: B, f: (b: B, a: X) => B): B {
+  b = f(b, self.value)
+  if (self.optional !== null) {
+    b = f(b, self.optional.absent)
+    b = f(b, self.optional.present)
+  }
+  return b
+}
+
+export function reduceCodeF_Copy<X, B>(self: CodeF_Copy<X>, b: B, f: (b: B, a: X) => B): B {
+  b = f(b, self.from)
+  for (const a of self.parts) b = f(b, a)
+  return b
+}
+
 export function reduceCodeF_Let<X, B>(self: CodeF_Let<X>, b: B, f: (b: B, a: X) => B): B {
   b = f(b, self.value)
   return f(b, self.body)
@@ -258,12 +299,17 @@ export function reduceCodeF_Expression<X, B>(self: CodeF_Expression<X>, b: B, f:
       return reduceCodeF_Conditional<X, B>(self, b, f)
     case "List":
       return reduceCodeF_List<X, B>(self, b, f)
+    case "Field":
+      return reduceCodeF_Field<X, B>(self, b, f)
+    case "Copy":
+      return reduceCodeF_Copy<X, B>(self, b, f)
     case "Let":
       return reduceCodeF_Let<X, B>(self, b, f)
   }
 }
 
 export function reduceCodeF_Assign<X, B>(self: CodeF_Assign<X>, b: B, f: (b: B, a: X) => B): B {
+  b = f(b, self.to)
   return f(b, self.value)
 }
 
@@ -332,6 +378,8 @@ export function reduceCodeF<X, B>(self: CodeF<X>, b: B, f: (b: B, a: X) => B): B
     case "Arrow":
     case "Conditional":
     case "List":
+    case "Field":
+    case "Copy":
     case "Let":
       return reduceCodeF_Expression<X, B>(self, b, f)
     case "Assign":

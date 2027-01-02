@@ -14,6 +14,7 @@ these modules, and you can use them directly too:
 - `data/Cofree` and `data/Free`: the types that `histo`, `futu` and `chrono` use.
 - `HKT`: `TypeLambda` and `Kind`, which have the same structure as the ones in `effect/HKT`.
 - `Function`: `identity`, which the generated Recursive and Corecursive instances use for `project` and `embed`.
+- `Types`: `Mutable`, which a generated `map` uses for an object that it has copied and is still filling in.
 
 It has no dependencies. The package ships both ES modules and CommonJS.
 

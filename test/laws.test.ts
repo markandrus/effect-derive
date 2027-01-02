@@ -140,7 +140,7 @@ import * as recursion from './fixtures/recursion.derived.ts'
 import type { E } from './fixtures/recursion.ts'
 import type { DeferredTypeLambda } from './fixtures/shapes.derived.ts'
 import * as shapes from './fixtures/shapes.derived.ts'
-import type { Unlawful } from './fixtures/shapes.ts'
+import type { Sparse, Unlawful } from './fixtures/shapes.ts'
 import * as variance from './fixtures/variance.derived.ts'
 import {
   anaArbitrary,
@@ -1015,6 +1015,24 @@ describe('the fixtures', () => {
     checkSamples(params.DefaultsInstances, [{ three: { x: 1, y: [2], z: { y: [3] } } }, [1, 2, 3]])
     checkSamples(params.InheritingInstances, [{ first: [[1], [2]], label: 'l', name: 'n', own: 3 }, [1, 2, 3]])
     checkSamples(params.SelfInstances, [{ head: 1, tail: { head: 2, tail: null } }, [1, 2]])
+  })
+
+  test('a struct with an optional property is copied and assigned to: the properties keep their order, and a missing property stays missing', () => {
+    const leaf: Sparse<number> = { kind: 'leaf', value: 3 }
+    // The properties are in another order than in the type.
+    const fork: Sparse<number> = { rest: [leaf], note: 'n', value: 2, kind: 'fork' }
+    const both: Sparse<number> = { 'left-hand': { ...fork, value: 1, rest: [] }, ...fork }
+    checkSamples(shapes.SparseInstances, [both, [1, 2, 3]])
+    const mapped = shapes.mapSparse(fork, n => n + 1)
+    assert.deepStrictEqual(mapped, { rest: [{ kind: 'leaf', value: 4 }], note: 'n', value: 3, kind: 'fork' })
+    assert.deepStrictEqual(Object.keys(mapped), ['rest', 'note', 'value', 'kind'])
+    assert.deepStrictEqual(Object.keys(shapes.mapSparse(both, n => n + 1)), [
+      'left-hand',
+      'rest',
+      'note',
+      'value',
+      'kind'
+    ])
   })
 
   test('unions whose members are told apart by a tag', () => {

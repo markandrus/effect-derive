@@ -21,6 +21,28 @@ export type Fields<A> = {
 }
 
 /**
+ * The member `fork` has an optional property that `map` rebuilds. `map` copies such a member with one spread and
+ * assigns the new values to the copy, in the order of the properties:
+ *
+ *     const out1 = { ...(self as Omit<typeof self, "left-hand" | "value" | "rest">) } as Mutable<Extract<Sparse<B>, { kind: "fork" }>>
+ *     if (self["left-hand"] !== undefined) out1["left-hand"] = mapSparse<A, B>(self["left-hand"], f)
+ *     out1.value = f(self.value)
+ *
+ * The member `leaf` has no optional property, and is rebuilt as one object literal. `readonly` properties are assigned
+ * too: the copy is not yet known to any other code.
+ */
+// @derive Covariant, Foldable
+export type Sparse<A> =
+  | { kind: 'leaf'; value: A }
+  | {
+      readonly kind: 'fork'
+      readonly 'left-hand'?: Sparse<A>
+      readonly value: A
+      note: string
+      readonly rest: Sparse<A>[]
+    }
+
+/**
  * The element type of `hidden` mentions `Hidden`, which the generated file cannot name. The generated code does not
  * need the name: it calls the array's `map` without a type argument, and the compiler infers the element type.
  *

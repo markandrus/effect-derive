@@ -30,6 +30,7 @@ import {
   member,
   op,
   raw,
+  returned,
   returning,
   returns,
   statements,
@@ -297,7 +298,12 @@ export class Printer {
 
     const converted = (fns: Context['converters']): Doc => {
       ctx.converters = fns
-      const lines = this.functionBody(d.shape, (shape, x) => [returns(convert(ctx)(shape)(x, 'to') ?? x)])
+      const mutable = (type: Doc): Doc => [ctx.emitter.runtimeType('Types', 'Mutable'), list('<', [type], '>')]
+      const lines = this.functionBody(d.shape, (shape, x, member) =>
+        returned(convert(ctx)(shape)(x, 'to') ?? x, member && (() => mutable(member(header.result))), () =>
+          ctx.freshLocal('out')
+        )
+      )
       ctx.useParam('self')
       return this.declaration(head, header, lines)
     }
@@ -343,6 +349,12 @@ export class Printer {
   /**
    * Writes the body of the function. `write` writes the statements for one shape, given the expression for the value.
    *
+   * `write` is also given a function that writes the type of the member in the result, from the type of the result.
+   * For a type that is not a union, that is the type of the result itself. For a member of a union with a tag, it is
+   * the member with that tag: `Extract<ExprF<Ann, B>, { type: "Neg" }>`. The function is undefined for any other
+   * member, which has no such name: a member of a union without a tag, a member that `self` is cast to, and the member
+   * with every other value of the tag.
+   *
    * For a type that is not a union, the body is the statements for the type. For a union with a tag, the body is a
    * `switch` on the tag with a clause for each member. For a union without a tag, a member gets an `if` test whose
    * statements return, and the statements of the last member follow without a test.
@@ -351,12 +363,19 @@ export class Printer {
    * the type of the member: `self as Leaf<A>`. When the statements of the member mention the value more than once, the
    * cast value is given a name first: `const self1 = self as Leaf<A>`.
    */
-  private functionBody(shape: Shape, write: (shape: Shape, x: Code) => Array<Code>): Array<Code> {
+  private functionBody(
+    shape: Shape,
+    write: (shape: Shape, x: Code, member?: (result: Doc) => Doc) => Array<Code>
+  ): Array<Code> {
     const { ctx } = this
     const self = variable('self')
-    if (shape.kind !== 'Union') return write(shape, self)
+    if (shape.kind !== 'Union') return write(shape, self, result => result)
     const statementsOf = (c: Case): Array<Code> => {
-      if (c.cast == null) return write(c.shape, self)
+      if (c.cast == null) {
+        const { tag } = shape
+        if (tag == null || c.values.length === 0) return write(c.shape, self)
+        return write(c.shape, self, result => ctx.memberOf(result, tag, c.values))
+      }
       const cast = op`${self} as ${raw(ctx.inputType(c.cast))}`
       return ctx.named(cast, x => write(c.shape, x), declared, 'self') ?? []
     }

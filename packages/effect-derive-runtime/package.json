@@ -28,6 +28,9 @@
       "HKT": [
         "./lib/cjs/HKT.d.ts"
       ],
+      "Types": [
+        "./lib/cjs/Types.d.ts"
+      ],
       "data/*": [
         "./lib/cjs/data/*.d.ts"
       ],

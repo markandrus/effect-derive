@@ -10,6 +10,10 @@
  * opposite direction:
  *
  *     return { ...self, test: (a: B) => self.test(f(a)) }
+ *
+ * `Printer.ts` writes the `return`. It writes a struct with an optional field as statements that assign to a copy of
+ * the struct (see `returned` in `Code.ts`). A struct inside the expression stays an object literal: the statements need
+ * the type of the new struct for a cast, and only the struct that the function returns has a type with a name.
  */
 
 import { SyntaxKind } from 'ts-morph'
@@ -24,6 +28,7 @@ import {
   lambda,
   loose,
   named,
+  optionalEntry,
   raw,
   returns,
   spread,
@@ -72,6 +77,13 @@ export function convert(ctx: Context): (shape: Shape) => Convert {
         thens,
         otherwise
       ),
+    // The part of an optional field is its new value. The copy that holds it writes the tests (see `Copy` in
+    // `Code.ts`).
+    optional: (name, absent, value) => ({
+      part: value,
+      place: result => optionalEntry(name, result, absent(), absent(true)),
+      omit: () => JSON.stringify(name)
+    }),
     bind: named,
     // When the type has no single function over all of its type arguments, they are converted one at a time. Each call
     // converts the result of the call before it.

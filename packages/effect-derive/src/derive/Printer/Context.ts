@@ -12,7 +12,7 @@
  */
 
 import { overNames } from '../Analyzer.ts'
-import { type Code, call, code, entry, loose, member, objectOf, op, raw, separated, variable } from '../Code.ts'
+import { type Code, call, code, entry, key, loose, member, objectOf, op, raw, separated, variable } from '../Code.ts'
 import { type Cell, type Doc, join, late, list } from '../Doc.ts'
 import type { Emitter } from '../Emitter.ts'
 import { DeriveError } from '../errors.ts'
@@ -217,6 +217,18 @@ export class Context {
    */
   private tagValue(value: Literal): Doc {
     return value.enum == null ? value.text : [this.emitter.importEnum(value.enum), '.', value.text]
+  }
+
+  /**
+   * Writes the type of the member of the union `union` whose tag `tag` has `values`:
+   * `Extract<ExprF<Ann, B>, { type: "Neg" }>`.
+   */
+  memberOf(union: Doc, tag: string, values: ReadonlyArray<Literal>): Doc {
+    const tags = join(
+      ' | ',
+      values.map(value => this.tagValue(value))
+    )
+    return ['Extract<', union, `, { ${key(tag)}: `, tags, ' }>']
   }
 
   /**

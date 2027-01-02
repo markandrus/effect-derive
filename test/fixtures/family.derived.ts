@@ -19,6 +19,7 @@ import type {
 } from "./family.ts"
 import { identity } from "@markandrus/effect-derive-runtime/Function"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Mutable } from "@markandrus/effect-derive-runtime/Types"
 import type { Cofree, CofreeFamily } from "@markandrus/effect-derive-runtime/data/Cofree"
 import type { Free, FreeFamily } from "@markandrus/effect-derive-runtime/data/Free"
 import { traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
@@ -54,18 +55,13 @@ export function mapSqlDataTypeF<P extends Phase, R extends SqlSorts, R2 extends 
   self: SqlDataTypeF<P, R>,
   f: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlDataTypeF<P, R2> {
-  return {
-    ...(self as Omit<typeof self, "arguments">),
-    ...(self.arguments === undefined
-      ? {}
-      : {
-          arguments: self.arguments.map(
-            x1 => (x1.typ === "DataType"
-              ? { ...x1, dataType: f.DataType(x1.dataType) }
-              : { ...x1, expr: f.Expr(x1.expr) })
-          )
-        })
+  const out2 = { ...(self as Omit<typeof self, "arguments">) } as Mutable<SqlDataTypeF<P, R2>>
+  if (self.arguments !== undefined) {
+    out2.arguments = self.arguments.map(
+      x1 => (x1.typ === "DataType" ? { ...x1, dataType: f.DataType(x1.dataType) } : { ...x1, expr: f.Expr(x1.expr) })
+    )
   }
+  return out2
 }
 
 export function mapSqlExprF<P extends Phase, R extends SqlSorts, R2 extends SqlSorts>(
@@ -125,18 +121,13 @@ export function bimapSqlDataTypeF<P extends Phase, R extends SqlSorts, P1 extend
   _f: { [K in keyof P1 & keyof Phase]: (a: P[K]) => P1[K] },
   g: { [K in keyof R2 & keyof SqlSorts]: (a: R[K]) => R2[K] }
 ): SqlDataTypeF<P1, R2> {
-  return {
-    ...(self as Omit<typeof self, "arguments">),
-    ...(self.arguments === undefined
-      ? {}
-      : {
-          arguments: self.arguments.map(
-            x1 => (x1.typ === "DataType"
-              ? { ...x1, dataType: g.DataType(x1.dataType) }
-              : { ...x1, expr: g.Expr(x1.expr) })
-          )
-        })
+  const out2 = { ...(self as Omit<typeof self, "arguments">) } as Mutable<SqlDataTypeF<P1, R2>>
+  if (self.arguments !== undefined) {
+    out2.arguments = self.arguments.map(
+      x1 => (x1.typ === "DataType" ? { ...x1, dataType: g.DataType(x1.dataType) } : { ...x1, expr: g.Expr(x1.expr) })
+    )
   }
+  return out2
 }
 
 export function bimapSqlExprF<P extends Phase, R extends SqlSorts, P1 extends Phase, R2 extends SqlSorts>(

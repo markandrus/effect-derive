@@ -19,6 +19,7 @@ import type {
 } from "./recursion.ts"
 import { identity } from "@markandrus/effect-derive-runtime/Function"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Mutable } from "@markandrus/effect-derive-runtime/Types"
 import type { Cofree } from "@markandrus/effect-derive-runtime/data/Cofree"
 import type { Free } from "@markandrus/effect-derive-runtime/data/Free"
 import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
@@ -714,7 +715,9 @@ export interface CallFTypeLambda extends TypeLambda {
 }
 
 export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
-  return { ...(self as Omit<typeof self, "alias">), ...(self.alias === undefined ? {} : { alias: f(self.alias) }) }
+  const out1 = { ...(self as Omit<typeof self, "alias">) } as Mutable<CallF<B>>
+  if (self.alias !== undefined) out1.alias = f(self.alias)
+  return out1
 }
 
 export function mcataCall<B>(self: Call, alg: <Y>(recur: (child: Y) => B, layer: CallF<Y>) => B): B {

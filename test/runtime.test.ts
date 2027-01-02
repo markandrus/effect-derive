@@ -588,7 +588,7 @@ describe('the packages', () => {
     })
     // `typesVersions` is for projects that use `moduleResolution: node`, which does not read `exports`.
     const patterns = fs
-      .globSync('{Function,HKT,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
+      .globSync('{Function,HKT,Types,{typeclass,instances,data}/*}.ts', { cwd: path.join(root, runtime) })
       .map(file => file.replace(/\.ts$/, '').replace(/\/.*$/, '/*'))
     assert.deepStrictEqual(manifest.typesVersions, {
       '*': Object.fromEntries([...new Set(patterns)].sort().map(pattern => [pattern, [`./lib/cjs/${pattern}.d.ts`]]))

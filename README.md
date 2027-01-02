@@ -1367,6 +1367,20 @@ Generated files
   (`mapThese<"Out1", "Target", "NewTarget">`). The compiler can then check a
   generated file without inferring anything, which keeps large groups of
   types quick to type-check.
+- `map` and the functions like it (`contramap`, `imap`, `bimap`, `dimap`)
+  rebuild an object as one object literal. When the object has an optional
+  property that is rebuilt, they copy it with one spread and assign the new
+  values to the copy, which takes less time than a literal with a second
+  spread for each optional property:
+
+  ```ts
+  const out1 = { ...(self as Omit<typeof self, "left" | "kids">) } as Mutable<Node<B>>
+  if (self.left !== undefined) out1.left = f(self.left)
+  out1.kids = self.kids.map(a => f(a))
+  return out1
+  ```
+
+  The cast names the properties that the statements below it assign.
 
 Limitations
 -----------
@@ -1379,7 +1393,9 @@ Limitations
   deep, and an array of 10,000 elements is one. `node --stack-size` raises
   the limit. There is no stack-safe mode.
 - The generated code rebuilds an object with a spread, so the result is a
-  plain object. An instance of a class loses its prototype.
+  plain object. An instance of a class loses its prototype. The result has
+  the properties of the original in the same order, and it lacks an optional
+  property exactly when the original lacks it.
 - `map(x, a => a)` is equal to `x`, but it is not always the same object.
 - `reduce` and `traverse` call a function that has no parameters, to reach
   the `A`s in its result (`{ head: A; tail: () => List<A> | null }`). Such a

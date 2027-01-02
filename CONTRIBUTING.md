@@ -115,7 +115,13 @@ as the file: `Printer.ts` and `Printer/`.
    `traverse.ts` (which also writes `bitraverse`) writes calls of `F.map`,
    `F.product` and `F.of`. It keeps the effects of a value apart from the
    function that rebuilds the value, so nested structs and tuples are
-   rebuilt by one `F.map`. `reduce.ts` has one more operation, `chooseByTag`.
+   rebuilt by one `F.map`. A struct that is rebuilt is a `Copy` in the
+   `Code` tree: the old struct and its new properties. `Code.ts` writes a
+   `Copy` as one object literal. For the `Copy` that `map` returns, it
+   writes statements when the struct has an optional property: one spread,
+   and an assignment for each property (`returned` in `Code.ts`). `map.ts`
+   has one more operation for that, `optional`, which keeps the new value
+   of an optional field apart from the test for the field. `reduce.ts` has one more operation, `chooseByTag`.
    For a union with a tag inside a type, it writes a test for every member
    that is folded, and a check for the compiler that no other member is left
    (`self.window satisfies never`). Function fields with parameters, and the

@@ -25,6 +25,7 @@ import type {
   Queried,
   Reexported,
   self as self_,
+  Sparse,
   TagInField,
   Tied,
   Trailing,
@@ -40,6 +41,7 @@ import type {
   XorSame
 } from "./shapes.ts"
 import type { Kind, TypeLambda } from "@markandrus/effect-derive-runtime/HKT"
+import type { Mutable } from "@markandrus/effect-derive-runtime/Types"
 import { isArray, traverseArray } from "@markandrus/effect-derive-runtime/instances/Array"
 import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Applicative"
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
@@ -144,6 +146,40 @@ export function traverseFields<F extends TypeLambda>(F: Applicative<F>) {
         intersection: { ...(self.intersection as Omit<typeof self.intersection, keyof Box<A>>), ...v11, extra: v12 }
       })
     )
+  }
+}
+
+export interface SparseTypeLambda extends TypeLambda {
+  readonly type: Sparse<this["Target"]>
+}
+
+export function mapSparse<A, B>(self: Sparse<A>, f: (a: A) => B): Sparse<B> {
+  switch (self.kind) {
+    case "leaf":
+      return { ...self, value: f(self.value) }
+    case "fork": {
+      const out2 = { ...(self as Omit<typeof self, "left-hand" | "value" | "rest">) } as Mutable<
+        Extract<Sparse<B>, { kind: "fork" }>
+      >
+      if (self["left-hand"] !== undefined) out2["left-hand"] = mapSparse<A, B>(self["left-hand"], f)
+      out2.value = f(self.value)
+      out2.rest = self.rest.map(x1 => mapSparse<A, B>(x1, f))
+      return out2
+    }
+  }
+}
+
+export function reduceSparse<A, B>(self: Sparse<A>, b: B, f: (b: B, a: A) => B): B {
+  switch (self.kind) {
+    case "leaf":
+      return f(b, self.value)
+    case "fork":
+      if (self["left-hand"] !== undefined) {
+        b = reduceSparse<A, B>(self["left-hand"], b, f)
+      }
+      b = f(b, self.value)
+      for (const x1 of self.rest) b = reduceSparse<A, B>(x1, b, f)
+      return b
   }
 }
 
@@ -748,6 +784,11 @@ export const FieldsInstances = {
   Traversable: /*#__PURE__*/ makeTraversableAt<FieldsTypeLambda>(
     F => traverseFields(F)<"Target", "NewTarget", "FIn", "FOut2", "FOut1">
   )
+}
+
+export const SparseInstances = {
+  Covariant: /*#__PURE__*/ makeCovariantAt<SparseTypeLambda>(mapSparse<"Target", "NewTarget">),
+  Foldable: /*#__PURE__*/ makeFoldableAt<SparseTypeLambda>(reduceSparse<"Target", "NewTarget">)
 }
 
 export const UnnameableInstances = {
