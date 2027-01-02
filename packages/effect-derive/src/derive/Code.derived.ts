@@ -398,55 +398,55 @@ export function reduceCodeF<X, B>(self: CodeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function mcataCode<B>(self: Code, alg: <Y>(recur: (child: Y) => B, layer: CodeF<Y>) => B): B {
-  const go = (child: Code): B => alg<Code>(go, child)
+export function mcataCode<B>(self: Code, alg: <Y>(recur: (child: Y) => B) => (layer: CodeF<Y>) => B): B {
+  const go = alg<Code>((child: Code): B => go(child))
   return go(self)
 }
 
 export function mparaCode<B>(
   self: Code,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Code, layer: CodeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Code) => (layer: CodeF<Y>) => B
 ): B {
-  const go = (child: Code): B => alg<Code>(go, identity, child)
+  const go = alg<Code>((child: Code): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoCode<B>(
   self: Code,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => CodeF<Y>, layer: CodeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => CodeF<Y>) => (layer: CodeF<Y>) => B
 ): B {
-  const go = (child: Code): B => alg<Code>(go, identity, child)
+  const go = alg<Code>((child: Code): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoCode<H, B>(
   self: Code,
-  helper: <Y>(recur: (child: Y) => H, layer: CodeF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: CodeF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: CodeF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: CodeF<Y>) => B
 ): B {
-  const help = (child: Code): H => helper<Code>(help, child)
-  const go = (child: Code): B => main<Code>(go, help, child)
+  const help = helper<Code>((child: Code): H => help(child))
+  const go = main<Code>((child: Code): B => go(child), help)
   return go(self)
 }
 
-export function manaCode<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => CodeF<Y>): Code {
-  const go = (next: S): Code => coalg<Code>(go, next)
+export function manaCode<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => CodeF<Y>): Code {
+  const go = coalg<Code>((next: S): Code => go(next))
   return go(seed)
 }
 
 export function mapoCode<S>(
   seed: S,
-  coalg: <Y>(done: (value: Code) => Y, recur: (seed: S) => Y, seed: S) => CodeF<Y>
+  coalg: <Y>(done: (value: Code) => Y, recur: (seed: S) => Y) => (seed: S) => CodeF<Y>
 ): Code {
-  const go = (next: S): Code => coalg<Code>(identity, go, next)
+  const go = coalg<Code>(identity, (next: S): Code => go(next))
   return go(seed)
 }
 
 export function mfutuCode<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: CodeF<Y>) => Y, recur: (seed: S) => Y, seed: S) => CodeF<Y>
+  coalg: <Y>(embed: (layer: CodeF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => CodeF<Y>
 ): Code {
-  const go = (next: S): Code => coalg<Code>(identity, go, next)
+  const go = coalg<Code>(identity, (next: S): Code => go(next))
   return go(seed)
 }
 

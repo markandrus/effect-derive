@@ -188,55 +188,55 @@ export function reduceTypeF<X, B>(self: TypeF<X>, b: B, f: (b: B, a: X) => B): B
   }
 }
 
-export function mcataType<B>(self: Type, alg: <Y>(recur: (child: Y) => B, layer: TypeF<Y>) => B): B {
-  const go = (child: Type): B => alg<Type>(go, child)
+export function mcataType<B>(self: Type, alg: <Y>(recur: (child: Y) => B) => (layer: TypeF<Y>) => B): B {
+  const go = alg<Type>((child: Type): B => go(child))
   return go(self)
 }
 
 export function mparaType<B>(
   self: Type,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Type, layer: TypeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Type) => (layer: TypeF<Y>) => B
 ): B {
-  const go = (child: Type): B => alg<Type>(go, identity, child)
+  const go = alg<Type>((child: Type): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoType<B>(
   self: Type,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => TypeF<Y>, layer: TypeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => TypeF<Y>) => (layer: TypeF<Y>) => B
 ): B {
-  const go = (child: Type): B => alg<Type>(go, identity, child)
+  const go = alg<Type>((child: Type): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoType<H, B>(
   self: Type,
-  helper: <Y>(recur: (child: Y) => H, layer: TypeF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: TypeF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: TypeF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: TypeF<Y>) => B
 ): B {
-  const help = (child: Type): H => helper<Type>(help, child)
-  const go = (child: Type): B => main<Type>(go, help, child)
+  const help = helper<Type>((child: Type): H => help(child))
+  const go = main<Type>((child: Type): B => go(child), help)
   return go(self)
 }
 
-export function manaType<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => TypeF<Y>): Type {
-  const go = (next: S): Type => coalg<Type>(go, next)
+export function manaType<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => TypeF<Y>): Type {
+  const go = coalg<Type>((next: S): Type => go(next))
   return go(seed)
 }
 
 export function mapoType<S>(
   seed: S,
-  coalg: <Y>(done: (value: Type) => Y, recur: (seed: S) => Y, seed: S) => TypeF<Y>
+  coalg: <Y>(done: (value: Type) => Y, recur: (seed: S) => Y) => (seed: S) => TypeF<Y>
 ): Type {
-  const go = (next: S): Type => coalg<Type>(identity, go, next)
+  const go = coalg<Type>(identity, (next: S): Type => go(next))
   return go(seed)
 }
 
 export function mfutuType<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: TypeF<Y>) => Y, recur: (seed: S) => Y, seed: S) => TypeF<Y>
+  coalg: <Y>(embed: (layer: TypeF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => TypeF<Y>
 ): Type {
-  const go = (next: S): Type => coalg<Type>(identity, go, next)
+  const go = coalg<Type>(identity, (next: S): Type => go(next))
   return go(seed)
 }
 

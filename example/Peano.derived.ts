@@ -47,55 +47,55 @@ export function traversePeanoF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function mcataPeano<B>(self: Peano, alg: <Y>(recur: (child: Y) => B, layer: PeanoF<Y>) => B): B {
-  const go = (child: Peano): B => alg<Peano>(go, child)
+export function mcataPeano<B>(self: Peano, alg: <Y>(recur: (child: Y) => B) => (layer: PeanoF<Y>) => B): B {
+  const go = alg<Peano>((child: Peano): B => go(child))
   return go(self)
 }
 
 export function mparaPeano<B>(
   self: Peano,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Peano, layer: PeanoF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Peano) => (layer: PeanoF<Y>) => B
 ): B {
-  const go = (child: Peano): B => alg<Peano>(go, identity, child)
+  const go = alg<Peano>((child: Peano): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoPeano<B>(
   self: Peano,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => PeanoF<Y>, layer: PeanoF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => PeanoF<Y>) => (layer: PeanoF<Y>) => B
 ): B {
-  const go = (child: Peano): B => alg<Peano>(go, identity, child)
+  const go = alg<Peano>((child: Peano): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoPeano<H, B>(
   self: Peano,
-  helper: <Y>(recur: (child: Y) => H, layer: PeanoF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: PeanoF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: PeanoF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: PeanoF<Y>) => B
 ): B {
-  const help = (child: Peano): H => helper<Peano>(help, child)
-  const go = (child: Peano): B => main<Peano>(go, help, child)
+  const help = helper<Peano>((child: Peano): H => help(child))
+  const go = main<Peano>((child: Peano): B => go(child), help)
   return go(self)
 }
 
-export function manaPeano<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => PeanoF<Y>): Peano {
-  const go = (next: S): Peano => coalg<Peano>(go, next)
+export function manaPeano<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => PeanoF<Y>): Peano {
+  const go = coalg<Peano>((next: S): Peano => go(next))
   return go(seed)
 }
 
 export function mapoPeano<S>(
   seed: S,
-  coalg: <Y>(done: (value: Peano) => Y, recur: (seed: S) => Y, seed: S) => PeanoF<Y>
+  coalg: <Y>(done: (value: Peano) => Y, recur: (seed: S) => Y) => (seed: S) => PeanoF<Y>
 ): Peano {
-  const go = (next: S): Peano => coalg<Peano>(identity, go, next)
+  const go = coalg<Peano>(identity, (next: S): Peano => go(next))
   return go(seed)
 }
 
 export function mfutuPeano<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: PeanoF<Y>) => Y, recur: (seed: S) => Y, seed: S) => PeanoF<Y>
+  coalg: <Y>(embed: (layer: PeanoF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => PeanoF<Y>
 ): Peano {
-  const go = (next: S): Peano => coalg<Peano>(identity, go, next)
+  const go = coalg<Peano>(identity, (next: S): Peano => go(next))
   return go(seed)
 }
 

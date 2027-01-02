@@ -66,14 +66,19 @@ export const futu =
  *
  * `coalg` must work for children of any type `Y`, so the only children that it can make are results of `recur`.
  *
- * Law: `mana(T)((recur, seed) => T.F.map(coalg(seed), recur))` is `ana(T)(coalg)`.
+ * `coalg` takes `recur` and returns the function of a seed. The unfold calls `coalg` once, before it unfolds
+ * anything, and calls the function that `coalg` returns for every seed. `coalg` cannot call `recur` before it
+ * returns: that throws a ReferenceError.
+ *
+ * Law: `mana(T)(recur => seed => T.F.map(coalg(seed), recur))` is `ana(T)(coalg)`.
  *
  * The unfold uses only `embed` of the instance `T`, as the other Mendler-style unfolds do.
  */
 export const mana =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
-  <A>(coalg: <Y>(recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
-    const go = (seed: A): T => T.embed(coalg(go, seed))
+  <A>(coalg: <Y>(recur: (seed: A) => Y) => (seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
+    const go = (seed: A): T => T.embed(step(seed))
+    const step = coalg<T>(go)
     return go
   }
 
@@ -83,8 +88,11 @@ export const mana =
  */
 export const mapo =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
-  <A>(coalg: <Y>(done: (value: T) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>): ((seed: A) => T) => {
-    const go = (seed: A): T => T.embed(coalg(identity, go, seed))
+  <A>(
+    coalg: <Y>(done: (value: T) => Y, recur: (seed: A) => Y) => (seed: A) => Kind<F, R, O, E, Y>
+  ): ((seed: A) => T) => {
+    const go = (seed: A): T => T.embed(step(seed))
+    const step = coalg<T>(identity, go)
     return go
   }
 
@@ -95,8 +103,9 @@ export const mapo =
 export const mfutu =
   <T, F extends TypeLambda, R, O, E>(T: Corecursive<T, F, R, O, E>) =>
   <A>(
-    coalg: <Y>(embed: (layer: Kind<F, R, O, E, Y>) => Y, recur: (seed: A) => Y, seed: A) => Kind<F, R, O, E, Y>
+    coalg: <Y>(embed: (layer: Kind<F, R, O, E, Y>) => Y, recur: (seed: A) => Y) => (seed: A) => Kind<F, R, O, E, Y>
   ): ((seed: A) => T) => {
-    const go = (seed: A): T => T.embed(coalg(T.embed, go, seed))
+    const go = (seed: A): T => T.embed(step(seed))
+    const step = coalg<T>(T.embed, go)
     return go
   }

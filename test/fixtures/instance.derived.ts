@@ -50,59 +50,59 @@ export function traverseNonEmptyListF<F extends TypeLambda>(F: Applicative<F>) {
 
 export function mcataNonEmptyList<A, B>(
   self: NonEmptyList<A>,
-  alg: <Y>(recur: (child: Y) => B, layer: NonEmptyListF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B) => (layer: NonEmptyListF<A, Y>) => B
 ): B {
-  const go = (child: NonEmptyList<A>): B => alg<NonEmptyList<A>>(go, child)
+  const go = alg<NonEmptyList<A>>((child: NonEmptyList<A>): B => go(child))
   return go(self)
 }
 
 export function mparaNonEmptyList<A, B>(
   self: NonEmptyList<A>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => NonEmptyList<A>, layer: NonEmptyListF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => NonEmptyList<A>) => (layer: NonEmptyListF<A, Y>) => B
 ): B {
-  const go = (child: NonEmptyList<A>): B => alg<NonEmptyList<A>>(go, identity, child)
+  const go = alg<NonEmptyList<A>>((child: NonEmptyList<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoNonEmptyList<A, B>(
   self: NonEmptyList<A>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => NonEmptyListF<A, Y>, layer: NonEmptyListF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => NonEmptyListF<A, Y>) => (layer: NonEmptyListF<A, Y>) => B
 ): B {
-  const go = (child: NonEmptyList<A>): B => alg<NonEmptyList<A>>(go, identity, child)
+  const go = alg<NonEmptyList<A>>((child: NonEmptyList<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoNonEmptyList<A, H, B>(
   self: NonEmptyList<A>,
-  helper: <Y>(recur: (child: Y) => H, layer: NonEmptyListF<A, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: NonEmptyListF<A, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: NonEmptyListF<A, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: NonEmptyListF<A, Y>) => B
 ): B {
-  const help = (child: NonEmptyList<A>): H => helper<NonEmptyList<A>>(help, child)
-  const go = (child: NonEmptyList<A>): B => main<NonEmptyList<A>>(go, help, child)
+  const help = helper<NonEmptyList<A>>((child: NonEmptyList<A>): H => help(child))
+  const go = main<NonEmptyList<A>>((child: NonEmptyList<A>): B => go(child), help)
   return go(self)
 }
 
 export function manaNonEmptyList<A, S>(
   seed: S,
-  coalg: <Y>(recur: (seed: S) => Y, seed: S) => NonEmptyListF<A, Y>
+  coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => NonEmptyListF<A, Y>
 ): NonEmptyList<A> {
-  const go = (next: S): NonEmptyList<A> => coalg<NonEmptyList<A>>(go, next)
+  const go = coalg<NonEmptyList<A>>((next: S): NonEmptyList<A> => go(next))
   return go(seed)
 }
 
 export function mapoNonEmptyList<A, S>(
   seed: S,
-  coalg: <Y>(done: (value: NonEmptyList<A>) => Y, recur: (seed: S) => Y, seed: S) => NonEmptyListF<A, Y>
+  coalg: <Y>(done: (value: NonEmptyList<A>) => Y, recur: (seed: S) => Y) => (seed: S) => NonEmptyListF<A, Y>
 ): NonEmptyList<A> {
-  const go = (next: S): NonEmptyList<A> => coalg<NonEmptyList<A>>(identity, go, next)
+  const go = coalg<NonEmptyList<A>>(identity, (next: S): NonEmptyList<A> => go(next))
   return go(seed)
 }
 
 export function mfutuNonEmptyList<A, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: NonEmptyListF<A, Y>) => Y, recur: (seed: S) => Y, seed: S) => NonEmptyListF<A, Y>
+  coalg: <Y>(embed: (layer: NonEmptyListF<A, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => NonEmptyListF<A, Y>
 ): NonEmptyList<A> {
-  const go = (next: S): NonEmptyList<A> => coalg<NonEmptyList<A>>(identity, go, next)
+  const go = coalg<NonEmptyList<A>>(identity, (next: S): NonEmptyList<A> => go(next))
   return go(seed)
 }
 

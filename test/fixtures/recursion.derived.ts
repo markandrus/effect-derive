@@ -72,55 +72,55 @@ export function traverseJsonF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function mcataJson<B>(self: Json, alg: <Y>(recur: (child: Y) => B, layer: JsonF<Y>) => B): B {
-  const go = (child: Json): B => alg<Json>(go, child)
+export function mcataJson<B>(self: Json, alg: <Y>(recur: (child: Y) => B) => (layer: JsonF<Y>) => B): B {
+  const go = alg<Json>((child: Json): B => go(child))
   return go(self)
 }
 
 export function mparaJson<B>(
   self: Json,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Json, layer: JsonF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Json) => (layer: JsonF<Y>) => B
 ): B {
-  const go = (child: Json): B => alg<Json>(go, identity, child)
+  const go = alg<Json>((child: Json): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoJson<B>(
   self: Json,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => JsonF<Y>, layer: JsonF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => JsonF<Y>) => (layer: JsonF<Y>) => B
 ): B {
-  const go = (child: Json): B => alg<Json>(go, identity, child)
+  const go = alg<Json>((child: Json): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoJson<H, B>(
   self: Json,
-  helper: <Y>(recur: (child: Y) => H, layer: JsonF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: JsonF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: JsonF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: JsonF<Y>) => B
 ): B {
-  const help = (child: Json): H => helper<Json>(help, child)
-  const go = (child: Json): B => main<Json>(go, help, child)
+  const help = helper<Json>((child: Json): H => help(child))
+  const go = main<Json>((child: Json): B => go(child), help)
   return go(self)
 }
 
-export function manaJson<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => JsonF<Y>): Json {
-  const go = (next: S): Json => coalg<Json>(go, next)
+export function manaJson<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => JsonF<Y>): Json {
+  const go = coalg<Json>((next: S): Json => go(next))
   return go(seed)
 }
 
 export function mapoJson<S>(
   seed: S,
-  coalg: <Y>(done: (value: Json) => Y, recur: (seed: S) => Y, seed: S) => JsonF<Y>
+  coalg: <Y>(done: (value: Json) => Y, recur: (seed: S) => Y) => (seed: S) => JsonF<Y>
 ): Json {
-  const go = (next: S): Json => coalg<Json>(identity, go, next)
+  const go = coalg<Json>(identity, (next: S): Json => go(next))
   return go(seed)
 }
 
 export function mfutuJson<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: JsonF<Y>) => Y, recur: (seed: S) => Y, seed: S) => JsonF<Y>
+  coalg: <Y>(embed: (layer: JsonF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => JsonF<Y>
 ): Json {
-  const go = (next: S): Json => coalg<Json>(identity, go, next)
+  const go = coalg<Json>(identity, (next: S): Json => go(next))
   return go(seed)
 }
 
@@ -189,55 +189,55 @@ export function traverseSplitF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function mcataSplit<B>(self: Split, alg: <Y>(recur: (child: Y) => B, layer: SplitF<Y>) => B): B {
-  const go = (child: Split): B => alg<Split>(go, child)
+export function mcataSplit<B>(self: Split, alg: <Y>(recur: (child: Y) => B) => (layer: SplitF<Y>) => B): B {
+  const go = alg<Split>((child: Split): B => go(child))
   return go(self)
 }
 
 export function mparaSplit<B>(
   self: Split,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Split, layer: SplitF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Split) => (layer: SplitF<Y>) => B
 ): B {
-  const go = (child: Split): B => alg<Split>(go, identity, child)
+  const go = alg<Split>((child: Split): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoSplit<B>(
   self: Split,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => SplitF<Y>, layer: SplitF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => SplitF<Y>) => (layer: SplitF<Y>) => B
 ): B {
-  const go = (child: Split): B => alg<Split>(go, identity, child)
+  const go = alg<Split>((child: Split): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoSplit<H, B>(
   self: Split,
-  helper: <Y>(recur: (child: Y) => H, layer: SplitF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: SplitF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: SplitF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: SplitF<Y>) => B
 ): B {
-  const help = (child: Split): H => helper<Split>(help, child)
-  const go = (child: Split): B => main<Split>(go, help, child)
+  const help = helper<Split>((child: Split): H => help(child))
+  const go = main<Split>((child: Split): B => go(child), help)
   return go(self)
 }
 
-export function manaSplit<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => SplitF<Y>): Split {
-  const go = (next: S): Split => coalg<Split>(go, next)
+export function manaSplit<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => SplitF<Y>): Split {
+  const go = coalg<Split>((next: S): Split => go(next))
   return go(seed)
 }
 
 export function mapoSplit<S>(
   seed: S,
-  coalg: <Y>(done: (value: Split) => Y, recur: (seed: S) => Y, seed: S) => SplitF<Y>
+  coalg: <Y>(done: (value: Split) => Y, recur: (seed: S) => Y) => (seed: S) => SplitF<Y>
 ): Split {
-  const go = (next: S): Split => coalg<Split>(identity, go, next)
+  const go = coalg<Split>(identity, (next: S): Split => go(next))
   return go(seed)
 }
 
 export function mfutuSplit<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: SplitF<Y>) => Y, recur: (seed: S) => Y, seed: S) => SplitF<Y>
+  coalg: <Y>(embed: (layer: SplitF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => SplitF<Y>
 ): Split {
-  const go = (next: S): Split => coalg<Split>(identity, go, next)
+  const go = coalg<Split>(identity, (next: S): Split => go(next))
   return go(seed)
 }
 
@@ -281,55 +281,55 @@ export function mapEvenF<A, X, B>(self: EvenF<A, X>, f: (a: X) => B): EvenF<A, B
   }
 }
 
-export function mcataEven<A, B>(self: Even<A>, alg: <Y>(recur: (child: Y) => B, layer: EvenF<A, Y>) => B): B {
-  const go = (child: Even<A>): B => alg<Even<A>>(go, child)
+export function mcataEven<A, B>(self: Even<A>, alg: <Y>(recur: (child: Y) => B) => (layer: EvenF<A, Y>) => B): B {
+  const go = alg<Even<A>>((child: Even<A>): B => go(child))
   return go(self)
 }
 
 export function mparaEven<A, B>(
   self: Even<A>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Even<A>, layer: EvenF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Even<A>) => (layer: EvenF<A, Y>) => B
 ): B {
-  const go = (child: Even<A>): B => alg<Even<A>>(go, identity, child)
+  const go = alg<Even<A>>((child: Even<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoEven<A, B>(
   self: Even<A>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => EvenF<A, Y>, layer: EvenF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => EvenF<A, Y>) => (layer: EvenF<A, Y>) => B
 ): B {
-  const go = (child: Even<A>): B => alg<Even<A>>(go, identity, child)
+  const go = alg<Even<A>>((child: Even<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoEven<A, H, B>(
   self: Even<A>,
-  helper: <Y>(recur: (child: Y) => H, layer: EvenF<A, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: EvenF<A, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: EvenF<A, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: EvenF<A, Y>) => B
 ): B {
-  const help = (child: Even<A>): H => helper<Even<A>>(help, child)
-  const go = (child: Even<A>): B => main<Even<A>>(go, help, child)
+  const help = helper<Even<A>>((child: Even<A>): H => help(child))
+  const go = main<Even<A>>((child: Even<A>): B => go(child), help)
   return go(self)
 }
 
-export function manaEven<A, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => EvenF<A, Y>): Even<A> {
-  const go = (next: S): Even<A> => coalg<Even<A>>(go, next)
+export function manaEven<A, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => EvenF<A, Y>): Even<A> {
+  const go = coalg<Even<A>>((next: S): Even<A> => go(next))
   return go(seed)
 }
 
 export function mapoEven<A, S>(
   seed: S,
-  coalg: <Y>(done: (value: Even<A>) => Y, recur: (seed: S) => Y, seed: S) => EvenF<A, Y>
+  coalg: <Y>(done: (value: Even<A>) => Y, recur: (seed: S) => Y) => (seed: S) => EvenF<A, Y>
 ): Even<A> {
-  const go = (next: S): Even<A> => coalg<Even<A>>(identity, go, next)
+  const go = coalg<Even<A>>(identity, (next: S): Even<A> => go(next))
   return go(seed)
 }
 
 export function mfutuEven<A, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: EvenF<A, Y>) => Y, recur: (seed: S) => Y, seed: S) => EvenF<A, Y>
+  coalg: <Y>(embed: (layer: EvenF<A, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => EvenF<A, Y>
 ): Even<A> {
-  const go = (next: S): Even<A> => coalg<Even<A>>(identity, go, next)
+  const go = coalg<Even<A>>(identity, (next: S): Even<A> => go(next))
   return go(seed)
 }
 
@@ -480,59 +480,59 @@ export function bimapEntriesF<A, B, X, A1, B2, B1>(
 
 export function mcataEntries<A, B, B1>(
   self: Entries<A, B>,
-  alg: <Y>(recur: (child: Y) => B1, layer: EntriesF<A, B, Y>) => B1
+  alg: <Y>(recur: (child: Y) => B1) => (layer: EntriesF<A, B, Y>) => B1
 ): B1 {
-  const go = (child: Entries<A, B>): B1 => alg<Entries<A, B>>(go, child)
+  const go = alg<Entries<A, B>>((child: Entries<A, B>): B1 => go(child))
   return go(self)
 }
 
 export function mparaEntries<A, B, B1>(
   self: Entries<A, B>,
-  alg: <Y>(recur: (child: Y) => B1, original: (child: Y) => Entries<A, B>, layer: EntriesF<A, B, Y>) => B1
+  alg: <Y>(recur: (child: Y) => B1, original: (child: Y) => Entries<A, B>) => (layer: EntriesF<A, B, Y>) => B1
 ): B1 {
-  const go = (child: Entries<A, B>): B1 => alg<Entries<A, B>>(go, identity, child)
+  const go = alg<Entries<A, B>>((child: Entries<A, B>): B1 => go(child), identity)
   return go(self)
 }
 
 export function mhistoEntries<A, B, B1>(
   self: Entries<A, B>,
-  alg: <Y>(recur: (child: Y) => B1, project: (child: Y) => EntriesF<A, B, Y>, layer: EntriesF<A, B, Y>) => B1
+  alg: <Y>(recur: (child: Y) => B1, project: (child: Y) => EntriesF<A, B, Y>) => (layer: EntriesF<A, B, Y>) => B1
 ): B1 {
-  const go = (child: Entries<A, B>): B1 => alg<Entries<A, B>>(go, identity, child)
+  const go = alg<Entries<A, B>>((child: Entries<A, B>): B1 => go(child), identity)
   return go(self)
 }
 
 export function mzygoEntries<A, B, H, B1>(
   self: Entries<A, B>,
-  helper: <Y>(recur: (child: Y) => H, layer: EntriesF<A, B, Y>) => H,
-  main: <Y>(recur: (child: Y) => B1, helper: (child: Y) => H, layer: EntriesF<A, B, Y>) => B1
+  helper: <Y>(recur: (child: Y) => H) => (layer: EntriesF<A, B, Y>) => H,
+  main: <Y>(recur: (child: Y) => B1, helper: (child: Y) => H) => (layer: EntriesF<A, B, Y>) => B1
 ): B1 {
-  const help = (child: Entries<A, B>): H => helper<Entries<A, B>>(help, child)
-  const go = (child: Entries<A, B>): B1 => main<Entries<A, B>>(go, help, child)
+  const help = helper<Entries<A, B>>((child: Entries<A, B>): H => help(child))
+  const go = main<Entries<A, B>>((child: Entries<A, B>): B1 => go(child), help)
   return go(self)
 }
 
 export function manaEntries<A, B, S>(
   seed: S,
-  coalg: <Y>(recur: (seed: S) => Y, seed: S) => EntriesF<A, B, Y>
+  coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => EntriesF<A, B, Y>
 ): Entries<A, B> {
-  const go = (next: S): Entries<A, B> => coalg<Entries<A, B>>(go, next)
+  const go = coalg<Entries<A, B>>((next: S): Entries<A, B> => go(next))
   return go(seed)
 }
 
 export function mapoEntries<A, B, S>(
   seed: S,
-  coalg: <Y>(done: (value: Entries<A, B>) => Y, recur: (seed: S) => Y, seed: S) => EntriesF<A, B, Y>
+  coalg: <Y>(done: (value: Entries<A, B>) => Y, recur: (seed: S) => Y) => (seed: S) => EntriesF<A, B, Y>
 ): Entries<A, B> {
-  const go = (next: S): Entries<A, B> => coalg<Entries<A, B>>(identity, go, next)
+  const go = coalg<Entries<A, B>>(identity, (next: S): Entries<A, B> => go(next))
   return go(seed)
 }
 
 export function mfutuEntries<A, B, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: EntriesF<A, B, Y>) => Y, recur: (seed: S) => Y, seed: S) => EntriesF<A, B, Y>
+  coalg: <Y>(embed: (layer: EntriesF<A, B, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => EntriesF<A, B, Y>
 ): Entries<A, B> {
-  const go = (next: S): Entries<A, B> => coalg<Entries<A, B>>(identity, go, next)
+  const go = coalg<Entries<A, B>>(identity, (next: S): Entries<A, B> => go(next))
   return go(seed)
 }
 
@@ -589,59 +589,59 @@ export function traverseDiscriminatedFOverA<F extends TypeLambda>(F: Applicative
 
 export function mcataDiscriminated<A, B>(
   self: Discriminated<A>,
-  alg: <Y>(recur: (child: Y) => B, layer: DiscriminatedF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B) => (layer: DiscriminatedF<A, Y>) => B
 ): B {
-  const go = (child: Discriminated<A>): B => alg<Discriminated<A>>(go, child)
+  const go = alg<Discriminated<A>>((child: Discriminated<A>): B => go(child))
   return go(self)
 }
 
 export function mparaDiscriminated<A, B>(
   self: Discriminated<A>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Discriminated<A>, layer: DiscriminatedF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Discriminated<A>) => (layer: DiscriminatedF<A, Y>) => B
 ): B {
-  const go = (child: Discriminated<A>): B => alg<Discriminated<A>>(go, identity, child)
+  const go = alg<Discriminated<A>>((child: Discriminated<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoDiscriminated<A, B>(
   self: Discriminated<A>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => DiscriminatedF<A, Y>, layer: DiscriminatedF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => DiscriminatedF<A, Y>) => (layer: DiscriminatedF<A, Y>) => B
 ): B {
-  const go = (child: Discriminated<A>): B => alg<Discriminated<A>>(go, identity, child)
+  const go = alg<Discriminated<A>>((child: Discriminated<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoDiscriminated<A, H, B>(
   self: Discriminated<A>,
-  helper: <Y>(recur: (child: Y) => H, layer: DiscriminatedF<A, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: DiscriminatedF<A, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: DiscriminatedF<A, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: DiscriminatedF<A, Y>) => B
 ): B {
-  const help = (child: Discriminated<A>): H => helper<Discriminated<A>>(help, child)
-  const go = (child: Discriminated<A>): B => main<Discriminated<A>>(go, help, child)
+  const help = helper<Discriminated<A>>((child: Discriminated<A>): H => help(child))
+  const go = main<Discriminated<A>>((child: Discriminated<A>): B => go(child), help)
   return go(self)
 }
 
 export function manaDiscriminated<A, S>(
   seed: S,
-  coalg: <Y>(recur: (seed: S) => Y, seed: S) => DiscriminatedF<A, Y>
+  coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => DiscriminatedF<A, Y>
 ): Discriminated<A> {
-  const go = (next: S): Discriminated<A> => coalg<Discriminated<A>>(go, next)
+  const go = coalg<Discriminated<A>>((next: S): Discriminated<A> => go(next))
   return go(seed)
 }
 
 export function mapoDiscriminated<A, S>(
   seed: S,
-  coalg: <Y>(done: (value: Discriminated<A>) => Y, recur: (seed: S) => Y, seed: S) => DiscriminatedF<A, Y>
+  coalg: <Y>(done: (value: Discriminated<A>) => Y, recur: (seed: S) => Y) => (seed: S) => DiscriminatedF<A, Y>
 ): Discriminated<A> {
-  const go = (next: S): Discriminated<A> => coalg<Discriminated<A>>(identity, go, next)
+  const go = coalg<Discriminated<A>>(identity, (next: S): Discriminated<A> => go(next))
   return go(seed)
 }
 
 export function mfutuDiscriminated<A, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: DiscriminatedF<A, Y>) => Y, recur: (seed: S) => Y, seed: S) => DiscriminatedF<A, Y>
+  coalg: <Y>(embed: (layer: DiscriminatedF<A, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => DiscriminatedF<A, Y>
 ): Discriminated<A> {
-  const go = (next: S): Discriminated<A> => coalg<Discriminated<A>>(identity, go, next)
+  const go = coalg<Discriminated<A>>(identity, (next: S): Discriminated<A> => go(next))
   return go(seed)
 }
 
@@ -720,55 +720,55 @@ export function mapCallF<X, B>(self: CallF<X>, f: (a: X) => B): CallF<B> {
   return out1
 }
 
-export function mcataCall<B>(self: Call, alg: <Y>(recur: (child: Y) => B, layer: CallF<Y>) => B): B {
-  const go = (child: Call): B => alg<Call>(go, child)
+export function mcataCall<B>(self: Call, alg: <Y>(recur: (child: Y) => B) => (layer: CallF<Y>) => B): B {
+  const go = alg<Call>((child: Call): B => go(child))
   return go(self)
 }
 
 export function mparaCall<B>(
   self: Call,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Call, layer: CallF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Call) => (layer: CallF<Y>) => B
 ): B {
-  const go = (child: Call): B => alg<Call>(go, identity, child)
+  const go = alg<Call>((child: Call): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoCall<B>(
   self: Call,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => CallF<Y>, layer: CallF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => CallF<Y>) => (layer: CallF<Y>) => B
 ): B {
-  const go = (child: Call): B => alg<Call>(go, identity, child)
+  const go = alg<Call>((child: Call): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoCall<H, B>(
   self: Call,
-  helper: <Y>(recur: (child: Y) => H, layer: CallF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: CallF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: CallF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: CallF<Y>) => B
 ): B {
-  const help = (child: Call): H => helper<Call>(help, child)
-  const go = (child: Call): B => main<Call>(go, help, child)
+  const help = helper<Call>((child: Call): H => help(child))
+  const go = main<Call>((child: Call): B => go(child), help)
   return go(self)
 }
 
-export function manaCall<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => CallF<Y>): Call {
-  const go = (next: S): Call => coalg<Call>(go, next)
+export function manaCall<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => CallF<Y>): Call {
+  const go = coalg<Call>((next: S): Call => go(next))
   return go(seed)
 }
 
 export function mapoCall<S>(
   seed: S,
-  coalg: <Y>(done: (value: Call) => Y, recur: (seed: S) => Y, seed: S) => CallF<Y>
+  coalg: <Y>(done: (value: Call) => Y, recur: (seed: S) => Y) => (seed: S) => CallF<Y>
 ): Call {
-  const go = (next: S): Call => coalg<Call>(identity, go, next)
+  const go = coalg<Call>(identity, (next: S): Call => go(next))
   return go(seed)
 }
 
 export function mfutuCall<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: CallF<Y>) => Y, recur: (seed: S) => Y, seed: S) => CallF<Y>
+  coalg: <Y>(embed: (layer: CallF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => CallF<Y>
 ): Call {
-  const go = (next: S): Call => coalg<Call>(identity, go, next)
+  const go = coalg<Call>(identity, (next: S): Call => go(next))
   return go(seed)
 }
 
@@ -820,46 +820,52 @@ export interface EFTypeLambda extends TypeLambda {
   readonly type: EF<this["Target"]>
 }
 
-export function mcataE<B>(self: E, alg: <Y>(recur: (child: Y) => B, layer: EF<Y>) => B): B {
-  const go = (child: E): B => alg<E>(go, child)
+export function mcataE<B>(self: E, alg: <Y>(recur: (child: Y) => B) => (layer: EF<Y>) => B): B {
+  const go = alg<E>((child: E): B => go(child))
   return go(self)
 }
 
-export function mparaE<B>(self: E, alg: <Y>(recur: (child: Y) => B, original: (child: Y) => E, layer: EF<Y>) => B): B {
-  const go = (child: E): B => alg<E>(go, identity, child)
+export function mparaE<B>(
+  self: E,
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => E) => (layer: EF<Y>) => B
+): B {
+  const go = alg<E>((child: E): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoE<B>(
   self: E,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => EF<Y>, layer: EF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => EF<Y>) => (layer: EF<Y>) => B
 ): B {
-  const go = (child: E): B => alg<E>(go, identity, child)
+  const go = alg<E>((child: E): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoE<H, B>(
   self: E,
-  helper: <Y>(recur: (child: Y) => H, layer: EF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: EF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: EF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: EF<Y>) => B
 ): B {
-  const help = (child: E): H => helper<E>(help, child)
-  const go = (child: E): B => main<E>(go, help, child)
+  const help = helper<E>((child: E): H => help(child))
+  const go = main<E>((child: E): B => go(child), help)
   return go(self)
 }
 
-export function manaE<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => EF<Y>): E {
-  const go = (next: S): E => coalg<E>(go, next)
+export function manaE<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => EF<Y>): E {
+  const go = coalg<E>((next: S): E => go(next))
   return go(seed)
 }
 
-export function mapoE<S>(seed: S, coalg: <Y>(done: (value: E) => Y, recur: (seed: S) => Y, seed: S) => EF<Y>): E {
-  const go = (next: S): E => coalg<E>(identity, go, next)
+export function mapoE<S>(seed: S, coalg: <Y>(done: (value: E) => Y, recur: (seed: S) => Y) => (seed: S) => EF<Y>): E {
+  const go = coalg<E>(identity, (next: S): E => go(next))
   return go(seed)
 }
 
-export function mfutuE<S>(seed: S, coalg: <Y>(embed: (layer: EF<Y>) => Y, recur: (seed: S) => Y, seed: S) => EF<Y>): E {
-  const go = (next: S): E => coalg<E>(identity, go, next)
+export function mfutuE<S>(
+  seed: S,
+  coalg: <Y>(embed: (layer: EF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => EF<Y>
+): E {
+  const go = coalg<E>(identity, (next: S): E => go(next))
   return go(seed)
 }
 
@@ -869,55 +875,55 @@ export interface KeyedFTypeLambda extends TypeLambda {
   readonly type: KeyedF<this["Out1"], this["Target"]>
 }
 
-export function mcataKeyed<A, B>(self: Keyed<A>, alg: <Y>(recur: (child: Y) => B, layer: KeyedF<A, Y>) => B): B {
-  const go = (child: Keyed<A>): B => alg<Keyed<A>>(go, child)
+export function mcataKeyed<A, B>(self: Keyed<A>, alg: <Y>(recur: (child: Y) => B) => (layer: KeyedF<A, Y>) => B): B {
+  const go = alg<Keyed<A>>((child: Keyed<A>): B => go(child))
   return go(self)
 }
 
 export function mparaKeyed<A, B>(
   self: Keyed<A>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Keyed<A>, layer: KeyedF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Keyed<A>) => (layer: KeyedF<A, Y>) => B
 ): B {
-  const go = (child: Keyed<A>): B => alg<Keyed<A>>(go, identity, child)
+  const go = alg<Keyed<A>>((child: Keyed<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoKeyed<A, B>(
   self: Keyed<A>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => KeyedF<A, Y>, layer: KeyedF<A, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => KeyedF<A, Y>) => (layer: KeyedF<A, Y>) => B
 ): B {
-  const go = (child: Keyed<A>): B => alg<Keyed<A>>(go, identity, child)
+  const go = alg<Keyed<A>>((child: Keyed<A>): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoKeyed<A, H, B>(
   self: Keyed<A>,
-  helper: <Y>(recur: (child: Y) => H, layer: KeyedF<A, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: KeyedF<A, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: KeyedF<A, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: KeyedF<A, Y>) => B
 ): B {
-  const help = (child: Keyed<A>): H => helper<Keyed<A>>(help, child)
-  const go = (child: Keyed<A>): B => main<Keyed<A>>(go, help, child)
+  const help = helper<Keyed<A>>((child: Keyed<A>): H => help(child))
+  const go = main<Keyed<A>>((child: Keyed<A>): B => go(child), help)
   return go(self)
 }
 
-export function manaKeyed<A, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => KeyedF<A, Y>): Keyed<A> {
-  const go = (next: S): Keyed<A> => coalg<Keyed<A>>(go, next)
+export function manaKeyed<A, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => KeyedF<A, Y>): Keyed<A> {
+  const go = coalg<Keyed<A>>((next: S): Keyed<A> => go(next))
   return go(seed)
 }
 
 export function mapoKeyed<A, S>(
   seed: S,
-  coalg: <Y>(done: (value: Keyed<A>) => Y, recur: (seed: S) => Y, seed: S) => KeyedF<A, Y>
+  coalg: <Y>(done: (value: Keyed<A>) => Y, recur: (seed: S) => Y) => (seed: S) => KeyedF<A, Y>
 ): Keyed<A> {
-  const go = (next: S): Keyed<A> => coalg<Keyed<A>>(identity, go, next)
+  const go = coalg<Keyed<A>>(identity, (next: S): Keyed<A> => go(next))
   return go(seed)
 }
 
 export function mfutuKeyed<A, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: KeyedF<A, Y>) => Y, recur: (seed: S) => Y, seed: S) => KeyedF<A, Y>
+  coalg: <Y>(embed: (layer: KeyedF<A, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => KeyedF<A, Y>
 ): Keyed<A> {
-  const go = (next: S): Keyed<A> => coalg<Keyed<A>>(identity, go, next)
+  const go = coalg<Keyed<A>>(identity, (next: S): Keyed<A> => go(next))
   return go(seed)
 }
 

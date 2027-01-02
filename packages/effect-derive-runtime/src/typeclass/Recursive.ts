@@ -187,16 +187,22 @@ export const chrono =
  * `alg` must work for children of any type `Y`. It can therefore do one thing with a child, which is to pass it to
  * `recur`. recursion-schemes names this scheme `mcata`.
  *
- *     const length = mcata(ListRecursive)<number>((recur, layer) => (layer.type === 'Nil' ? 0 : 1 + recur(layer.tail)))
+ *     const length = mcata(ListRecursive)<number>(recur => layer => (layer.type === 'Nil' ? 0 : 1 + recur(layer.tail)))
  *
- * Law: `mcata(T)((recur, layer) => alg(T.F.map(layer, recur)))` is `cata(T)(alg)`.
+ * `alg` takes `recur` and returns the function of a layer, as `mcata` of recursion-schemes does. The fold calls `alg`
+ * once, before it folds anything, and calls the function that `alg` returns for every node. So what `alg` builds from
+ * `recur` is built once for a fold. `alg` cannot call `recur` before it returns: that throws a ReferenceError. The
+ * same holds for the other Mendler-style schemes.
+ *
+ * Law: `mcata(T)(recur => layer => alg(T.F.map(layer, recur)))` is `cata(T)(alg)`.
  *
  * The fold uses only `project` of the instance `T`, as the other Mendler-style folds do.
  */
 export const mcata =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
-  <A>(alg: <Y>(recur: (child: Y) => A, layer: Kind<F, R, O, E, Y>) => A): ((self: T) => A) => {
-    const go = (self: T): A => alg(go, T.project(self))
+  <A>(alg: <Y>(recur: (child: Y) => A) => (layer: Kind<F, R, O, E, Y>) => A): ((self: T) => A) => {
+    const go = (self: T): A => step(T.project(self))
+    const step = alg<T>(go)
     return go
   }
 
@@ -204,15 +210,16 @@ export const mcata =
  * Folds like {@link mcata}. `alg` also receives `original`, which turns a child into the value that it is, so that
  * `alg` can look at it. This is {@link para} in the style of Mendler.
  *
- * Law: `mpara(T)((recur, original, layer) => alg(T.F.map(layer, child => [original(child), recur(child)])))` is
+ * Law: `mpara(T)((recur, original) => layer => alg(T.F.map(layer, child => [original(child), recur(child)])))` is
  * `para(T)(alg)`.
  */
 export const mpara =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(
-    alg: <Y>(recur: (child: Y) => A, original: (child: Y) => T, layer: Kind<F, R, O, E, Y>) => A
+    alg: <Y>(recur: (child: Y) => A, original: (child: Y) => T) => (layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
-    const go = (self: T): A => alg(go, identity, T.project(self))
+    const go = (self: T): A => step(T.project(self))
+    const step = alg<T>(go, identity)
     return go
   }
 
@@ -227,9 +234,10 @@ export const mpara =
 export const mhisto =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <A>(
-    alg: <Y>(recur: (child: Y) => A, project: (child: Y) => Kind<F, R, O, E, Y>, layer: Kind<F, R, O, E, Y>) => A
+    alg: <Y>(recur: (child: Y) => A, project: (child: Y) => Kind<F, R, O, E, Y>) => (layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
-    const go = (self: T): A => alg(go, T.project, T.project(self))
+    const go = (self: T): A => step(T.project(self))
+    const step = alg<T>(go, T.project)
     return go
   }
 
@@ -243,10 +251,11 @@ export const mhisto =
 export const mzygo =
   <T, F extends TypeLambda, R, O, E>(T: Recursive<T, F, R, O, E>) =>
   <H, A>(
-    helper: <Y>(recur: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => H,
-    main: <Y>(recur: (child: Y) => A, helper: (child: Y) => H, layer: Kind<F, R, O, E, Y>) => A
+    helper: <Y>(recur: (child: Y) => H) => (layer: Kind<F, R, O, E, Y>) => H,
+    main: <Y>(recur: (child: Y) => A, helper: (child: Y) => H) => (layer: Kind<F, R, O, E, Y>) => A
   ): ((self: T) => A) => {
-    const help = (self: T): H => helper(help, T.project(self))
-    const go = (self: T): A => main(go, help, T.project(self))
+    const help = mcata(T)<H>(helper)
+    const go = (self: T): A => step(T.project(self))
+    const step = main<T>(go, help)
     return go
   }

@@ -664,21 +664,47 @@ coalgebra once for each seed.
 
 The `m` stands for Mendler-style, as in recursion-schemes. A Mendler-style
 algebra receives the layer as it is, with the children still in it, and a
-function `recur` that folds a child:
+function `recur` that folds a child. It takes `recur` first and returns the
+function of a layer, as the type in recursion-schemes reads:
 
 ```ts
-function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B, layer: ExprF<Ann, Y>) => B): B
+function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B) => (layer: ExprF<Ann, Y>) => B): B
 ```
 
 ```ts
 // mcata :: (forall y. (y -> c) -> f y -> c) -> Fix f -> c
 const size = (expr: Expr<unknown>): number =>
-  mcataExpr(expr, (recur, layer) => reduceExprF(layer, 1, (total, child) => total + recur(child)))
+  mcataExpr<unknown, number>(expr, recur => layer => reduceExprF(layer, 1, (total, child) => total + recur(child)))
 ```
 
 The algebra decides which children are folded, and in which order. A child
 that is not passed to `recur` is not visited. The scheme does not call
 `mapExprF` and does not copy a layer: `layer` is the node itself.
+
+The scheme calls the algebra once, before it folds anything, and calls the
+function that the algebra returns for every node. What the algebra makes
+from `recur` is therefore made once for a fold:
+
+```ts
+import type { Child } from '@markandrus/effect-derive-runtime/Types'
+
+const size = (expr: Expr<unknown>): number =>
+  mcataExpr<unknown, number>(expr, recur => {
+    const add = (total: number, child: Child<typeof recur>): number => total + recur(child)
+    return layer => reduceExprF(layer, 1, add)
+  })
+```
+
+`Child<typeof recur>` is the type of a child, which the algebra cannot
+write in another way here, because the scheme declares it. The algebra
+cannot call `recur` before it returns: the function that `recur` calls
+does not exist yet, and the call throws a ReferenceError.
+
+Write the type arguments of the scheme (`mcataExpr<unknown, number>`) when
+the algebra is written at the call. When the compiler has to infer one of
+them, it reports that a `Y` is not assignable to `Y`. An algebra that is
+declared apart from the call, with its own `<Y>`, needs no type arguments
+at the call.
 
 The algebra must work for children of any type `Y`. It therefore cannot
 look into a child or build one, and the only children that it can pass to
@@ -686,43 +712,43 @@ look into a child or build one, and the only children that it can pass to
 finishes. To fold a node that you build on the spot, call the finished fold
 on it: `size(node)`, not `recur(node)`.
 
-The other Mendler-style schemes pass one more function before the layer.
-The functions come first and the layer or the seed comes last, as in
-recursion-schemes:
+The other Mendler-style schemes pass one more function. The functions come
+first, in the order of recursion-schemes, and the function that is returned
+takes the layer or the seed:
 
 ```ts
 // mpara :: (forall y. (y -> c) -> (y -> Fix f) -> f y -> c) -> Fix f -> c
 function mparaExpr<Ann, B>(
   self: Expr<Ann>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Expr<Ann>, layer: ExprF<Ann, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Expr<Ann>) => (layer: ExprF<Ann, Y>) => B
 ): B
 
 // mhisto :: (forall y. (y -> c) -> (y -> f y) -> f y -> c) -> Fix f -> c
 function mhistoExpr<Ann, B>(
   self: Expr<Ann>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ExprF<Ann, Y>, layer: ExprF<Ann, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ExprF<Ann, Y>) => (layer: ExprF<Ann, Y>) => B
 ): B
 
 // mzygo :: (forall y. (y -> b) -> f y -> b) -> (forall y. (y -> c) -> (y -> b) -> f y -> c) -> Fix f -> c
 function mzygoExpr<Ann, H, B>(
   self: Expr<Ann>,
-  helper: <Y>(recur: (child: Y) => H, layer: ExprF<Ann, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: ExprF<Ann, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: ExprF<Ann, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: ExprF<Ann, Y>) => B
 ): B
 
 // mana :: (forall y. (x -> y) -> x -> f y) -> x -> Fix f
-function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>): Expr<Ann>
+function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>): Expr<Ann>
 
 // mapo :: (forall y. (Fix f -> y) -> (x -> y) -> x -> f y) -> x -> Fix f
 function mapoExpr<Ann, S>(
   seed: S,
-  coalg: <Y>(done: (value: Expr<Ann>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+  coalg: <Y>(done: (value: Expr<Ann>) => Y, recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>
 ): Expr<Ann>
 
 // mfutu :: (forall y. (f y -> y) -> (x -> y) -> x -> f y) -> x -> Fix f
 function mfutuExpr<Ann, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: ExprF<Ann, Y>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+  coalg: <Y>(embed: (layer: ExprF<Ann, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>
 ): Expr<Ann>
 ```
 
@@ -748,7 +774,7 @@ ordinary scheme:
 
 ```ts
 // the same as cataExpr(expr, alg)
-mcataExpr<Ann, B>(expr, (recur, layer) => alg(mapExprF(layer, recur)))
+mcataExpr<Ann, B>(expr, recur => layer => alg(mapExprF(layer, recur)))
 ```
 
 #### The schemes
@@ -927,37 +953,37 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 
 The Mendler-style schemes are generated for a family too. They come with
 `// @family` and `// @derive BaseFunctor`, and need no other directive.
-`recur` is a record with the fold of each sort, and each algebra is generic
-in `Y`, the record of the types of the children:
+`recur` is a record with the fold of each sort. The scheme takes one
+function, which takes `recur` and returns the algebra of each sort. The
+function is generic in `Y`, the record of the types of the children:
 
 ```ts
-const size = mcataSyntax<{ Expr: number; Stmt: number }>({
-  Expr: (recur, layer) => (layer.type === 'Add' ? 1 + recur.Expr(layer.left) + recur.Expr(layer.right) : 1),
-  Stmt: (recur, layer) => (layer.type === 'Print' ? 1 + recur.Expr(layer.expr) : 1)
-})
+const size = mcataSyntax<{ Expr: number; Stmt: number }>(recur => ({
+  Expr: layer => (layer.type === 'Add' ? 1 + recur.Expr(layer.left) + recur.Expr(layer.right) : 1),
+  Stmt: layer => (layer.type === 'Print' ? 1 + recur.Expr(layer.expr) : 1)
+}))
 ```
 
 ```ts
-export function mcataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <Y extends Opaque<keyof SyntaxSorts, Y>>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxExprF<Y>
-  ) => R["Expr"]
-  Stmt: <Y extends Opaque<keyof SyntaxSorts, Y>>(
-    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
-    layer: SyntaxStmtF<Y>
-  ) => R["Stmt"]
+export function mcataSyntax<R extends SyntaxSorts>(algs: <Y extends Opaque<keyof SyntaxSorts, Y>>(
+  recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] }
+) => {
+  Expr: (layer: SyntaxExprF<Y>) => R["Expr"]
+  Stmt: (layer: SyntaxStmtF<Y>) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
-  const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, self)
-  }
-  return go
+  const go = { Expr: (self: Expr): R["Expr"] => steps.Expr(self), Stmt: (self: Stmt): R["Stmt"] => steps.Stmt(self) }
+  const steps = algs<Syntax>(go)
+  return steps
 }
 ```
+
+The scheme calls `algs` once, so the types of the children are the same
+for the whole fold, and what the function makes from `recur` is made once.
+`algs` cannot call a function of `recur` before it returns: that throws a
+ReferenceError.
 
 `Opaque`, of the runtime's `typeclass/CovariantFamily`, is the constraint
 that keeps the children abstract: an algebra can neither look into a child
@@ -966,39 +992,38 @@ alone would not do that, because the compiler would read the type of a
 child from it, and that type is `unknown`. The runtime's Mendler-style
 schemes for a family declare `Y` in the same way.
 
-A helper that an algebra calls needs none of this when it folds children
-of one sort. Give it the function of that sort, and one type parameter for
-the child:
+A helper that the algebras share is declared beside them, where `recur` is
+in scope. `Child`, of the runtime's `Types`, names the type of a child:
 
 ```ts
+import type { Child } from '@markandrus/effect-derive-runtime/Types'
+
 type Sizes = { Expr: number; Stmt: number }
 
+const size = mcataSyntax<Sizes>(recur => {
+  const add = (sum: number, stmt: Child<typeof recur.Stmt>): number => sum + recur.Stmt(stmt)
+  return {
+    Expr: layer => (layer.type === 'Block' ? layer.body.reduce(add, recur.Expr(layer.result)) : 1),
+    Stmt: layer => (layer.type === 'While' ? layer.body.reduce(add, recur.Expr(layer.cond)) : 1)
+  }
+})
+```
+
+A helper that is declared elsewhere and folds children of one sort takes
+the function of that sort, and one type parameter for the child:
+
+```ts
 const add =
   <C>(recur: (child: C) => number) =>
   (sum: number, child: C): number =>
     sum + recur(child)
 
-const size = mcataSyntax<Sizes>({
-  Expr: (recur, layer) => (layer.type === 'Block' ? layer.body.reduce(add(recur.Stmt), recur.Expr(layer.result)) : 1),
-  Stmt: () => 1
-})
-```
-
-A helper that folds children of several sorts takes the whole of `recur`
-and declares `Y` with the same constraint. `Functions`, of the same module
-as `Opaque`, is the type of `recur`. The compiler infers `Y` at the call:
-
-```ts
-import type { Functions, Opaque } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
-
-const block =
-  <Y extends Opaque<keyof SyntaxSorts, Y>>(recur: Functions<keyof SyntaxSorts, Y, Sizes>) =>
-  (body: ReadonlyArray<Y['Stmt']>, result: Y['Expr']): number =>
-    body.reduce((sum, stmt) => sum + recur.Stmt(stmt), recur.Expr(result))
-
-const size = mcataSyntax<Sizes>({
-  Expr: (recur, layer) => (layer.type === 'Block' ? block(recur)(layer.body, layer.result) : 1),
-  Stmt: () => 1
+const size = mcataSyntax<Sizes>(recur => {
+  const addStmt = add(recur.Stmt)
+  return {
+    Expr: layer => (layer.type === 'Block' ? layer.body.reduce(addStmt, recur.Expr(layer.result)) : 1),
+    Stmt: () => 1
+  }
 })
 ```
 
@@ -1009,24 +1034,29 @@ it:
 ```ts
 type Fold = { Expr: (self: Expr) => number; Stmt: (self: Stmt) => number }
 
-const size: Fold = mparaSyntax<Sizes>({
-  Expr: (recur, original, layer) => {
+const size: Fold = mparaSyntax<Sizes>((recur, original) => ({
+  Expr: layer => {
     if (layer.type !== 'Add') return 1
     const block: Expr = { type: 'Block', body: [], result: original.Expr(layer.right) }
     return recur.Expr(layer.left) + size.Expr(block)
   },
-  Stmt: (recur, _original, layer) => (layer.type === 'Print' ? recur.Expr(layer.expr) : 1)
-})
+  Stmt: layer => (layer.type === 'Print' ? recur.Expr(layer.expr) : 1)
+}))
 ```
+
+The fold does not exist while the function that is given to the scheme
+runs, so read it inside an algebra, as above, and not beside the algebras.
 
 Algebras that are declared elsewhere take the fold as a parameter, behind a
 function, because the fold does not exist yet when they are made:
 
 ```ts
-const algebras = (self: () => Fold): Parameters<typeof mparaSyntax<Sizes>>[0] => ({
-  Expr: (recur, original, layer) => /* ... self().Expr(block) ... */,
-  Stmt: (recur, _original, layer) => /* ... */
-})
+const algebras =
+  (self: () => Fold): Parameters<typeof mparaSyntax<Sizes>>[0] =>
+  (recur, original) => ({
+    Expr: layer => /* ... self().Expr(block) ... */,
+    Stmt: layer => /* ... */
+  })
 
 const size: Fold = mparaSyntax<Sizes>(algebras(() => size))
 ```

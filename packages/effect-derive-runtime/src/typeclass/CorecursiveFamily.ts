@@ -103,26 +103,27 @@ export const futu =
  * function that unfolds a seed of each sort, and calls it for each child of the layer that it returns. See `mana` in
  * `typeclass/Corecursive`.
  *
- * A coalgebra must work for any record `Y` of child types, so every child that it returns is a result of `recur`. The
- * constraint `Opaque` of `Y` sees to that: see `Opaque` in `typeclass/CovariantFamily`.
+ * `coalgs` takes `recur` and returns the record of coalgebras, one for each sort. The unfold calls `coalgs` once,
+ * before it unfolds anything. `coalgs` cannot call a function of `recur` before it returns: that throws a
+ * ReferenceError.
+ *
+ * `coalgs` must work for any record `Y` of child types, so every child that a coalgebra returns is a result of
+ * `recur`. The constraint `Opaque` of `Y` sees to that: see `Opaque` in `typeclass/CovariantFamily`.
  *
  * The unfold uses only `embed` of the instance `T`, as the other Mendler-style unfolds do.
  */
 export const mana =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    coalgs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, A, Y>,
-        seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
-    }
+    coalgs: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, A, Y>
+    ) => { readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, Y, K> }
   ): Functions<keyof T, A, T> => {
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
-      return (seed: A[K]): T[K] => embed(coalg<T>(go, seed))
+      return (seed: A[K]): T[K] => embed(steps[sort](seed))
     })
+    const steps = coalgs<T>(go)
     return go
   }
 
@@ -133,20 +134,17 @@ export const mana =
 export const mapo =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    coalgs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        done: Functions<keyof T, T, Y>,
-        recur: Functions<keyof T, A, Y>,
-        seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
-    }
+    coalgs: <Y extends Opaque<keyof T, Y>>(
+      done: Functions<keyof T, T, Y>,
+      recur: Functions<keyof T, A, Y>
+    ) => { readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, Y, K> }
   ): Functions<keyof T, A, T> => {
     const same: Functions<keyof T, T, T> = forEachSort(T.embed, () => identity)
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
-      return (seed: A[K]): T[K] => embed(coalg<T>(same, go, seed))
+      return (seed: A[K]): T[K] => embed(steps[sort](seed))
     })
+    const steps = coalgs<T>(same, go)
     return go
   }
 
@@ -157,18 +155,15 @@ export const mapo =
 export const mfutu =
   <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    coalgs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        embed: { readonly [J in keyof T]: (layer: Layer<F, R, O, E, Y, J>) => Y[J] },
-        recur: Functions<keyof T, A, Y>,
-        seed: A[K]
-      ) => Layer<F, R, O, E, Y, K>
-    }
+    coalgs: <Y extends Opaque<keyof T, Y>>(
+      embed: { readonly [J in keyof T]: (layer: Layer<F, R, O, E, Y, J>) => Y[J] },
+      recur: Functions<keyof T, A, Y>
+    ) => { readonly [K in keyof T]: (seed: A[K]) => Layer<F, R, O, E, Y, K> }
   ): Functions<keyof T, A, T> => {
     const go: Functions<keyof T, A, T> = forEachSort(T.embed, <K extends keyof T>(sort: K) => {
       const embed = T.embed[sort]
-      const coalg = coalgs[sort]
-      return (seed: A[K]): T[K] => embed(coalg<T>(T.embed, go, seed))
+      return (seed: A[K]): T[K] => embed(steps[sort](seed))
     })
+    const steps = coalgs<T>(T.embed, go)
     return go
   }

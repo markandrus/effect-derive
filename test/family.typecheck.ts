@@ -97,19 +97,23 @@ type Seeds = { Col: string; Query: string; Limit: string }
  * into a child, and it cannot pass a node that it builds to `recur`. It folds such a node with the finished fold.
  */
 export const columns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } => {
-  const fold: { [K in Sort]: (tree: Queries<P>[K]) => number } = mparaQueries<P, Counts>({
-    Col: (recur, original, layer) => {
+  const fold: { [K in Sort]: (tree: Queries<P>[K]) => number } = mparaQueries<P, Counts>((recur, original) => ({
+    Col: layer => {
       if (layer.type !== 'Sub') return 1
-      // @ts-expect-error The type of a child is a type parameter of the algebra, which has no properties.
+      // @ts-expect-error The type of a child is a type parameter of the algebras, which has no properties.
       layer.query.from
       const built = { ...original.Query(layer.query), exprs: [] }
       // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
       recur.Query(built)
+      // @ts-expect-error A number is not a child.
+      recur.Query(3)
+      // @ts-expect-error A child of one sort is not a child of another.
+      recur.Col(layer.query)
       return recur.Query(layer.query) + fold.Query(built)
     },
-    Query: (recur, _original, layer) => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
+    Query: layer => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
     Limit: () => 0
-  })
+  }))
   return fold
 }
 
@@ -117,44 +121,44 @@ export const columns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K])
  * The same holds for the scheme of the runtime, whose algebras declare the same type parameter.
  */
 export const columnsGeneric = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } =>
-  mpara(QueriesInstances.Recursive<P>())<Counts>({
-    Col: (recur, original, layer) => {
+  mpara(QueriesInstances.Recursive<P>())<Counts>((recur, original) => ({
+    Col: layer => {
       if (layer.type !== 'Sub') return 1
       // @ts-expect-error The type of a child is hidden, and has no properties.
       layer.query.from
       const built = { ...original.Query(layer.query), exprs: [] }
       // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
       recur.Query(built)
+      // @ts-expect-error A number is not a child.
+      recur.Query(3)
+      // @ts-expect-error A child of one sort is not a child of another.
+      recur.Col(layer.query)
       return recur.Query(layer.query)
     },
-    Query: (recur, _original, layer) => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
+    Query: layer => layer.exprs.reduce((sum: number, expr) => sum + recur.Col(expr), 0),
     Limit: () => 0
-  })
+  }))
 
 /**
- * An algebra that is declared apart from the call. It declares the type parameter that the schemes declare: the
- * record of the types of the children, with the constraint `Opaque`, which hides them here too. An algebra with a
- * type parameter for each sort is accepted as well. Each scheme accepts both.
+ * Algebras that are declared apart from the call. Their function declares the type parameter that the schemes
+ * declare: the record of the types of the children, with the constraint `Opaque`, which hides them here too. A
+ * function with a type parameter for each sort is accepted as well. Each scheme accepts both.
  */
 type Children<Y extends Opaque<Sort, Y>> = { [K in Sort]: (child: Y[K]) => number }
 type Originals<P extends Phase, Y extends Opaque<Sort, Y>> = { [K in Sort]: (child: Y[K]) => Queries<P>[K] }
 type Each<YCol, YQuery, YLimit> = { Col: YCol; Query: YQuery; Limit: YLimit }
 export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries<P>[K]) => number }> => {
-  const bySort = {
-    Col: <YCol, YQuery, YLimit>(
-      recur: Children<Each<YCol, YQuery, YLimit>>,
-      _original: Originals<P, Each<YCol, YQuery, YLimit>>,
-      layer: QueriesLayer<P, Each<YCol, YQuery, YLimit>, 'Col'>
-    ): number => (layer.type === 'Sub' ? recur.Query(layer.query) : 1),
+  const bySort = <YCol, YQuery, YLimit>(
+    recur: Children<Each<YCol, YQuery, YLimit>>,
+    _original: Originals<P, Each<YCol, YQuery, YLimit>>
+  ) => ({
+    Col: (layer: QueriesLayer<P, Each<YCol, YQuery, YLimit>, 'Col'>): number =>
+      layer.type === 'Sub' ? recur.Query(layer.query) : 1,
     Query: (): number => 0,
     Limit: (): number => 0
-  }
-  const byRecord = {
-    Col: <Y extends Opaque<Sort, Y>>(
-      recur: Children<Y>,
-      original: Originals<P, Y>,
-      layer: QueriesLayer<P, Y, 'Col'>
-    ): number => {
+  })
+  const byRecord = <Y extends Opaque<Sort, Y>>(recur: Children<Y>, original: Originals<P, Y>) => ({
+    Col: (layer: QueriesLayer<P, Y, 'Col'>): number => {
       if (layer.type !== 'Sub') return 1
       // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
       recur.Query({ ...original.Query(layer.query), exprs: [] })
@@ -162,7 +166,7 @@ export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries
     },
     Query: (): number => 0,
     Limit: (): number => 0
-  }
+  })
   const generic = mpara(QueriesInstances.Recursive<P>())
   return [
     mparaQueries<P, Counts>(bySort),
@@ -174,11 +178,13 @@ export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries
 
 /** The same holds for a single type. */
 export const literals = (expr: Parameters<typeof mcataExpr<unknown, number>>[0]): number =>
-  mcataExpr<unknown, number>(expr, (recur, layer) => {
+  mcataExpr<unknown, number>(expr, recur => layer => {
     if (layer.type !== 'Neg') return 1
     // @ts-expect-error The type of a child is a type parameter of the algebra, which has no properties.
     layer.arg.type
     // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
     recur({ type: 'Lit', ann: undefined, value: 1 })
+    // @ts-expect-error A number is not a child.
+    recur(3)
     return recur(layer.arg)
   })

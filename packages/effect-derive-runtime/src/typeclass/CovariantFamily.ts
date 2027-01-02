@@ -44,13 +44,13 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
  * which gives every sort the type `unknown`. It does not read a type from a constraint that refers to the type
  * parameter, so only a child of the layer is a `Y["Expr"]`:
  *
- *     mcata(SyntaxInstances.Recursive)<Sizes>({
- *       Expr: (recur, layer) => (layer.type === 'Add' ? recur.Expr(layer.left) + recur.Expr(3) : 1),
- *       //                                                                                 ^ an error
+ *     mcata(SyntaxInstances.Recursive)<Sizes>(recur => ({
+ *       Expr: layer => (layer.type === 'Add' ? recur.Expr(layer.left) + recur.Expr(3) : 1),
+ *       //                                                                        ^ an error
  *       Stmt: () => 1
- *     })
+ *     }))
  *
- * An algebra that is declared apart from the call declares `Y` with this constraint.
+ * Algebras that are declared apart from the call declare `Y` with this constraint.
  */
 export type Opaque<S extends PropertyKey, Y> = Carriers<S> & { readonly [K in keyof Y]: Y[K] }
 

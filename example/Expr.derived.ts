@@ -212,55 +212,55 @@ export function bitraverseExprF<F extends TypeLambda>(F: Applicative<F>) {
   }
 }
 
-export function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B, layer: ExprF<Ann, Y>) => B): B {
-  const go = (child: Expr<Ann>): B => alg<Expr<Ann>>(go, child)
+export function mcataExpr<Ann, B>(self: Expr<Ann>, alg: <Y>(recur: (child: Y) => B) => (layer: ExprF<Ann, Y>) => B): B {
+  const go = alg<Expr<Ann>>((child: Expr<Ann>): B => go(child))
   return go(self)
 }
 
 export function mparaExpr<Ann, B>(
   self: Expr<Ann>,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Expr<Ann>, layer: ExprF<Ann, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Expr<Ann>) => (layer: ExprF<Ann, Y>) => B
 ): B {
-  const go = (child: Expr<Ann>): B => alg<Expr<Ann>>(go, identity, child)
+  const go = alg<Expr<Ann>>((child: Expr<Ann>): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoExpr<Ann, B>(
   self: Expr<Ann>,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ExprF<Ann, Y>, layer: ExprF<Ann, Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ExprF<Ann, Y>) => (layer: ExprF<Ann, Y>) => B
 ): B {
-  const go = (child: Expr<Ann>): B => alg<Expr<Ann>>(go, identity, child)
+  const go = alg<Expr<Ann>>((child: Expr<Ann>): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoExpr<Ann, H, B>(
   self: Expr<Ann>,
-  helper: <Y>(recur: (child: Y) => H, layer: ExprF<Ann, Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: ExprF<Ann, Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: ExprF<Ann, Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: ExprF<Ann, Y>) => B
 ): B {
-  const help = (child: Expr<Ann>): H => helper<Expr<Ann>>(help, child)
-  const go = (child: Expr<Ann>): B => main<Expr<Ann>>(go, help, child)
+  const help = helper<Expr<Ann>>((child: Expr<Ann>): H => help(child))
+  const go = main<Expr<Ann>>((child: Expr<Ann>): B => go(child), help)
   return go(self)
 }
 
-export function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>): Expr<Ann> {
-  const go = (next: S): Expr<Ann> => coalg<Expr<Ann>>(go, next)
+export function manaExpr<Ann, S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>): Expr<Ann> {
+  const go = coalg<Expr<Ann>>((next: S): Expr<Ann> => go(next))
   return go(seed)
 }
 
 export function mapoExpr<Ann, S>(
   seed: S,
-  coalg: <Y>(done: (value: Expr<Ann>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+  coalg: <Y>(done: (value: Expr<Ann>) => Y, recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>
 ): Expr<Ann> {
-  const go = (next: S): Expr<Ann> => coalg<Expr<Ann>>(identity, go, next)
+  const go = coalg<Expr<Ann>>(identity, (next: S): Expr<Ann> => go(next))
   return go(seed)
 }
 
 export function mfutuExpr<Ann, S>(
   seed: S,
-  coalg: <Y>(embed: (layer: ExprF<Ann, Y>) => Y, recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>
+  coalg: <Y>(embed: (layer: ExprF<Ann, Y>) => Y, recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>
 ): Expr<Ann> {
-  const go = (next: S): Expr<Ann> => coalg<Expr<Ann>>(identity, go, next)
+  const go = coalg<Expr<Ann>>(identity, (next: S): Expr<Ann> => go(next))
   return go(seed)
 }
 

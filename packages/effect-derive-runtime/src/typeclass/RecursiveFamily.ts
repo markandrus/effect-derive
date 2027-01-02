@@ -314,9 +314,13 @@ export const chrono =
  * `recur` with the function that folds a child of each sort. No layer is mapped or copied. See `mcata` in
  * `typeclass/Recursive`.
  *
- * An algebra must work for any record `Y` of child types. It can pass a child of the layer to `recur`. It cannot look
- * into a child, and it cannot pass a value that it builds to `recur`. The constraint {@link Opaque} of `Y` sees to
- * that: see there. The same holds for the other Mendler-style schemes of this module and of
+ * `algs` takes `recur` and returns the record of algebras, one for each sort. The fold calls `algs` once, before it
+ * folds anything, so what `algs` builds from `recur` is built once for a fold. `algs` cannot call a function of
+ * `recur` before it returns: that throws a ReferenceError.
+ *
+ * `algs` must work for any record `Y` of child types. An algebra can pass a child of the layer to `recur`. It cannot
+ * look into a child, and it cannot pass a value that it builds to `recur`. The constraint {@link Opaque} of `Y` sees
+ * to that: see there. The same holds for the other Mendler-style schemes of this module and of
  * `typeclass/CorecursiveFamily`.
  *
  * The fold uses only `project` of the instance `T`, as the other Mendler-style folds do.
@@ -324,18 +328,15 @@ export const chrono =
 export const mcata =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    algs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, Y, A>,
-        layer: Layer<F, R, O, E, Y, K>
-      ) => A[K]
-    }
+    algs: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, Y, A>
+    ) => { readonly [K in keyof T]: (layer: Layer<F, R, O, E, Y, K>) => A[K] }
   ): Functions<keyof T, T, A> => {
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
       const project = T.project[sort]
-      return (self: T[K]): A[K] => alg<T>(go, project(self))
+      return (self: T[K]): A[K] => steps[sort](project(self))
     })
+    const steps = algs<T>(go)
     return go
   }
 
@@ -346,20 +347,17 @@ export const mcata =
 export const mpara =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    algs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, Y, A>,
-        original: Functions<keyof T, Y, T>,
-        layer: Layer<F, R, O, E, Y, K>
-      ) => A[K]
-    }
+    algs: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, Y, A>,
+      original: Functions<keyof T, Y, T>
+    ) => { readonly [K in keyof T]: (layer: Layer<F, R, O, E, Y, K>) => A[K] }
   ): Functions<keyof T, T, A> => {
     const same: Functions<keyof T, T, T> = forEachSort(T.project, () => identity)
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
       const project = T.project[sort]
-      return (self: T[K]): A[K] => alg<T>(go, same, project(self))
+      return (self: T[K]): A[K] => steps[sort](project(self))
     })
+    const steps = algs<T>(go, same)
     return go
   }
 
@@ -370,19 +368,16 @@ export const mpara =
 export const mhisto =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
-    algs: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, Y, A>,
-        project: { readonly [J in keyof T]: (child: Y[J]) => Layer<F, R, O, E, Y, J> },
-        layer: Layer<F, R, O, E, Y, K>
-      ) => A[K]
-    }
+    algs: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, Y, A>,
+      project: { readonly [J in keyof T]: (child: Y[J]) => Layer<F, R, O, E, Y, J> }
+    ) => { readonly [K in keyof T]: (layer: Layer<F, R, O, E, Y, K>) => A[K] }
   ): Functions<keyof T, T, A> => {
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = algs[sort]
       const project = T.project[sort]
-      return (self: T[K]): A[K] => alg<T>(go, T.project, project(self))
+      return (self: T[K]): A[K] => steps[sort](project(self))
     })
+    const steps = algs<T>(go, T.project)
     return go
   }
 
@@ -394,25 +389,19 @@ export const mhisto =
 export const mzygo =
   <T, F extends TypeLambda, R, O, E>(T: RecursiveFamily<T, F, R, O, E>) =>
   <H extends Carriers<keyof T>, A extends Carriers<keyof T>>(
-    helper: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, Y, H>,
-        layer: Layer<F, R, O, E, Y, K>
-      ) => H[K]
-    },
-    main: {
-      readonly [K in keyof T]: <Y extends Opaque<keyof T, Y>>(
-        recur: Functions<keyof T, Y, A>,
-        helper: Functions<keyof T, Y, H>,
-        layer: Layer<F, R, O, E, Y, K>
-      ) => A[K]
-    }
+    helper: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, Y, H>
+    ) => { readonly [K in keyof T]: (layer: Layer<F, R, O, E, Y, K>) => H[K] },
+    main: <Y extends Opaque<keyof T, Y>>(
+      recur: Functions<keyof T, Y, A>,
+      helper: Functions<keyof T, Y, H>
+    ) => { readonly [K in keyof T]: (layer: Layer<F, R, O, E, Y, K>) => A[K] }
   ): Functions<keyof T, T, A> => {
     const help = mcata(T)<H>(helper)
     const go: Functions<keyof T, T, A> = forEachSort(T.project, <K extends keyof T>(sort: K) => {
-      const alg = main[sort]
       const project = T.project[sort]
-      return (self: T[K]): A[K] => alg<T>(go, help, project(self))
+      return (self: T[K]): A[K] => steps[sort](project(self))
     })
+    const steps = main<T>(go, help)
     return go
   }

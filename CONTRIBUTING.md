@@ -151,8 +151,9 @@ as the file: `Printer.ts` and `Printer/`.
    `schemes.ts` has one row for each scheme, with its name and the types of
    its parameters, and the schemes of a single type and of a family are
    written from the same rows. The rows of the Mendler-style schemes are
-   written for every base functor. Those schemes call their algebra with the
-   node itself, so they need neither `map` nor an instance. The other rows
+   written for every base functor. Such a scheme calls its algebra once with
+   `recur`, and calls the function that comes back with the node itself, so
+   it needs neither `map` nor an instance. The other rows
    are written when Covariant is derived for the base functor. Each of the two modules writes the bodies of
    its schemes. The scheme of the same name in the runtime is generic in the
    instance, and `test/laws.test.ts` checks that the two agree.

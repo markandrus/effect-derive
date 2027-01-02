@@ -190,13 +190,14 @@ export interface Target {
   passed: (x: string, from: Side, to: Side) => Doc
   /**
    * Writes the parameter for an algebra of a Mendler-style fold. The algebra is generic in the type of the children
-   * of its layer, and takes the functions `passed` before the layer:
-   * `alg: <Y>(recur: (child: Y) => B, layer: ExprF<Ann, Y>) => B`.
+   * of its layer. It takes the functions `passed` and returns the function of a layer:
+   * `alg: <Y>(recur: (child: Y) => B) => (layer: ExprF<Ann, Y>) => B`. For a family it returns the record of those
+   * functions, one for each sort.
    */
   mendlerAlg: (passed: ReadonlyArray<Parameter>, result: string, as?: string) => Parameter
   /**
    * Writes the parameter for a coalgebra of a Mendler-style unfold:
-   * `coalg: <Y>(recur: (seed: S) => Y, seed: S) => ExprF<Ann, Y>`.
+   * `coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => ExprF<Ann, Y>`.
    */
   mendlerCoalg: (passed: ReadonlyArray<Parameter>, seed: string) => Parameter
   /**
@@ -250,15 +251,22 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
   ].map(local => variable(local))
   const runtime = (fn: string): Code => raw(emitter.out.addRuntime(emitter.runtime('Function'), fn, false))
   /**
-   * Writes the recursive function of a Mendler-style scheme, which calls `fn` at the type itself in the place of the
-   * hidden type, with `args` and then its own parameter: `(child: Expr<Ann>): B => alg<Expr<Ann>>(go, child)`. A value
-   * of the type is a layer of its own base functor, so nothing is mapped or copied.
+   * Writes the call that makes the recursive function of a Mendler-style scheme. It calls `fn` once, at the type
+   * itself in the place of the hidden type, and `fn` returns the function of a layer: `alg<Expr<Ann>>(...args)`. A
+   * value of the type is a layer of its own base functor, so nothing is mapped or copied.
    */
-  const step = (x: string, from: string, to: string, fn: string, ...args: ReadonlyArray<Code>): Code =>
-    lambda(`(${x}: ${from}): ${to}`, call(raw(`${fn}<${self}>`), [...args, variable(x)]))
+  const staged = (fn: string, ...args: ReadonlyArray<Code>): Code => call(raw(`${fn}<${self}>`), args)
+  /**
+   * Writes the function that a Mendler-style scheme passes as `recur`, which calls the recursive function `fn`:
+   * `(child: Expr<Ann>): B => go(child)`. The recursive function is the result of the call that `recur` is passed to,
+   * so it cannot be passed itself. The function has its types written out, because the compiler cannot infer the
+   * type of a constant from a function that refers to the constant.
+   */
+  const recur = (x: string, from: string, to: string, fn: Code = go): Code =>
+    lambda(`(${x}: ${from}): ${to}`, call(fn, [variable(x)]))
   const fold = (of: Code): Array<Code> => [declare('go', of), returns(call(go, [value]))]
   const unfold = (...passed: ReadonlyArray<Code>): Array<Code> => [
-    declare('go', step('next', S, self, 'coalg', ...passed)),
+    declare('go', staged('coalg', ...passed)),
     returns(call(go, [seed]))
   ]
   /**
@@ -361,27 +369,27 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
         ]
       }
       case 'mcata':
-        return fold(step('child', self, B, 'alg', go))
+        return fold(staged('alg', recur('child', self, B)))
       // The second function of `mpara` gives the child itself, and that of `mhisto` gives the layer of the child.
       // Both are the identity, because a child is a value of the type. The two schemes therefore have the same body,
       // as `mpara psi = psi c id . unFix` and `mhisto psi = psi c unFix . unFix` have in recursion-schemes once
       // `unFix` is the identity.
       case 'mpara':
       case 'mhisto':
-        return fold(step('child', self, B, 'alg', go, runtime('identity')))
+        return fold(staged('alg', recur('child', self, B), runtime('identity')))
       // `mzygo` gives the main algebra the whole helper fold, which is an `mcata`. Each call of that function folds
       // its child from the start.
       case 'mzygo':
         return [
-          declare('help', step('child', self, H, 'helper', help)),
-          ...fold(step('child', self, B, 'main', go, help))
+          declare('help', staged('helper', recur('child', self, H, help))),
+          ...fold(staged('main', recur('child', self, B), help))
         ]
       case 'mana':
-        return unfold(go)
+        return unfold(recur('next', S, self))
       // The first function of `mapo` takes a finished value, and that of `mfutu` takes a layer. Both are the identity.
       case 'mapo':
       case 'mfutu':
-        return unfold(runtime('identity'), go)
+        return unfold(runtime('identity'), recur('next', S, self))
     }
   }
   declareSchemes(
@@ -414,11 +422,11 @@ export function schemes(emitter: Emitter, base: BaseFunctor, wants: Wants): void
       passed: (x, from, to) => [`(${x}: `, side(from), ') => ', side(to)],
       mendlerAlg: (passed, result, as = 'alg') => [
         as,
-        [`<${Y}>`, list('(', [...passed, ['layer', layer(Y)] as const].map(named), ')'), ` => ${result}`]
+        [`<${Y}>`, list('(', passed.map(named), ')'), ' => (layer: ', layer(Y), `) => ${result}`]
       ],
       mendlerCoalg: (passed, seed) => [
         'coalg',
-        [`<${Y}>`, list('(', [...passed, ['seed', seed] as const].map(named), ')'), ' => ', layer(Y)]
+        [`<${Y}>`, list('(', passed.map(named), ')'), ` => (seed: ${seed}) => `, layer(Y)]
       ],
       head: (typeParams, functions, x, from, to) =>
         signature(typeParams, [[x, from] as const, ...functions].map(named), to),
@@ -556,8 +564,10 @@ export function declareSchemes(emitter: Emitter, target: Target, wants: Wants): 
 
   // The Mendler-style schemes, which recursion-schemes names with an `m`. They are written for every base functor: a
   // scheme calls its algebra with the node itself, so it needs neither `map` nor an instance. An algebra of a fold
-  // takes the function that folds a child (`recur`) before the layer, and cannot look at a child, whose type `Y` it
-  // does not know. A coalgebra of an unfold takes the function that unfolds a seed (`recur`) before its own seed.
+  // takes the function that folds a child (`recur`) and returns the function of a layer. It cannot look at a child,
+  // whose type `Y` it does not know. A coalgebra of an unfold takes the function that unfolds a seed (`recur`) and
+  // returns the function of a seed. A scheme calls its algebra or coalgebra once, and the function that comes back
+  // for every node, as `mcata psi = c where c = psi c . unFix` does in recursion-schemes.
   const folded = (result: string): Parameter => ['recur', passed('child', Y, result)]
   fold('mcata', Y, [mendlerAlg([folded(B)], B)])
   fold('mpara', Y, [mendlerAlg([folded(B), ['original', passed('child', Y, self)]], B)])

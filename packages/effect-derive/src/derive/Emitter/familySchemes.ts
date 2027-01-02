@@ -160,16 +160,26 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
   /** Declares the record of identity functions that a Mendler-style scheme passes to an algebra or a coalgebra. */
   const identities = declare('same', objectOf(sorts.map(sort => entry(sort.key, runtime('identity')))))
   /**
-   * Writes the recursive functions of a Mendler-style scheme. The function of a sort calls the function of that sort in
-   * the record `fns`, at the family in the place of the hidden types, with `args` and then its own parameter:
-   * `(self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self)`. A value of a sort is a layer of its own base functor,
-   * so nothing is mapped or copied.
+   * Writes the two declarations of a Mendler-style scheme. The first is the record `name` that the scheme passes as
+   * `recur`. Its function of a sort calls the function of that sort in the record `steps`:
+   * `(self: Expr): R["Expr"] => steps.Expr(self)`. The second is `steps`, which is what `fns` returns when it is
+   * called once, at the family in the place of the hidden types, with `args`: `const steps = algs<Syntax>(go)`. A
+   * value of a sort is a layer of its own base functor, so nothing is mapped or copied.
    */
-  const steps = (
+  const staged = (
+    name: string,
+    steps: string,
     [x, from, to]: [string, (sort: Sort) => Doc, (sort: Sort) => Doc],
     fns: string,
     args: ReadonlyArray<Code>
-  ): Code => functions(x, from, to, (sort, _, x) => call(code`${of(variable(fns), sort)}<${raw(self)}>`, [...args, x]))
+  ): Array<Code> => [
+    declare(
+      name,
+      functions(x, from, to, (sort, _, x) => call(of(variable(steps), sort), [x]))
+    ),
+    declare(steps, call(raw(`${fns}<${self}>`), args))
+  ]
+  const steps = variable('steps')
   const body = (scheme: Scheme, child: Doc, unfolded: Doc): Array<Code> => {
     /** Writes the fold of a sort: the algebra of the sort, applied to the layer with its children mapped. */
     const folded = (sort: Sort, i: number, x: Code): Code =>
@@ -383,30 +393,31 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
           )
         ]
       }
+      // A Mendler-style scheme returns the record of functions that its algebras or coalgebras are, and not `go`,
+      // whose functions only call them.
       case 'mcata':
-        return [declare('go', steps(['self', type, carrier], 'algs', [go])), returns(go)]
+        return [...staged('go', 'steps', ['self', type, carrier], 'algs', [go]), returns(steps)]
       // The second record of `mpara` gives a child itself, and that of `mhisto` gives the layer of a child. Both are
       // identity functions, because a child is a value of its sort, so the two schemes have the same body.
       case 'mpara':
       case 'mhisto':
-        return [identities, declare('go', steps(['self', type, carrier], 'algs', [go, same])), returns(go)]
+        return [identities, ...staged('go', 'steps', ['self', type, carrier], 'algs', [go, same]), returns(steps)]
       // `mzygo` gives the main algebras the whole helper fold, which is an `mcata`. Each call of one of its functions
       // folds the child from the start.
       case 'mzygo': {
-        const help = variable('help')
         return [
-          declare('help', steps(['self', type, sort => at(H, sort)], 'helper', [help])),
-          declare('go', steps(['self', type, carrier], 'main', [go, help])),
-          returns(go)
+          ...staged('help', 'helped', ['self', type, sort => at(H, sort)], 'helper', [variable('help')]),
+          ...staged('go', 'steps', ['self', type, carrier], 'main', [go, variable('helped')]),
+          returns(steps)
         ]
       }
       case 'mana':
-        return [declare('go', steps(['seed', carrier, type], 'coalgs', [go])), returns(go)]
+        return [...staged('go', 'steps', ['seed', carrier, type], 'coalgs', [go]), returns(steps)]
       // The first record of `mapo` takes a finished value, and that of `mfutu` takes a layer. Both are identity
       // functions.
       case 'mapo':
       case 'mfutu':
-        return [identities, declare('go', steps(['seed', carrier, type], 'coalgs', [same, go])), returns(go)]
+        return [identities, ...staged('go', 'steps', ['seed', carrier, type], 'coalgs', [same, go]), returns(steps)]
     }
   }
   declareSchemes(
@@ -471,27 +482,27 @@ export function familySchemes(emitter: Emitter, family: Family, wants: Wants): v
       passed: (x, from, to) => [`{ [${K} in keyof ${record}]: (${x}: `, side(from), ') => ', side(to), ' }'],
       mendlerAlg: (passed, result, as = 'algs') => [
         as,
-        block(
-          '{',
-          each(sort => [
-            hidden(),
-            list('(', [...passed, ['layer', layer(sort, Y)] as const].map(named), ')'),
-            ' => ',
-            at(result, sort)
-          ])
-        )
+        [
+          hidden(),
+          list('(', passed.map(named), ')'),
+          ' => ',
+          block(
+            '{',
+            each(sort => ['(layer: ', layer(sort, Y), ') => ', at(result, sort)])
+          )
+        ]
       ],
       mendlerCoalg: (passed, seed) => [
         'coalgs',
-        block(
-          '{',
-          each(sort => [
-            hidden(),
-            list('(', [...passed, ['seed', at(seed, sort)] as const].map(named), ')'),
-            ' => ',
-            layer(sort, Y)
-          ])
-        )
+        [
+          hidden(),
+          list('(', passed.map(named), ')'),
+          ' => ',
+          block(
+            '{',
+            each(sort => ['(seed: ', at(seed, sort), ') => ', layer(sort, Y)])
+          )
+        ]
       ],
       head: (typeParams, functions, x, from, to) => [
         `<${typeParams.join(', ')}>(`,

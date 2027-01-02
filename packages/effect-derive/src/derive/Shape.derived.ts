@@ -209,55 +209,55 @@ export function reduceShapeF<X, B>(self: ShapeF<X>, b: B, f: (b: B, a: X) => B):
   }
 }
 
-export function mcataShape<B>(self: Shape, alg: <Y>(recur: (child: Y) => B, layer: ShapeF<Y>) => B): B {
-  const go = (child: Shape): B => alg<Shape>(go, child)
+export function mcataShape<B>(self: Shape, alg: <Y>(recur: (child: Y) => B) => (layer: ShapeF<Y>) => B): B {
+  const go = alg<Shape>((child: Shape): B => go(child))
   return go(self)
 }
 
 export function mparaShape<B>(
   self: Shape,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Shape, layer: ShapeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Shape) => (layer: ShapeF<Y>) => B
 ): B {
-  const go = (child: Shape): B => alg<Shape>(go, identity, child)
+  const go = alg<Shape>((child: Shape): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoShape<B>(
   self: Shape,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ShapeF<Y>, layer: ShapeF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => ShapeF<Y>) => (layer: ShapeF<Y>) => B
 ): B {
-  const go = (child: Shape): B => alg<Shape>(go, identity, child)
+  const go = alg<Shape>((child: Shape): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoShape<H, B>(
   self: Shape,
-  helper: <Y>(recur: (child: Y) => H, layer: ShapeF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: ShapeF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: ShapeF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: ShapeF<Y>) => B
 ): B {
-  const help = (child: Shape): H => helper<Shape>(help, child)
-  const go = (child: Shape): B => main<Shape>(go, help, child)
+  const help = helper<Shape>((child: Shape): H => help(child))
+  const go = main<Shape>((child: Shape): B => go(child), help)
   return go(self)
 }
 
-export function manaShape<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => ShapeF<Y>): Shape {
-  const go = (next: S): Shape => coalg<Shape>(go, next)
+export function manaShape<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => ShapeF<Y>): Shape {
+  const go = coalg<Shape>((next: S): Shape => go(next))
   return go(seed)
 }
 
 export function mapoShape<S>(
   seed: S,
-  coalg: <Y>(done: (value: Shape) => Y, recur: (seed: S) => Y, seed: S) => ShapeF<Y>
+  coalg: <Y>(done: (value: Shape) => Y, recur: (seed: S) => Y) => (seed: S) => ShapeF<Y>
 ): Shape {
-  const go = (next: S): Shape => coalg<Shape>(identity, go, next)
+  const go = coalg<Shape>(identity, (next: S): Shape => go(next))
   return go(seed)
 }
 
 export function mfutuShape<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: ShapeF<Y>) => Y, recur: (seed: S) => Y, seed: S) => ShapeF<Y>
+  coalg: <Y>(embed: (layer: ShapeF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => ShapeF<Y>
 ): Shape {
-  const go = (next: S): Shape => coalg<Shape>(identity, go, next)
+  const go = coalg<Shape>(identity, (next: S): Shape => go(next))
   return go(seed)
 }
 

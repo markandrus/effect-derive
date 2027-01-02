@@ -90,55 +90,55 @@ export function reduceDocF<X, B>(self: DocF<X>, b: B, f: (b: B, a: X) => B): B {
   return b
 }
 
-export function mcataDoc<B>(self: Doc, alg: <Y>(recur: (child: Y) => B, layer: DocF<Y>) => B): B {
-  const go = (child: Doc): B => alg<Doc>(go, child)
+export function mcataDoc<B>(self: Doc, alg: <Y>(recur: (child: Y) => B) => (layer: DocF<Y>) => B): B {
+  const go = alg<Doc>((child: Doc): B => go(child))
   return go(self)
 }
 
 export function mparaDoc<B>(
   self: Doc,
-  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Doc, layer: DocF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, original: (child: Y) => Doc) => (layer: DocF<Y>) => B
 ): B {
-  const go = (child: Doc): B => alg<Doc>(go, identity, child)
+  const go = alg<Doc>((child: Doc): B => go(child), identity)
   return go(self)
 }
 
 export function mhistoDoc<B>(
   self: Doc,
-  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => DocF<Y>, layer: DocF<Y>) => B
+  alg: <Y>(recur: (child: Y) => B, project: (child: Y) => DocF<Y>) => (layer: DocF<Y>) => B
 ): B {
-  const go = (child: Doc): B => alg<Doc>(go, identity, child)
+  const go = alg<Doc>((child: Doc): B => go(child), identity)
   return go(self)
 }
 
 export function mzygoDoc<H, B>(
   self: Doc,
-  helper: <Y>(recur: (child: Y) => H, layer: DocF<Y>) => H,
-  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H, layer: DocF<Y>) => B
+  helper: <Y>(recur: (child: Y) => H) => (layer: DocF<Y>) => H,
+  main: <Y>(recur: (child: Y) => B, helper: (child: Y) => H) => (layer: DocF<Y>) => B
 ): B {
-  const help = (child: Doc): H => helper<Doc>(help, child)
-  const go = (child: Doc): B => main<Doc>(go, help, child)
+  const help = helper<Doc>((child: Doc): H => help(child))
+  const go = main<Doc>((child: Doc): B => go(child), help)
   return go(self)
 }
 
-export function manaDoc<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y, seed: S) => DocF<Y>): Doc {
-  const go = (next: S): Doc => coalg<Doc>(go, next)
+export function manaDoc<S>(seed: S, coalg: <Y>(recur: (seed: S) => Y) => (seed: S) => DocF<Y>): Doc {
+  const go = coalg<Doc>((next: S): Doc => go(next))
   return go(seed)
 }
 
 export function mapoDoc<S>(
   seed: S,
-  coalg: <Y>(done: (value: Doc) => Y, recur: (seed: S) => Y, seed: S) => DocF<Y>
+  coalg: <Y>(done: (value: Doc) => Y, recur: (seed: S) => Y) => (seed: S) => DocF<Y>
 ): Doc {
-  const go = (next: S): Doc => coalg<Doc>(identity, go, next)
+  const go = coalg<Doc>(identity, (next: S): Doc => go(next))
   return go(seed)
 }
 
 export function mfutuDoc<S>(
   seed: S,
-  coalg: <Y>(embed: (layer: DocF<Y>) => Y, recur: (seed: S) => Y, seed: S) => DocF<Y>
+  coalg: <Y>(embed: (layer: DocF<Y>) => Y, recur: (seed: S) => Y) => (seed: S) => DocF<Y>
 ): Doc {
-  const go = (next: S): Doc => coalg<Doc>(identity, go, next)
+  const go = coalg<Doc>(identity, (next: S): Doc => go(next))
   return go(seed)
 }
 
