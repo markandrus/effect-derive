@@ -27,6 +27,7 @@ import type { Applicative } from "@markandrus/effect-derive-runtime/typeclass/Ap
 import { makeAt as makeCovariantAt } from "@markandrus/effect-derive-runtime/typeclass/Covariant"
 import {
   makeAt as makeCovariantFamilyAt,
+  type Opaque,
   type Placeholders
 } from "@markandrus/effect-derive-runtime/typeclass/CovariantFamily"
 import type { RecursiveFamily, Zipped } from "@markandrus/effect-derive-runtime/typeclass/RecursiveFamily"
@@ -149,35 +150,35 @@ const SqlFBicovariant: {
 } = { bimap: { DataType: bimapSqlDataTypeF, Expr: bimapSqlExprF } }
 
 export function mcataSql<P extends Phase, R extends SqlSorts>(algs: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    layer: SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    layer: SqlDataTypeF<P, Y>
   ) => R["DataType"]
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    layer: SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    layer: SqlExprF<P, Y>
   ) => R["Expr"]
 }): {
   DataType: (self: DataType<P>) => R["DataType"]
   Expr: (self: Expr<P>) => R["Expr"]
 } {
   const go = {
-    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<DataType<P>, Expr<P>>(go, self),
-    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<DataType<P>, Expr<P>>(go, self)
+    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<Sql<P>>(go, self),
+    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<Sql<P>>(go, self)
   }
   return go
 }
 
 export function mparaSql<P extends Phase, R extends SqlSorts>(algs: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    original: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => Sql<P>[K] },
-    layer: SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof SqlSorts]: (child: Y[K]) => Sql<P>[K] },
+    layer: SqlDataTypeF<P, Y>
   ) => R["DataType"]
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    original: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => Sql<P>[K] },
-    layer: SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof SqlSorts]: (child: Y[K]) => Sql<P>[K] },
+    layer: SqlExprF<P, Y>
   ) => R["Expr"]
 }): {
   DataType: (self: DataType<P>) => R["DataType"]
@@ -185,22 +186,22 @@ export function mparaSql<P extends Phase, R extends SqlSorts>(algs: {
 } {
   const same = { DataType: identity, Expr: identity }
   const go = {
-    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<DataType<P>, Expr<P>>(go, same, self),
-    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<DataType<P>, Expr<P>>(go, same, self)
+    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<Sql<P>>(go, same, self),
+    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<Sql<P>>(go, same, self)
   }
   return go
 }
 
 export function mhistoSql<P extends Phase, R extends SqlSorts>(algs: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    project: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => SqlLayer<P, { DataType: YDataType; Expr: YExpr }, K> },
-    layer: SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof SqlSorts]: (child: Y[K]) => SqlLayer<P, Y, K> },
+    layer: SqlDataTypeF<P, Y>
   ) => R["DataType"]
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    project: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => SqlLayer<P, { DataType: YDataType; Expr: YExpr }, K> },
-    layer: SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof SqlSorts]: (child: Y[K]) => SqlLayer<P, Y, K> },
+    layer: SqlExprF<P, Y>
   ) => R["Expr"]
 }): {
   DataType: (self: DataType<P>) => R["DataType"]
@@ -208,109 +209,109 @@ export function mhistoSql<P extends Phase, R extends SqlSorts>(algs: {
 } {
   const same = { DataType: identity, Expr: identity }
   const go = {
-    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<DataType<P>, Expr<P>>(go, same, self),
-    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<DataType<P>, Expr<P>>(go, same, self)
+    DataType: (self: DataType<P>): R["DataType"] => algs.DataType<Sql<P>>(go, same, self),
+    Expr: (self: Expr<P>): R["Expr"] => algs.Expr<Sql<P>>(go, same, self)
   }
   return go
 }
 
 export function mzygoSql<P extends Phase, H extends SqlSorts, R extends SqlSorts>(helper: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => H[K] },
-    layer: SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => H[K] },
+    layer: SqlDataTypeF<P, Y>
   ) => H["DataType"]
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => H[K] },
-    layer: SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => H[K] },
+    layer: SqlExprF<P, Y>
   ) => H["Expr"]
 }, main: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    helper: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => H[K] },
-    layer: SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof SqlSorts]: (child: Y[K]) => H[K] },
+    layer: SqlDataTypeF<P, Y>
   ) => R["DataType"]
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => R[K] },
-    helper: { [K in keyof SqlSorts]: (child: { DataType: YDataType; Expr: YExpr }[K]) => H[K] },
-    layer: SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof SqlSorts]: (child: Y[K]) => H[K] },
+    layer: SqlExprF<P, Y>
   ) => R["Expr"]
 }): {
   DataType: (self: DataType<P>) => R["DataType"]
   Expr: (self: Expr<P>) => R["Expr"]
 } {
   const help = {
-    DataType: (self: DataType<P>): H["DataType"] => helper.DataType<DataType<P>, Expr<P>>(help, self),
-    Expr: (self: Expr<P>): H["Expr"] => helper.Expr<DataType<P>, Expr<P>>(help, self)
+    DataType: (self: DataType<P>): H["DataType"] => helper.DataType<Sql<P>>(help, self),
+    Expr: (self: Expr<P>): H["Expr"] => helper.Expr<Sql<P>>(help, self)
   }
   const go = {
-    DataType: (self: DataType<P>): R["DataType"] => main.DataType<DataType<P>, Expr<P>>(go, help, self),
-    Expr: (self: Expr<P>): R["Expr"] => main.Expr<DataType<P>, Expr<P>>(go, help, self)
+    DataType: (self: DataType<P>): R["DataType"] => main.DataType<Sql<P>>(go, help, self),
+    Expr: (self: Expr<P>): R["Expr"] => main.Expr<Sql<P>>(go, help, self)
   }
   return go
 }
 
 export function manaSql<P extends Phase, R extends SqlSorts>(coalgs: {
-  DataType: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["DataType"]
-  ) => SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
-  Expr: <YDataType, YExpr>(
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  ) => SqlDataTypeF<P, Y>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["Expr"]
-  ) => SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  ) => SqlExprF<P, Y>
 }): {
   DataType: (seed: R["DataType"]) => DataType<P>
   Expr: (seed: R["Expr"]) => Expr<P>
 } {
   const go = {
-    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<DataType<P>, Expr<P>>(go, seed),
-    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<DataType<P>, Expr<P>>(go, seed)
+    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<Sql<P>>(go, seed),
+    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<Sql<P>>(go, seed)
   }
   return go
 }
 
 export function mapoSql<P extends Phase, R extends SqlSorts>(coalgs: {
-  DataType: <YDataType, YExpr>(
-    done: { [K in keyof SqlSorts]: (value: Sql<P>[K]) => { DataType: YDataType; Expr: YExpr }[K] },
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    done: { [K in keyof SqlSorts]: (value: Sql<P>[K]) => Y[K] },
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["DataType"]
-  ) => SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
-  Expr: <YDataType, YExpr>(
-    done: { [K in keyof SqlSorts]: (value: Sql<P>[K]) => { DataType: YDataType; Expr: YExpr }[K] },
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  ) => SqlDataTypeF<P, Y>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    done: { [K in keyof SqlSorts]: (value: Sql<P>[K]) => Y[K] },
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["Expr"]
-  ) => SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  ) => SqlExprF<P, Y>
 }): {
   DataType: (seed: R["DataType"]) => DataType<P>
   Expr: (seed: R["Expr"]) => Expr<P>
 } {
   const same = { DataType: identity, Expr: identity }
   const go = {
-    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<DataType<P>, Expr<P>>(same, go, seed),
-    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<DataType<P>, Expr<P>>(same, go, seed)
+    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<Sql<P>>(same, go, seed),
+    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<Sql<P>>(same, go, seed)
   }
   return go
 }
 
 export function mfutuSql<P extends Phase, R extends SqlSorts>(coalgs: {
-  DataType: <YDataType, YExpr>(
-    embed: { [K in keyof SqlSorts]: (layer: SqlLayer<P, { DataType: YDataType; Expr: YExpr }, K>) => { DataType: YDataType; Expr: YExpr }[K] },
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  DataType: <Y extends Opaque<keyof SqlSorts, Y>>(
+    embed: { [K in keyof SqlSorts]: (layer: SqlLayer<P, Y, K>) => Y[K] },
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["DataType"]
-  ) => SqlDataTypeF<P, { DataType: YDataType; Expr: YExpr }>
-  Expr: <YDataType, YExpr>(
-    embed: { [K in keyof SqlSorts]: (layer: SqlLayer<P, { DataType: YDataType; Expr: YExpr }, K>) => { DataType: YDataType; Expr: YExpr }[K] },
-    recur: { [K in keyof SqlSorts]: (seed: R[K]) => { DataType: YDataType; Expr: YExpr }[K] },
+  ) => SqlDataTypeF<P, Y>
+  Expr: <Y extends Opaque<keyof SqlSorts, Y>>(
+    embed: { [K in keyof SqlSorts]: (layer: SqlLayer<P, Y, K>) => Y[K] },
+    recur: { [K in keyof SqlSorts]: (seed: R[K]) => Y[K] },
     seed: R["Expr"]
-  ) => SqlExprF<P, { DataType: YDataType; Expr: YExpr }>
+  ) => SqlExprF<P, Y>
 }): {
   DataType: (seed: R["DataType"]) => DataType<P>
   Expr: (seed: R["Expr"]) => Expr<P>
 } {
   const same = { DataType: identity, Expr: identity }
   const go = {
-    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<DataType<P>, Expr<P>>(same, go, seed),
-    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<DataType<P>, Expr<P>>(same, go, seed)
+    DataType: (seed: R["DataType"]): DataType<P> => coalgs.DataType<Sql<P>>(same, go, seed),
+    Expr: (seed: R["Expr"]): Expr<P> => coalgs.Expr<Sql<P>>(same, go, seed)
   }
   return go
 }
@@ -826,17 +827,17 @@ const QueriesFBitraversable: {
 } = { bitraverse: { Col: bitraverseQueriesColF, Query: bitraverseQueriesQueryF, Limit: bitraverseQueriesLimitF } }
 
 export function mcataQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    layer: QueriesColF<P, Y>
   ) => R["Col"]
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    layer: QueriesQueryF<P, Y>
   ) => R["Query"]
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    layer: QueriesLimitF<P, Y>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -844,28 +845,28 @@ export function mcataQueries<P extends Phase, R extends QueriesSorts>(algs: {
   Limit: (self: Limit<P>) => R["Limit"]
 } {
   const go = {
-    Col: (self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, self),
-    Query: (self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, self),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, self)
+    Col: (self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, self),
+    Query: (self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, self),
+    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, self)
   }
   return go
 }
 
 export function mparaQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
-    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
+    layer: QueriesColF<P, Y>
   ) => R["Col"]
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
-    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
+    layer: QueriesQueryF<P, Y>
   ) => R["Query"]
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    original: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => Queries<P>[K] },
-    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof QueriesSorts]: (child: Y[K]) => Queries<P>[K] },
+    layer: QueriesLimitF<P, Y>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -874,28 +875,28 @@ export function mparaQueries<P extends Phase, R extends QueriesSorts>(algs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: (self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, same, self),
-    Query: (self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, same, self),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, same, self)
+    Col: (self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, same, self),
+    Query: (self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, same, self),
+    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, same, self)
   }
   return go
 }
 
 export function mhistoQueries<P extends Phase, R extends QueriesSorts>(algs: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
-    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
+    layer: QueriesColF<P, Y>
   ) => R["Col"]
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
-    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
+    layer: QueriesQueryF<P, Y>
   ) => R["Query"]
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    project: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K> },
-    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof QueriesSorts]: (child: Y[K]) => QueriesLayer<P, Y, K> },
+    layer: QueriesLimitF<P, Y>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -904,41 +905,41 @@ export function mhistoQueries<P extends Phase, R extends QueriesSorts>(algs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: (self: Col<P>): R["Col"] => algs.Col<Col<P>, Query<P>, Limit<P>>(go, same, self),
-    Query: (self: Query<P>): R["Query"] => algs.Query<Col<P>, Query<P>, Limit<P>>(go, same, self),
-    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Col<P>, Query<P>, Limit<P>>(go, same, self)
+    Col: (self: Col<P>): R["Col"] => algs.Col<Queries<P>>(go, same, self),
+    Query: (self: Query<P>): R["Query"] => algs.Query<Queries<P>>(go, same, self),
+    Limit: (self: Limit<P>): R["Limit"] => algs.Limit<Queries<P>>(go, same, self)
   }
   return go
 }
 
 export function mzygoQueries<P extends Phase, H extends QueriesSorts, R extends QueriesSorts>(helper: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesColF<P, Y>
   ) => H["Col"]
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesQueryF<P, Y>
   ) => H["Query"]
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesLimitF<P, Y>
   ) => H["Limit"]
 }, main: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesColF<P, Y>
   ) => R["Col"]
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesQueryF<P, Y>
   ) => R["Query"]
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => R[K] },
-    helper: { [K in keyof QueriesSorts]: (child: { Col: YCol; Query: YQuery; Limit: YLimit }[K]) => H[K] },
-    layer: QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof QueriesSorts]: (child: Y[K]) => H[K] },
+    layer: QueriesLimitF<P, Y>
   ) => R["Limit"]
 }): {
   Col: (self: Col<P>) => R["Col"]
@@ -946,60 +947,60 @@ export function mzygoQueries<P extends Phase, H extends QueriesSorts, R extends 
   Limit: (self: Limit<P>) => R["Limit"]
 } {
   const help = {
-    Col: (self: Col<P>): H["Col"] => helper.Col<Col<P>, Query<P>, Limit<P>>(help, self),
-    Query: (self: Query<P>): H["Query"] => helper.Query<Col<P>, Query<P>, Limit<P>>(help, self),
-    Limit: (self: Limit<P>): H["Limit"] => helper.Limit<Col<P>, Query<P>, Limit<P>>(help, self)
+    Col: (self: Col<P>): H["Col"] => helper.Col<Queries<P>>(help, self),
+    Query: (self: Query<P>): H["Query"] => helper.Query<Queries<P>>(help, self),
+    Limit: (self: Limit<P>): H["Limit"] => helper.Limit<Queries<P>>(help, self)
   }
   const go = {
-    Col: (self: Col<P>): R["Col"] => main.Col<Col<P>, Query<P>, Limit<P>>(go, help, self),
-    Query: (self: Query<P>): R["Query"] => main.Query<Col<P>, Query<P>, Limit<P>>(go, help, self),
-    Limit: (self: Limit<P>): R["Limit"] => main.Limit<Col<P>, Query<P>, Limit<P>>(go, help, self)
+    Col: (self: Col<P>): R["Col"] => main.Col<Queries<P>>(go, help, self),
+    Query: (self: Query<P>): R["Query"] => main.Query<Queries<P>>(go, help, self),
+    Limit: (self: Limit<P>): R["Limit"] => main.Limit<Queries<P>>(go, help, self)
   }
   return go
 }
 
 export function manaQueries<P extends Phase, R extends QueriesSorts>(coalgs: {
-  Col: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Col"]
-  ) => QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Query: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesColF<P, Y>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Query"]
-  ) => QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Limit: <YCol, YQuery, YLimit>(
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesQueryF<P, Y>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Limit"]
-  ) => QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  ) => QueriesLimitF<P, Y>
 }): {
   Col: (seed: R["Col"]) => Col<P>
   Query: (seed: R["Query"]) => Query<P>
   Limit: (seed: R["Limit"]) => Limit<P>
 } {
   const go = {
-    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Col<P>, Query<P>, Limit<P>>(go, seed),
-    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Col<P>, Query<P>, Limit<P>>(go, seed),
-    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Col<P>, Query<P>, Limit<P>>(go, seed)
+    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Queries<P>>(go, seed),
+    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Queries<P>>(go, seed),
+    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Queries<P>>(go, seed)
   }
   return go
 }
 
 export function mapoQueries<P extends Phase, R extends QueriesSorts>(coalgs: {
-  Col: <YCol, YQuery, YLimit>(
-    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Col"]
-  ) => QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Query: <YCol, YQuery, YLimit>(
-    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesColF<P, Y>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Query"]
-  ) => QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Limit: <YCol, YQuery, YLimit>(
-    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesQueryF<P, Y>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    done: { [K in keyof QueriesSorts]: (value: Queries<P>[K]) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Limit"]
-  ) => QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  ) => QueriesLimitF<P, Y>
 }): {
   Col: (seed: R["Col"]) => Col<P>
   Query: (seed: R["Query"]) => Query<P>
@@ -1007,29 +1008,29 @@ export function mapoQueries<P extends Phase, R extends QueriesSorts>(coalgs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Col<P>, Query<P>, Limit<P>>(same, go, seed),
-    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Col<P>, Query<P>, Limit<P>>(same, go, seed),
-    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Col<P>, Query<P>, Limit<P>>(same, go, seed)
+    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Queries<P>>(same, go, seed),
+    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Queries<P>>(same, go, seed),
+    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Queries<P>>(same, go, seed)
   }
   return go
 }
 
 export function mfutuQueries<P extends Phase, R extends QueriesSorts>(coalgs: {
-  Col: <YCol, YQuery, YLimit>(
-    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K>) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  Col: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, Y, K>) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Col"]
-  ) => QueriesColF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Query: <YCol, YQuery, YLimit>(
-    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K>) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesColF<P, Y>
+  Query: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, Y, K>) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Query"]
-  ) => QueriesQueryF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
-  Limit: <YCol, YQuery, YLimit>(
-    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, { Col: YCol; Query: YQuery; Limit: YLimit }, K>) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
-    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => { Col: YCol; Query: YQuery; Limit: YLimit }[K] },
+  ) => QueriesQueryF<P, Y>
+  Limit: <Y extends Opaque<keyof QueriesSorts, Y>>(
+    embed: { [K in keyof QueriesSorts]: (layer: QueriesLayer<P, Y, K>) => Y[K] },
+    recur: { [K in keyof QueriesSorts]: (seed: R[K]) => Y[K] },
     seed: R["Limit"]
-  ) => QueriesLimitF<P, { Col: YCol; Query: YQuery; Limit: YLimit }>
+  ) => QueriesLimitF<P, Y>
 }): {
   Col: (seed: R["Col"]) => Col<P>
   Query: (seed: R["Query"]) => Query<P>
@@ -1037,9 +1038,9 @@ export function mfutuQueries<P extends Phase, R extends QueriesSorts>(coalgs: {
 } {
   const same = { Col: identity, Query: identity, Limit: identity }
   const go = {
-    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Col<P>, Query<P>, Limit<P>>(same, go, seed),
-    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Col<P>, Query<P>, Limit<P>>(same, go, seed),
-    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Col<P>, Query<P>, Limit<P>>(same, go, seed)
+    Col: (seed: R["Col"]): Col<P> => coalgs.Col<Queries<P>>(same, go, seed),
+    Query: (seed: R["Query"]): Query<P> => coalgs.Query<Queries<P>>(same, go, seed),
+    Limit: (seed: R["Limit"]): Limit<P> => coalgs.Limit<Queries<P>>(same, go, seed)
   }
   return go
 }
@@ -1362,35 +1363,35 @@ const ListsFOverBCovariant: {
 } = { map: { Item: mapListsItemFOverB, List: mapListsListFOverB } }
 
 export function mcataLists<A extends string, B, R extends ListsSorts>(algs: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    layer: ListsItemF<A, B, { Item: YItem; List: YList }>
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    layer: ListsItemF<A, B, Y>
   ) => R["Item"]
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    layer: ListsListF<A, B, { Item: YItem; List: YList }>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    layer: ListsListF<A, B, Y>
   ) => R["List"]
 }): {
   Item: (self: Item<A, B>) => R["Item"]
   List: (self: List<A, B>) => R["List"]
 } {
   const go = {
-    Item: (self: Item<A, B>): R["Item"] => algs.Item<Item<A, B>, List<A, B>>(go, self),
-    List: (self: List<A, B>): R["List"] => algs.List<Item<A, B>, List<A, B>>(go, self)
+    Item: (self: Item<A, B>): R["Item"] => algs.Item<Lists<A, B>>(go, self),
+    List: (self: List<A, B>): R["List"] => algs.List<Lists<A, B>>(go, self)
   }
   return go
 }
 
 export function mparaLists<A extends string, B, R extends ListsSorts>(algs: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    original: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => Lists<A, B>[K] },
-    layer: ListsItemF<A, B, { Item: YItem; List: YList }>
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof ListsSorts]: (child: Y[K]) => Lists<A, B>[K] },
+    layer: ListsItemF<A, B, Y>
   ) => R["Item"]
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    original: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => Lists<A, B>[K] },
-    layer: ListsListF<A, B, { Item: YItem; List: YList }>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof ListsSorts]: (child: Y[K]) => Lists<A, B>[K] },
+    layer: ListsListF<A, B, Y>
   ) => R["List"]
 }): {
   Item: (self: Item<A, B>) => R["Item"]
@@ -1398,22 +1399,22 @@ export function mparaLists<A extends string, B, R extends ListsSorts>(algs: {
 } {
   const same = { Item: identity, List: identity }
   const go = {
-    Item: (self: Item<A, B>): R["Item"] => algs.Item<Item<A, B>, List<A, B>>(go, same, self),
-    List: (self: List<A, B>): R["List"] => algs.List<Item<A, B>, List<A, B>>(go, same, self)
+    Item: (self: Item<A, B>): R["Item"] => algs.Item<Lists<A, B>>(go, same, self),
+    List: (self: List<A, B>): R["List"] => algs.List<Lists<A, B>>(go, same, self)
   }
   return go
 }
 
 export function mhistoLists<A extends string, B, R extends ListsSorts>(algs: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    project: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => ListsLayer<A, B, { Item: YItem; List: YList }, K> },
-    layer: ListsItemF<A, B, { Item: YItem; List: YList }>
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof ListsSorts]: (child: Y[K]) => ListsLayer<A, B, Y, K> },
+    layer: ListsItemF<A, B, Y>
   ) => R["Item"]
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    project: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => ListsLayer<A, B, { Item: YItem; List: YList }, K> },
-    layer: ListsListF<A, B, { Item: YItem; List: YList }>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof ListsSorts]: (child: Y[K]) => ListsLayer<A, B, Y, K> },
+    layer: ListsListF<A, B, Y>
   ) => R["List"]
 }): {
   Item: (self: Item<A, B>) => R["Item"]
@@ -1421,109 +1422,109 @@ export function mhistoLists<A extends string, B, R extends ListsSorts>(algs: {
 } {
   const same = { Item: identity, List: identity }
   const go = {
-    Item: (self: Item<A, B>): R["Item"] => algs.Item<Item<A, B>, List<A, B>>(go, same, self),
-    List: (self: List<A, B>): R["List"] => algs.List<Item<A, B>, List<A, B>>(go, same, self)
+    Item: (self: Item<A, B>): R["Item"] => algs.Item<Lists<A, B>>(go, same, self),
+    List: (self: List<A, B>): R["List"] => algs.List<Lists<A, B>>(go, same, self)
   }
   return go
 }
 
 export function mzygoLists<A extends string, B, H extends ListsSorts, R extends ListsSorts>(helper: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => H[K] },
-    layer: ListsItemF<A, B, { Item: YItem; List: YList }>
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => H[K] },
+    layer: ListsItemF<A, B, Y>
   ) => H["Item"]
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => H[K] },
-    layer: ListsListF<A, B, { Item: YItem; List: YList }>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => H[K] },
+    layer: ListsListF<A, B, Y>
   ) => H["List"]
 }, main: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    helper: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => H[K] },
-    layer: ListsItemF<A, B, { Item: YItem; List: YList }>
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof ListsSorts]: (child: Y[K]) => H[K] },
+    layer: ListsItemF<A, B, Y>
   ) => R["Item"]
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => R[K] },
-    helper: { [K in keyof ListsSorts]: (child: { Item: YItem; List: YList }[K]) => H[K] },
-    layer: ListsListF<A, B, { Item: YItem; List: YList }>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof ListsSorts]: (child: Y[K]) => H[K] },
+    layer: ListsListF<A, B, Y>
   ) => R["List"]
 }): {
   Item: (self: Item<A, B>) => R["Item"]
   List: (self: List<A, B>) => R["List"]
 } {
   const help = {
-    Item: (self: Item<A, B>): H["Item"] => helper.Item<Item<A, B>, List<A, B>>(help, self),
-    List: (self: List<A, B>): H["List"] => helper.List<Item<A, B>, List<A, B>>(help, self)
+    Item: (self: Item<A, B>): H["Item"] => helper.Item<Lists<A, B>>(help, self),
+    List: (self: List<A, B>): H["List"] => helper.List<Lists<A, B>>(help, self)
   }
   const go = {
-    Item: (self: Item<A, B>): R["Item"] => main.Item<Item<A, B>, List<A, B>>(go, help, self),
-    List: (self: List<A, B>): R["List"] => main.List<Item<A, B>, List<A, B>>(go, help, self)
+    Item: (self: Item<A, B>): R["Item"] => main.Item<Lists<A, B>>(go, help, self),
+    List: (self: List<A, B>): R["List"] => main.List<Lists<A, B>>(go, help, self)
   }
   return go
 }
 
 export function manaLists<A extends string, B, R extends ListsSorts>(coalgs: {
-  Item: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["Item"]
-  ) => ListsItemF<A, B, { Item: YItem; List: YList }>
-  List: <YItem, YList>(
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  ) => ListsItemF<A, B, Y>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["List"]
-  ) => ListsListF<A, B, { Item: YItem; List: YList }>
+  ) => ListsListF<A, B, Y>
 }): {
   Item: (seed: R["Item"]) => Item<A, B>
   List: (seed: R["List"]) => List<A, B>
 } {
   const go = {
-    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Item<A, B>, List<A, B>>(go, seed),
-    List: (seed: R["List"]): List<A, B> => coalgs.List<Item<A, B>, List<A, B>>(go, seed)
+    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Lists<A, B>>(go, seed),
+    List: (seed: R["List"]): List<A, B> => coalgs.List<Lists<A, B>>(go, seed)
   }
   return go
 }
 
 export function mapoLists<A extends string, B, R extends ListsSorts>(coalgs: {
-  Item: <YItem, YList>(
-    done: { [K in keyof ListsSorts]: (value: Lists<A, B>[K]) => { Item: YItem; List: YList }[K] },
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    done: { [K in keyof ListsSorts]: (value: Lists<A, B>[K]) => Y[K] },
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["Item"]
-  ) => ListsItemF<A, B, { Item: YItem; List: YList }>
-  List: <YItem, YList>(
-    done: { [K in keyof ListsSorts]: (value: Lists<A, B>[K]) => { Item: YItem; List: YList }[K] },
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  ) => ListsItemF<A, B, Y>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    done: { [K in keyof ListsSorts]: (value: Lists<A, B>[K]) => Y[K] },
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["List"]
-  ) => ListsListF<A, B, { Item: YItem; List: YList }>
+  ) => ListsListF<A, B, Y>
 }): {
   Item: (seed: R["Item"]) => Item<A, B>
   List: (seed: R["List"]) => List<A, B>
 } {
   const same = { Item: identity, List: identity }
   const go = {
-    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Item<A, B>, List<A, B>>(same, go, seed),
-    List: (seed: R["List"]): List<A, B> => coalgs.List<Item<A, B>, List<A, B>>(same, go, seed)
+    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Lists<A, B>>(same, go, seed),
+    List: (seed: R["List"]): List<A, B> => coalgs.List<Lists<A, B>>(same, go, seed)
   }
   return go
 }
 
 export function mfutuLists<A extends string, B, R extends ListsSorts>(coalgs: {
-  Item: <YItem, YList>(
-    embed: { [K in keyof ListsSorts]: (layer: ListsLayer<A, B, { Item: YItem; List: YList }, K>) => { Item: YItem; List: YList }[K] },
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  Item: <Y extends Opaque<keyof ListsSorts, Y>>(
+    embed: { [K in keyof ListsSorts]: (layer: ListsLayer<A, B, Y, K>) => Y[K] },
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["Item"]
-  ) => ListsItemF<A, B, { Item: YItem; List: YList }>
-  List: <YItem, YList>(
-    embed: { [K in keyof ListsSorts]: (layer: ListsLayer<A, B, { Item: YItem; List: YList }, K>) => { Item: YItem; List: YList }[K] },
-    recur: { [K in keyof ListsSorts]: (seed: R[K]) => { Item: YItem; List: YList }[K] },
+  ) => ListsItemF<A, B, Y>
+  List: <Y extends Opaque<keyof ListsSorts, Y>>(
+    embed: { [K in keyof ListsSorts]: (layer: ListsLayer<A, B, Y, K>) => Y[K] },
+    recur: { [K in keyof ListsSorts]: (seed: R[K]) => Y[K] },
     seed: R["List"]
-  ) => ListsListF<A, B, { Item: YItem; List: YList }>
+  ) => ListsListF<A, B, Y>
 }): {
   Item: (seed: R["Item"]) => Item<A, B>
   List: (seed: R["List"]) => List<A, B>
 } {
   const same = { Item: identity, List: identity }
   const go = {
-    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Item<A, B>, List<A, B>>(same, go, seed),
-    List: (seed: R["List"]): List<A, B> => coalgs.List<Item<A, B>, List<A, B>>(same, go, seed)
+    Item: (seed: R["Item"]): Item<A, B> => coalgs.Item<Lists<A, B>>(same, go, seed),
+    List: (seed: R["List"]): List<A, B> => coalgs.List<Lists<A, B>>(same, go, seed)
   }
   return go
 }
@@ -1771,101 +1772,101 @@ export function identityRoseF<R extends RoseSorts>(): { [K in keyof R & keyof Ro
 }
 
 export function mcataRose<R extends RoseSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    layer: RoseForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (child: Y[K]) => R[K] },
+    layer: RoseForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Rose>(go, self) }
   return go
 }
 
 export function mparaRose<R extends RoseSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    original: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => Rose[K] },
-    layer: RoseForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof RoseSorts]: (child: Y[K]) => Rose[K] },
+    layer: RoseForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
   const same = { Forest: identity }
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, same, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Rose>(go, same, self) }
   return go
 }
 
 export function mhistoRose<R extends RoseSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    project: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => RoseLayer<{ Forest: YForest }, K> },
-    layer: RoseForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof RoseSorts]: (child: Y[K]) => RoseLayer<Y, K> },
+    layer: RoseForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
   const same = { Forest: identity }
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, same, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Rose>(go, same, self) }
   return go
 }
 
 export function mzygoRose<H extends RoseSorts, R extends RoseSorts>(helper: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => H[K] },
-    layer: RoseForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (child: Y[K]) => H[K] },
+    layer: RoseForestF<Y>
   ) => H["Forest"]
 }, main: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    helper: { [K in keyof RoseSorts]: (child: { Forest: YForest }[K]) => H[K] },
-    layer: RoseForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof RoseSorts]: (child: Y[K]) => H[K] },
+    layer: RoseForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
-  const help = { Forest: (self: Forest): H["Forest"] => helper.Forest<Forest>(help, self) }
-  const go = { Forest: (self: Forest): R["Forest"] => main.Forest<Forest>(go, help, self) }
+  const help = { Forest: (self: Forest): H["Forest"] => helper.Forest<Rose>(help, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => main.Forest<Rose>(go, help, self) }
   return go
 }
 
 export function manaRose<R extends RoseSorts>(coalgs: {
-  Forest: <YForest>(
-    recur: { [K in keyof RoseSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    recur: { [K in keyof RoseSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => RoseForestF<{ Forest: YForest }>
+  ) => RoseForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Rose>(go, seed) }
   return go
 }
 
 export function mapoRose<R extends RoseSorts>(coalgs: {
-  Forest: <YForest>(
-    done: { [K in keyof RoseSorts]: (value: Rose[K]) => { Forest: YForest }[K] },
-    recur: { [K in keyof RoseSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    done: { [K in keyof RoseSorts]: (value: Rose[K]) => Y[K] },
+    recur: { [K in keyof RoseSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => RoseForestF<{ Forest: YForest }>
+  ) => RoseForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
   const same = { Forest: identity }
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(same, go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Rose>(same, go, seed) }
   return go
 }
 
 export function mfutuRose<R extends RoseSorts>(coalgs: {
-  Forest: <YForest>(
-    embed: { [K in keyof RoseSorts]: (layer: RoseLayer<{ Forest: YForest }, K>) => { Forest: YForest }[K] },
-    recur: { [K in keyof RoseSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof RoseSorts, Y>>(
+    embed: { [K in keyof RoseSorts]: (layer: RoseLayer<Y, K>) => Y[K] },
+    recur: { [K in keyof RoseSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => RoseForestF<{ Forest: YForest }>
+  ) => RoseForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
   const same = { Forest: identity }
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(same, go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Rose>(same, go, seed) }
   return go
 }
 
@@ -1962,101 +1963,101 @@ export interface GroveFTypeLambda extends TypeLambda {
 }
 
 export function mcataGrove<R extends GroveSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    layer: GroveForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (child: Y[K]) => R[K] },
+    layer: GroveForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Grove>(go, self) }
   return go
 }
 
 export function mparaGrove<R extends GroveSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    original: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => Grove[K] },
-    layer: GroveForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (child: Y[K]) => R[K] },
+    original: { [K in keyof GroveSorts]: (child: Y[K]) => Grove[K] },
+    layer: GroveForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
   const same = { Forest: identity }
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, same, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Grove>(go, same, self) }
   return go
 }
 
 export function mhistoGrove<R extends GroveSorts>(algs: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    project: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => GroveLayer<{ Forest: YForest }, K> },
-    layer: GroveForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (child: Y[K]) => R[K] },
+    project: { [K in keyof GroveSorts]: (child: Y[K]) => GroveLayer<Y, K> },
+    layer: GroveForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
   const same = { Forest: identity }
-  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Forest>(go, same, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => algs.Forest<Grove>(go, same, self) }
   return go
 }
 
 export function mzygoGrove<H extends GroveSorts, R extends GroveSorts>(helper: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => H[K] },
-    layer: GroveForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (child: Y[K]) => H[K] },
+    layer: GroveForestF<Y>
   ) => H["Forest"]
 }, main: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => R[K] },
-    helper: { [K in keyof GroveSorts]: (child: { Forest: YForest }[K]) => H[K] },
-    layer: GroveForestF<{ Forest: YForest }>
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (child: Y[K]) => R[K] },
+    helper: { [K in keyof GroveSorts]: (child: Y[K]) => H[K] },
+    layer: GroveForestF<Y>
   ) => R["Forest"]
 }): {
   Forest: (self: Forest) => R["Forest"]
 } {
-  const help = { Forest: (self: Forest): H["Forest"] => helper.Forest<Forest>(help, self) }
-  const go = { Forest: (self: Forest): R["Forest"] => main.Forest<Forest>(go, help, self) }
+  const help = { Forest: (self: Forest): H["Forest"] => helper.Forest<Grove>(help, self) }
+  const go = { Forest: (self: Forest): R["Forest"] => main.Forest<Grove>(go, help, self) }
   return go
 }
 
 export function manaGrove<R extends GroveSorts>(coalgs: {
-  Forest: <YForest>(
-    recur: { [K in keyof GroveSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    recur: { [K in keyof GroveSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => GroveForestF<{ Forest: YForest }>
+  ) => GroveForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Grove>(go, seed) }
   return go
 }
 
 export function mapoGrove<R extends GroveSorts>(coalgs: {
-  Forest: <YForest>(
-    done: { [K in keyof GroveSorts]: (value: Grove[K]) => { Forest: YForest }[K] },
-    recur: { [K in keyof GroveSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    done: { [K in keyof GroveSorts]: (value: Grove[K]) => Y[K] },
+    recur: { [K in keyof GroveSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => GroveForestF<{ Forest: YForest }>
+  ) => GroveForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
   const same = { Forest: identity }
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(same, go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Grove>(same, go, seed) }
   return go
 }
 
 export function mfutuGrove<R extends GroveSorts>(coalgs: {
-  Forest: <YForest>(
-    embed: { [K in keyof GroveSorts]: (layer: GroveLayer<{ Forest: YForest }, K>) => { Forest: YForest }[K] },
-    recur: { [K in keyof GroveSorts]: (seed: R[K]) => { Forest: YForest }[K] },
+  Forest: <Y extends Opaque<keyof GroveSorts, Y>>(
+    embed: { [K in keyof GroveSorts]: (layer: GroveLayer<Y, K>) => Y[K] },
+    recur: { [K in keyof GroveSorts]: (seed: R[K]) => Y[K] },
     seed: R["Forest"]
-  ) => GroveForestF<{ Forest: YForest }>
+  ) => GroveForestF<Y>
 }): {
   Forest: (seed: R["Forest"]) => Forest
 } {
   const same = { Forest: identity }
-  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Forest>(same, go, seed) }
+  const go = { Forest: (seed: R["Forest"]): Forest => coalgs.Forest<Grove>(same, go, seed) }
   return go
 }
 

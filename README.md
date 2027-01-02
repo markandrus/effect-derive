@@ -928,7 +928,7 @@ export function anaSyntax<R extends SyntaxSorts>(coalgs: {
 The Mendler-style schemes are generated for a family too. They come with
 `// @family` and `// @derive BaseFunctor`, and need no other directive.
 `recur` is a record with the fold of each sort, and each algebra is generic
-in the type of the children of each sort:
+in `Y`, the record of the types of the children:
 
 ```ts
 const size = mcataSyntax<{ Expr: number; Stmt: number }>({
@@ -939,31 +939,32 @@ const size = mcataSyntax<{ Expr: number; Stmt: number }>({
 
 ```ts
 export function mcataSyntax<R extends SyntaxSorts>(algs: {
-  Expr: <YExpr, YStmt>(
-    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
-    layer: SyntaxExprF<{ Expr: YExpr; Stmt: YStmt }>
+  Expr: <Y extends Opaque<keyof SyntaxSorts, Y>>(
+    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
+    layer: SyntaxExprF<Y>
   ) => R["Expr"]
-  Stmt: <YExpr, YStmt>(
-    recur: { [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] },
-    layer: SyntaxStmtF<{ Expr: YExpr; Stmt: YStmt }>
+  Stmt: <Y extends Opaque<keyof SyntaxSorts, Y>>(
+    recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] },
+    layer: SyntaxStmtF<Y>
   ) => R["Stmt"]
 }): {
   Expr: (self: Expr) => R["Expr"]
   Stmt: (self: Stmt) => R["Stmt"]
 } {
   const go = {
-    Expr: (self: Expr): R["Expr"] => algs.Expr<Expr, Stmt>(go, self),
-    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Expr, Stmt>(go, self)
+    Expr: (self: Expr): R["Expr"] => algs.Expr<Syntax>(go, self),
+    Stmt: (self: Stmt): R["Stmt"] => algs.Stmt<Syntax>(go, self)
   }
   return go
 }
 ```
 
-The runtime's Mendler-style schemes for a family cannot name the sorts, so
-an algebra there declares one type parameter `Y` for the record of child
-types. The type of a child is written `Hide<Y>["Expr"]`, which the compiler
-keeps abstract. An algebra can neither look into a child nor pass a node
-that it builds to `recur`, as with the generated schemes.
+`Opaque`, of the runtime's `typeclass/CovariantFamily`, is the constraint
+that keeps the children abstract: an algebra can neither look into a child
+nor pass a node that it builds to `recur`. A constraint of `SyntaxSorts`
+alone would not do that, because the compiler would read the type of a
+child from it, and that type is `unknown`. The runtime's Mendler-style
+schemes for a family declare `Y` in the same way.
 
 The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.

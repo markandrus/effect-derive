@@ -148,7 +148,7 @@ export interface Target {
    * `zygo` has `helper` for its first fold, and `hylo` goes from `seed` to `refolded`. They are `B`, `S`, `H` and `B`
    * for a single type. For a family they are the records of carriers `R`, `R`, `H` and `R2`. `hidden` is the type
    * that the children of a layer have in an algebra of a Mendler-style scheme. It is the type parameter `Y` that the
-   * algebra declares, or for a family the record of one such parameter for each sort: `{ Expr: YExpr; Stmt: YStmt }`.
+   * algebra declares. For a family, `Y` is the record of the types of the children of each sort.
    */
   carriers: { result: string; seed: string; helper: string; refolded: string; hidden: string }
   /** The constraint of each of those type parameters: empty, or ` extends SyntaxSorts`. */
@@ -185,7 +185,7 @@ export interface Target {
   /**
    * Writes the type of a function that a Mendler-style scheme passes to an algebra or a coalgebra, with the parameter
    * `x`: `(child: Y) => B`. For a family it is the record of those functions,
-   * `{ [K in keyof SyntaxSorts]: (child: { Expr: YExpr; Stmt: YStmt }[K]) => R[K] }`.
+   * `{ [K in keyof SyntaxSorts]: (child: Y[K]) => R[K] }`.
    */
   passed: (x: string, from: Side, to: Side) => Doc
   /**

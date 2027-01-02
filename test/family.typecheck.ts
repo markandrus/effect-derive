@@ -3,6 +3,7 @@
 //
 // The file is never run. It passes when it compiles, with `pnpm typecheck`. No declaration in it has a cast.
 
+import type { Opaque } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
 import { hylo, mpara } from '@markandrus/effect-derive-runtime/typeclass/RecursiveFamily'
 import { mcataExpr } from '../example/Expr.derived.ts'
 import {
@@ -113,8 +114,7 @@ export const columns = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K])
 }
 
 /**
- * The same holds for the scheme of the runtime, which cannot name the sorts: the types of the children are `Hide` of
- * its one type parameter.
+ * The same holds for the scheme of the runtime, whose algebras declare the same type parameter.
  */
 export const columnsGeneric = <P extends Phase>(): { [K in Sort]: (tree: Queries<P>[K]) => number } =>
   mpara(QueriesInstances.Recursive<P>())<Counts>({
@@ -132,11 +132,12 @@ export const columnsGeneric = <P extends Phase>(): { [K in Sort]: (tree: Queries
   })
 
 /**
- * An algebra that is declared apart from the call, in the form that a generated scheme takes (a type parameter for
- * each sort) and in the form that the runtime's scheme takes (one for the record). Each scheme accepts both.
+ * An algebra that is declared apart from the call. It declares the type parameter that the schemes declare: the
+ * record of the types of the children, with the constraint `Opaque`, which hides them here too. An algebra with a
+ * type parameter for each sort is accepted as well. Each scheme accepts both.
  */
-type Children<Y extends QueriesSorts> = { [K in Sort]: (child: Y[K]) => number }
-type Originals<P extends Phase, Y extends QueriesSorts> = { [K in Sort]: (child: Y[K]) => Queries<P>[K] }
+type Children<Y extends Opaque<Sort, Y>> = { [K in Sort]: (child: Y[K]) => number }
+type Originals<P extends Phase, Y extends Opaque<Sort, Y>> = { [K in Sort]: (child: Y[K]) => Queries<P>[K] }
 type Each<YCol, YQuery, YLimit> = { Col: YCol; Query: YQuery; Limit: YLimit }
 export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries<P>[K]) => number }> => {
   const bySort = {
@@ -149,11 +150,16 @@ export const declared = <P extends Phase>(): Array<{ [K in Sort]: (tree: Queries
     Limit: (): number => 0
   }
   const byRecord = {
-    Col: <Y extends QueriesSorts>(
+    Col: <Y extends Opaque<Sort, Y>>(
       recur: Children<Y>,
-      _original: Originals<P, Y>,
+      original: Originals<P, Y>,
       layer: QueriesLayer<P, Y, 'Col'>
-    ): number => (layer.type === 'Sub' ? recur.Query(layer.query) : 1),
+    ): number => {
+      if (layer.type !== 'Sub') return 1
+      // @ts-expect-error `recur` takes a child of the layer, and a node that is built here is not one.
+      recur.Query({ ...original.Query(layer.query), exprs: [] })
+      return recur.Query(layer.query)
+    },
     Query: (): number => 0,
     Limit: (): number => 0
   }

@@ -5,7 +5,7 @@
  * `{ Expr: Expr; Stmt: Stmt }`. Each property of the record is called a sort. Every sort has a base functor, and
  * the base functors share one type parameter: a record that says which type each sort's children have.
  *
- * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`), the
+ * This module exports the types that describe those records and base functors (`Carriers`, `Layer`, `Functions`, `Opaque`), the
  * class `CovariantFamily`, and `make` to write an instance by hand. Generated code uses `makeAt` and `Placeholders`.
  */
 import type { Kind, TypeLambda } from '../HKT.ts'
@@ -35,21 +35,24 @@ export type Functions<S extends PropertyKey, A extends Carriers<S>, B extends Ca
 }
 
 /**
- * The record of carriers `Y`, with each type written so that the compiler keeps it abstract while `Y` is a type
- * parameter. `Hide<Y>` is the same type as `Y` for every `Y`, because `Y extends unknown` always holds.
+ * The constraint of the type parameter `Y` that an algebra of a Mendler-style scheme of a family declares, for the
+ * record of the types of its children: `<Y extends Opaque<'Expr' | 'Stmt', Y>>`. Every record of carriers of the
+ * sorts `S` meets it, so a scheme calls the algebra at the family itself.
  *
- * The Mendler-style schemes of a family use it for the types of the children in an algebra, which is generic in `Y`.
- * With a plain `Y["Expr"]`, the compiler accepts any value as a child: it reads the type from the constraint of `Y`,
- * which gives every sort the type `unknown`. It cannot reduce the conditional type, so only a child of the layer is
- * a `Hide<Y>["Expr"]`:
+ * The constraint mentions `Y`, and that keeps the type of a child abstract inside the algebra. With the constraint
+ * `Carriers<S>` alone, the compiler accepts any value as a child: it reads the type `Y["Expr"]` from the constraint,
+ * which gives every sort the type `unknown`. It does not read a type from a constraint that refers to the type
+ * parameter, so only a child of the layer is a `Y["Expr"]`:
  *
  *     mcata(SyntaxInstances.Recursive)<Sizes>({
  *       Expr: (recur, layer) => (layer.type === 'Add' ? recur.Expr(layer.left) + recur.Expr(3) : 1),
  *       //                                                                                 ^ an error
  *       Stmt: () => 1
  *     })
+ *
+ * An algebra that is declared apart from the call declares `Y` with this constraint.
  */
-export type Hide<Y> = { readonly [K in keyof Y]: Y extends unknown ? Y[K] : never }
+export type Opaque<S extends PropertyKey, Y> = Carriers<S> & { readonly [K in keyof Y]: Y[K] }
 
 /**
  * The Covariant class for the functor of a family with the sorts `S`. It has a `map` for the base functor of each
