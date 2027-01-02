@@ -2,7 +2,7 @@
  * The Corecursive type class for a family of mutually recursive types, and the recursion schemes that unfold a
  * family: `ana`, `apo`, `futu`, and the Mendler-style `mana`, `mapo` and `mfutu`.
  *
- * The Mendler-style unfolds take only `embed`, and no Covariant instance.
+ * The Mendler-style unfolds use only `embed` of the instance that they take.
  *
  * These work like the schemes in `typeclass/Corecursive`, with one difference: every argument and result is a record
  * with a property for each sort of the family. See `typeclass/CovariantFamily` for what a family, a sort and a
@@ -15,23 +15,12 @@ import { forEachSort } from '../internal/family.ts'
 import type { Carriers, CovariantFamily, Functions, Hide, Layer } from './CovariantFamily.ts'
 
 /**
- * The part of a {@link CorecursiveFamily} instance that builds a value of each sort. `T` is a record from the name of
- * each sort to its type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a
- * value.
- *
- * The Mendler-style unfolds take an `EmbedFamily`, as the ones in `typeclass/Corecursive` take an `Embed`.
+ * A family `T` whose sorts can each be built one layer at a time. `T` is a record from the name of each sort to its
+ * type. `embed` has a function for each sort that turns a layer of the family's functor `F` into a value.
  */
-export interface EmbedFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
-  readonly embed: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, T, K>) => T[K] }
-}
-
-/**
- * A family `T` whose sorts can each be built one layer at a time. It has `embed` (see {@link EmbedFamily}) and the
- * Covariant instance of the family's functor `F`.
- */
-export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never>
-  extends EmbedFamily<T, F, R, O, E> {
+export interface CorecursiveFamily<T, F extends TypeLambda, R = never, O = never, E = never> {
   readonly F: CovariantFamily<F, keyof T>
+  readonly embed: { readonly [K in keyof T]: (layer: Layer<F, R, O, E, T, K>) => T[K] }
 }
 
 /** Unfolds every sort from a seed, with a coalgebra for each sort. The seed of the sort `K` is an `A[K]`. */
@@ -116,9 +105,11 @@ export const futu =
  *
  * A coalgebra must work for any record `Y` of child types, so every child that it returns is a result of `recur`. The
  * types of the children are written as `Hide` of `Y` for that: see `Hide` in `typeclass/CovariantFamily`.
+ *
+ * The unfold uses only `embed` of the instance `T`, as the other Mendler-style unfolds do.
  */
 export const mana =
-  <T, F extends TypeLambda, R, O, E>(T: EmbedFamily<T, F, R, O, E> | CorecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -142,7 +133,7 @@ export const mana =
  * finished value. See `mapo` in `typeclass/Corecursive`.
  */
 export const mapo =
-  <T, F extends TypeLambda, R, O, E>(T: EmbedFamily<T, F, R, O, E> | CorecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -172,7 +163,7 @@ export const mapo =
  * layer, so one call can make several layers. See `mfutu` in `typeclass/Corecursive`.
  */
 export const mfutu =
-  <T, F extends TypeLambda, R, O, E>(T: EmbedFamily<T, F, R, O, E> | CorecursiveFamily<T, F, R, O, E>) =>
+  <T, F extends TypeLambda, R, O, E>(T: CorecursiveFamily<T, F, R, O, E>) =>
   <A extends Carriers<keyof T>>(
     coalgs: {
       readonly [K in keyof T]: <Y extends Carriers<keyof T>>(
@@ -187,7 +178,7 @@ export const mfutu =
       // The cast is safe. `Hide<T>` is the type `T`, because `T extends unknown` holds for every type, so this is the
       // type of the coalgebra at `Y = T`. The compiler does not reduce `Hide<T>` while `T` is a type parameter.
       const coalg = coalgs[sort] as (
-        embed: EmbedFamily<T, F, R, O, E>['embed'],
+        embed: CorecursiveFamily<T, F, R, O, E>['embed'],
         recur: Functions<keyof T, A, T>,
         seed: A[K]
       ) => Layer<F, R, O, E, T, K>

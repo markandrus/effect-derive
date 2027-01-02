@@ -1,13 +1,11 @@
 import * as assert from 'node:assert'
 import { describe, test } from 'node:test'
-import { identity } from '@markandrus/effect-derive-runtime/Function'
 import type { Kind, TypeLambda } from '@markandrus/effect-derive-runtime/HKT'
 import { IdentityApplicative } from '@markandrus/effect-derive-runtime/instances/Identity'
-import { ana, apo, type Embed, futu, mana, mapo, mfutu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
+import { ana, apo, futu, mana, mapo, mfutu } from '@markandrus/effect-derive-runtime/typeclass/Corecursive'
 import {
   ana as anaFamily,
   apo as apoFamily,
-  type EmbedFamily,
   futu as futuFamily,
   mana as manaFamily,
   mapo as mapoFamily,
@@ -26,7 +24,6 @@ import {
   mhisto,
   mpara,
   mzygo,
-  type Project,
   para,
   zygo
 } from '@markandrus/effect-derive-runtime/typeclass/Recursive'
@@ -41,7 +38,6 @@ import {
   mhisto as mhistoFamily,
   mpara as mparaFamily,
   mzygo as mzygoFamily,
-  type ProjectFamily,
   para as paraFamily,
   type Zipped,
   zygo as zygoFamily
@@ -1180,8 +1176,8 @@ describe('the fixtures', () => {
     ])
   })
 
-  test('a type and a family with `// @derive BaseFunctor` alone have the Mendler-style schemes, which take only `project` or `embed` in the runtime', () => {
-    // `E` has no Recursive instance. A `Project` with a type is enough for the fold of the runtime.
+  test('a type and a family with `// @derive BaseFunctor` alone have the Mendler-style schemes', () => {
+    // `E` has no Recursive instance, and the generated schemes need none.
     const product: E = { type: 'Mul', args: [{ type: 'Neg', arg: { type: 'Mul', args: [] } }] }
     const size = <Y>(recur: (child: Y) => number, layer: recursion.EF<Y>): number =>
       layer.type === 'Neg'
@@ -1189,13 +1185,13 @@ describe('the fixtures', () => {
         : layer.type === 'Add'
           ? 1 + recur(layer.right)
           : layer.args.reduce((sum: number, arg) => sum + recur(arg), 1)
-    const EProject: Project<E, recursion.EFTypeLambda> = { project: identity }
     assert.strictEqual(recursion.mcataE(product, size), 3)
-    assert.strictEqual(mcata(EProject)(size)(product), 3)
     const nest = <Y>(recur: (seed: number) => Y, seed: number): recursion.EF<Y> =>
       seed === 0 ? { type: 'Mul', args: [] } : { type: 'Neg', arg: recur(seed - 1) }
-    const EEmbed: Embed<E, recursion.EFTypeLambda> = { embed: identity }
-    assert.deepStrictEqual(recursion.manaE(2, nest), mana(EEmbed)(nest)(2))
+    assert.deepStrictEqual(recursion.manaE(2, nest), {
+      type: 'Neg',
+      arg: { type: 'Neg', arg: { type: 'Mul', args: [] } }
+    })
     assert.strictEqual(recursion.mcataE(recursion.manaE(2, nest), size), 3)
 
     // The same for the family `Grove`, whose base functors have no `map`.
@@ -1205,20 +1201,12 @@ describe('the fixtures', () => {
       head: { label: 1 },
       tail: { type: 'Cons', head: { label: 2 }, tail: { type: 'Nil' } }
     }
-    const GroveProject: ProjectFamily<Grove, family.GroveFTypeLambda> = { project: { Forest: identity } }
-    const GroveEmbed: EmbedFamily<Grove, family.GroveFTypeLambda> = { embed: { Forest: identity } }
     assert.strictEqual(
       family
         .mcataGrove<Count>({
           Forest: (recur, layer) => (layer.type === 'Nil' ? 0 : layer.head.label + recur.Forest(layer.tail))
         })
         .Forest(forest),
-      3
-    )
-    assert.strictEqual(
-      mcataFamily(GroveProject)<Count>({
-        Forest: (recur, layer) => (layer.type === 'Nil' ? 0 : layer.head.label + recur.Forest(layer.tail))
-      }).Forest(forest),
       3
     )
     assert.deepStrictEqual(
@@ -1228,10 +1216,7 @@ describe('the fixtures', () => {
             n === 0 ? { type: 'Nil' } : { type: 'Cons', head: { label: n }, tail: recur.Forest(n - 1) }
         })
         .Forest(2),
-      manaFamily(GroveEmbed)<Count>({
-        Forest: (recur, n) =>
-          n === 0 ? { type: 'Nil' } : { type: 'Cons', head: { label: n }, tail: recur.Forest(n - 1) }
-      }).Forest(2)
+      { type: 'Cons', head: { label: 2 }, tail: { type: 'Cons', head: { label: 1 }, tail: { type: 'Nil' } } }
     )
   })
 

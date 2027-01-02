@@ -8,8 +8,7 @@ these modules, and you can use them directly too:
   Bicovariant and Profunctor; Recursive and Corecursive, with the recursion schemes; and versions of those for
   families of mutually recursive types. The recursion schemes here are generic in the instance. Generated code has
   its own copy of each scheme for each type, and imports only the classes and the types from these modules. The
-  Mendler-style schemes (`mcata`, `mana`, ...) take only the `project` or the `embed` of an instance, as a `Project`
-  or an `Embed`.
+  Mendler-style schemes (`mcata`, `mana`, ...) use only the `project` or the `embed` of the instance that they take.
 - `instances/*`: instances for arrays, records, Map, Set, Promise, Task and Identity.
 - `data/Cofree` and `data/Free`: the types that `histo`, `futu` and `chrono` use.
 - `HKT`: `TypeLambda` and `Kind`, which have the same structure as the ones in `effect/HKT`.

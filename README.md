@@ -763,18 +763,10 @@ the type. They return the same results as the generated functions:
 - `typeclass/Recursive` also has `hylo`, `elgot`, `coelgot` and `chrono`,
   which take only the Covariant instance of the base functor:
   `hylo(ExprFInstances.Covariant)(alg, coalg)`.
-- `typeclass/Recursive` has `mcata`, `mpara`, `mzygo` and `mhisto`, which
-  take only the `project` of a Recursive instance, as a `Project`.
-  `typeclass/Corecursive` has `mana`, `mapo` and `mfutu`, which take only
-  the `embed` of a Corecursive instance, as an `Embed`. A Recursive instance
-  is a `Project` and a Corecursive instance is an `Embed`, so both are
-  accepted. For a type with `// @derive BaseFunctor` alone, write the
-  `Project` out, with a type so that the compiler knows the base functor:
-
-  ```ts
-  const ExprProject: Project<Expr<unknown>, ExprFTypeLambda, never, never, unknown> = { project: identity }
-  mcata(ExprProject)(alg)
-  ```
+- `typeclass/Recursive` has `mcata`, `mpara`, `mzygo` and `mhisto`, and
+  `typeclass/Corecursive` has `mana`, `mapo` and `mfutu`. They take a
+  Recursive or a Corecursive instance like the other schemes, and use only
+  its `project` or its `embed`.
 - `data/Cofree` and `data/Free` have the types `Cofree` and `Free`. The
   generated file exports the aliases `ExprCofree` and `ExprFree` for them.
 
@@ -968,8 +960,8 @@ The runtime modules `typeclass/RecursiveFamily` and
 `typeclass/CorecursiveFamily` have the same schemes as generic functions.
 They take `SyntaxInstances.Recursive` or `SyntaxInstances.Corecursive`, and
 `hylo`, `elgot`, `coelgot` and `chrono` take `SyntaxFInstances.Covariant`.
-The Mendler-style schemes take only the record `project` or `embed`, as a
-`ProjectFamily` or an `EmbedFamily`, which those instances are.
+The Mendler-style schemes take the same instances, and use only the record
+`project` or `embed`.
 A family instance that you write by hand is the `map` of each sort: see
 `make` of `typeclass/CovariantFamily`.
 
