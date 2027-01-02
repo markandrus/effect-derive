@@ -966,21 +966,38 @@ alone would not do that, because the compiler would read the type of a
 child from it, and that type is `unknown`. The runtime's Mendler-style
 schemes for a family declare `Y` in the same way.
 
-A helper that an algebra calls declares `Y` with the same constraint. The
-compiler infers `Y` at the call, from `recur` or from a child:
+A helper that an algebra calls needs none of this when it folds children
+of one sort. Give it the function of that sort, and one type parameter for
+the child:
 
 ```ts
-import type { Opaque } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
-
 type Sizes = { Expr: number; Stmt: number }
 
 const add =
-  <Y extends Opaque<keyof SyntaxSorts, Y>>(recur: { [K in keyof SyntaxSorts]: (child: Y[K]) => Sizes[K] }) =>
-  (sum: number, stmt: Y['Stmt']): number =>
-    sum + recur.Stmt(stmt)
+  <C>(recur: (child: C) => number) =>
+  (sum: number, child: C): number =>
+    sum + recur(child)
 
 const size = mcataSyntax<Sizes>({
-  Expr: (recur, layer) => (layer.type === 'Block' ? layer.body.reduce(add(recur), 0) : 1),
+  Expr: (recur, layer) => (layer.type === 'Block' ? layer.body.reduce(add(recur.Stmt), recur.Expr(layer.result)) : 1),
+  Stmt: () => 1
+})
+```
+
+A helper that folds children of several sorts takes the whole of `recur`
+and declares `Y` with the same constraint. `Functions`, of the same module
+as `Opaque`, is the type of `recur`. The compiler infers `Y` at the call:
+
+```ts
+import type { Functions, Opaque } from '@markandrus/effect-derive-runtime/typeclass/CovariantFamily'
+
+const block =
+  <Y extends Opaque<keyof SyntaxSorts, Y>>(recur: Functions<keyof SyntaxSorts, Y, Sizes>) =>
+  (body: ReadonlyArray<Y['Stmt']>, result: Y['Expr']): number =>
+    body.reduce((sum, stmt) => sum + recur.Stmt(stmt), recur.Expr(result))
+
+const size = mcataSyntax<Sizes>({
+  Expr: (recur, layer) => (layer.type === 'Block' ? block(recur)(layer.body, layer.result) : 1),
   Stmt: () => 1
 })
 ```
@@ -1323,6 +1340,12 @@ to every type in a run.
 Marks the record type below it as a [family](#families). It needs
 `// @derive BaseFunctor` above the same type. The two together generate the
 base functors and the Mendler-style schemes of the family.
+
+A type can be a sort of more than one family. A second family over some of
+the sorts has its own base functors and schemes, so a fold of those sorts
+takes no algebra for the others. A type that such a family goes through
+without listing it is not a sort: it is copied into the layer, as a base
+functor of one type copies a type that its recursion goes through.
 
 Command line
 ------------

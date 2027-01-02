@@ -157,7 +157,7 @@ export function family(emitter: Emitter, declared: Declared, sorts: ReadonlyArra
           return sort == null ? `a sort of ${typeName}` : at(sort.declared.name)
         },
         owner: decl,
-        directive: `${typeName}, the family`,
+        directive: `${typeName}, the family,`,
         lacks: 'such a family has no base functors'
       }
     }
